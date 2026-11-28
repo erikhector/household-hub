@@ -1957,6 +1957,25 @@ describe("importRecipeFromUrlAction", () => {
     });
   });
 
+  // Review of #1858: a parser exception (a stack overflow on a hostile
+  // page) used to escape the action.
+  it("turns a parser exception into 'no recipe found' and reports it under its own reason", async () => {
+    const html = "<html>deep</html>";
+    fetchRecipeHtmlMock.mockResolvedValue({ ok: true, html });
+    parseRecipeFromHtmlMock.mockImplementationOnce(() => {
+      throw new RangeError("Maximum call stack size exceeded");
+    });
+
+    const result = await importRecipeFromUrlAction({}, formData({ url: "https://blog.example.org/p/123" }));
+
+    expect(result.error).toBe("No recipe found on that page");
+    expect(captureMessageMock).toHaveBeenCalledWith("Recipe import failed", {
+      level: "warning",
+      tags: { recipeImportHost: "blog.example.org", recipeImportReason: "parseError" },
+      extra: { errorName: "RangeError", htmlLength: html.length },
+    });
+  });
+
   it("doesn't report a pasted address that isn't a URL", async () => {
     fetchRecipeHtmlMock.mockResolvedValue({ ok: false, error: "invalidUrl" });
 

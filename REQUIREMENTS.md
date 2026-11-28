@@ -6334,7 +6334,8 @@ imported recipe" requirement.
     strings, or an array of `HowToStep`/`HowToSection` objects) is flattened
     to plain text, one step per line (`flattenInstructions`).
   - `recipeIngredient` (or the older `ingredients` field some sites still
-    emit, used when `recipeIngredient` yields no lines) is normally a flat
+    emit, used when `recipeIngredient` yields no lines, both when choosing
+    among several Recipe nodes and when mapping the chosen one) is normally a flat
     array of strings like `"2 cups flour"`. Sites also send one newline- or
     `<br>`-joined string (split into one line each), groups as
     `HowToSection`s with the lines in `itemListElement` (the group heading
@@ -6552,11 +6553,15 @@ imported recipe" requirement.
   line and a warning-level `Sentry.captureMessage` with the same message,
   tagged `recipeImportHost` (the hostname only, never the path or query,
   which can carry a share token, and nothing about the household or user)
-  and `recipeImportReason` (the fetch error, or `noRecipeFound`). Fetch
-  failures add the HTTP `status` / error `code`; `noRecipeFound` adds the
-  tiers that ran, the page's length and its JSON-LD block count, which tell
-  a bot wall or consent page apart from markup the parsers misread. A spike
-  for one host means that site's protection or markup changed.
+  and `recipeImportReason` (the fetch error, `noRecipeFound`, or
+  `parseError`). Fetch failures add the HTTP `status` / error `code`;
+  `noRecipeFound` adds the tiers that ran, the page's length and its
+  JSON-LD block count, which tell a bot wall or consent page apart from
+  markup the parsers misread. A parser that throws (it shouldn't: the
+  JSON-LD walks, ingredient lines included, stop eight levels deep) is
+  caught and shown as "no recipe found", reported as `parseError` with the
+  error's name and the page's length. A spike for one host means that
+  site's protection or markup changed.
 - **Import from a photo (GAP-54)**: an "Import from a photo" button in the
   same box as the URL input (create and edit) reads a cookbook page, recipe
   card or screenshot. The client resizes the image (`fileToResizedDataUrl`)
