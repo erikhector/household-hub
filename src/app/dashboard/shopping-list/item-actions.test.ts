@@ -701,6 +701,39 @@ describe("createInventoryItemFromShoppingListItemAction", () => {
     );
   });
 
+  // Kitchen loop: the item used to come out as "pcs" with threshold 0, so it
+  // never read low and never came back onto the list.
+  it("creates the item in the row's unit, with a capitalised name and a non-zero threshold", async () => {
+    shoppingListItemFindFirstMock.mockResolvedValue({
+      id: "item-1",
+      name: "flour",
+      quantity: 2,
+      unit: "kg",
+      shoppingListId: "list-1",
+    });
+    inventoryItemCreateMock.mockResolvedValue({ id: "inv-1" });
+    shoppingListItemUpdateMock.mockResolvedValue({});
+
+    await createInventoryItemFromShoppingListItemAction("item-1", "Pantry");
+
+    expect(inventoryItemCreateMock).toHaveBeenCalledWith({
+      data: {
+        householdId: "household-1",
+        name: "Flour",
+        unit: "kg",
+        lowStockThreshold: 1,
+        category: "Pantry",
+        quantity: 0,
+        createdFromList: true,
+      },
+    });
+    // The list row keeps what was typed.
+    expect(shoppingListItemUpdateMock).toHaveBeenCalledWith({
+      where: { id: "item-1" },
+      data: { inventoryItemId: "inv-1" },
+    });
+  });
+
   it("falls back to 'Uncategorized' for a blank category it can't guess", async () => {
     shoppingListItemFindFirstMock.mockResolvedValue({ id: "item-1", name: "AA batteries", shoppingListId: "list-1" });
     inventoryItemFindManyMock.mockResolvedValue([]);

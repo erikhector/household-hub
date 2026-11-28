@@ -82,6 +82,7 @@ export const en = {
     ingredientNameTooLong: "Ingredient names must be {max} characters or fewer",
     ingredientUnitTooLong: "Ingredient units must be {max} characters or fewer",
     ingredientQuantityPositive: "Ingredient quantities must be greater than 0",
+    missingIngredientQuantityInvalid: "Check the amount for {name}: enter a number greater than 0",
     taskNotFound: "Task not found",
     skipNeedsRepeat: "Only repeating tasks can be skipped",
     memberNotFound: "Member not found",
@@ -1105,6 +1106,9 @@ export const en = {
         one: "{names} is already on the list",
         other: "{names} are already on the list",
       },
+      // Kitchen loop: a repeat of a pending item adds to its row.
+      toppedUp: "Topped up {items}",
+      toppedUpItem: "{name}: {from} → {to}",
       addedAnnouncement: {
         one: "Added {count} item",
         other: "Added {count} items",
@@ -2824,6 +2828,13 @@ export const en = {
     missingIngredientUnitMismatchNote:
       "You may already have some — its unit can't be compared, so it's counted as fully needed",
     missingIngredientSubstitutionHint: "Try instead: {substitute}",
+    // Kitchen loop: each review row's editable amount, and what the picked
+    // list already has pending for it (adding raises that row, never a
+    // second one).
+    missingIngredientQuantityLabel: "Amount of {name}",
+    missingIngredientAmount: "{quantity} {unit}",
+    missingIngredientOnListRaise: "On the list: {from} → {to}",
+    missingIngredientOnListCovered: "Already on the list: {amount}",
     // Swap hints for a missing ingredient, one per key in
     // src/lib/inventory/substitutions.ts (GAP-25) — the table there only
     // decides *which* ingredient has a hint; the wording lives here so each
@@ -2865,6 +2876,11 @@ export const en = {
       other: 'Added {count} items to "{list}"',
     },
     missingIngredientsAlreadyOnListToast: 'Everything was already on "{list}"',
+    missingIngredientsToppedUpToast: {
+      one: 'Topped up {count} item on "{list}"',
+      other: 'Topped up {count} items on "{list}"',
+    },
+    missingIngredientsAddedAndToppedUpToast: 'Added {added}, topped up {toppedUp} on "{list}"',
     openShoppingList: "Open list",
     addMissingToShoppingList: "Add {count} missing to shopping list",
     markCookedAriaLabel: "Mark as cooked",

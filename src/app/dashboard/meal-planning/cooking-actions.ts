@@ -34,6 +34,9 @@ import { findSessionMemberId } from "@/app/dashboard/meal-planning/prep-assign";
 import { clearCookSoon } from "@/app/dashboard/meal-planning/cook-soon";
 import { defaultLineEstimate } from "@/lib/shopping/unit-price";
 import { invalidateHome } from "@/lib/household-cache";
+import { INTERACTIVE_TX_OPTIONS } from "@/lib/db-transaction";
+import { canonicalUnit, convertForItem } from "@/lib/units";
+import { normalizeDecimal } from "@/lib/decimal-input";
 
 const MEAL_PLANNING_PATH = "/dashboard/meal-planning";
 
@@ -47,6 +50,28 @@ const MAX_MISSING_INGREDIENT_NOTE_LENGTH = 200;
 // own 100: this submits a whole range's shortfall (up to
 // MAX_MISSING_INGREDIENTS_RANGE_DAYS of meals), not one recipe's ingredients.
 const MAX_MISSING_INGREDIENT_ROWS = 300;
+
+// One reviewed row of "Add missing". Name, unit and note come from the
+// recipes; the quantity is the user's (editable in the review dialog), so
+// it's checked on its own and read like every other quantity field (a
+// decimal comma included, UX-30).
+const missingIngredientRowSchema = z.object({
+  name: z.string().trim().min(1).max(MAX_MISSING_INGREDIENT_NAME_LENGTH),
+  unit: z
+    .string()
+    .trim()
+    .max(MAX_MISSING_INGREDIENT_UNIT_LENGTH)
+    .transform((unit) => unit || "pcs"),
+  note: z.string().transform((note) => note.trim().slice(0, MAX_MISSING_INGREDIENT_NOTE_LENGTH).trim() || null),
+});
+const missingIngredientQuantitySchema = z.preprocess(
+  normalizeDecimal,
+  z.coerce.number().finite().positive().max(MAX_INGREDIENT_QUANTITY),
+);
+
+// Sums and conversions drift (0.1 + 0.2); three decimals is finer than any
+// unit a list row is read in.
+const roundQuantity = (quantity: number) => Math.round(quantity * 1000) / 1000;
 
 // --- Meal-plan → shopping-list bridge ---------------------------------------
 //
@@ -65,7 +90,7 @@ const MAX_MISSING_INGREDIENT_ROWS = 300;
 // addMissingIngredientsToShoppingListAction below.
 export async function previewMissingIngredientsAction(
   range: MissingIngredientsRange,
-): Promise<{ items: MissingIngredientData[] } | { error: string }> {
+): Promise<{ items: MissingIngredientPreview[] } | { error: string }> {
   const { household } = await requireHousehold();
 
   // Zod-validated and capped server-side (see missing-ingredients.ts) — the
@@ -75,11 +100,55 @@ export async function previewMissingIngredientsAction(
     return await fail("invalidDateRange");
   }
 
-  return await loadMissingIngredients(household.id, parsed);
+  const result = await loadMissingIngredients(household.id, parsed);
+  if ("error" in result) return result;
+
+  // What each linked row already has pending on every ACTIVE list, so the
+  // review dialog can show "On the list: 1 l → 2 l" for whichever list is
+  // picked without a round trip per pick. One query, household-scoped
+  // through the list. Only linked rows: an unlinked recipe line's name can
+  // still match an unlinked list row when it's added, it just gets no hint.
+  const itemIds = [
+    ...new Set(result.items.map((item) => inventoryIdOf(item.key)).filter((id): id is string => id !== null)),
+  ];
+  if (itemIds.length === 0) return result;
+  const pending = await prisma.shoppingListItem.findMany({
+    where: {
+      purchased: false,
+      inventoryItemId: { in: itemIds },
+      shoppingList: { householdId: household.id, status: "ACTIVE" },
+    },
+    select: { shoppingListId: true, inventoryItemId: true, quantity: true, unit: true },
+    orderBy: { createdAt: "asc" },
+  });
+  return {
+    items: result.items.map((item) => {
+      const id = inventoryIdOf(item.key);
+      const onLists: PendingOnList[] = [];
+      for (const row of pending) {
+        // The oldest pending row per list is the one adding raises.
+        if (row.inventoryItemId !== id || onLists.some((entry) => entry.listId === row.shoppingListId)) continue;
+        onLists.push({ listId: row.shoppingListId, quantity: row.quantity, unit: row.unit });
+      }
+      return onLists.length > 0 ? { ...item, onLists } : item;
+    }),
+  };
+}
+
+// computeMissingIngredients keys a row `<inventoryItemId>::<unit>`, or
+// `name:<name>::<unit>` when the ingredient isn't linked.
+function inventoryIdOf(key: string): string | null {
+  return key.startsWith("name:") ? null : (key.split("::")[0] ?? null);
 }
 
 // UX-91: what a successful add returns, for the toast's count and "Open list".
-export type AddMissingState = ActionState & { listId?: string; addedCount?: number };
+// toppedUpCount: pending rows raised instead of duplicated.
+export type AddMissingState = ActionState & { listId?: string; addedCount?: number; toppedUpCount?: number };
+
+/** A row an ACTIVE list already has pending for a preview row's item. */
+type PendingOnList = { listId: string; quantity: number; unit: string };
+/** A preview row, plus what each list already has pending for it. */
+export type MissingIngredientPreview = MissingIngredientData & { onLists?: PendingOnList[] };
 
 // Takes no date range of its own (GAP-32): it commits exactly the rows the
 // user reviewed and left checked in the preview above, so whatever range the
@@ -104,30 +173,27 @@ export async function addMissingIngredientsToShoppingListAction(
     return await zodFail(parsed.error);
   }
 
-  const names = formData.getAll("itemName").map((v) => String(v).trim());
+  const names = formData.getAll("itemName").map((v) => String(v));
   if (names.length > MAX_MISSING_INGREDIENT_ROWS) {
     return await fail("selectAtMostIngredients", { max: MAX_MISSING_INGREDIENT_ROWS });
   }
-  const quantities = formData.getAll("itemQuantity").map((v) => Number(v));
-  const units = formData.getAll("itemUnit").map((v) => String(v).trim());
-  const notes = formData.getAll("itemNote").map((v) => String(v).trim());
+  const quantities = formData.getAll("itemQuantity");
+  const units = formData.getAll("itemUnit").map((v) => String(v));
+  const notes = formData.getAll("itemNote").map((v) => String(v));
 
-  const rows = names
-    .map((name, i) => ({
-      name,
-      quantity: quantities[i],
-      unit: units[i] || "pcs",
-      note: notes[i]?.slice(0, MAX_MISSING_INGREDIENT_NOTE_LENGTH).trim() || null,
-    }))
-    .filter(
-      (row) =>
-        row.name &&
-        row.name.length <= MAX_MISSING_INGREDIENT_NAME_LENGTH &&
-        row.unit.length <= MAX_MISSING_INGREDIENT_UNIT_LENGTH &&
-        Number.isFinite(row.quantity) &&
-        row.quantity > 0 &&
-        row.quantity <= MAX_INGREDIENT_QUANTITY,
-    );
+  // Name, unit and note come from the recipes, so a row whose name or unit
+  // is out of bounds is dropped rather than failing the batch, as before.
+  // The quantity is the user's own (the review dialog makes it editable),
+  // so a bad one fails with the row named instead of the row quietly not
+  // landing.
+  const rows: { name: string; quantity: number; unit: string; note: string | null }[] = [];
+  for (const [i, rawName] of names.entries()) {
+    const row = missingIngredientRowSchema.safeParse({ name: rawName, unit: units[i] ?? "", note: notes[i] ?? "" });
+    if (!row.success) continue;
+    const quantity = missingIngredientQuantitySchema.safeParse(quantities[i] ?? "");
+    if (!quantity.success) return await fail("missingIngredientQuantityInvalid", { name: row.data.name });
+    rows.push({ ...row.data, quantity: quantity.data });
+  }
 
   if (rows.length === 0) {
     return await fail("selectAtLeastOneIngredient");
@@ -135,6 +201,7 @@ export async function addMissingIngredientsToShoppingListAction(
 
   let listId: string;
   let addedCount: number;
+  let toppedUpCount = 0;
   try {
     if (parsed.data.targetListId === NEW_SHOPPING_LIST_SENTINEL) {
       const dict = await getDictionary();
@@ -155,18 +222,32 @@ export async function addMissingIngredientsToShoppingListAction(
       listId = list.id;
     }
 
-    // Mirrors generateFromLowStockAction's dedupe: don't add a second row for
-    // an inventory item that's already pending (unpurchased) on the target
-    // list — the user can adjust the quantity already there instead. An
-    // unlinked row is deduped by name the same way.
-    const alreadyOnList = await prisma.shoppingListItem.findMany({
+    // An item (or unlinked name) already pending (unpurchased) on the
+    // target list isn't added a second time. Its row is raised to the
+    // amount this row asks for when that's more, converted into the row's
+    // unit, and left alone when it already covers it or the units don't
+    // convert. Raised, not summed: the preview diffs the plan against the
+    // pantry, not the list, so a second "Add missing" for the same week
+    // (after planning one more meal) asks again for everything the first
+    // one already put there, and summing would double it. The review
+    // dialog shows the row's "1 l → 2 l" and its quantity is editable, so
+    // wanting more than the plan needs is one edit. Smart add, an explicit
+    // "add 2 l more", sums instead (smart-add-actions.ts).
+    const pendingRows = await prisma.shoppingListItem.findMany({
       where: { shoppingListId: listId, purchased: false },
-      select: { inventoryItemId: true, name: true },
+      select: { id: true, inventoryItemId: true, name: true, quantity: true, unit: true, estimatedPrice: true },
+      orderBy: { createdAt: "asc" },
     });
-    const alreadyOnListIds = new Set(alreadyOnList.map((i) => i.inventoryItemId).filter(Boolean));
-    const alreadyOnListNames = new Set(
-      alreadyOnList.filter((i) => !i.inventoryItemId).map((i) => i.name.trim().toLowerCase()),
-    );
+    const pendingByItemId = new Map<string, (typeof pendingRows)[number]>();
+    const pendingByName = new Map<string, (typeof pendingRows)[number]>();
+    for (const row of pendingRows) {
+      if (row.inventoryItemId) {
+        if (!pendingByItemId.has(row.inventoryItemId)) pendingByItemId.set(row.inventoryItemId, row);
+      } else {
+        const key = row.name.trim().toLowerCase();
+        if (!pendingByName.has(key)) pendingByName.set(key, row);
+      }
+    }
 
     // MATCH-1: link each row the same way a pasted list or template does
     // (exact name, the household's learned alias for it (MATCH-5), else one
@@ -177,7 +258,13 @@ export async function addMissingIngredientsToShoppingListAction(
     const [inventoryItems, aliases] = await Promise.all([
       prisma.inventoryItem.findMany({
         where: { householdId: household.id },
-        select: { id: true, name: true, lastKnownPrice: true },
+        select: {
+          id: true,
+          name: true,
+          unit: true,
+          lastKnownPrice: true,
+          unitConversions: { select: { fromUnit: true, factor: true } },
+        },
       }),
       prisma.itemAlias.findMany({
         where: { householdId: household.id },
@@ -196,15 +283,37 @@ export async function addMissingIngredientsToShoppingListAction(
       estimatedPrice?: number;
       addedAutomatically: true;
     }[] = [];
+    // Pending rows to raise, by id, with the amount they end up at.
+    const raises = new Map<string, { quantity: number; estimatedPrice: number | null; from: number }>();
+    // Items and names this batch has already added or raised: a second
+    // row for one of them (only ever in a unit the preview couldn't merge)
+    // is skipped, as before.
+    const seenIds = new Set<string>();
+    const seenNames = new Set<string>();
     for (const row of rows) {
       const inventoryItem = linkInventoryItem(row.name);
-      if (inventoryItem) {
-        if (alreadyOnListIds.has(inventoryItem.id)) continue;
-        alreadyOnListIds.add(inventoryItem.id);
-      } else {
-        const key = row.name.toLowerCase();
-        if (alreadyOnListNames.has(key)) continue;
-        alreadyOnListNames.add(key);
+      const nameKey = row.name.toLowerCase();
+      if (inventoryItem ? seenIds.has(inventoryItem.id) : seenNames.has(nameKey)) continue;
+      if (inventoryItem) seenIds.add(inventoryItem.id);
+      else seenNames.add(nameKey);
+
+      const pending = inventoryItem ? pendingByItemId.get(inventoryItem.id) : pendingByName.get(nameKey);
+      if (pending) {
+        // Saved per-item conversions are relative to the item's own unit,
+        // so they only apply when the pending row is counted in it.
+        const conversions =
+          inventoryItem && canonicalUnit(pending.unit) === canonicalUnit(inventoryItem.unit)
+            ? inventoryItem.unitConversions
+            : [];
+        const wanted = convertForItem(row.quantity, row.unit, { unit: pending.unit }, conversions);
+        if (wanted !== null && roundQuantity(wanted) > pending.quantity) {
+          raises.set(pending.id, {
+            quantity: roundQuantity(wanted),
+            estimatedPrice: pending.estimatedPrice,
+            from: pending.quantity,
+          });
+        }
+        continue;
       }
 
       itemsToCreate.push({
@@ -219,8 +328,27 @@ export async function addMissingIngredientsToShoppingListAction(
         addedAutomatically: true,
       });
     }
-    if (itemsToCreate.length > 0) {
-      await prisma.shoppingListItem.createMany({ data: itemsToCreate });
+    if (itemsToCreate.length > 0 || raises.size > 0) {
+      await prisma.$transaction(async (tx) => {
+        if (itemsToCreate.length > 0) await tx.shoppingListItem.createMany({ data: itemsToCreate });
+        for (const [id, raise] of raises) {
+          // Scoped to the (household-checked) list and still pending, so a
+          // row ticked off since the read isn't bumped after the fact, and
+          // only while it's still below the target, so a member who raised
+          // it further in between keeps their amount. An estimate already
+          // on the row scales with the amount.
+          const { count } = await tx.shoppingListItem.updateMany({
+            where: { id, shoppingListId: listId, purchased: false, quantity: { lt: raise.quantity } },
+            data: {
+              quantity: raise.quantity,
+              ...(raise.estimatedPrice !== null && raise.from > 0
+                ? { estimatedPrice: { multiply: raise.quantity / raise.from } }
+                : {}),
+            },
+          });
+          toppedUpCount += count;
+        }
+      }, INTERACTIVE_TX_OPTIONS);
     }
     addedCount = itemsToCreate.length;
   } catch (error) {
@@ -233,9 +361,10 @@ export async function addMissingIngredientsToShoppingListAction(
   revalidatePath(`/dashboard/shopping-list/${listId}`);
   revalidatePath("/dashboard");
 
-  // UX-91: the toast says how many rows landed (not how many were checked,
-  // some may have been on the list already) and links to the list.
-  return { listId, addedCount };
+  // UX-91: the toast says how many rows landed and how many pending rows
+  // were raised (not how many were checked: some may have been covered
+  // already) and links to the list.
+  return { listId, addedCount, toppedUpCount };
 }
 
 // --- Mark meal as cooked → inventory decrement ------------------------------

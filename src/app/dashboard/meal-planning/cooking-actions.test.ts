@@ -26,6 +26,7 @@ const {
   shoppingListFindFirstMock,
   shoppingListItemFindManyMock,
   shoppingListItemCreateManyMock,
+  shoppingListItemUpdateManyMock,
   transactionMock,
   revalidatePathMock,
   addToDefaultListOnLowStockMock,
@@ -55,8 +56,11 @@ const {
   recipeUpdateManyMock: vi.fn(),
   shoppingListCreateMock: vi.fn(),
   shoppingListFindFirstMock: vi.fn(),
-  shoppingListItemFindManyMock: vi.fn(),
+  // The preview's "already on a list" read (kitchen loop) finds nothing
+  // unless a test says otherwise.
+  shoppingListItemFindManyMock: vi.fn(async () => [] as unknown[]),
   shoppingListItemCreateManyMock: vi.fn(),
+  shoppingListItemUpdateManyMock: vi.fn(async () => ({ count: 1 })),
   transactionMock: vi.fn(),
   revalidatePathMock: vi.fn(),
   addToDefaultListOnLowStockMock: vi.fn(),
@@ -75,6 +79,8 @@ const txClient = {
   recipe: { updateMany: recipeUpdateManyMock },
   preparedBatch: { create: preparedBatchCreateMock, deleteMany: preparedBatchDeleteManyMock },
   householdMember: { findUnique: householdMemberFindUniqueMock },
+  // "Add missing" writes its new rows and top-ups in one transaction.
+  shoppingListItem: { createMany: shoppingListItemCreateManyMock, updateMany: shoppingListItemUpdateManyMock },
 };
 transactionMock.mockImplementation(async (cb: (tx: typeof txClient) => unknown) => cb(txClient));
 
@@ -228,6 +234,56 @@ describe("previewMissingIngredientsAction", () => {
         where: expect.objectContaining({ mealPlan: { householdId: "household-1" } }),
       }),
     );
+  });
+
+  it("attaches what each active list already has pending for a linked row, oldest row per list (kitchen loop)", async () => {
+    mealPlanEntryFindManyMock.mockResolvedValue([
+      { recipeId: null, freeformIngredients: "2 l milk\nsalsa", portions: 4, recipe: null },
+    ]);
+    inventoryItemFindManyMock.mockResolvedValue([
+      { id: "inv-milk", name: "Milk", quantity: 0, unit: "l", unitConversions: [] },
+    ]);
+    shoppingListItemFindManyMock.mockResolvedValueOnce([
+      { shoppingListId: "list-1", inventoryItemId: "inv-milk", quantity: 1, unit: "l" },
+      { shoppingListId: "list-1", inventoryItemId: "inv-milk", quantity: 5, unit: "l" },
+      { shoppingListId: "list-2", inventoryItemId: "inv-milk", quantity: 3, unit: "dl" },
+    ]);
+
+    const result = await previewMissingIngredientsAction(weekRange("2026-01-05"));
+
+    expect(shoppingListItemFindManyMock).toHaveBeenCalledWith({
+      where: {
+        purchased: false,
+        inventoryItemId: { in: ["inv-milk"] },
+        shoppingList: { householdId: "household-1", status: "ACTIVE" },
+      },
+      select: { shoppingListId: true, inventoryItemId: true, quantity: true, unit: true },
+      orderBy: { createdAt: "asc" },
+    });
+    expect(result).toEqual({
+      items: [
+        expect.objectContaining({
+          key: "inv-milk::l",
+          onLists: [
+            { listId: "list-1", quantity: 1, unit: "l" },
+            { listId: "list-2", quantity: 3, unit: "dl" },
+          ],
+        }),
+        // An unlinked row gets no hint.
+        expect.not.objectContaining({ onLists: expect.anything() }),
+      ],
+    });
+  });
+
+  it("skips the pending read when no row is linked", async () => {
+    mealPlanEntryFindManyMock.mockResolvedValue([
+      { recipeId: null, freeformIngredients: "salsa", portions: 4, recipe: null },
+    ]);
+    inventoryItemFindManyMock.mockResolvedValue([]);
+
+    await previewMissingIngredientsAction(weekRange("2026-01-05"));
+
+    expect(shoppingListItemFindManyMock).not.toHaveBeenCalled();
   });
 
   it("skips a recipe-less meal with no ingredients and ignores typed lines on a recipe entry (GAP-58)", async () => {
@@ -588,7 +644,7 @@ describe("addMissingIngredientsToShoppingListAction", () => {
     expect(shoppingListItemCreateManyMock).not.toHaveBeenCalled();
   });
 
-  it("drops a row with an over-long name or unit, or an absurd quantity", async () => {
+  it("drops a row with an over-long name or unit", async () => {
     shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
     shoppingListItemFindManyMock.mockResolvedValue([]);
     inventoryItemFindManyMock.mockResolvedValue([]);
@@ -600,16 +656,13 @@ describe("addMissingIngredientsToShoppingListAction", () => {
     fd.append("itemName", "Kale");
     fd.append("itemQuantity", "1");
     fd.append("itemUnit", "u".repeat(21));
-    fd.append("itemName", "Milk");
-    fd.append("itemQuantity", "1000001");
-    fd.append("itemUnit", "l");
     fd.append("itemName", "Carrot");
     fd.append("itemQuantity", "2");
     fd.append("itemUnit", "pcs");
 
     const result = await addMissingIngredientsToShoppingListAction({}, fd);
 
-    expect(result).toEqual({ listId: "list-1", addedCount: 1 });
+    expect(result).toEqual({ listId: "list-1", addedCount: 1, toppedUpCount: 0 });
     expect(shoppingListItemCreateManyMock).toHaveBeenCalledWith({
       data: [expect.objectContaining({ name: "Carrot", quantity: 2 })],
     });
@@ -617,7 +670,9 @@ describe("addMissingIngredientsToShoppingListAction", () => {
 
   it("reports zero added when every row is already pending on the list (UX-91)", async () => {
     shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
-    shoppingListItemFindManyMock.mockResolvedValue([{ inventoryItemId: null, name: "carrot" }]);
+    shoppingListItemFindManyMock.mockResolvedValue([
+      { id: "row-carrot", inventoryItemId: null, name: "carrot", quantity: 2, unit: "pcs", estimatedPrice: null },
+    ]);
     inventoryItemFindManyMock.mockResolvedValue([]);
     const fd = formData({ targetListId: "list-1" });
     fd.append("itemName", "Carrot");
@@ -626,7 +681,7 @@ describe("addMissingIngredientsToShoppingListAction", () => {
 
     const result = await addMissingIngredientsToShoppingListAction({}, fd);
 
-    expect(result).toEqual({ listId: "list-1", addedCount: 0 });
+    expect(result).toEqual({ listId: "list-1", addedCount: 0, toppedUpCount: 0 });
     expect(shoppingListItemCreateManyMock).not.toHaveBeenCalled();
   });
 
@@ -654,7 +709,7 @@ describe("addMissingIngredientsToShoppingListAction", () => {
 
     const result = await addMissingIngredientsToShoppingListAction({}, fd);
 
-    expect(result).toEqual({ listId: "new-list", addedCount: 1 });
+    expect(result).toEqual({ listId: "new-list", addedCount: 1, toppedUpCount: 0 });
     expect(shoppingListCreateMock).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ householdId: "household-1" }) }),
     );
@@ -676,7 +731,7 @@ describe("addMissingIngredientsToShoppingListAction", () => {
 
     const result = await addMissingIngredientsToShoppingListAction({}, fd);
 
-    expect(result).toEqual({ listId: "list-1", addedCount: 2 });
+    expect(result).toEqual({ listId: "list-1", addedCount: 2, toppedUpCount: 0 });
     // One household-scoped inventory fetch for every row, and no create.
     expect(inventoryItemFindManyMock).toHaveBeenCalledTimes(1);
     expect(inventoryItemFindManyMock).toHaveBeenCalledWith(
@@ -715,10 +770,12 @@ describe("addMissingIngredientsToShoppingListAction", () => {
   it("doesn't add a second pending row for an item or unlinked name already on the list", async () => {
     shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
     shoppingListItemFindManyMock.mockResolvedValue([
-      { inventoryItemId: "inv-carrot", name: "Carrot" },
-      { inventoryItemId: null, name: "kale" },
+      { id: "row-carrot", inventoryItemId: "inv-carrot", name: "Carrot", quantity: 1, unit: "pcs", estimatedPrice: null },
+      { id: "row-kale", inventoryItemId: null, name: "kale", quantity: 1, unit: "pcs", estimatedPrice: null },
     ]);
-    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-carrot", name: "Carrot", lastKnownPrice: null }]);
+    inventoryItemFindManyMock.mockResolvedValue([
+      { id: "inv-carrot", name: "Carrot", unit: "pcs", lastKnownPrice: null, unitConversions: [] },
+    ]);
     shoppingListItemCreateManyMock.mockResolvedValue({});
     const fd = formData({ targetListId: "list-1" });
     for (const name of ["Carrot", "Kale", "Leek", "leek"]) {
@@ -732,6 +789,106 @@ describe("addMissingIngredientsToShoppingListAction", () => {
     expect(shoppingListItemCreateManyMock).toHaveBeenCalledWith({
       data: [expect.objectContaining({ inventoryItemId: null, name: "Leek" })],
     });
+    // The pending rows already cover the 1 asked for.
+    expect(shoppingListItemUpdateManyMock).not.toHaveBeenCalled();
+  });
+
+  // Kitchen loop: a pending row is raised to the amount asked for, never
+  // summed with it, so a second "Add missing" over the same plan can't
+  // double what the first one put there.
+  it("raises a pending row to the amount asked for when that's more, converting units, and counts it", async () => {
+    shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
+    shoppingListItemFindManyMock.mockResolvedValue([
+      { id: "row-cream", inventoryItemId: "inv-cream", name: "Cream", quantity: 2, unit: "dl", estimatedPrice: 10 },
+      { id: "row-milk", inventoryItemId: "inv-milk", name: "Milk", quantity: 2, unit: "l", estimatedPrice: null },
+      { id: "row-salt", inventoryItemId: "inv-salt", name: "Salt", quantity: 1, unit: "pcs", estimatedPrice: null },
+      { id: "row-dill", inventoryItemId: null, name: "dill", quantity: 1, unit: "pcs", estimatedPrice: null },
+    ]);
+    inventoryItemFindManyMock.mockResolvedValue([
+      { id: "inv-cream", name: "Cream", unit: "dl", lastKnownPrice: null, unitConversions: [] },
+      { id: "inv-milk", name: "Milk", unit: "l", lastKnownPrice: null, unitConversions: [] },
+      { id: "inv-salt", name: "Salt", unit: "pcs", lastKnownPrice: null, unitConversions: [] },
+    ]);
+    const fd = formData({ targetListId: "list-1" });
+    for (const [name, quantity, unit] of [
+      ["Cream", "0.4", "l"], // 4 dl > 2 dl: raised
+      ["Milk", "1", "l"], // 2 l pending already covers it
+      ["Salt", "500", "g"], // g doesn't convert to pcs: left alone
+      ["Dill", "2", "pcs"], // an unlinked name is raised the same way
+    ]) {
+      fd.append("itemName", name);
+      fd.append("itemQuantity", quantity);
+      fd.append("itemUnit", unit);
+    }
+
+    const result = await addMissingIngredientsToShoppingListAction({}, fd);
+
+    expect(shoppingListItemCreateManyMock).not.toHaveBeenCalled();
+    expect(shoppingListItemUpdateManyMock).toHaveBeenCalledTimes(2);
+    // Scoped to the list, to still-pending rows and to a row still below
+    // the target (a member may have raised it since); an estimate scales.
+    expect(shoppingListItemUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: "row-cream", shoppingListId: "list-1", purchased: false, quantity: { lt: 4 } },
+      data: { quantity: 4, estimatedPrice: { multiply: 2 } },
+    });
+    expect(shoppingListItemUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: "row-dill", shoppingListId: "list-1", purchased: false, quantity: { lt: 2 } },
+      data: { quantity: 2 },
+    });
+    expect(result).toEqual({ listId: "list-1", addedCount: 0, toppedUpCount: 2 });
+  });
+
+  it("raises through the item's saved conversion, and doesn't count a row ticked off meanwhile", async () => {
+    shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
+    shoppingListItemFindManyMock.mockResolvedValue([
+      { id: "row-flour", inventoryItemId: "inv-flour", name: "Flour", quantity: 1, unit: "pcs", estimatedPrice: null },
+    ]);
+    inventoryItemFindManyMock.mockResolvedValue([
+      { id: "inv-flour", name: "Flour", unit: "pcs", lastKnownPrice: null, unitConversions: [{ fromUnit: "g", factor: 0.001 }] },
+    ]);
+    shoppingListItemUpdateManyMock.mockResolvedValueOnce({ count: 0 });
+    const fd = formData({ targetListId: "list-1" });
+    fd.append("itemName", "Flour");
+    fd.append("itemQuantity", "2000");
+    fd.append("itemUnit", "g");
+
+    const result = await addMissingIngredientsToShoppingListAction({}, fd);
+
+    expect(shoppingListItemUpdateManyMock).toHaveBeenCalledWith(expect.objectContaining({ data: { quantity: 2 } }));
+    expect(result).toEqual({ listId: "list-1", addedCount: 0, toppedUpCount: 0 });
+  });
+
+  it("takes an edited quantity, decimal comma included, and names a row whose quantity is invalid", async () => {
+    shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
+    shoppingListItemFindManyMock.mockResolvedValue([]);
+    inventoryItemFindManyMock.mockResolvedValue([]);
+    shoppingListItemCreateManyMock.mockResolvedValue({});
+    const ok = formData({ targetListId: "list-1" });
+    ok.append("itemName", "Milk");
+    ok.append("itemQuantity", "1,5");
+    ok.append("itemUnit", "l");
+
+    await addMissingIngredientsToShoppingListAction({}, ok);
+
+    expect(shoppingListItemCreateManyMock).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ name: "Milk", quantity: 1.5, unit: "l" })],
+    });
+
+    for (const bad of ["0", "", "abc", "1000001", "-2"]) {
+      shoppingListItemCreateManyMock.mockClear();
+      const fd = formData({ targetListId: "list-1" });
+      fd.append("itemName", "Carrot");
+      fd.append("itemQuantity", "2");
+      fd.append("itemUnit", "pcs");
+      fd.append("itemName", "Milk");
+      fd.append("itemQuantity", bad);
+      fd.append("itemUnit", "l");
+
+      const result = await addMissingIngredientsToShoppingListAction({}, fd);
+
+      expect(result.error).toBe("Check the amount for Milk: enter a number greater than 0");
+      expect(shoppingListItemCreateManyMock).not.toHaveBeenCalled();
+    }
   });
 
   // GAP-62: the note rides along as the row's own note.
