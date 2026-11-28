@@ -912,6 +912,35 @@ describe("addMissingIngredientsToShoppingListAction", () => {
     expect(result).toEqual({ listId: "list-1", addedCount: 0, toppedUpCount: 0 });
   });
 
+  // A10: Home's one-tap button posts the plan's amounts, which nobody can
+  // edit there, so a bad one can't fail the batch with an unfixable error.
+  it("caps a too-large suggested amount and drops an unusable one when the amounts weren't editable", async () => {
+    shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
+    shoppingListItemFindManyMock.mockResolvedValue([]);
+    inventoryItemFindManyMock.mockResolvedValue([]);
+    shoppingListItemCreateManyMock.mockResolvedValue({});
+    const fd = formData({ targetListId: "list-1", quantitiesSuggested: "1" });
+    for (const [name, quantity] of [
+      ["Carrot", "2"],
+      ["Rice", "2000000"],
+      ["Milk", "0"],
+    ]) {
+      fd.append("itemName", name);
+      fd.append("itemQuantity", quantity);
+      fd.append("itemUnit", "pcs");
+    }
+
+    const result = await addMissingIngredientsToShoppingListAction({}, fd);
+
+    expect(result.error).toBeUndefined();
+    expect(shoppingListItemCreateManyMock).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({ name: "Carrot", quantity: 2 }),
+        expect.objectContaining({ name: "Rice", quantity: 1_000_000 }),
+      ],
+    });
+  });
+
   it("takes an edited quantity, decimal comma included, and names a row whose quantity is invalid", async () => {
     shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
     shoppingListItemFindManyMock.mockResolvedValue([]);

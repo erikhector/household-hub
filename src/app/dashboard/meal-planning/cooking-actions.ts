@@ -238,13 +238,24 @@ export async function addMissingIngredientsToShoppingListAction(
   // is out of bounds is dropped rather than failing the batch, as before.
   // The quantity is the user's own (the review dialog makes it editable),
   // so a bad one fails with the row named instead of the row quietly not
-  // landing.
+  // landing. Home's one-tap button posts the plan's own amounts, which
+  // nobody can edit there (`quantitiesSuggested`): an error naming a row
+  // would be one nobody could fix, so a too-large amount is capped and an
+  // unusable one dropped, as names and units are.
+  const suggested = formData.get("quantitiesSuggested") === "1";
   const rows: { name: string; quantity: number; unit: string; note: string | null }[] = [];
   for (const [i, rawName] of names.entries()) {
     const row = missingIngredientRowSchema.safeParse({ name: rawName, unit: units[i] ?? "", note: notes[i] ?? "" });
     if (!row.success) continue;
     const quantity = missingIngredientQuantitySchema.safeParse(quantities[i] ?? "");
-    if (!quantity.success) return await fail("missingIngredientQuantityInvalid", { name: row.data.name });
+    if (!quantity.success) {
+      if (!suggested) return await fail("missingIngredientQuantityInvalid", { name: row.data.name });
+      const raw = Number(normalizeDecimal(quantities[i] ?? ""));
+      if (Number.isFinite(raw) && raw > MAX_INGREDIENT_QUANTITY) {
+        rows.push({ ...row.data, quantity: MAX_INGREDIENT_QUANTITY });
+      }
+      continue;
+    }
     rows.push({ ...row.data, quantity: quantity.data });
   }
 

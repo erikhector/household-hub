@@ -110,6 +110,9 @@ export function AddMissingButton({
   return (
     <form action={formAction} className="ml-auto shrink-0">
       <input type="hidden" name="targetListId" value={target?.id ?? NEW_SHOPPING_LIST_SENTINEL} />
+      {/* The plan's own amounts, which nobody can edit here: the action caps
+          or drops a bad one instead of failing with an error nobody can fix. */}
+      <input type="hidden" name="quantitiesSuggested" value="1" />
       {rows.map((row, i) => (
         <span key={i} hidden>
           <input type="hidden" name="itemName" value={row.name} />

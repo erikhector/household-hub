@@ -6830,7 +6830,11 @@ uses — but it can cover any date range up to 31 days (GAP-32):
   reads it with `normalizeDecimal` and Zod (above 0, at most
   `MAX_INGREDIENT_QUANTITY`) and fails naming the row
   ("Check the amount for …") rather than dropping it; a name or unit out
-  of bounds (they come from recipes) is still dropped. A linked row the
+  of bounds (they come from recipes) is still dropped. Home's one-tap
+  "add missing" button posts the plan's own amounts, which can't be
+  edited there, so it sends `quantitiesSuggested`: a too-large amount is
+  capped at `MAX_INGREDIENT_QUANTITY` and an unusable one dropped, rather
+  than failing the whole batch with an error nobody could fix. A linked row the
   picked list already has pending shows "On the list: 1 l → 2 l" (what
   adding raises it to) or "Already on the list: 2 l", following the
   amount as it's edited: the preview returns each linked row's pending
