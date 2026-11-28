@@ -132,3 +132,29 @@ test("I cooked this on the recipe sheet takes what it used out of the pantry, an
   // The meal it created is gone again, not left behind as an uncooked one.
   await expect.poll(mealsOfRecipe).toBe(0);
 });
+
+// A9: two submits queued back to back (a double tap, a second Enter) cook
+// once: the dialog cooks at most once per opening, so no second meal.
+test("I cooked this submitted twice in a row records one meal and one decrement", async ({ page }) => {
+  await seed(10);
+  await page.goto("/dashboard/meal-planning?tab=recipes");
+  const sheet = await openRowSheet(page, recipeName);
+  await sheet.getByRole("button", { name: "I cooked this", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: `I cooked ${recipeName}` });
+  await expect(dialog.getByRole("textbox", { name: `Quantity to use for ${itemName}` })).toHaveValue("3");
+
+  // The second once the first is pending (the button is disabled by then,
+  // but a queued Enter or a second tap that landed first isn't stopped by it).
+  await dialog.locator("form").evaluate(async (form: HTMLFormElement) => {
+    form.requestSubmit();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    form.requestSubmit();
+  });
+
+  await expect(page.getByText(/^Marked as cooked — /)).toBeVisible();
+  // Let a second, queued cook (the bug) finish before counting.
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByText(/^Marked as cooked — /)).toHaveCount(1);
+  expect(await mealsOfRecipe()).toBe(1);
+  expect(await onHand()).toBe(7);
+});
