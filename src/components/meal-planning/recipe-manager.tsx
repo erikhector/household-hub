@@ -1079,7 +1079,7 @@ function RecipeRow({
         {(MarkCooked) => (
           <MarkCooked
             dict={dict}
-            recipe={{ id: recipe.id, name: recipe.name, servings: recipe.servings }}
+            recipe={{ id: recipe.id, name: recipe.name, servings: recipe.servings, mealTypes: recipe.mealTypes }}
             handle={dialogs.cooked}
           />
         )}

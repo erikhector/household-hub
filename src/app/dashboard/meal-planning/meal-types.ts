@@ -21,6 +21,13 @@ export function mealTypeForHour(hour: number): MealType {
   return "DINNER";
 }
 
+/** The slot "I cooked this" saves a recipe's meal in: the recipe's own meal
+ * type when it's tagged with exactly one (a breakfast porridge cooked at
+ * 17:00 is still breakfast), else the one for the time of day. */
+export function mealTypeForCook(hour: number, recipeMealTypes: readonly MealType[] = []): MealType {
+  return recipeMealTypes.length === 1 ? recipeMealTypes[0] : mealTypeForHour(hour);
+}
+
 /**
  * GAP-72: normalizes untrusted input (FormData.getAll("mealTypes"), a stored
  * enum[]) to a deduped MealType[] in canonical order. Unknown values are

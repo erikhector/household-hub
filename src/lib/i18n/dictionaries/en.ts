@@ -2928,7 +2928,7 @@ export const en = {
     // Kitchen loop: "I cooked this" from the recipe sheet or Cook mode,
     // which saves the meal on today's plan. {meal} is the slot's name.
     cookedTodayDialogTitle: "I cooked {name}",
-    cookedTodayDialogHint: "Saved on today's plan as {meal}. Review and adjust the inventory this used, then confirm.",
+    cookedTodayDialogHint: "Will be saved on today's plan as {meal}. Review and adjust the inventory this used, then confirm.",
     loadingCookedIngredients: "Checking linked inventory…",
     noCookedIngredientsLinked:
       "No inventory items are linked to this recipe's ingredients — marking it cooked won't change your inventory.",

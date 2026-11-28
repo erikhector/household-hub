@@ -7033,11 +7033,13 @@ actually used, once they've cooked it.
   −/+ stepper (1–99, starting at the recipe's servings) above the checklist;
   each change re-previews through `previewCookedRecipeAction`, which is
   `previewCookedIngredientsForRecipe` with the recipe looked up in the
-  caller's household. The hint says where the meal goes ("Saved on today's
-  plan as Dinner"): today on the browser's own calendar
-  (`toLocalDateKey`) in the slot for the time of day (`mealTypeForHour`,
-  `meal-types.ts`: breakfast before 11, lunch before 16, dinner after, never
-  a snack). The meal is created only on confirm, never when the dialog
+  caller's household. The hint says where the meal goes ("Will be saved
+  on today's plan as dinner", the meal in lower case mid-sentence in both
+  languages): today on the browser's own calendar (`toLocalDateKey`) in the
+  recipe's own meal type when it's tagged with exactly one (`mealTypeForCook`:
+  a breakfast porridge cooked at 17:00 is still breakfast), else the slot
+  for the time of day (`mealTypeForHour`, `meal-types.ts`: breakfast before
+  11, lunch before 16, dinner after, never a snack). The meal is created only on confirm, never when the dialog
   opens, so closing it leaves nothing behind. `markRecipeCookedTodayAction`
   validates the recipe, portions, date and slot (Zod). When the same
   recipe is already planned for that day and not cooked yet (and not eaten

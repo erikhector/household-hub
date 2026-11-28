@@ -114,7 +114,7 @@ test("I cooked this on the recipe sheet takes what it used out of the pantry, an
 
   const dialog = page.getByRole("dialog", { name: `I cooked ${recipeName}` });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText(/^Saved on today's plan as (Breakfast|Lunch|Dinner)\./)).toBeVisible();
+  await expect(dialog.getByText(/^Will be saved on today's plan as (breakfast|lunch|dinner)\./)).toBeVisible();
   // The preview has loaded: the linked item, at the recipe's own 3 for 2 servings.
   await expect(dialog.getByRole("textbox", { name: `Quantity to use for ${itemName}` })).toHaveValue("3");
   await expectNoHorizontalOverflow(page);

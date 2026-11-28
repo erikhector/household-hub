@@ -19,7 +19,7 @@ import {
   undoMarkMealEntryCookedAction,
   undoMarkRecipeCookedTodayAction,
 } from "@/app/dashboard/meal-planning/cooking-actions";
-import { mealTypeForHour, type MealType } from "@/app/dashboard/meal-planning/meal-types";
+import { mealTypeForCook, type MealType } from "@/app/dashboard/meal-planning/meal-types";
 import { toLocalDateKey } from "@/lib/local-date";
 import { PortionStepper } from "@/components/meal-planning/portion-stepper";
 import { undoAutoAddedItemsAction } from "@/app/dashboard/shopping-list/item-actions";
@@ -73,7 +73,7 @@ export type PlanLeftoversRequest = {
 // so everything below the preview is the planned meal's own flow.
 type CookTarget =
   | { entry: MealPlanEntryData; recipe?: undefined }
-  | { recipe: { id: string; name: string; servings: number }; entry?: undefined };
+  | { recipe: { id: string; name: string; servings: number; mealTypes?: MealType[] }; entry?: undefined };
 
 // The recipe mode's portions stepper tops out where Pick meals' does.
 const MAX_COOKED_PORTIONS = 99;
@@ -261,7 +261,7 @@ export function MarkCookedDialog({
     }
     if (recipe) {
       const now = new Date();
-      setSlot({ date: toLocalDateKey(now), mealType: mealTypeForHour(now.getHours()) });
+      setSlot({ date: toLocalDateKey(now), mealType: mealTypeForCook(now.getHours(), recipe.mealTypes) });
       setPortions(defaultPortions);
     }
     loadPreview(defaultPortions);
@@ -371,7 +371,7 @@ export function MarkCookedDialog({
                   <input type="hidden" name="date" value={slot.date} />
                   <input type="hidden" name="mealType" value={slot.mealType} />
                   <p className="text-sm text-muted-foreground">
-                    {format(dict.cookedTodayDialogHint, { meal: dict[mealTypeDictKey[slot.mealType]] })}
+                    {format(dict.cookedTodayDialogHint, { meal: dict[mealTypeDictKey[slot.mealType]].toLowerCase() })}
                   </p>
                 </>
               )

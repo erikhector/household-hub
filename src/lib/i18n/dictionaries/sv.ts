@@ -2579,7 +2579,7 @@ export const sv = {
     reviewMatchesAriaLabel: "Granska ingredienskopplingar",
     // Köksloopen: receptbladets handla- och laga-knappar, för den som lagar
     // utan att planera.
-    addMissingFromRecipe: "Lägg saknade i listan",
+    addMissingFromRecipe: "Lägg till saknade i inköpslistan",
     cookedThisButton: "Jag lagade det här",
     // GAP-42: helskärmsvyn för matlagning.
     cookModeButton: "Laga",
@@ -2753,7 +2753,7 @@ export const sv = {
     // Köksloopen: "Jag lagade det här" från receptbladet eller laga-vyn,
     // som sparar måltiden i dagens plan. {meal} är måltidens namn.
     cookedTodayDialogTitle: "Jag lagade {name}",
-    cookedTodayDialogHint: "Sparas i dagens plan som {meal}. Granska och justera lagret detta använde, bekräfta sedan.",
+    cookedTodayDialogHint: "Läggs i dagens plan som {meal}. Granska och justera lagret detta använde, bekräfta sedan.",
     loadingCookedIngredients: "Kontrollerar kopplat lager…",
     noCookedIngredientsLinked:
       "Inga lagervaror är kopplade till receptets ingredienser — att markera det som lagat ändrar inte ditt lager.",
