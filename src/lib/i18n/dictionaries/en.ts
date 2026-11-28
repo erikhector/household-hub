@@ -2706,6 +2706,10 @@ export const en = {
     editAriaLabel: "Edit recipe",
     // MATCH-5: opens the recipe straight at "Match ingredients".
     reviewMatchesAriaLabel: "Review ingredient matches",
+    // Kitchen loop: the recipe sheet's shop and cook actions, for cooking
+    // without planning.
+    addMissingFromRecipe: "Add missing to list",
+    cookedThisButton: "I cooked this",
     // GAP-42: the full-screen cook view.
     cookModeButton: "Cook",
     cookModeTitle: "Cooking {name}",
@@ -2809,6 +2813,9 @@ export const en = {
     missingIngredientsDialogTitle: "Add missing ingredients",
     loadingMissingIngredients: "Checking what you already have…",
     noMissingIngredients: "You already have everything you need for this week's planned meals.",
+    // Kitchen loop: the same dialog opened from one recipe's sheet.
+    missingIngredientsForRecipeTitle: "Add missing for {name}",
+    noMissingIngredientsForRecipe: "You already have everything this recipe needs.",
     // Date-range picker in the missing-ingredients dialog (GAP-32) — see
     // previewMissingIngredientsAction in cooking-actions.ts. "This week" is
     // the visible planner week; "this week and next" adds the week after it.
@@ -2890,6 +2897,10 @@ export const en = {
     mealEatenBadgeLabel: "Eaten",
     markCookedDialogTitle: "Mark as cooked",
     markCookedDialogHint: "Review and adjust the inventory this used, then confirm.",
+    // Kitchen loop: "I cooked this" from the recipe sheet or Cook mode,
+    // which saves the meal on today's plan. {meal} is the slot's name.
+    cookedTodayDialogTitle: "I cooked {name}",
+    cookedTodayDialogHint: "Saved on today's plan as {meal}. Review and adjust the inventory this used, then confirm.",
     loadingCookedIngredients: "Checking linked inventory…",
     noCookedIngredientsLinked:
       "No inventory items are linked to this recipe's ingredients — marking it cooked won't change your inventory.",

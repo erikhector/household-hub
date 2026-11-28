@@ -326,8 +326,10 @@ export default async function DashboardOverviewPage(props: PageProps<"/dashboard
               leftovers={leftovers}
               dict={dict.dashboard.today}
               missingDict={{
-                addedToast: dict.mealPlanning.missingIngredientsAddedToast,
-                alreadyOnListToast: dict.mealPlanning.missingIngredientsAlreadyOnListToast,
+                missingIngredientsAddedToast: dict.mealPlanning.missingIngredientsAddedToast,
+                missingIngredientsToppedUpToast: dict.mealPlanning.missingIngredientsToppedUpToast,
+                missingIngredientsAddedAndToppedUpToast: dict.mealPlanning.missingIngredientsAddedAndToppedUpToast,
+                missingIngredientsAlreadyOnListToast: dict.mealPlanning.missingIngredientsAlreadyOnListToast,
                 openList: dict.mealPlanning.openShoppingList,
               }}
               locale={locale}

@@ -2555,6 +2555,10 @@ export const sv = {
     deleteRecipeInUseError: 'Kan inte tas bort — används som delrecept i "{recipeName}".',
     editAriaLabel: "Redigera recept",
     reviewMatchesAriaLabel: "Granska ingredienskopplingar",
+    // Köksloopen: receptbladets handla- och laga-knappar, för den som lagar
+    // utan att planera.
+    addMissingFromRecipe: "Lägg saknade i listan",
+    cookedThisButton: "Jag lagade det här",
     // GAP-42: helskärmsvyn för matlagning.
     cookModeButton: "Laga",
     cookModeTitle: "Lagar {name}",
@@ -2651,6 +2655,9 @@ export const sv = {
     missingIngredientsDialogTitle: "Lägg till saknade ingredienser",
     loadingMissingIngredients: "Kontrollerar vad du redan har…",
     noMissingIngredients: "Du har redan allt du behöver för veckans planerade måltider.",
+    // Köksloopen: samma dialog, öppnad från ett recepts blad.
+    missingIngredientsForRecipeTitle: "Lägg till saknade för {name}",
+    noMissingIngredientsForRecipe: "Du har redan allt receptet behöver.",
     noMissingIngredientsInRange: "Du har redan allt du behöver för de planerade måltiderna under perioden.",
     missingIngredientsRangeLabel: "Period",
     missingIngredientsRangeThisWeek: "Den här veckan",
@@ -2721,6 +2728,10 @@ export const sv = {
     mealEatenBadgeLabel: "Äten",
     markCookedDialogTitle: "Markera som lagad",
     markCookedDialogHint: "Granska och justera lagret detta använde, bekräfta sedan.",
+    // Köksloopen: "Jag lagade det här" från receptbladet eller laga-vyn,
+    // som sparar måltiden i dagens plan. {meal} är måltidens namn.
+    cookedTodayDialogTitle: "Jag lagade {name}",
+    cookedTodayDialogHint: "Sparas i dagens plan som {meal}. Granska och justera lagret detta använde, bekräfta sedan.",
     loadingCookedIngredients: "Kontrollerar kopplat lager…",
     noCookedIngredientsLinked:
       "Inga lagervaror är kopplade till receptets ingredienser — att markera det som lagat ändrar inte ditt lager.",

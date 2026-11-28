@@ -26,7 +26,10 @@ import {
   previewMissingIngredientsAction,
   type AddMissingState,
   type MissingIngredientPreview,
+  type MissingIngredientsInput,
 } from "@/app/dashboard/meal-planning/cooking-actions";
+import { addMissingToastText } from "@/components/meal-planning/add-missing-toast";
+import { PortionStepper } from "@/components/meal-planning/portion-stepper";
 import { NEW_SHOPPING_LIST_SENTINEL } from "@/app/dashboard/meal-planning/meal-types";
 import { addDays, isDateKey, parseDateKey, toDateKey } from "@/app/dashboard/meal-planning/date-utils";
 import {
@@ -91,20 +94,36 @@ function rangeFor(
   return parseMissingIngredientsRange(range) ? range : null;
 }
 
+// Kitchen loop: what the dialog diffs. The planner passes its visible week
+// (and the range picker offers others); the recipe sheet passes one recipe,
+// and the range picker becomes a portions stepper.
+type MissingScope =
+  | { weekStartKey: string; recipe?: undefined }
+  | { recipe: { id: string; name: string; servings: number }; weekStartKey?: undefined };
+
+// The recipe sheet's stepper tops out where Pick meals' does.
+const MAX_RECIPE_PORTIONS = 99;
+
 export function MissingIngredientsDialog({
   dict,
-  weekStartKey,
+  weekStartKey: plannerWeekStartKey,
+  recipe,
   activeShoppingLists,
   onClose,
 }: {
   dict: MealPlanningDict;
-  weekStartKey: string;
   activeShoppingLists: ActiveShoppingListOption[];
   // UX-21: opened from the planner's ⋯ menu, which can't host a Dialog (it
   // unmounts with the menu), so the planner mounts this only while it is
   // open and it starts open. Closing (any way) calls onClose to unmount it.
+  // The recipe sheet mounts it the same way.
   onClose: () => void;
-}) {
+} & MissingScope) {
+  // Only read in week mode; the recipe mode never shows the range picker.
+  const weekStartKey = plannerWeekStartKey ?? "";
+  const [portions, setPortions] = useState(() =>
+    recipe ? Math.min(Math.max(recipe.servings, 1), MAX_RECIPE_PORTIONS) : 0,
+  );
   const unitLabel = useUnitLabel();
   const router = useRouter();
   const [isPreviewPending, startPreviewTransition] = useTransition();
@@ -134,21 +153,9 @@ export function MissingIngredientsDialog({
           : (activeShoppingLists.find((l) => l.id === targetListId)?.name ?? "");
       // UX-91: the toast counts what landed and links to the list, so the
       // planner's most valuable step doesn't end in a dead-end message.
-      const addedCount = result.addedCount ?? 0;
-      const toppedUpCount = result.toppedUpCount ?? 0;
       const listId = result.listId;
       toast.success(
-        addedCount > 0 && toppedUpCount > 0
-          ? format(dict.missingIngredientsAddedAndToppedUpToast, {
-              added: addedCount,
-              toppedUp: toppedUpCount,
-              list: listName,
-            })
-          : toppedUpCount > 0
-            ? format(plural(toppedUpCount, dict.missingIngredientsToppedUpToast), { count: toppedUpCount, list: listName })
-            : addedCount === 0
-              ? format(dict.missingIngredientsAlreadyOnListToast, { list: listName })
-              : format(plural(addedCount, dict.missingIngredientsAddedToast), { count: addedCount, list: listName }),
+        addMissingToastText(dict, result, listName),
         listId
           ? {
               action: {
@@ -170,15 +177,21 @@ export function MissingIngredientsDialog({
     loadPreview(rangeFor(nextPreset, weekStartKey, nextFrom, nextThrough));
   }
 
-  function loadPreview(range: MissingIngredientsRange | null) {
+  function changePortions(next: number) {
+    if (!recipe) return;
+    setPortions(next);
+    loadPreview({ recipeId: recipe.id, portions: next });
+  }
+
+  function loadPreview(input: MissingIngredientsInput | null) {
     const requestId = ++latestPreviewRef.current;
     setItems(null);
     setPreviewError(null);
     // An invalid custom range is shown inline (customRangeInvalid below)
     // rather than sent — the server would only reject it the same way.
-    if (!range) return;
+    if (!input) return;
     startPreviewTransition(async () => {
-      const result = await previewMissingIngredientsAction(range);
+      const result = await previewMissingIngredientsAction(input);
       if (requestId !== latestPreviewRef.current) return;
       if ("error" in result) {
         setPreviewError(result.error);
@@ -204,7 +217,7 @@ export function MissingIngredientsDialog({
   // dialog is mounted fresh each time, the range starts at "This week",
   // anchored on whichever week the planner is showing now.
   useEffect(() => {
-    loadPreview(weekRange(weekStartKey));
+    loadPreview(recipe ? { recipeId: recipe.id, portions } : weekRange(weekStartKey));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
   }, []);
 
@@ -263,9 +276,27 @@ export function MissingIngredientsDialog({
     <Dialog open onOpenChange={(next) => !next && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{dict.missingIngredientsDialogTitle}</DialogTitle>
+          <DialogTitle>
+            {recipe
+              ? format(dict.missingIngredientsForRecipeTitle, { name: recipe.name })
+              : dict.missingIngredientsDialogTitle}
+          </DialogTitle>
         </DialogHeader>
 
+        {recipe ? (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-medium">{dict.portionsLabel}</span>
+            <PortionStepper
+              value={portions}
+              min={1}
+              max={MAX_RECIPE_PORTIONS}
+              onChange={changePortions}
+              label={format(dict.weekPicks.portionsOf, { name: recipe.name })}
+              decreaseLabel={format(dict.weekPicks.fewerPortions, { name: recipe.name })}
+              increaseLabel={format(dict.weekPicks.morePortions, { name: recipe.name })}
+            />
+          </div>
+        ) : (
         <div className="flex flex-col gap-2">
           <Label htmlFor="missingIngredientsRange">{dict.missingIngredientsRangeLabel}</Label>
           <Select
@@ -313,6 +344,7 @@ export function MissingIngredientsDialog({
             </div>
           )}
         </div>
+        )}
 
         {customRangeInvalid ? (
           <p className="text-sm text-destructive">
@@ -324,7 +356,11 @@ export function MissingIngredientsDialog({
           </p>
         ) : items.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            {preset === "week" ? dict.noMissingIngredients : dict.noMissingIngredientsInRange}
+            {recipe
+              ? dict.noMissingIngredientsForRecipe
+              : preset === "week"
+                ? dict.noMissingIngredients
+                : dict.noMissingIngredientsInRange}
           </p>
         ) : (
           <form action={formAction} className="flex flex-col gap-4">

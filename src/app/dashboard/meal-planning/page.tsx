@@ -367,7 +367,7 @@ async function RecipesTabSection({
 }) {
   // GAP-46: its own groupBy, only run on this tab, like the cost inputs below.
   // GAP-55: and one query for the upcoming plan dates, for the same reason.
-  const [{ recipes, recipeRows, inventoryItems }, locale, recipeCooked, recipePlanned] = await Promise.all([
+  const [{ recipes, recipeRows, inventoryItems, activeShoppingLists }, locale, recipeCooked, recipePlanned] = await Promise.all([
     getMealPlanningCoreData(householdId, weekStartKey),
     getLocale(),
     getRecipeCookedStats(householdId),
@@ -547,6 +547,7 @@ async function RecipesTabSection({
       // there is no OCR fallback, so no key means no button.
       photoImportConfigured={Boolean(process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY)}
       discoverInitial={discoverInitial}
+      activeShoppingLists={activeShoppingLists}
     />
   );
 }
