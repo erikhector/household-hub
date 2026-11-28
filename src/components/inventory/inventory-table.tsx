@@ -264,6 +264,8 @@ export function InventoryTable({
       return value.trim() !== "" && Number.isFinite(parseDecimal(value)) && parseDecimal(value) >= 0;
     }
     if (field === "unit") return value.trim() !== "";
+    // Blank clears the date (Apply then reads "Clear date").
+    if (field === "expiresAt") return value === "" || /^\d{4}-\d{2}-\d{2}$/.test(value);
     return true;
   }
 
@@ -279,9 +281,17 @@ export function InventoryTable({
         return;
       }
       const count = result.updated ?? ids.length;
-      toast.success(
-        format(plural(count, dict.bulkActions.updatedToast), { count, field: fieldLabels[field] }),
-      );
+      // A bulk unit change leaves items holding stock alone (MATCH-6), so
+      // the toast says how many and why, rather than "Updated 0".
+      const skipped = result.skipped ?? 0;
+      if (count > 0 || skipped === 0) {
+        toast.success(
+          format(plural(count, dict.bulkActions.updatedToast), { count, field: fieldLabels[field] }),
+        );
+      }
+      if (skipped > 0) {
+        toast.warning(format(plural(skipped, dict.bulkActions.unitSkippedToast), { count: skipped }));
+      }
       showAutoAddedToast(result.autoAdded, dict.autoAdd);
       setBulkValue("");
     });
@@ -293,6 +303,7 @@ export function InventoryTable({
     unit: dict.unitLabel,
     quantity: dict.quantityLabel,
     lowStockThreshold: dict.runningLowBelowLabel,
+    expiresAt: dict.expiresAtLabel,
   };
 
   const groups = groupItems(items, groupBy, dict);
@@ -388,6 +399,14 @@ export function InventoryTable({
                 className="h-8 w-28 max-sm:h-11 max-sm:w-auto max-sm:min-w-32 max-sm:flex-1"
                 aria-label={dict.bulkActions.valueAriaLabel}
               />
+            ) : bulkField === "expiresAt" ? (
+              <Input
+                type="date"
+                value={bulkValue}
+                onChange={(e) => setBulkValue(e.target.value)}
+                className="h-8 w-40 max-sm:h-11 max-sm:w-auto max-sm:min-w-32 max-sm:flex-1"
+                aria-label={dict.bulkActions.valueAriaLabel}
+              />
             ) : bulkField === "unit" ? (
               <Input
                 value={bulkValue}
@@ -421,7 +440,13 @@ export function InventoryTable({
               disabled={isPending || !isBulkValueValid(bulkField, bulkValue)}
               onClick={handleBulkApply}
             >
-              <PendingLabel pending={isPending} busy={dict.bulkActions.applying} idle={dict.bulkActions.apply} />
+              <PendingLabel
+                pending={isPending}
+                busy={dict.bulkActions.applying}
+                // An empty date clears every selected item's date, so the
+                // button says so instead of a bare "Apply".
+                idle={bulkField === "expiresAt" && bulkValue === "" ? dict.bulkActions.clearDate : dict.bulkActions.apply}
+              />
             </Button>
           </div>
         </div>

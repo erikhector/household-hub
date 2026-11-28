@@ -48,6 +48,7 @@ export const sv = {
     moveUndoStale: "Listan har ändrats, så flytten kan inte ångras",
     // GAP-86
     urgentItemPurchased: "En avbockad vara kan inte markeras som brådskande",
+    quantityItemPurchased: "Mängden på en avbockad vara kan inte ändras",
     shareLinkNotFound: "Delningslänken hittades inte",
     shareLinkInvalid: "Delningslänken är ogiltig eller har återkallats",
     linkItemToPantryFirst: "Koppla varan till ditt lager först",
@@ -996,6 +997,17 @@ export const sv = {
     markUrgent: "Markera som brådskande",
     unmarkUrgent: "Inte brådskande",
     urgentBadge: "Brådskande",
+    // Radens mängdstegare (−/+ på en dator, mängden på en mobil) och arket
+    // ett tryck på mängden öppnar. Varje tryck sparas direkt.
+    rowQuantity: {
+      openAriaLabel: "Ändra mängden för {name} ({amount})",
+      decreaseAriaLabel: "Minska {name}",
+      increaseAriaLabel: "Öka {name}",
+      sheetDescription: "Varje tryck sparas direkt.",
+      presetsLabel: "Vanliga mängder",
+      done: "Klar",
+      saveFailed: "Kunde inte spara mängden. Försök igen.",
+    },
     // AUTO-4: sidhuvudets löpande uppskattning och varje rads tryckbara "≈
     // pris" / inline-korrigeringsfält.
     estimatedTotal: "≈ {amount} kvar att köpa ({priced} av {total} med pris)",
@@ -1828,6 +1840,11 @@ export const sv = {
       applying: "Tillämpar…",
       selectAll: "Markera alla",
       clearSelection: "Avmarkera alla",
+      clearDate: "Rensa datum",
+      unitSkippedToast: {
+        one: "{count} vara behöll sin enhet eftersom den har lager eller enhetsomvandlingar. Använd ”Byt enhet…” på dess detaljsida.",
+        other: "{count} varor behöll sin enhet eftersom de har lager eller enhetsomvandlingar. Använd ”Byt enhet…” på deras detaljsidor.",
+      },
       updatedToast: {
         one: "Uppdaterade {field} för {count} vara",
         other: "Uppdaterade {field} för {count} varor",

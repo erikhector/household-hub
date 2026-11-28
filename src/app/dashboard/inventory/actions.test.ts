@@ -29,6 +29,7 @@ const {
   addItemToDefaultListMock,
   addItemsToDefaultListMock,
   unitConversionCountMock,
+  unitConversionFindManyMock,
   executeRawMock,
   notificationFindManyMock,
   notificationCreateManyMock,
@@ -58,6 +59,7 @@ const {
   addItemToDefaultListMock: vi.fn(),
   addItemsToDefaultListMock: vi.fn(),
   unitConversionCountMock: vi.fn(),
+  unitConversionFindManyMock: vi.fn(async () => [] as { inventoryItemId: string }[]),
   executeRawMock: vi.fn(),
   notificationFindManyMock: vi.fn(),
   notificationCreateManyMock: vi.fn(),
@@ -99,7 +101,7 @@ vi.mock("@/lib/prisma", () => {
       createMany: notificationCreateManyMock,
       updateMany: notificationUpdateManyMock,
     },
-    itemUnitConversion: { count: unitConversionCountMock },
+    itemUnitConversion: { count: unitConversionCountMock, findMany: unitConversionFindManyMock },
   };
   transactionMock.mockImplementation(async (fn: (tx: typeof prisma) => unknown) => fn(prisma));
   return { prisma };
@@ -1273,6 +1275,81 @@ describe("bulkUpdateFieldAction", () => {
       where: { id: { in: ["item-1"] }, householdId: "household-1" },
       data: { location: "Fridge", updatedByUserId: "user-1" },
     });
+  });
+
+  it("sets an expiry date as a real date, and lifts a \"Doesn't expire\" opt-out", async () => {
+    updateManyMock.mockResolvedValue({ count: 2 });
+
+    const result = await bulkUpdateFieldAction(["item-1", "item-2"], "expiresAt", "2026-12-24");
+
+    expect(result).toEqual(expect.objectContaining({ updated: 2, skipped: 0 }));
+    expect(updateManyMock).toHaveBeenCalledWith({
+      where: { id: { in: ["item-1", "item-2"] }, householdId: "household-1" },
+      data: { expiresAt: new Date("2026-12-24"), expiresAtEstimated: false, updatedByUserId: "user-1" },
+    });
+    expect(updateManyMock).toHaveBeenCalledWith({
+      where: { id: { in: ["item-1", "item-2"] }, householdId: "household-1", shelfLifeDays: -1 },
+      data: { shelfLifeDays: null },
+    });
+  });
+
+  it("clears the expiry date when the value is blank", async () => {
+    updateManyMock.mockResolvedValue({ count: 1 });
+
+    await bulkUpdateFieldAction(["item-1"], "expiresAt", "");
+
+    expect(updateManyMock).toHaveBeenCalledTimes(1);
+    expect(updateManyMock).toHaveBeenCalledWith({
+      where: { id: { in: ["item-1"] }, householdId: "household-1" },
+      data: { expiresAt: null, expiresAtEstimated: false, updatedByUserId: "user-1" },
+    });
+  });
+
+  it.each(["24/12/2026", "2026-13-45", "soon"])("rejects the expiry value %s", async (value) => {
+    const result = await bulkUpdateFieldAction(["item-1"], "expiresAt", value);
+
+    expect(result.error).toBe("Invalid date");
+    expect(updateManyMock).not.toHaveBeenCalled();
+  });
+
+  // MATCH-6, as in the single-item form: a unit rename would rescale the
+  // stock or conversions measured in the old unit.
+  it("skips items holding stock or unit conversions on a unit change, and counts them", async () => {
+    findManyMock.mockResolvedValueOnce([
+      { id: "empty", unit: "pcs", quantity: 0 },
+      { id: "stocked", unit: "pcs", quantity: 3 },
+      { id: "converted", unit: "pcs", quantity: 0 },
+      // "gram" and "g" are the same unit: a spelling fix, allowed with stock.
+      { id: "respelled", unit: "gram", quantity: 500 },
+    ]);
+    unitConversionFindManyMock.mockResolvedValueOnce([{ inventoryItemId: "converted" }]);
+    updateManyMock.mockResolvedValue({ count: 2 });
+
+    const result = await bulkUpdateFieldAction(["empty", "stocked", "converted", "respelled"], "unit", "g");
+
+    expect(findManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: { in: ["empty", "stocked", "converted", "respelled"] }, householdId: "household-1" },
+      }),
+    );
+    expect(unitConversionFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { inventoryItemId: { in: ["empty", "stocked", "converted"] } } }),
+    );
+    expect(updateManyMock).toHaveBeenCalledWith({
+      where: { id: { in: ["empty", "respelled"] }, householdId: "household-1" },
+      data: { unit: "g", updatedByUserId: "user-1" },
+    });
+    expect(result).toEqual(expect.objectContaining({ updated: 2, skipped: 2 }));
+  });
+
+  it("writes nothing when every selected item is skipped on a unit change", async () => {
+    findManyMock.mockResolvedValueOnce([{ id: "stocked", unit: "pcs", quantity: 3 }]);
+
+    const result = await bulkUpdateFieldAction(["stocked"], "unit", "kg");
+
+    expect(updateManyMock).not.toHaveBeenCalled();
+    expect(unitConversionFindManyMock).toHaveBeenCalled();
+    expect(result).toEqual(expect.objectContaining({ updated: 0, skipped: 1 }));
   });
 });
 
