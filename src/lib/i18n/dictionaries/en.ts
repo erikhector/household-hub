@@ -2501,6 +2501,8 @@ export const en = {
     importErrorInvalidUrl: "Enter a valid web address (starting with http:// or https://).",
     importErrorBlockedHost: "That address can't be fetched.",
     importErrorFetchFailed: "Couldn't load that page. Check the link and try again.",
+    importErrorSiteBlocked:
+      "This site doesn't allow imports. Try “Import from a photo” with a screenshot of the recipe, or fill it in below.",
     importErrorNoRecipeFound: "Couldn't read a recipe from that page.",
     importErrorRateLimited: "Too many recipe imports in a short time — wait a bit and try again.",
     importPhotoButton: "Import from a photo",

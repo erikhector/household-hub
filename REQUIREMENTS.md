@@ -6095,8 +6095,12 @@ imported recipe" requirement.
   type="application/ld+json">` block's contents (`extractJsonLdBlocks`);
   each is `JSON.parse`d (retrying after a light HTML-entity decode for sites
   that escape their own JSON-LD) and scanned for an object whose `@type`
-  includes `"Recipe"`, including one nested inside an `@graph` array
-  (`findRecipeNode`). No DOM parser (`cheerio`/`jsdom`) was added — neither
+  includes `"Recipe"` (also `schema:Recipe` / `http://schema.org/Recipe`),
+  at the top level, in an array, in an `@graph`, or nested deeper such as
+  a WebPage's `mainEntity` (`findRecipeNode`, walking at most 8 levels).
+  When a page has several Recipe nodes (its recipe plus "more recipes"
+  teasers with only a name and image, which often come first), the first
+  one with ingredients wins, else the first one found. No DOM parser (`cheerio`/`jsdom`) was added — neither
   was already installed (checked `package.json` per the ground rules) and
   the regex approach worked against real recipe sites tried during
   development.
@@ -6104,7 +6108,13 @@ imported recipe" requirement.
     strings, or an array of `HowToStep`/`HowToSection` objects) is flattened
     to plain text, one step per line (`flattenInstructions`).
   - `recipeIngredient` (or the older `ingredients` field some sites still
-    emit) is a flat array of strings like `"2 cups flour"`;
+    emit, used when `recipeIngredient` yields no lines) is normally a flat
+    array of strings like `"2 cups flour"`. Sites also send one newline- or
+    `<br>`-joined string (split into one line each), groups as
+    `HowToSection`s with the lines in `itemListElement` (the group heading
+    is dropped), or objects with the line in `name`/`text`. Each line, and
+    the recipe `name`, has markup stripped and HTML entities decoded
+    (`htmlToText`), since some sites leave `&amp;` or `<b>` in their JSON-LD;
     `parseIngredientString` best-effort-splits each via a leading-number
     regex (handling plain integers/decimals, simple fractions, and mixed
     numbers like `"1 1/2"`) plus a fixed list of common unit words. When
@@ -6160,7 +6170,7 @@ imported recipe" requirement.
     mistaken for content, and both stay regex/string-based (a small
     same-tag depth counter, `sliceElement`, finds an element's matching
     close tag, with a 200k-char scan cap so malformed markup can't make it
-    quadratic on a 3MB page).
+    quadratic on a multi-megabyte page).
     1. **schema.org Microdata** (`parseMicrodataRecipe`): the first element
        with `itemscope` and an `itemtype` of `http(s)://schema.org/Recipe`.
        Only the Recipe's *own* `itemprop`s count — one inside a nested
@@ -6215,17 +6225,42 @@ imported recipe" requirement.
   `assertResolvesToPublicAddress` check and `fetch`'s own resolution).
   Redirects are followed manually specifically so each hop gets its own
   fresh, pinned resolution before being followed, rather than trusting
-  automatic redirect handling. The response body is read via a capped
-  streaming reader (3MB) rather than buffered in full, and the whole fetch
-  (connect through body read) has an 8s timeout via `AbortController` that
-  stays armed until the body finishes reading, not just until headers
-  arrive. One consequence of not using `fetch`: no `Accept-Encoding` is
-  sent, so responses arrive uncompressed rather than via `fetch`'s automatic
-  gzip/br negotiation — heavier over the wire, but still capped at 3MB and
-  this only ever fetches one page per import. `recipe-import/fetch.test.ts`
+  automatic redirect handling. The whole import (every redirect hop,
+  connect, headers and the full body read) shares one 12s deadline via a
+  single `AbortController`, armed until the body finishes reading, not just
+  until headers arrive.
+  - **Looking like a browser**: bot protection on big recipe publishers
+    answered the old `HouseholdHubRecipeImporter/1.0` agent with a 403, so
+    each request sends a current desktop Chrome `User-Agent`, a browser
+    `Accept` (`text/html,application/xhtml+xml,…`) and `Accept-Language:
+    sv-SE,sv;q=0.9,en;q=0.8`.
+  - **Compression**: not using `fetch` means negotiating it by hand.
+    `Accept-Encoding: gzip, deflate, br` is sent and the body is
+    decompressed with `node:zlib` streams (gzip/x-gzip, br, and deflate
+    whether zlib-wrapped or raw; a stream the server cut short yields what
+    it has). An encoding it can't read fails as `fetchFailed` rather than
+    handing compressed bytes to the parser. The size cap (5MB, up from 3MB:
+    some real recipe pages are 3–4MB of HTML once unzipped) counts both the
+    bytes on the wire and the decompressed bytes while streaming, and tears
+    both streams down the moment either passes it, so a zip bomb stops at
+    5MB of output.
+  - **Charset**: the body is decoded by its byte-order mark, then the
+    `Content-Type` charset, then a `<meta charset>` or `<meta http-equiv=
+    "Content-Type">` in the first 4KB, then UTF-8 (`TextDecoder`, so
+    ISO-8859-1/windows-1252 pages keep their å/ä/ö; an unknown label falls
+    back to UTF-8).
+  - **Errors**: HTTP 401/403/429 come back as `siteBlocked` (shown as
+    `importErrorSiteBlocked`, which points to "Import from a photo" or
+    typing the recipe in), any other non-2xx as `fetchFailed`. A failed
+    result also carries the HTTP `status` or the connection's error `code`
+    (`"timeout"` when the deadline hit) for the log below; neither is shown
+    to the user.
+  `recipe-import/fetch.test.ts`
   exercises this network-dependent path by mocking `node:dns`/`node:http`/
-  `node:https` (never a real connection) — covering the DNS-rebinding guard
-  and the abort timer staying armed through the body read — while the pure
+  `node:https` (never a real connection) — covering the DNS-rebinding guard,
+  the deadline staying armed through the body read and spanning every hop,
+  the request headers, each encoding, the zip-bomb cap, charset decoding
+  and the status mapping — while the pure
   parsing and pure URL-scheme/IP-literal validation stay unit-tested as
   before. A faked `node:http`/`node:https` can only prove
   `createPinnedPublicLookup` satisfies whatever contract the fake itself
@@ -6242,7 +6277,8 @@ imported recipe" requirement.
   `_setPrivateAddressCheckForTests` seam — loopback is genuinely private,
   so that override is what lets the "succeeds end-to-end" case connect at
   all; the "refuses and never connects" case in the same file uses the
-  real, unmodified guard. `importRecipeFromUrlAction` (`recipe-actions.ts`)
+  real, unmodified guard; a third case there proves a real gzip,
+  ISO-8859-1 response is decompressed and decoded. `importRecipeFromUrlAction` (`recipe-actions.ts`)
   also rate-limits this per household
   (`checkRateLimit("recipe-import:<householdId>", 20/hour)`,
   `dict.mealPlanning.importErrorRateLimited` on refusal) — this action
@@ -6260,6 +6296,16 @@ imported recipe" requirement.
   warning-styled "Review before saving" notice (`importLowConfidence`, in
   both dictionaries) instead, saying the fields were guessed from the
   page's layout and may be incomplete or wrong.
+- **Failure reporting**: every failed import except an address that isn't
+  a URL (`invalidUrl`) writes one `logger.warn("Recipe import failed")`
+  line and a warning-level `Sentry.captureMessage` with the same message,
+  tagged `recipeImportHost` (the hostname only, never the path or query,
+  which can carry a share token, and nothing about the household or user)
+  and `recipeImportReason` (the fetch error, or `noRecipeFound`). Fetch
+  failures add the HTTP `status` / error `code`; `noRecipeFound` adds the
+  tiers that ran, the page's length and its JSON-LD block count, which tell
+  a bot wall or consent page apart from markup the parsers misread. A spike
+  for one host means that site's protection or markup changed.
 - **Import from a photo (GAP-54)**: an "Import from a photo" button in the
   same box as the URL input (create and edit) reads a cookbook page, recipe
   card or screenshot. The client resizes the image (`fileToResizedDataUrl`)

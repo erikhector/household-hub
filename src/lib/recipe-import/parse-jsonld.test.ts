@@ -163,3 +163,93 @@ describe("mapJsonLdToRecipe", () => {
   });
 });
 
+
+// Shapes real recipe sites send that schema.org's "array of strings" doesn't
+// cover. Assertions read `rawText` so they test which lines come out, not
+// how parse-ingredient.ts splits each one.
+describe("mapJsonLdToRecipe — non-standard recipeIngredient shapes", () => {
+  const lines = (node: Record<string, unknown>) => mapJsonLdToRecipe(node).ingredients.map((i) => i.rawText);
+
+  it("splits a single newline-joined string into one row per line", () => {
+    expect(lines({ "@type": "Recipe", recipeIngredient: "3 dl vetemjöl\r\n2 ägg\n\n1 krm salt\n" })).toEqual([
+      "3 dl vetemjöl",
+      "2 ägg",
+      "1 krm salt",
+    ]);
+  });
+
+  it("splits a <br>-joined string", () => {
+    expect(lines({ "@type": "Recipe", recipeIngredient: ["2 dl mjölk<br>50 g smör<br />1 tsk socker"] })).toEqual([
+      "2 dl mjölk",
+      "50 g smör",
+      "1 tsk socker",
+    ]);
+  });
+
+  it("flattens HowToSection groups and drops the group headings", () => {
+    const node = {
+      "@type": "Recipe",
+      recipeIngredient: [
+        { "@type": "HowToSection", name: "Till degen", itemListElement: ["5 dl vetemjöl", "25 g jäst"] },
+        {
+          "@type": "HowToSection",
+          name: "Till fyllningen",
+          itemListElement: [{ "@type": "HowToSupply", name: "100 g smör" }, { text: "1 msk kanel" }],
+        },
+      ],
+    };
+    expect(lines(node)).toEqual(["5 dl vetemjöl", "25 g jäst", "100 g smör", "1 msk kanel"]);
+  });
+
+  it("decodes HTML entities and strips markup a site left in its JSON-LD", () => {
+    const node = { "@type": "Recipe", name: "Mac &amp; cheese", recipeIngredient: ["200 g <b>cheddar</b> &#8211; riven"] };
+    const recipe = mapJsonLdToRecipe(node);
+    expect(recipe.name).toBe("Mac & cheese");
+    expect(recipe.ingredients.map((i) => i.rawText)).toEqual(["200 g cheddar – riven"]);
+  });
+
+  it("falls back to `ingredients` when `recipeIngredient` is present but empty", () => {
+    expect(lines({ "@type": "Recipe", recipeIngredient: [], ingredients: ["1 egg"] })).toEqual(["1 egg"]);
+  });
+});
+
+describe("findRecipeNode — several Recipe-ish nodes", () => {
+  it("prefers the Recipe with ingredients over a teaser listed before it in the @graph", () => {
+    const block = JSON.stringify({
+      "@graph": [
+        { "@type": "Recipe", name: "Related: Pancakes", image: "x.jpg" },
+        { "@type": "Recipe", name: "Waffles", recipeIngredient: ["3 dl mjölk"] },
+      ],
+    });
+    expect(findRecipeNode([block])?.name).toBe("Waffles");
+  });
+
+  it("prefers a later block's Recipe with ingredients over an earlier block's teaser", () => {
+    const blocks = [
+      JSON.stringify({ "@type": "Recipe", name: "Teaser" }),
+      JSON.stringify({ "@type": "Recipe", name: "Real", recipeIngredient: "1 egg" }),
+    ];
+    expect(findRecipeNode(blocks)?.name).toBe("Real");
+  });
+
+  it("falls back to the first Recipe when none has ingredients", () => {
+    const block = JSON.stringify([
+      { "@type": "Recipe", name: "First" },
+      { "@type": "Recipe", name: "Second" },
+    ]);
+    expect(findRecipeNode([block])?.name).toBe("First");
+  });
+
+  it("finds a Recipe under a WebPage's mainEntity", () => {
+    const block = JSON.stringify({
+      "@graph": [{ "@type": "WebPage", mainEntity: { "@type": "Recipe", name: "Pytt i panna" } }],
+    });
+    expect(findRecipeNode([block])?.name).toBe("Pytt i panna");
+  });
+
+  it("recognises prefixed Recipe types", () => {
+    expect(findRecipeNode([JSON.stringify({ "@type": "schema:Recipe", name: "A" })])?.name).toBe("A");
+    expect(findRecipeNode([JSON.stringify({ "@type": ["http://schema.org/Recipe"], name: "B" })])?.name).toBe("B");
+    expect(findRecipeNode([JSON.stringify({ "@type": "NotARecipeThing", name: "C" })])).toBeNull();
+  });
+});
