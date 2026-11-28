@@ -2149,8 +2149,9 @@ every lookup the old one did.
     nested write, then opens it. `resolveTemplateRows` keeps a saved
     inventory link while that item still exists in the household. Any other
     row is re-linked by name through `createInventoryLinker`
-    (`src/lib/shopping/inventory-link.ts`), the same exact, then learned
-    alias (MATCH-5), then single-fuzzy resolver
+    (`src/lib/shopping/inventory-link.ts`), the same confident-only link
+    through the shared item resolver (exact, learned alias, size/plural
+    fold; see "One item resolver" under "Ingredient → inventory linking")
     `importShoppingListItemsAction` uses, so a template behaves
     like re-pasting the list and needs no linking logic of its own. Like
     import, it never creates inventory items: an unmatched row stays
@@ -2231,13 +2232,17 @@ every lookup the old one did.
     (`src/app/dashboard/shopping-list/smart-add-actions.ts`), up to 50 rows,
     `ACTIVE` list only. Unlike the paste import, every row ends up linked:
     a picked suggestion's id (ignored unless it's this household's), else
-    `matchSmartAddInventoryItem`: an exact normalized name, else the
-    household's learned alias for it (MATCH-5, tracked aliases only), else
-    the one
-    item that is the typed words plus only size/strength tokens (words
-    with a digit, so "mjölk" converges on "Mjölk 3%" but "milk" never
-    becomes "Milk chocolate"), else a single `findInventoryMatches` hit
-    scoring ≥ 0.8. A tie at either fuzzy step creates rather than guesses.
+    the shared item resolver's pick (`createSmartAddMatcher` over
+    `createItemResolver`, see "One item resolver" under "Ingredient →
+    inventory linking"): an exact normalized name, else the household's
+    learned alias for it (MATCH-5, tracked aliases only), else a size or
+    plural fold (words with a digit don't count, so "mjölk" converges on
+    "Mjölk 3%" but "milk" never becomes "Milk chocolate"; "eggs" → "Egg"),
+    else a lone fuzzy hit scoring ≥ 0.8. A fuzzy hit is linked as a
+    visible guess: the action returns it in `guessedLinks` and the bar
+    toasts "Linked mjöl to Mjölk, a best guess" with **Change**
+    (`smartAdd.guessedLink*`), which unlinks the new row so its "Match
+    item" chip asks. A tie at any step creates rather than guesses.
     Otherwise a new `InventoryItem` is created (quantity 0, category from
     AUTO-2's `createCategoryResolver`), shared by any repeat of the same
     name in the batch. It starts whole (`listCreatedItemFields`,
@@ -5494,18 +5499,19 @@ place-a-pick sheet.
   `docs/archive/RECIPE_INGREDIENT_MATCHING.md` §3.
   - **Matcher** (`src/lib/recipes/ingredient-match.ts`, pure): per row, in
     order: the row's existing link or Don't-track state (edit only, name
-    unchanged), an exact `normalizeItemName` match, a learned alias
+    unchanged), then the shared item resolver (see "One item resolver"
+    below) mapped onto the review's statuses: an exact `normalizeItemName`
+    match (two items with that name: suggested), a learned alias
     (confident; see "Don't track and learned aliases" below), the
     built-in staples (only `water`/`vatten`/`ice`/`is` as the whole
     normalized name: Don't track pre-selected, but the row stays open), a
-    plural/singular fold of the last word
-    (English -s/-es, Swedish -ar/-or/-er/-na, both sides; only ever a
-    suggestion, since "creamer" also folds to "cream"), then
-    `findInventoryMatches`
-    with the AUTO-11 thresholds (`MATCH_*` constants in
-    `src/lib/item-matching.ts`, shared with the receipt matcher):
-    confident at ≥ 0.9 with a ≥ 0.15 lead, a pre-selected suggestion at
-    ≥ 0.35 (offered, not pre-selected: see "Dialog"), otherwise none. A trailing parenthesized part of the name
+    size or plural/singular fold (English -s/-es, Swedish
+    -ar/-or/-er/-na on the last word, both sides; in the review only ever
+    a suggestion, since "creamer" also folds to "cream"), then a fuzzy
+    match, which is never confident however high it scores: the resolver's
+    ≥ 0.8 hit, or else the best `findInventoryMatches` candidate at
+    ≥ 0.35 (`MATCH_PRESELECT_MIN_SCORE`), is a suggestion (offered, not
+    pre-selected: see "Dialog"), otherwise none. A trailing parenthesized part of the name
     ("gul lök (finhackad)") is ignored for matching and for the default
     "Create new" name. Each match also carries a unit class from
     `classifyUnits` (`src/lib/units.ts`): `same` after `canonicalUnit`
@@ -5647,24 +5653,67 @@ place-a-pick sheet.
     row in the dialog and after the name in the recipe's sheet, and the
     original line is dropped once the row is edited. A name typed by hand
     keeps its "(…)", which matching still ignores.
+  - **One item resolver (kitchen loop)**: which `InventoryItem` a typed
+    or imported name means is decided in one place,
+    `createItemResolver(items, aliases)` (`src/lib/item-resolve.ts`, pure,
+    table-tested in `item-resolve.test.ts`), built from the recipe
+    matcher's steps. It returns `{ item, confidence, score, alternatives }`
+    or null, surest first: `exact` (normalized name), `alias` (tracked
+    learned alias), `fold` (the same words give or take size/strength
+    tokens on one side, "mjölk" → "Mjölk 3%", "Milk 1L" → "Milk"; checked
+    before any score because bigram overlap ranks "Mjöl" above "Mjölk 3%"
+    for "mjölk"; then a plural/singular fold, "eggs" → "Egg"), then
+    `fuzzy` (one fuzzy bar for every path, `RESOLVE_FUZZY_MIN_SCORE` =
+    0.8). Exact, alias and fold are confident (`isConfidentResolution`)
+    and link silently. A fuzzy hit is only ever a suggestion
+    (`isSuggestedResolution`): similarity can't tell "mjöl" (flour) from
+    "Mjölk" (milk, 0.86), and a wrong link moves stock on the wrong item.
+    Two equally plausible items at any step (`alternatives`) is a tie,
+    neither confident nor a suggestion. Each entry point keeps its own
+    create/no-create rule; only the matching is shared:
+    - smart add line: confident links; a suggestion links with a "Linked
+      mjöl to Mjölk, a best guess · Change" toast; a tie or nothing
+      creates (see "Smart add");
+    - "+" dialog and Home's "Add to list" (`addAdHocItemAction` →
+      `resolveInventoryItem`, `inventory-lookup.ts`, one items + aliases
+      read): confident links with the "Linked to X" toast; a suggestion
+      links and the toast adds "A best guess for {name}" with **Change**
+      (`autoLinkedGuess`/`autoLinkedChange`), which unlinks the row
+      (`unlinkShoppingListItemAction`) and shows the needs-mapping toast;
+      a tie or nothing leaves it unlinked. The receipt dialog's
+      `quickAddShoppingListItemAction` links confident hits only (with
+      `newItemDetails`, the exact name only, as before);
+    - paste/CSV import, templates and the recipe → list bridge
+      (`createInventoryLinker`), recipe file import, and the planner's
+      "Add missing" and "Mark as cooked" fallbacks for an unlinked
+      ingredient or custom-meal line (`missing-for-range.ts`,
+      `cook-inventory.ts`, one items + aliases read per request, only when
+      something is unlinked; a trailing "(…)" prep note is ignored): no UI
+      to show a guess, so confident hits only. "eggs" on an older recipe
+      now counts against the pantry's "Egg";
+    - recipe save: the review step (see "Matcher" above).
+    The receipt register path keeps its own OCR-tuned fallback
+    (`findFuzzyInventoryItem`, 0.6) and the receipt matcher its AUTO-11
+    thresholds.
   - **Aliases outside recipes (MATCH-5)**: the same `ItemAlias` rows link
     shopping lists and receipts, so fixing "eggs → Egg" once fixes it
     everywhere. `src/lib/item-alias.ts` holds the pure lookup
     (`createAliasLookup`, keyed by `normalizeItemName` of the whole name,
     tracked aliases only) and `learnItemAlias`. Every caller loads the
     household's aliases once per request next to the inventory query it
-    already runs and passes them in as data: `createInventoryLinker`
-    (pasted/CSV import, templates, the meal-plan bridge) resolves exact
-    name → alias → single confident fuzzy match; the smart add line checks
-    the alias right after its exact name; the receipt matcher treats an
+    already runs and passes them in as data: every path through the shared
+    resolver above (smart add, the "+" dialog, `createInventoryLinker`,
+    file import and the planner fallbacks) checks the alias right after
+    the exact name; the receipt matcher treats an
     alias as an exact match (see "Receipt scanning"); and
     `ResolveMappingsDialog` pre-selects the alias's item and lists it first
     (`mappingSuggestions`, `src/lib/shopping/mapping-suggestions.ts`),
     else the best fuzzy match as before. An **untracked** alias (Don't
     track) is a recipe answer, not a shopping link: it links nothing, the
     row stays unlinked for "Resolve mappings", and it doesn't block the
-    fuzzy step either, so a row gets exactly what it got before aliases.
-    An alias whose item isn't in the household's inventory is skipped.
+    resolver's later steps either, so a row gets exactly what it got
+    before aliases. An alias whose item isn't in the household's inventory
+    is skipped.
     Learning also runs the other way: linking an **unlinked** shopping-list
     row to an existing item whose normalized name differs, through
     `resolveShoppingListMappingsAction` (the batch dialog) or
@@ -5672,7 +5721,11 @@ place-a-pick sheet.
     in the same transaction with `learnItemAlias` (household-scoped, the
     item already checked against the household, INSERT … ON CONFLICT so
     concurrent teaches don't collide; the latest answer wins). Re-pointing
-    an already linked row and "Create new" teach nothing.
+    an already linked row to a different item through the edit dialog's
+    "Change" teaches one too (kitchen loop): the old link was a guess or
+    an earlier answer, and the correction replaces it, so "mjöl" fixed
+    once from Mjölk to Vetemjöl links right next time. "Create new"
+    teaches nothing.
   - **Review ingredient matches (MATCH-5)**: a button in each recipe's sheet
     (hidden for a recipe with no ingredients) opens `RecipeFormDialog`
     (`startAtReview`) straight at the "Match ingredients" step for that
@@ -6520,9 +6573,16 @@ opens `RecipeFileImportDialog`
   back. Out-of-range, non-numeric and repeated indexes are ignored; none
   selected is an error.
 - **Ingredients**: saved with their quantity, unit, prep note and original
-  line. A row links to a pantry item only when exactly one item has its
-  normalized name; no inventory item is created by an import (the rest is
-  matched by name when cooking or shopping, as for any unlinked row).
+  line. Each row goes through the shared item resolver (see "One item
+  resolver" under "Ingredient → inventory linking") against the
+  household's items and learned aliases, read once per file. An import has
+  no review step, so a row links only on a confident hit (exact name,
+  alias, size/plural fold: "eggs" → Egg); a fuzzy guess or a tie stays
+  unlinked. There is no per-recipe "needs review" flag to set: every
+  recipe with ingredients already offers "Review ingredient matches" in
+  its sheet, which is where an unlinked row is matched. No inventory item
+  is created by an import (an unlinked row is otherwise matched by name
+  when cooking or shopping, as for any unlinked row).
 - No schema change, no new browser storage.
 - **Tests**: `recipe-import/parse-file.test.ts` (gzipped and deflated
   entries, ingredient lines, steps, a corrupt entry skipped with a count,
@@ -6616,9 +6676,12 @@ uses — but it can cover any date range up to 31 days (GAP-32):
   linked `InventoryItem`. `RecipeIngredient.inventoryItemId` can be null —
   a row saved without a match (see "Ingredient → inventory linking"
   above), or one whose item was since deleted (`onDelete: SetNull`); that
-  case falls back to the same case-insensitive name match the
-  find-or-create paths elsewhere in this app use, against a fresh query of
-  the household's current inventory.
+  case, and every custom-meal line, goes through the shared item resolver
+  (see "One item resolver" under "Ingredient → inventory linking") against
+  one query each of the household's current inventory and learned
+  aliases (only when something is unlinked), and counts against an item
+  only on a confident hit (exact name, alias, size/plural fold); a fuzzy
+  look-alike stays a name.
 - **Aggregation/diff**: the pure "sum required quantity per resolved item
   across every recipe/day, subtract what's on hand once (not per
   occurrence), keep only the positive shortfall" step is
@@ -6676,9 +6739,10 @@ uses — but it can cover any date range up to 31 days (GAP-32):
 - **Committing**: `addMissingIngredientsToShoppingListAction` (same file)
   creates the new list if requested (defaulting its name the same way
   `createShoppingListAction` does), then links every checked ingredient
-  with `createInventoryLinker` (exact name, else the household's learned
-  alias (MATCH-5), else one clear fuzzy match — the same rule as a pasted
-  list or template) over one inventory and one alias fetch,
+  with `createInventoryLinker` (the shared resolver's confident hits only:
+  exact name, the household's learned alias (MATCH-5), or a size/plural
+  fold — the same rule as a pasted list or template) over one inventory
+  and one alias fetch,
   and writes every row in a single `shoppingListItem.createMany`. A row
   with no match is added **unlinked** for "Resolve mappings" on the list;
   it never creates an inventory item (MATCH-1). An item (or unlinked name)
@@ -6757,9 +6821,10 @@ actually used, once they've cooked it.
 - **Preview**: opening the dialog calls `previewCookedIngredientsAction`
   (`src/app/dashboard/meal-planning/actions.ts`), which reuses the exact
   same `expandRecipeIngredients` call and `portionsMultiplier` scaling
-  as the shopping-list bridge above, plus its same loose name-match
-  fallback for an ingredient whose linked `InventoryItem` was since
-  deleted. Unlike that bridge, an ingredient that still doesn't resolve to
+  as the shopping-list bridge above, plus its same fallback for an
+  unlinked ingredient (the shared item resolver, confident hits only, so
+  "eggs" deducts from "Egg" but "mjöl" never from "Mjölk";
+  `cook-inventory.test.ts`). Unlike that bridge, an ingredient that still doesn't resolve to
   an existing `InventoryItem` is simply dropped from the list — there's
   nothing to decrement for it, and (unlike the shopping-list case) nothing
   useful to propose creating either.

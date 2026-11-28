@@ -12,7 +12,7 @@ import type { ActionState } from "@/lib/actions/auth";
 import { fail, toFriendlyError, zodFail } from "@/lib/actions/errors";
 import { learnItemAlias } from "@/lib/item-alias";
 import { createCategoryResolver, scheduleAiCategoryFallback } from "@/lib/inventory/category-resolver";
-import { matchSmartAddInventoryItem } from "@/lib/shopping/smart-add-suggestions";
+import { createSmartAddMatcher } from "@/lib/shopping/smart-add-suggestions";
 import { defaultLineEstimate } from "@/lib/shopping/unit-price";
 import { invalidateHome } from "@/lib/household-cache";
 import { canonicalUnit, convertForItem } from "@/lib/units";
@@ -36,6 +36,10 @@ const smartAddSchema = z.object({
 /** A pending row smart add topped up instead of duplicating, for the toast. */
 export type SmartAddTopUp = { id: string; name: string; from: number; to: number; unit: string };
 
+/** A new row linked on a fuzzy guess, for the "Linked mjöl to Mjölk, a best
+ * guess · Change" toast: the row's id, the typed name and the item's. */
+export type SmartAddGuessedLink = { id: string; typed: string; name: string };
+
 // Sums of converted amounts drift (0.1 + 0.2); three decimals is finer than
 // any unit a list row is read in.
 const roundQuantity = (quantity: number) => Math.round(quantity * 1000) / 1000;
@@ -50,10 +54,12 @@ const roundQuantity = (quantity: number) => Math.round(quantity * 1000) / 1000;
  *
  *   1. a picked suggestion's `inventoryItemId` (only if it's this
  *      household's — anything else is ignored, not trusted);
- *   2. otherwise matchSmartAddInventoryItem's pick — an exact (normalized)
- *      name, the household's learned alias for it (MATCH-5), the one item
- *      containing every typed word ("mjölk" →
- *      "Mjölk 3%"), or a single confident findInventoryMatches hit;
+ *   2. otherwise the shared resolver's pick (createSmartAddMatcher,
+ *      src/lib/item-resolve.ts) — an exact (normalized) name, the
+ *      household's learned alias for it (MATCH-5), a size or plural fold
+ *      ("mjölk" → "Mjölk 3%", "eggs" → "Egg"), or a lone fuzzy hit. A
+ *      fuzzy hit is a guess: its new row is reported in `guessedLinks` so
+ *      the bar says so and offers Change, never a silent link;
  *   3. otherwise a new InventoryItem (quantity 0, the row's unit, a
  *      capitalised name and a non-zero threshold from listCreatedItemFields,
  *      category guessed by AUTO-2's createCategoryResolver), shared by any
@@ -75,7 +81,14 @@ const roundQuantity = (quantity: number) => Math.round(quantity * 1000) / 1000;
 export async function smartAddShoppingListItemsAction(
   listId: string,
   items: { name: string; quantity: number; unit?: string; inventoryItemId?: string }[],
-): Promise<ActionState & { addedIds?: string[]; alreadyOnList?: string[]; toppedUp?: SmartAddTopUp[] }> {
+): Promise<
+  ActionState & {
+    addedIds?: string[];
+    alreadyOnList?: string[];
+    toppedUp?: SmartAddTopUp[];
+    guessedLinks?: SmartAddGuessedLink[];
+  }
+> {
   const { household, userId } = await requireHousehold();
 
   const parsed = smartAddSchema.safeParse({ listId, items });
@@ -91,6 +104,7 @@ export async function smartAddShoppingListItemsAction(
   const addedIds: string[] = [];
   const alreadyOnList: string[] = [];
   const toppedUp: SmartAddTopUp[] = [];
+  const guessedLinks: SmartAddGuessedLink[] = [];
   let createdInventory = false;
   try {
     const [inventoryItems, aliases, pending] = await Promise.all([
@@ -109,6 +123,7 @@ export async function smartAddShoppingListItemsAction(
       }),
     ]);
     const inventoryById = new Map(inventoryItems.map((item) => [item.id, item]));
+    const matchItem = createSmartAddMatcher(inventoryItems, aliases);
     // The oldest pending row per item is the one a repeat tops up; a list
     // that somehow holds two leaves the second as it is.
     const pendingByItem = new Map<string, (typeof pending)[number]>();
@@ -129,6 +144,8 @@ export async function smartAddShoppingListItemsAction(
       inventoryItemId?: string;
       newKey?: string;
       lastKnownPrice?: number | null;
+      /** The item's name when the link was a fuzzy guess. */
+      guessedName?: string;
     };
     const rows: PlannedRow[] = [];
     // The row already planned for an item (by id) or a new name (by
@@ -144,7 +161,12 @@ export async function smartAddShoppingListItemsAction(
 
     for (const row of parsed.data.items) {
       let match = row.inventoryItemId ? inventoryById.get(row.inventoryItemId) : undefined;
-      match ??= matchSmartAddInventoryItem(row.name, inventoryItems, aliases) ?? undefined;
+      let linkGuessed = false;
+      if (!match) {
+        const matched = matchItem(row.name);
+        match = matched?.item;
+        linkGuessed = matched?.guessed ?? false;
+      }
 
       if (match) {
         const existing = match;
@@ -191,6 +213,7 @@ export async function smartAddShoppingListItemsAction(
           unit: row.unit || existing.unit || "pcs",
           inventoryItemId: existing.id,
           lastKnownPrice: existing.lastKnownPrice,
+          guessedName: linkGuessed ? existing.name : undefined,
         };
         plannedByKey.set(existing.id, next);
         rows.push(next);
@@ -251,6 +274,7 @@ export async function smartAddShoppingListItemsAction(
             },
           });
           addedIds.push(created.id);
+          if (row.guessedName) guessedLinks.push({ id: created.id, typed: row.name, name: row.guessedName });
         }
         for (const topUp of topUps.values()) {
           // Scoped to this (household-checked) list and still pending, so a
@@ -283,7 +307,7 @@ export async function smartAddShoppingListItemsAction(
   invalidateHome(household.id);
   if (addedIds.length > 0 || toppedUp.length > 0) revalidatePath(`/dashboard/shopping-list/${list.id}`);
   if (createdInventory) revalidatePath("/dashboard/inventory");
-  return { addedIds, alreadyOnList, toppedUp };
+  return { addedIds, alreadyOnList, toppedUp, ...(guessedLinks.length > 0 ? { guessedLinks } : {}) };
 }
 
 export type MappingResolution =

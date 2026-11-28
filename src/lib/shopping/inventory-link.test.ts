@@ -1,6 +1,7 @@
 // Tests createInventoryLinker (src/lib/shopping/inventory-link.ts), the
-// name → InventoryItem resolver shared by importShoppingListItemsAction and
-// GAP-4's createListFromTemplateAction. Pure — no mocks needed.
+// name → InventoryItem linker shared by importShoppingListItemsAction,
+// GAP-4's createListFromTemplateAction and the recipe → list bridge. Pure —
+// no mocks needed.
 import { describe, expect, it } from "vitest";
 import { createInventoryLinker } from "@/lib/shopping/inventory-link";
 
@@ -14,9 +15,21 @@ describe("createInventoryLinker", () => {
     expect(link("  MILK ")).toBe(milk);
   });
 
-  it("falls back to a single confident fuzzy match", () => {
+  it("links a plural or a size variant of an item", () => {
+    const egg = { id: "egg", name: "Egg" };
+    const milk1l = { id: "milk1l", name: "Milk 1L" };
+    const link = createInventoryLinker([egg, milk1l, bread]);
+    expect(link("eggs")).toBe(egg);
+    expect(link("milk")).toBe(milk1l);
+  });
+
+  it("leaves a fuzzy-only match unlinked rather than guessing", () => {
+    // "Sourdough bred" would be a suggestion where a UI can show it; with
+    // nobody watching an import row, it stays "needs mapping".
     const link = createInventoryLinker([milk, bread]);
-    expect(link("Sourdough bred")?.id).toBe(bread.id);
+    expect(link("Sourdough bred")).toBeNull();
+    // The known flour/milk case.
+    expect(createInventoryLinker([{ id: "mjolk", name: "Mjölk" }])("mjöl")).toBeNull();
   });
 
   it("leaves a row unlinked when nothing is close enough", () => {
@@ -26,8 +39,8 @@ describe("createInventoryLinker", () => {
 
   it("leaves a row unlinked when two candidates both match", () => {
     const link = createInventoryLinker([
-      { id: "a", name: "Tomatoes canned" },
-      { id: "b", name: "Tomatoes cherry" },
+      { id: "a", name: "Tomatoes 400g" },
+      { id: "b", name: "Tomatoes 500g" },
     ]);
     expect(link("Tomatoes")).toBeNull();
   });
@@ -41,8 +54,8 @@ describe("createInventoryLinker", () => {
     const benedictMix = { id: "mix", name: "Eggs benedict mix" };
 
     it("links a name through the household's alias", () => {
-      const link = createInventoryLinker([milk, egg], [{ normalizedName: "eggs", inventoryItemId: egg.id }]);
-      expect(link("Eggs")).toBe(egg);
+      const link = createInventoryLinker([milk, egg], [{ normalizedName: "ägg", inventoryItemId: egg.id }]);
+      expect(link("Ägg")).toBe(egg);
     });
 
     it("prefers an exact name over an alias", () => {
@@ -51,18 +64,17 @@ describe("createInventoryLinker", () => {
       expect(link("eggs")).toBe(eggs);
     });
 
-    it("prefers the alias over a fuzzy match", () => {
-      // Without the alias, "Eggs bene" fuzzily matches the mix.
-      expect(createInventoryLinker([egg, benedictMix])("Eggs bene")?.id).toBe(benedictMix.id);
+    it("links through the alias where the name alone links nothing", () => {
+      expect(createInventoryLinker([egg, benedictMix])("Eggs bene")).toBeNull();
       const link = createInventoryLinker([egg, benedictMix], [{ normalizedName: "eggs bene", inventoryItemId: egg.id }]);
       expect(link("Eggs bene")).toBe(egg);
     });
 
-    it("doesn't link through an untracked alias, and still tries fuzzy", () => {
-      const water = { id: "water", name: "Watter" };
+    it("doesn't link through an untracked alias, and still tries the other steps", () => {
+      const waters = { id: "water", name: "Waters" };
       expect(createInventoryLinker([milk], [{ normalizedName: "water", inventoryItemId: null }])("water")).toBeNull();
-      const link = createInventoryLinker([water], [{ normalizedName: "water", inventoryItemId: null }]);
-      expect(link("water")?.id).toBe(water.id);
+      const link = createInventoryLinker([waters], [{ normalizedName: "water", inventoryItemId: null }]);
+      expect(link("water")?.id).toBe(waters.id);
     });
 
     it("ignores an alias whose item isn't in the inventory", () => {

@@ -321,7 +321,7 @@ describe("addAdHocItemAction / quickAddShoppingListItemAction (shared createAdHo
 
   it("auto-links to an inventory item on an exact case-insensitive name match, and reports the link", async () => {
     shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
-    inventoryItemFindFirstMock.mockResolvedValue({ id: "inv-1", name: "milk" });
+    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-1", name: "milk" }]);
     shoppingListItemCreateMock.mockResolvedValue({ id: "item-1" });
 
     const result = await addAdHocItemAction({}, formData({ listId: "list-1", name: "Milk", quantity: "1" }));
@@ -329,10 +329,33 @@ describe("addAdHocItemAction / quickAddShoppingListItemAction (shared createAdHo
     expect(shoppingListItemCreateMock).toHaveBeenCalledWith({
       data: { shoppingListId: "list-1", addedByUserId: "user-1", inventoryItemId: "inv-1", name: "Milk", quantity: 1, unit: "pcs" },
     });
-    expect(result.autoLinkedName).toBe("milk");
-    // An exact match already resolved it — no need to fetch every inventory
-    // item just to try the fuzzy fallback too.
-    expect(inventoryItemFindManyMock).not.toHaveBeenCalled();
+    expect(result).toEqual({ autoLinkedName: "milk", needsMapping: false });
+    // Tenancy: the resolver reads only this household's items and aliases.
+    expect(inventoryItemFindManyMock).toHaveBeenCalledWith({ where: { householdId: "household-1" } });
+    expect(itemAliasFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { householdId: "household-1" } }),
+    );
+  });
+
+  it("links through a learned alias and a plural fold (shared resolver)", async () => {
+    shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
+    inventoryItemFindManyMock.mockResolvedValue([
+      { id: "inv-egg", name: "Egg", unit: "pcs" },
+      { id: "inv-flour", name: "Vetemjöl", unit: "g" },
+    ]);
+    itemAliasFindManyMock.mockResolvedValue([{ normalizedName: "mjöl", inventoryItemId: "inv-flour" }]);
+    shoppingListItemCreateMock.mockResolvedValue({ id: "item-1" });
+
+    const aliased = await addAdHocItemAction({}, formData({ listId: "list-1", name: "Mjöl", quantity: "1" }));
+    const folded = await addAdHocItemAction({}, formData({ listId: "list-1", name: "eggs", quantity: "6" }));
+
+    expect(shoppingListItemCreateMock.mock.calls.map(([arg]) => arg.data.inventoryItemId)).toEqual([
+      "inv-flour",
+      "inv-egg",
+    ]);
+    // Confident links: no "Change" on the toast.
+    expect(aliased).toEqual({ autoLinkedName: "Vetemjöl", needsMapping: false });
+    expect(folded).toEqual({ autoLinkedName: "Egg", needsMapping: false });
   });
 
   it("stores the session user as addedByUserId and ignores any id the client sends (GAP-65)", async () => {
@@ -367,7 +390,7 @@ describe("addAdHocItemAction / quickAddShoppingListItemAction (shared createAdHo
 
   it("defaults estimatedPrice from the linked item's lastKnownPrice (AUTO-4)", async () => {
     shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
-    inventoryItemFindFirstMock.mockResolvedValue({ id: "inv-1", name: "milk", lastKnownPrice: 18.5 });
+    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-1", name: "milk", lastKnownPrice: 18.5 }]);
     shoppingListItemCreateMock.mockResolvedValue({ id: "item-1" });
 
     await addAdHocItemAction({}, formData({ listId: "list-1", name: "Milk", quantity: "1" }));
@@ -379,7 +402,7 @@ describe("addAdHocItemAction / quickAddShoppingListItemAction (shared createAdHo
 
   it("leaves estimatedPrice unset when the linked item has no lastKnownPrice yet", async () => {
     shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
-    inventoryItemFindFirstMock.mockResolvedValue({ id: "inv-1", name: "milk", lastKnownPrice: null });
+    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-1", name: "milk", lastKnownPrice: null }]);
     shoppingListItemCreateMock.mockResolvedValue({ id: "item-1" });
 
     await addAdHocItemAction({}, formData({ listId: "list-1", name: "Milk", quantity: "1" }));
@@ -388,9 +411,8 @@ describe("addAdHocItemAction / quickAddShoppingListItemAction (shared createAdHo
     expect(data.estimatedPrice).toBeUndefined();
   });
 
-  it("falls back to a single confident fuzzy match when there's no exact match", async () => {
+  it("links a size variant of an item confidently", async () => {
     shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
-    inventoryItemFindFirstMock.mockResolvedValue(null);
     inventoryItemFindManyMock.mockResolvedValue([
       { id: "inv-1", name: "Milk", unit: "l" },
       { id: "inv-2", name: "Bread", unit: "pcs" },
@@ -402,27 +424,41 @@ describe("addAdHocItemAction / quickAddShoppingListItemAction (shared createAdHo
     expect(shoppingListItemCreateMock).toHaveBeenCalledWith({
       data: { shoppingListId: "list-1", addedByUserId: "user-1", inventoryItemId: "inv-1", name: "Milk 1L", quantity: 1, unit: "l" },
     });
-    expect(result.autoLinkedName).toBe("Milk");
+    expect(result).toEqual({ autoLinkedName: "Milk", needsMapping: false });
+  });
+
+  it("links a lone fuzzy hit as a guess the toast offers to change", async () => {
+    shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
+    // The known case: "mjöl" (flour) only looks like Mjölk (milk).
+    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-milk", name: "Mjölk", unit: "l" }]);
+    shoppingListItemCreateMock.mockResolvedValue({ id: "item-1" });
+
+    const result = await addAdHocItemAction({}, formData({ listId: "list-1", name: "mjöl", quantity: "1" }));
+
+    expect(shoppingListItemCreateMock).toHaveBeenCalledWith({
+      data: expect.objectContaining({ inventoryItemId: "inv-milk", name: "mjöl" }),
+    });
+    expect(result).toEqual({ autoLinkedName: "Mjölk", needsMapping: false, guessedRowId: "item-1" });
   });
 
   it("leaves the item unlinked when two candidates both score above the fuzzy match threshold", async () => {
     shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
-    inventoryItemFindFirstMock.mockResolvedValue(null);
-    // Both "Tomato" and "Tomatoes" are near-identical to the misspelled
-    // query — with two strong candidates, guessing which one is right isn't
-    // safe, so this should leave the item unlinked rather than pick one.
+    // Both items are near-identical to the misspelled query — with two
+    // strong candidates, guessing which one is right isn't safe, so this
+    // should leave the item unlinked rather than pick one.
     inventoryItemFindManyMock.mockResolvedValue([
-      { id: "inv-1", name: "Tomato", unit: "pcs" },
-      { id: "inv-2", name: "Tomatoes", unit: "pcs" },
+      { id: "inv-1", name: "Sourdough bread", unit: "pcs" },
+      { id: "inv-2", name: "Sourdough breads", unit: "pcs" },
     ]);
     shoppingListItemCreateMock.mockResolvedValue({ id: "item-1" });
 
-    const result = await addAdHocItemAction({}, formData({ listId: "list-1", name: "Tomatoe", quantity: "1" }));
+    const result = await addAdHocItemAction({}, formData({ listId: "list-1", name: "Sourdough breadx", quantity: "1" }));
 
     expect(shoppingListItemCreateMock).toHaveBeenCalledWith({
-      data: { shoppingListId: "list-1", addedByUserId: "user-1", inventoryItemId: null, name: "Tomatoe", quantity: 1, unit: "pcs" },
+      data: { shoppingListId: "list-1", addedByUserId: "user-1", inventoryItemId: null, name: "Sourdough breadx", quantity: 1, unit: "pcs" },
     });
     expect(result.autoLinkedName).toBeUndefined();
+    expect(result.guessedRowId).toBeUndefined();
   });
 
   it("quickAddShoppingListItemAction returns the created item's id/name for the caller to use immediately", async () => {
@@ -553,16 +589,33 @@ describe("importShoppingListItemsAction", () => {
   it("leaves a row unlinked when two candidates both score above the fuzzy match threshold", async () => {
     shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
     inventoryItemFindManyMock.mockResolvedValue([
-      { id: "inv-1", name: "Tomato", unit: "pcs" },
-      { id: "inv-2", name: "Tomatoes", unit: "pcs" },
+      { id: "inv-1", name: "Tomatoes 400g", unit: "pcs" },
+      { id: "inv-2", name: "Tomatoes 500g", unit: "pcs" },
     ]);
     shoppingListItemCreateManyMock.mockResolvedValue({ count: 1 });
 
-    await importShoppingListItemsAction("list-1", [{ name: "Tomatoe", quantity: 1 }]);
+    await importShoppingListItemsAction("list-1", [{ name: "Tomatoes", quantity: 1 }]);
 
     expect(shoppingListItemCreateManyMock).toHaveBeenCalledWith({
-      data: [{ shoppingListId: "list-1", addedByUserId: "user-1", inventoryItemId: null, name: "Tomatoe", quantity: 1, unit: "pcs" }],
+      data: [{ shoppingListId: "list-1", addedByUserId: "user-1", inventoryItemId: null, name: "Tomatoes", quantity: 1, unit: "pcs" }],
     });
+  });
+
+  it("links a plural confidently but leaves a fuzzy-only match unlinked (no UI to show a guess)", async () => {
+    shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
+    inventoryItemFindManyMock.mockResolvedValue([
+      { id: "inv-egg", name: "Egg", unit: "pcs" },
+      { id: "inv-milk", name: "Mjölk", unit: "l" },
+    ]);
+    shoppingListItemCreateManyMock.mockResolvedValue({ count: 2 });
+
+    await importShoppingListItemsAction("list-1", [
+      { name: "eggs", quantity: 6 },
+      { name: "mjöl", quantity: 1 },
+    ]);
+
+    const data = shoppingListItemCreateManyMock.mock.calls[0][0].data;
+    expect(data.map((row: { inventoryItemId: string | null }) => row.inventoryItemId)).toEqual(["inv-egg", null]);
   });
 
   it("defaults a linked row's estimatedPrice from the matched item's lastKnownPrice (AUTO-4)", async () => {
@@ -598,7 +651,12 @@ describe("linkShoppingListItemAction", () => {
   });
 
   it("links the item when both belong to the caller's household", async () => {
-    shoppingListItemFindFirstMock.mockResolvedValue({ id: "item-1", shoppingListId: "list-1" });
+    shoppingListItemFindFirstMock.mockResolvedValue({
+      id: "item-1",
+      shoppingListId: "list-1",
+      name: "milk",
+      inventoryItemId: null,
+    });
     inventoryItemFindFirstMock.mockResolvedValue({ id: "inv-1", name: "Milk" });
     shoppingListItemUpdateMock.mockResolvedValue({});
 
@@ -633,7 +691,7 @@ describe("linkShoppingListItemAction alias learning (MATCH-5)", () => {
     });
   });
 
-  it("learns nothing when the names already match, or when the row was linked before", async () => {
+  it("learns nothing when the names already match, or when the row already links that item", async () => {
     inventoryItemFindFirstMock.mockResolvedValue({ id: "inv-egg", name: "Egg" });
     shoppingListItemFindFirstMock.mockResolvedValueOnce({
       id: "item-1",
@@ -646,12 +704,37 @@ describe("linkShoppingListItemAction alias learning (MATCH-5)", () => {
       id: "item-2",
       shoppingListId: "list-1",
       name: "Eggs",
-      inventoryItemId: "inv-other",
+      inventoryItemId: "inv-egg",
     });
     await linkShoppingListItemAction("item-2", "inv-egg");
 
     expect(shoppingListItemUpdateMock).toHaveBeenCalledTimes(2);
     expect(itemAliasUpsertMock).not.toHaveBeenCalled();
+  });
+
+  it("teaches an alias when Change re-points an already linked row", async () => {
+    // "mjöl" was linked to Mjölk on a fuzzy guess; the correction is the
+    // household's word on what "mjöl" means, so the next one links right.
+    shoppingListItemFindFirstMock.mockResolvedValue({
+      id: "item-1",
+      shoppingListId: "list-1",
+      name: "mjöl",
+      inventoryItemId: "inv-milk",
+    });
+    inventoryItemFindFirstMock.mockResolvedValue({ id: "inv-flour", name: "Vetemjöl" });
+
+    const result = await linkShoppingListItemAction("item-1", "inv-flour");
+
+    expect(result).toEqual({});
+    expect(shoppingListItemUpdateMock).toHaveBeenCalledWith({
+      where: { id: "item-1" },
+      data: { inventoryItemId: "inv-flour" },
+    });
+    expect(itemAliasUpsertMock).toHaveBeenCalledWith({
+      where: { householdId_normalizedName: { householdId: "household-1", normalizedName: "mjöl" } },
+      create: { householdId: "household-1", normalizedName: "mjöl", inventoryItemId: "inv-flour" },
+      update: { inventoryItemId: "inv-flour" },
+    });
   });
 
   it("learns nothing for an item outside the caller's household", async () => {
