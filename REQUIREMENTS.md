@@ -11978,7 +11978,14 @@ UX-14's rapid ticks and the rollback toast.
   `router.replace()`, which also writes the URL only once that server
   render arrives, so the palette's "Add to shopping list" test waits for
   the add box's focus, then for the replace's RSC request, then for the
-  stripped URL with the same 20 s (MAINT-124), and the palette's "Add
+  stripped URL with the same 20 s (MAINT-124). Confirmed on GitHub:
+  `[iphone] › e2e/command-palette.spec.ts`'s "Add to shopping list" test
+  (`:288`, now `:315`) passed on the first attempt (not flaky or
+  retried) in every scheduled **Nightly e2e** run on `next` since #1645
+  landed, eight in a row from 2026-11-21 to 2026-11-28 (runs
+  44891404368, 45009178585, 45158993253, 45394009629, 45603136238,
+  45805517462, 45985571767 and 46135239385), so the strip was only
+  slow on a cold WebKit, never lost. The palette's "Add
   task" test under a held history entry waits the same way for the tasks
   page's dialog, its strip request and then the stripped URL (MAINT-125).
   A CSS
