@@ -29,6 +29,7 @@ const {
   shoppingListItemCountMock,
   shoppingListFindUniqueMock,
   priceHistoryCreateMock,
+  priceHistoryFindFirstMock,
   recordPriceSpikesMock,
   transactionCreateMock,
   transactionDeleteManyMock,
@@ -86,6 +87,7 @@ const {
   shoppingListItemCountMock: vi.fn(async () => 0),
   shoppingListFindUniqueMock: vi.fn(),
   // Returns a row id so the actions can hand it to recordPriceSpikes (GAP-9).
+  priceHistoryFindFirstMock: vi.fn(),
   priceHistoryCreateMock: vi.fn(async (args: { data: { inventoryItemId: string } }) => ({
     id: `ph-${args.data.inventoryItemId}`,
   })),
@@ -128,7 +130,7 @@ const {
         findFirst: inventoryItemFindFirstMock,
         create: inventoryItemCreateMock,
       },
-      priceHistory: { create: priceHistoryCreateMock },
+      priceHistory: { create: priceHistoryCreateMock, findFirst: priceHistoryFindFirstMock },
       itemAlias: { upsert: itemAliasUpsertMock },
       itemUnitConversion: { findMany: itemUnitConversionFindManyMock, upsert: itemUnitConversionUpsertMock },
       notification: {
@@ -1109,6 +1111,26 @@ describe("putAwayItemsAction", () => {
     expect(priceHistoryCreateMock).toHaveBeenCalledWith({
       data: { inventoryItemId: "inv-1", price: 30, quantity: 2, unit: "pack" },
     });
+  });
+
+  // A6: a receipt recorded this row's PriceHistory (in its own unit) before
+  // the unit converted; once the dialog's answer is saved the price can be
+  // said per one of the item's unit, from that row, without a second one.
+  it("sets lastKnownPrice from the receipt's PriceHistory once the dialog's answer converts the unit", async () => {
+    withRows(row({ quantity: 2, unit: "pack", estimatedPrice: 30, priceRecordedAt: new Date() }));
+    // Once for the arrival, once for the price.
+    itemUnitConversionFindManyMock
+      .mockResolvedValueOnce([{ fromUnit: "pack", factor: 1.5 }])
+      .mockResolvedValueOnce([{ fromUnit: "pack", factor: 1.5 }]);
+    priceHistoryFindFirstMock.mockResolvedValueOnce({ price: 30, quantity: 2, unit: "pack" });
+
+    await putAwayItemsAction("list-1", [{ itemId: "sli-1", perUnit: 1.5 }]);
+
+    expect(priceHistoryCreateMock).not.toHaveBeenCalled();
+    expect(priceHistoryFindFirstMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ inventoryItemId: "inv-1" }) }),
+    );
+    expect(inventoryItemUpdateMock).toHaveBeenCalledWith({ where: { id: "inv-1" }, data: { lastKnownPrice: 10 } });
   });
 
   it("ignores an answer for a unit that needs none (the item's own, or a generic one)", async () => {

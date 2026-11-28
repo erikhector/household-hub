@@ -999,7 +999,11 @@ describe("applyReceiptScanAction — put-away mode (ON_PUT_AWAY)", () => {
     });
   });
 
-  it("leaves the price of a row whose unit doesn't convert for the put-away to record", async () => {
+  // A6/A15: the receipt's price, store and quantity are recorded now (the
+  // PriceHistory row is in the row's own unit), and priceRecordedAt marks
+  // the row claimed so applying the receipt again can't count it twice.
+  // Only lastKnownPrice (per one of the item's unit) waits for the put-away.
+  it("records the receipt price of a row whose unit doesn't convert, and marks it claimed", async () => {
     asPutAwayHousehold();
     shoppingListFindFirstMock.mockResolvedValue({
       id: "list-1",
@@ -1008,16 +1012,20 @@ describe("applyReceiptScanAction — put-away mode (ON_PUT_AWAY)", () => {
       ],
     });
 
-    const result = await applyReceiptScanAction("list-1", "SEK", [{ shoppingListItemId: "sli-1", price: 45 }]);
+    const result = await applyReceiptScanAction("list-1", "SEK", [{ shoppingListItemId: "sli-1", price: 45, quantity: 2 }], "ICA");
 
     expect(result.itemsUpdated).toBe(1);
-    // The row has its price (claim), but no priceRecordedAt, so put away records it.
     expect(txShoppingListItemUpdateManyMock).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ estimatedPrice: 45 }) }),
     );
-    expect(shoppingListItemUpdateMock).not.toHaveBeenCalled();
+    expect(shoppingListItemUpdateMock).toHaveBeenCalledWith({
+      where: { id: "sli-1" },
+      data: { priceRecordedAt: expect.any(Date) },
+    });
     expect(inventoryItemUpdateMock).not.toHaveBeenCalled();
-    expect(priceHistoryCreateMock).not.toHaveBeenCalled();
+    expect(priceHistoryCreateMock).toHaveBeenCalledWith({
+      data: { inventoryItemId: "inv-1", price: 45, quantity: 2, unit: "pack", store: "ICA" },
+    });
   });
 
   it("prices and ticks the rows but leaves the stock for the put-away step", async () => {
@@ -1140,20 +1148,28 @@ describe("applyReceiptScanAction — put-away mode (ON_PUT_AWAY)", () => {
   it("in ON_CHECK mode a line whose unit doesn't convert adds nothing and leaves the row for put away", async () => {
     shoppingListFindFirstMock.mockResolvedValue({
       id: "list-1",
-      items: [{ id: "sli-1", purchased: false, quantity: 2, unit: "l", inventoryItem: { id: "inv-1", unit: "pcs", quantity: 1 } }],
+      items: [{ id: "sli-1", name: "Milk", purchased: false, quantity: 2, unit: "l", inventoryItem: { id: "inv-1", unit: "pcs", quantity: 1 } }],
     });
 
     const result = await applyReceiptScanAction("list-1", "SEK", [{ shoppingListItemId: "sli-1", price: 10 }]);
 
-    // The price still lands on the row (and the budget), for the put-away
-    // dialog to record with the stock once it knows the conversion.
-    expect(result).toEqual({ itemsUpdated: 1, totalAmount: 10 });
-    expect(inventoryItemUpdateMock).not.toHaveBeenCalled();
-    expect(priceHistoryCreateMock).not.toHaveBeenCalled();
-    expect(shoppingListItemUpdateMock).toHaveBeenLastCalledWith({
-      where: { id: "sli-1" },
-      data: { putAwayAt: null, priceRecordedAt: null },
+    // A6: the price lands on the row (and the budget) and in PriceHistory
+    // with the receipt's store; the row stays priced but not put away, and
+    // is reported uncounted so the list says so and offers Put away.
+    expect(result).toEqual({
+      itemsUpdated: 1,
+      totalAmount: 10,
+      uncounted: [{ itemId: "sli-1", name: "Milk", quantity: 2, unit: "l", stockUnit: "pcs" }],
     });
+    expect(inventoryItemUpdateMock).not.toHaveBeenCalled();
+    expect(priceHistoryCreateMock).toHaveBeenCalledWith({
+      data: { inventoryItemId: "inv-1", price: 10, quantity: 2, unit: "l", store: null },
+    });
+    expect(shoppingListItemUpdateMock).toHaveBeenCalledWith({
+      where: { id: "sli-1" },
+      data: { priceRecordedAt: expect.any(Date), putAwayAt: expect.any(Date) },
+    });
+    expect(shoppingListItemUpdateMock).toHaveBeenLastCalledWith({ where: { id: "sli-1" }, data: { putAwayAt: null } });
   });
 
   it("in ON_CHECK mode two lines for the same inventory item both land, each on the re-read stock", async () => {

@@ -574,8 +574,13 @@ export function ShoppingListClient({
               dict={dict.receiptScan}
               // In put-away mode the receipt only priced the rows; the
               // stock still has to be confirmed, and now is when the bags
-              // are on the counter.
-              onApplied={defersToPutAway ? () => setPutAwayMode("putAway") : undefined}
+              // are on the counter. In ON_CHECK mode a row whose unit
+              // doesn't convert wasn't counted, which a tick would say too.
+              onApplied={(result) =>
+                defersToPutAway
+                  ? setPutAwayMode("putAway")
+                  : showUncountedToast(result.uncounted, dict.putAway, unitLabel, () => setPutAwayMode("putAway"))
+              }
             />
           )}
           <DropdownMenu>

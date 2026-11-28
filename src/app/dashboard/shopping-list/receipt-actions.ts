@@ -18,7 +18,8 @@ import { recordPriceSpikes, type RecordedPrice } from "@/lib/notifications";
 import { createCategoryResolver, scheduleAiCategoryFallback } from "@/lib/inventory/category-resolver";
 import { estimatedExpiryUpdate } from "@/lib/inventory/shelf-life";
 import { frozenResetOnArrival, openedResetOnArrival } from "@/lib/inventory/expiry";
-import { applyStockArrival, itemUnitPrice, leaveForPutAway } from "@/lib/shopping/put-away";
+import { applyStockArrival, itemUnitPrice } from "@/lib/shopping/put-away";
+import type { UncountedArrival } from "./purchase-actions";
 import { awaitsReceiptPrice, defersToPutAway } from "@/lib/shopping/put-away-calc";
 import type { InventoryItem } from "@/generated/prisma/client";
 import { findExactInventoryItem } from "./inventory-lookup";
@@ -74,7 +75,7 @@ export async function applyReceiptScanAction(
   currency: string,
   matches: ReceiptScanMatch[],
   store?: string,
-): Promise<ActionState & { itemsUpdated?: number; totalAmount?: number }> {
+): Promise<ActionState & { itemsUpdated?: number; totalAmount?: number; uncounted?: UncountedArrival[] }> {
   const { household, userId } = await requireHousehold();
   const trimmedStore = store?.trim().slice(0, 120) || null;
 
@@ -112,13 +113,26 @@ export async function applyReceiptScanAction(
   // Put-away mode: the receipt says what was paid, not that anything is in
   // the cupboard yet, so the rows are marked bought with their real price
   // and left for the put-away step to move the stock. The price itself is a
-  // fact right now, so PriceHistory (with the store) and lastKnownPrice are
-  // written here and `priceRecordedAt` tells the put-away not to write them
-  // again. `priceRecordedAt` means exactly "a PriceHistory row was written
-  // for this line", so an unlinked row (no PriceHistory possible) never gets
-  // it — instead it's put away on the spot, since there's no stock to wait
-  // for either, which is also what stops it staying matchable forever.
+  // fact right now, so PriceHistory (with the store and the receipt's
+  // quantity) and lastKnownPrice are written here and `priceRecordedAt`
+  // tells the put-away not to write them again. `priceRecordedAt` means
+  // exactly "a PriceHistory row was written for this line", so an unlinked
+  // row (no PriceHistory possible) never gets it — instead it's put away on
+  // the spot, since there's no stock to wait for either, which is also what
+  // stops it staying matchable forever.
+  //
+  // A linked row whose unit doesn't convert into its item's ("1 pack" of an
+  // item counted in g, no saved conversion), in either mode: the
+  // PriceHistory row is in the row's own unit, so it's written now like any
+  // other, and `priceRecordedAt` set, which also stops the same receipt
+  // claiming the row a second time. Only lastKnownPrice (per one of the
+  // item's unit) has to wait: the put-away dialog asks how many of the
+  // item's unit one of the row's is, and the put-away then works it out
+  // from this PriceHistory row (refreshLastKnownPrice). In ON_CHECK mode no
+  // stock was counted either, so the row is left waiting for the put-away
+  // and returned in `uncounted` for the same toast a tick shows.
   const deferStock = defersToPutAway(household);
+  const uncounted: UncountedArrival[] = [];
 
   let totalAmount = 0;
   let itemsUpdated = 0;
@@ -181,14 +195,12 @@ export async function applyReceiptScanAction(
         // Put-away mode: lastKnownPrice is per one of the *item's* unit, as
         // applyStockArrival records it (BUG-3), so 30 kr for "500 g" of an
         // item counted in kg is 60 per kg. A unit that doesn't convert can't
-        // be priced per unit yet: the price stays on the row and nothing is
-        // recorded, so the put-away (which asks how many of the item's unit
-        // one of the row's is) records it with the stock.
+        // be priced per unit yet (see above).
         const unitPrice =
           deferStock && row.inventoryItem
             ? await itemUnitPrice(tx, row.inventoryItem, convertedPrice, priceQuantity, row.unit)
             : null;
-        const pricedNow = linked && (!deferStock || unitPrice !== null);
+        const pricedNow = linked;
         const putAwayNow = !deferStock || !linked;
         if (pricedNow || putAwayNow) {
           await tx.shoppingListItem.update({
@@ -201,18 +213,10 @@ export async function applyReceiptScanAction(
         }
         if (!row.inventoryItem) continue;
 
-        if (deferStock) {
-          if (unitPrice === null) continue;
-          // AUTO-4: a scanned receipt price is as real as it gets, so it
-          // becomes the item's new lastKnownPrice even before the stock
-          // itself is put away.
-          await tx.inventoryItem.update({
-            where: { id: row.inventoryItem.id },
-            data: { lastKnownPrice: unitPrice },
-          });
+        const recordReceiptPrice = async (inventoryItemId: string) => {
           const history = await tx.priceHistory.create({
             data: {
-              inventoryItemId: row.inventoryItem.id,
+              inventoryItemId,
               price: convertedPrice,
               quantity: priceQuantity,
               unit: row.unit,
@@ -221,11 +225,24 @@ export async function applyReceiptScanAction(
           });
           recordedPrices.push({
             priceHistoryId: history.id,
-            inventoryItemId: row.inventoryItem.id,
+            inventoryItemId,
             price: convertedPrice,
             quantity: priceQuantity,
             unit: row.unit,
           });
+        };
+
+        if (deferStock) {
+          // AUTO-4: a scanned receipt price is as real as it gets, so it
+          // becomes the item's new lastKnownPrice even before the stock
+          // itself is put away (when it can be said per unit yet).
+          if (unitPrice !== null) {
+            await tx.inventoryItem.update({
+              where: { id: row.inventoryItem.id },
+              data: { lastKnownPrice: unitPrice },
+            });
+          }
+          await recordReceiptPrice(row.inventoryItem.id);
           continue;
         }
 
@@ -244,10 +261,21 @@ export async function applyReceiptScanAction(
           store: trimmedStore,
         });
         if (arrival.recordedPrice) recordedPrices.push(arrival.recordedPrice);
-        // Its unit doesn't convert into the item's: nothing was written, so
-        // the row waits for the put-away dialog, which asks and then records
-        // this price (now on the row) along with the stock.
-        if (!arrival.counted) await leaveForPutAway(tx, row.id);
+        if (!arrival.counted) {
+          // Its unit doesn't convert into the item's: no stock was counted,
+          // so it's no longer put away and waits for the put-away dialog.
+          // The receipt's price (with its store and quantity) is still
+          // recorded now, and the row stays priced (see above).
+          await tx.shoppingListItem.update({ where: { id: row.id }, data: { putAwayAt: null } });
+          await recordReceiptPrice(row.inventoryItem.id);
+          uncounted.push({
+            itemId: row.id,
+            name: row.name,
+            quantity: row.quantity,
+            unit: row.unit,
+            stockUnit: row.inventoryItem.unit,
+          });
+        }
       }
     }, INTERACTIVE_TX_OPTIONS);
   } catch (error) {
@@ -261,7 +289,7 @@ export async function applyReceiptScanAction(
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/budget");
 
-  return { itemsUpdated, totalAmount };
+  return { itemsUpdated, totalAmount, ...(uncounted.length > 0 ? { uncounted } : {}) };
 }
 
 export type ReceiptRegistrationItem = {

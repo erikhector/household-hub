@@ -5305,11 +5305,18 @@ below.
   which then doesn't record the price a second time. `lastKnownPrice` is
   per one of the *item's* unit, converted exactly as `applyStockArrival`
   does (`itemUnitPrice` in `put-away.ts`: 30 kr for "500 g" of an item
-  counted in kg is 60), and a row whose unit doesn't convert gets neither
-  that nor `PriceHistory` nor `priceRecordedAt`: its price stays on the
-  row and the put-away, which asks the unit question, records it with the
-  stock; the list page opens
-  the put-away dialog straight after. An unlinked row has no stock to wait
+  counted in kg is 60); the list page opens the put-away dialog straight
+  after. A linked row whose unit doesn't convert ("1 pack" of an item
+  counted in g), in either mode, still gets its `PriceHistory` row now
+  (it's in the row's own unit, with the receipt's store and quantity) and
+  `priceRecordedAt`, so applying the same receipt again can't claim it a
+  second time; only `lastKnownPrice` waits. The put-away dialog asks how
+  many of the item's unit one of the row's is, and once that answer is
+  saved the put-away sets `lastKnownPrice` from that `PriceHistory` row
+  (`refreshLastKnownPrice`, `put-away.ts`). In `ON_CHECK` mode no stock was
+  counted for it either, so the row is left not put away and returned in
+  `uncounted`, and the list shows the same "wasn't counted · Put away"
+  toast a tick does. An unlinked row has no stock to wait
   for and no `PriceHistory` to write, so it's put away on the spot instead
   (otherwise it would stay matchable forever). Lines are applied one at a
   time, each claiming its row with a conditional `updateMany` (still

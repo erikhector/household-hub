@@ -72,6 +72,30 @@ export async function itemUnitPrice(
   return converted === null ? null : unitPriceOf(price, converted);
 }
 
+/**
+ * Sets the item's lastKnownPrice from its newest PriceHistory row, per one of
+ * the item's unit (itemUnitPrice). For a line whose price was recorded
+ * before its unit converted (a receipt matched to "1 pack" of an item
+ * counted in g): once the put-away has saved how many of the item's unit
+ * one pack is, the price can be said per unit. For any other priced line
+ * the newest row is the one that already set lastKnownPrice, so this
+ * writes the same number. Leaves it alone when nothing converts yet.
+ */
+export async function refreshLastKnownPrice(
+  tx: Prisma.TransactionClient,
+  item: Pick<InventoryItem, "id" | "unit">,
+): Promise<void> {
+  const latest = await tx.priceHistory.findFirst({
+    where: { inventoryItemId: item.id, quantity: { not: null }, unit: { not: null } },
+    orderBy: { date: "desc" },
+    select: { price: true, quantity: true, unit: true },
+  });
+  if (!latest || latest.quantity === null || latest.unit === null) return;
+  const unitPrice = await itemUnitPrice(tx, item, latest.price, latest.quantity, latest.unit);
+  if (unitPrice === null) return;
+  await tx.inventoryItem.update({ where: { id: item.id }, data: { lastKnownPrice: unitPrice } });
+}
+
 export type StockArrivalOptions = {
   householdId: string;
   /** The member whose action this is, excluded from the out-of-stock push. */

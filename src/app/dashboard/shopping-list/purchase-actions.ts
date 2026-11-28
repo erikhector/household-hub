@@ -12,7 +12,7 @@ import type { ActionState } from "@/lib/actions/auth";
 import { fail, toFriendlyError, v, zodFail } from "@/lib/actions/errors";
 import { recordListClearedTransition, recordPriceSpikes, type RecordedPrice } from "@/lib/notifications";
 import { revalidateAutoAdded, type AutoAddedItem } from "@/lib/shopping/default-list";
-import { applyStockArrival, leaveForPutAway, reverseStockArrival } from "@/lib/shopping/put-away";
+import { applyStockArrival, leaveForPutAway, refreshLastKnownPrice, reverseStockArrival } from "@/lib/shopping/put-away";
 import { defersToPutAway } from "@/lib/shopping/put-away-calc";
 import { invalidateHome } from "@/lib/household-cache";
 import { isFactorInRange, rememberItemUnitConversion } from "@/lib/inventory/item-units";
@@ -485,6 +485,12 @@ export async function putAwayItemsAction(
             continue;
           }
           if (arrival.recordedPrice) recordedPrices.push(arrival.recordedPrice);
+          // A receipt priced this row before its unit converted (A6): its
+          // PriceHistory row is there, and now the stock is counted the
+          // price can be said per one of the item's unit too.
+          if (!recordPrice && row.priceRecordedAt !== null && entry.perUnit !== undefined) {
+            await refreshLastKnownPrice(tx, arrival.inventoryItem);
+          }
           if (arrival.autoAdded) autoAdded.push(arrival.autoAdded);
           if (createdKey !== null) {
             createdByName.set(createdKey, arrival.inventoryItem);
