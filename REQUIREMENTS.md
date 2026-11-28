@@ -8418,9 +8418,11 @@ not built (BACKLOG.md, GAP-88b).
   an `RDATE` or an instance moved by a `RECURRENCE-ID` event (which
   imports as its own one-off). The rule is checked on DTSTART's day as
   written, and a monthly or yearly whose day the time zone move changes
-  is kept only when no month end is near (both days 1–28 for a monthly;
-  neither date 28–29 February or 1 March for a yearly), so 28 January
-  23:30 UTC monthly, the 29th in Stockholm, imports as a one-off. A one-time import only: subscribing to a
+  is kept only when no month end is near (for a monthly, both days 1–28
+  and the move staying inside the month; for a yearly, neither date 28–29
+  February or 1 March), so 28 January 23:30 UTC monthly, the 29th in
+  Stockholm, and 1 March 02:00 UTC monthly, 28 February in New York, both
+  import as a one-off. A one-time import only: subscribing to a
   URL that keeps syncing is not built.
 - **Navigation**: "Calendar" (`CalendarClock`) after Tasks in the sidebar,
   the phone's "More" menu and the command palette. The bottom bar's four

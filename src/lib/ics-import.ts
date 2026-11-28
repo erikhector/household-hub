@@ -238,15 +238,20 @@ function toRow(props: Property[], timeZone: string, changedSeries: Set<string>):
  * away from a month's end: the 14th at 23:30 UTC monthly is the 15th in
  * Stockholm every month. Near one it isn't: the 28th at 23:30 UTC monthly is
  * the 29th in Stockholm, which Squirrel clamps to 28 February, while the
- * source's February occurrence is 1 March there. So a moved monthly is kept
- * only when both days are 1–28, and a moved yearly only when neither date is
+ * source's February occurrence is 1 March there. A move back across a
+ * month's start breaks it too: 1 March at 02:00 UTC monthly is 28 February in
+ * New York, but the source's later occurrences are the last day of each month
+ * there (31 March, 30 April), not the 28th. So a moved monthly is kept only
+ * when the move stays inside the month and both days are 1–28, and a moved
+ * yearly only when neither date is
  * 28 or 29 February or 1 March (a move across February's end, which a leap
  * year shifts). A moved weekly lands on the moved weekday every week, so it
  * is kept.
  */
 function survivesZoneMove(recurrence: "" | EventRecurrence, start: DateParts, localDate: string): "" | EventRecurrence {
   const [, month, day] = localDate.split("-").map(Number);
-  if (month === start.month && day === start.day) return recurrence;  if (recurrence === "MONTHLY") return start.day <= 28 && day <= 28 ? recurrence : "";
+  if (month === start.month && day === start.day) return recurrence;
+  if (recurrence === "MONTHLY") return month === start.month && start.day <= 28 && day <= 28 ? recurrence : "";
   if (recurrence === "YEARLY") {
     const nearLeapDay = (m: number, d: number) => (m === 2 && d >= 28) || (m === 3 && d === 1);
     return nearLeapDay(start.month, start.day) || nearLeapDay(month, day) ? "" : recurrence;

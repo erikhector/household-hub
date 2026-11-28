@@ -188,6 +188,14 @@ describe("parseIcs: RRULEs that import as a one-off on DTSTART", () => {
     expect(row).toMatchObject({ date, recurrence: "" });
   });
 
+  // A move back across a month's start: 1 March 02:00 UTC is 28 February
+  // in New York, and both days are 1–28, but the source lands on the last
+  // day of every month there (31 March, 30 April), not on the 28th.
+  it("a monthly the move puts back into the previous month", () => {
+    const row = only(calendar(["SUMMARY:Event", "DTSTART:20270301T020000Z", "RRULE:FREQ=MONTHLY"]), "America/New_York");
+    expect(row).toMatchObject({ date: "2027-02-28", recurrence: "" });
+  });
+
   it("but keeps a repeat the move doesn't break, on the moved day", () => {
     const moved = (dtstart: string, rrule: string) =>
       only(calendar(["SUMMARY:Event", `DTSTART:${dtstart}`, `RRULE:${rrule}`]), "Europe/Stockholm");
