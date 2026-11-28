@@ -2444,6 +2444,12 @@ export const sv = {
     ingredientQuantityLabel: "Mängd",
     ingredientUnitLabel: "Enhet",
     addIngredient: "Lägg till ingrediens",
+    pasteIngredients: "Klistra in ingredienser",
+    pasteIngredientsLabel: "Ingredienslista",
+    pasteIngredientsPlaceholder: "2 dl mjölk\n3 ägg\n1 gul lök, hackad",
+    pasteIngredientsHint: "En ingrediens per rad. Varje rad blir en rad du kan kolla innan du sparar.",
+    pasteIngredientsAdd: "Lägg till i receptet",
+    pasteIngredientsCancel: "Avbryt",
     removeIngredientAriaLabel: "Ta bort ingrediens",
     componentsLabel: "Delrecept",
     componentsHint:

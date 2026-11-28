@@ -5394,6 +5394,33 @@ place-a-pick sheet.
     it). The popup's `Use "X"` row is a real button: tapping it keeps the
     typed value, closes the popup and moves on the same way. Inventory
     dialogs don't pass `onEnter`, so their Enter behaviour is unchanged.
+  - **Fast ingredient entry**: typing a recipe's ingredients never needs
+    the mouse or a scroll back up, in create and edit alike.
+    - **Paste ingredients**: a button in the Ingredients header opens an
+      inline box (not another dialog) for a copied list. On "Add to
+      recipe", `rowsFromPastedText()`
+      (`src/components/meal-planning/recipe-ingredient-rows.ts`, pure)
+      strips list bullets (`-`, `•`, `*`, …) from each non-empty line and
+      runs it through the importers' `parseIngredientLine` ("salt och
+      peppar" is two rows). Rows get the name, the quantity rounded to two
+      decimals (as the importers' `toFormRow`), the unit, the prep note
+      and the original line, clamped to the save's caps.
+      `appendIngredientRows()` appends them after the rows already there
+      and drops empty placeholder rows (no name), so the blank row a new
+      recipe starts with is replaced. Nothing is saved: the rows go
+      through the normal Save → match/review flow, and focus lands on the
+      first pasted row.
+    - **Unit field**: the shared unit `ComboField` with `browseOnTap`
+      (UX-127). Its suggestions are `withCommonUnits()` over the units of
+      the household's items (from the dialog's `ingredientUnits`). On a
+      phone the quantity is 6rem and the unit takes the rest of its line
+      (M1; `e2e/form-field-room.mobile.spec.ts`).
+    - **Adding rows**: "Add ingredient" sits under the last row, and a
+      new row's name is focused. Enter walks name → quantity → unit;
+      Enter in a unit moves to the next row's name, or adds a row after
+      the last one. Enter inside an ingredient row never submits the
+      form. `e2e/recipe-ingredients.spec.ts` covers paste → rows → save
+      and the keyboard walk.
   - **Recipe form order and wording (UX-98)**: the form runs in the order
     a recipe is written: Name and Portions, Ingredients, Sub-recipes,
     Instructions, Tags, then optional nutrition. The Instructions field

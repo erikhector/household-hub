@@ -2588,6 +2588,12 @@ export const en = {
     ingredientQuantityLabel: "Quantity",
     ingredientUnitLabel: "Unit",
     addIngredient: "Add ingredient",
+    pasteIngredients: "Paste ingredients",
+    pasteIngredientsLabel: "Ingredient list",
+    pasteIngredientsPlaceholder: "2 dl milk\n3 eggs\n1 onion, chopped",
+    pasteIngredientsHint: "One ingredient per line. Each line becomes a row you can check before saving.",
+    pasteIngredientsAdd: "Add to recipe",
+    pasteIngredientsCancel: "Cancel",
     removeIngredientAriaLabel: "Remove ingredient",
     componentsLabel: "Sub-recipes",
     componentsHint:
