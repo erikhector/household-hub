@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.168.0",
+    "date": "2026-11-28",
+    "pr": 1853,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "You can now fill the calendar from a calendar file: choose ⋯ → Import from file, pick an .ics file (a school term, a club's fixtures, a shift rota), untick anything you don't want and import. Events already in the calendar are not added twice.",
+      "sv": "Nu kan du fylla kalendern från en kalenderfil: välj ⋯ → Importera från fil, välj en .ics-fil (en skoltermin, klubbens matcher, ett schema), bocka ur det du inte vill ha och importera. Händelser som redan finns i kalendern läggs inte till igen."
+    }
+  },
+  {
     "version": "0.167.0",
     "date": "2026-11-28",
     "pr": 1844,
