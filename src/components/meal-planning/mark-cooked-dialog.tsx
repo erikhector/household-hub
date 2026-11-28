@@ -41,7 +41,6 @@ import {
 } from "@/components/meal-planning/cooked-ingredients-checklist";
 import { NotCountedIngredients } from "@/components/meal-planning/not-counted-ingredients";
 import { PendingLabel } from "@/components/ui/pending-label";
-import { normalizeDecimal } from "@/lib/decimal-input";
 
 type MealPlanningDict = Dictionary["mealPlanning"];
 
@@ -120,16 +119,28 @@ export function MarkCookedDialog({
   // was, so "Eaten" only marks it consumed: no ingredient checklist (the
   // batch's own ingredients came off at prep time) and no leftovers field.
   const fromBatch = !!entry?.preparedBatchId;
+  // Recipe mode's double-submit guard (see the action below); reset each
+  // time the dialog opens.
+  const cookedRef = useRef(false);
 
   const [state, formAction, pending] = useActionState(async (
     prevState: ActionState,
     formData: FormData,
   ) => {
+    // Recipe mode: this dialog already cooked once since it opened (a double
+    // tap or a second Enter queued behind the first). useActionState runs
+    // submits one after another, so the second sees this and does nothing,
+    // rather than cooking — and creating a meal — a second time.
+    if (!entry && cookedRef.current) return prevState;
     const result: Awaited<ReturnType<typeof markRecipeCookedTodayAction>> = entry
       ? await markMealEntryCookedAction(prevState, formData)
       : await markRecipeCookedTodayAction(prevState, formData);
-    // Recipe mode: the meal the cook created, which its Undo removes again.
-    const createdEntryId = result.entryId;
+    if (!result.error) cookedRef.current = true;
+    // Recipe mode: the meal the cook marked, and whether it created it (its
+    // Undo removes it again) or cooked one already planned for today (its
+    // Undo only un-cooks it, like the planner's).
+    const cookedEntryId = result.entryId;
+    const entryCreated = result.entryCreated === true;
     if (!result.error && fromBatch && entry) {
       setOpen(false);
       // No item rows on purpose, even if the entry was edited since the
@@ -149,12 +160,12 @@ export function MarkCookedDialog({
     } else if (!result.error) {
       setOpen(false);
 
-      // Captured from the just-submitted form (not the `items` state, which
-      // may have moved on by the time the toast's action fires) so Undo can
-      // credit inventory back by the exact amounts that were decremented.
-      const itemIds = formData.getAll("itemId").map((v) => String(v));
-      const quantities = formData.getAll("itemQuantity").map((v) => Number(normalizeDecimal(v)));
-      const rows = itemIds.map((itemId, i) => ({ itemId, quantity: quantities[i] }));
+      // What the cook actually took off each item (stock stops at 0, so it
+      // can be less than what was posted) and the fixes it saved with their
+      // earlier values, so Undo credits back exactly that and puts the
+      // fixes back too.
+      const rows = result.undo?.taken ?? [];
+      const fixes = result.undo?.fixes;
 
       // AUTO-8: anything this cook pushed into low stock was auto-added to
       // "Next shop". Rather than a second toast competing with this one,
@@ -211,9 +222,11 @@ export function MarkCookedDialog({
           onClick: () => {
             void Promise.all([
               entry
-                ? undoMarkMealEntryCookedAction(entry.id, rows, leftovers)
-                : createdEntryId
-                  ? undoMarkRecipeCookedTodayAction(createdEntryId, rows, leftovers)
+                ? undoMarkMealEntryCookedAction(entry.id, rows, leftovers, fixes)
+                : cookedEntryId
+                  ? entryCreated
+                    ? undoMarkRecipeCookedTodayAction(cookedEntryId, rows, leftovers, fixes)
+                    : undoMarkMealEntryCookedAction(cookedEntryId, rows, leftovers, fixes)
                   : Promise.resolve<ActionState>({}),
               autoAdded.length > 0
                 ? undoAutoAddedItemsAction(autoAdded.map((added) => added.shoppingListItemId))
@@ -236,6 +249,7 @@ export function MarkCookedDialog({
       onDismissed?.();
       return;
     }
+    cookedRef.current = false;
 
     // Always recompute on open — inventory or the meal plan may have
     // changed since this was last shown (mirrors MissingIngredientsDialog).

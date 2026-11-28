@@ -35,6 +35,7 @@ vi.mock("@/lib/shopping/default-list", () => ({ addToDefaultListOnLowStock: vi.f
 import {
   applyCookFixes,
   deductCookedIngredients,
+  revertCookFixes,
   parseCookFixes,
   previewCookForRecipe,
   previewCookedIngredientsForRecipe,
@@ -165,8 +166,8 @@ describe("applyCookFixes", () => {
     return {
       recipeIngredient: {
         findMany: vi.fn(async () => [
-          { id: "ing-mjol", name: "mjöl" },
-          { id: "ing-water", name: "Water, cold" },
+          { id: "ing-mjol", name: "mjöl", untracked: false, inventoryItemId: null },
+          { id: "ing-water", name: "Water, cold", untracked: false, inventoryItemId: "inv-water" },
         ]),
         update: vi.fn(),
       },
@@ -176,8 +177,14 @@ describe("applyCookFixes", () => {
           { id: "inv-garlic", name: "Garlic", unit: "pcs" },
         ]),
       },
-      itemAlias: { upsert: vi.fn() },
-      itemUnitConversion: { upsert: vi.fn() },
+      itemAlias: {
+        upsert: vi.fn(),
+        // "water cold" was already learned for an item; "mjöl" was new.
+        findUnique: vi.fn(async ({ where }: { where: { householdId_normalizedName: { normalizedName: string } } }) =>
+          where.householdId_normalizedName.normalizedName === "water cold" ? { inventoryItemId: "inv-water" } : null,
+        ),
+      },
+      itemUnitConversion: { upsert: vi.fn(), findUnique: vi.fn(async () => null) },
     };
   }
 
@@ -201,7 +208,7 @@ describe("applyCookFixes", () => {
 
     expect(tx.recipeIngredient.findMany).toHaveBeenCalledWith({
       where: { id: { in: ["ing-mjol", "ing-foreign", "ing-water"] }, recipe: { householdId: "household-1" } },
-      select: { id: true, name: true },
+      select: { id: true, name: true, untracked: true, inventoryItemId: true },
     });
     expect(tx.inventoryItem.findMany).toHaveBeenCalledWith({
       where: { id: { in: ["inv-flour", "inv-foreign", "inv-garlic"] }, householdId: "household-1" },
@@ -233,6 +240,30 @@ describe("applyCookFixes", () => {
     });
   });
 
+  // A14: the cook's Undo puts every fix back, so applyCookFixes reports what
+  // it changed with the values from before.
+  it("returns each change with its earlier value, for Undo", async () => {
+    const tx = txMock();
+
+    const undo = await applyCookFixes(tx as never, "household-1", {
+      links: [{ ingredientId: "ing-mjol", itemId: "inv-flour" }],
+      untracked: ["ing-water"],
+      conversions: [{ itemId: "inv-garlic", fromUnit: "tsk", factor: 2 }],
+    });
+
+    expect(undo).toEqual({
+      ingredients: [
+        { ingredientId: "ing-mjol", untracked: false, inventoryItemId: null },
+        { ingredientId: "ing-water", untracked: false, inventoryItemId: "inv-water" },
+      ],
+      aliases: [
+        { normalizedName: "mjöl", existed: false, inventoryItemId: null },
+        { normalizedName: "water cold", existed: true, inventoryItemId: "inv-water" },
+      ],
+      conversions: [{ itemId: "inv-garlic", fromUnit: "tsp", factor: null }],
+    });
+  });
+
   it("reads nothing when there's nothing to fix", async () => {
     const tx = txMock();
 
@@ -260,5 +291,99 @@ describe("deductCookedIngredients", () => {
     expect(tx.inventoryItem.update.mock.calls.map(([args]) => (args as { data: { quantity: number } }).data.quantity)).toEqual([
       1.5, 0.5,
     ]);
+  });
+});
+
+describe("deductCookedIngredients → taken (A17)", () => {
+  // Stock stops at 0, so with 1 in stock two rows of 1 take off 1 in all;
+  // an Undo crediting the 2 that were posted would leave 2 behind.
+  it("reports what actually came off each item, not what was posted", async () => {
+    const tx = {
+      inventoryItem: {
+        findMany: vi.fn(async () => [
+          { id: "inv-egg", quantity: 1 },
+          { id: "inv-milk", quantity: 3 },
+        ]),
+        update: vi.fn(),
+      },
+    };
+    const taken: { itemId: string; quantity: number }[] = [];
+
+    await deductCookedIngredients(
+      tx as never,
+      "household-1",
+      "user-1",
+      [
+        { itemId: "inv-egg", quantity: 1 },
+        { itemId: "inv-egg", quantity: 1 },
+        { itemId: "inv-milk", quantity: 0.5 },
+      ],
+      taken,
+    );
+
+    expect(taken).toEqual([
+      { itemId: "inv-egg", quantity: 1 },
+      { itemId: "inv-milk", quantity: 0.5 },
+    ]);
+  });
+});
+
+describe("revertCookFixes", () => {
+  function txMock() {
+    return {
+      recipeIngredient: { findMany: vi.fn(async () => [{ id: "ing-water" }]), update: vi.fn() },
+      inventoryItem: { findMany: vi.fn(async () => [{ id: "inv-water" }, { id: "inv-garlic" }]) },
+      itemAlias: { upsert: vi.fn(), deleteMany: vi.fn() },
+      itemUnitConversion: { upsert: vi.fn(), deleteMany: vi.fn() },
+    };
+  }
+
+  // A14: an undone "Don't track" must not keep the ingredient out of every
+  // later missing list, auto-add and cook.
+  it("puts back the ingredient, the alias and the conversion the cook changed", async () => {
+    const tx = txMock();
+
+    await revertCookFixes(tx as never, "household-1", {
+      ingredients: [
+        { ingredientId: "ing-water", untracked: false, inventoryItemId: "inv-water" },
+        // Not the household's ingredient: skipped.
+        { ingredientId: "ing-foreign", untracked: false, inventoryItemId: null },
+      ],
+      aliases: [
+        { normalizedName: "water", existed: true, inventoryItemId: "inv-water" },
+        { normalizedName: "mjöl", existed: false, inventoryItemId: null },
+        // An earlier target that isn't the household's: skipped.
+        { normalizedName: "salt", existed: true, inventoryItemId: "inv-foreign" },
+      ],
+      conversions: [
+        { itemId: "inv-garlic", fromUnit: "tsp", factor: null },
+        { itemId: "inv-water", fromUnit: "glass", factor: 2.5 },
+      ],
+    });
+
+    expect(tx.recipeIngredient.findMany).toHaveBeenCalledWith({
+      where: { id: { in: ["ing-water", "ing-foreign"] }, recipe: { householdId: "household-1" } },
+      select: { id: true },
+    });
+    expect(tx.recipeIngredient.update).toHaveBeenCalledTimes(1);
+    expect(tx.recipeIngredient.update).toHaveBeenCalledWith({
+      where: { id: "ing-water" },
+      data: { untracked: false, inventoryItemId: "inv-water" },
+    });
+    expect(tx.itemAlias.upsert).toHaveBeenCalledTimes(1);
+    expect(tx.itemAlias.upsert).toHaveBeenCalledWith({
+      where: { householdId_normalizedName: { householdId: "household-1", normalizedName: "water" } },
+      create: { householdId: "household-1", normalizedName: "water", inventoryItemId: "inv-water" },
+      update: { inventoryItemId: "inv-water" },
+    });
+    expect(tx.itemAlias.deleteMany).toHaveBeenCalledWith({ where: { householdId: "household-1", normalizedName: "mjöl" } });
+    expect(tx.itemUnitConversion.deleteMany).toHaveBeenCalledWith({
+      where: { inventoryItemId: "inv-garlic", fromUnit: "tsp" },
+    });
+    expect(tx.itemUnitConversion.upsert).toHaveBeenCalledWith({
+      where: { inventoryItemId_fromUnit: { inventoryItemId: "inv-water", fromUnit: "glass" } },
+      create: { inventoryItemId: "inv-water", fromUnit: "glass", factor: 2.5 },
+      update: { factor: 2.5 },
+    });
   });
 });

@@ -6942,7 +6942,16 @@ actually used, once they've cooked it.
   `RecipeIngredient.untracked` and remembers the name as untracked, so
   neither comes up again. A linked ingredient posts the same
   `itemId`/`itemQuantity` pair as a checklist row, so it comes off in this
-  cook and Undo credits it back like any other (the link itself stays).
+  cook and Undo credits it back like any other. Undo reverses every fix
+  the cook saved too: `applyCookFixes` returns what it changed with the
+  values from before (`CookFixesUndo`: each ingredient's earlier
+  `untracked`/item, each alias's earlier target or that there was none,
+  each conversion's earlier factor or that there was none), the cook
+  returns it in `undo.fixes`, and the toast's Undo posts it back to
+  `revertCookFixes`, which checks every id against the household again. So
+  a "Don't track" tapped by mistake and undone doesn't keep the ingredient
+  out of every later missing list, auto-add and cook, and an alias it
+  overwrote gets its old target back.
   Two rows for the same item (an ingredient linked to an item the checklist
   already had) take off one after the other. The "No inventory items are
   linked" line shows only when there is neither a counted nor a not-counted
@@ -6985,8 +6994,11 @@ actually used, once they've cooked it.
   "Undo" action on the confirmation toast (`MarkCookedDialog`) that's visible
   for a few seconds after submitting — it targets the fat-finger case (an
   accidental tap on the wrong entry), not a considered correction made later.
-  It reverses the exact rows just submitted (re-verified against the
-  household, same as the commit path) and clears `consumedAt`, inside its own
+  It credits back what the cook actually took off each item (`undo.taken`:
+  the decrement stops at 0, so with 1 in stock two rows of 1 take off 1
+  and Undo credits 1, not the 2 posted), re-verified against the
+  household, same as the commit path, puts back the cook's fixes (above),
+  and clears `consumedAt`, inside its own
   `$transaction`; it's idempotent like the commit action (a no-op once
   `consumedAt` is already null, so a stale/double-clicked toast can't credit
   inventory back twice). Once that window closes there's no further undo — a
@@ -7011,18 +7023,29 @@ actually used, once they've cooked it.
   `meal-types.ts`: breakfast before 11, lunch before 16, dinner after, never
   a snack). The meal is created only on confirm, never when the dialog
   opens, so closing it leaves nothing behind. `markRecipeCookedTodayAction`
-  validates the recipe, portions, date and slot (Zod), upserts that week's
-  `MealPlan`, creates the `MealPlanEntry`, then hands the same form to
-  `markMealEntryCookedAction` with the new entry's id, so the decrement,
+  validates the recipe, portions, date and slot (Zod). When the same
+  recipe is already planned for that day and not cooked yet (and not eaten
+  from a prep batch), that's the meal being cooked, so it's the one marked;
+  otherwise it upserts that week's `MealPlan` and creates the
+  `MealPlanEntry`. A second entry would leave the planned one to be cooked
+  again later, taking the ingredients off twice and counting the cook
+  twice. It then hands the same form to `markMealEntryCookedAction` with
+  that entry's id, so the decrement,
   idempotency, leftovers, low-stock auto-add and Cook soon clearing are the
   planner's own code, not a copy. If that rejects the cook (a bad leftovers
-  count, a failed write), the new entry is deleted again. The meal stays on
+  count, a failed write), a new entry is deleted again (a planned one
+  stays planned). The dialog cooks at most once per opening, so a double
+  tap or a second Enter queued behind the first doesn't create a second
+  meal. The meal stays on
   today's plan as cooked, so it counts toward the recipe's "Cooked N
-  times". The toast is the planner's, with one difference: its Undo calls
+  times". The toast is the planner's, with one difference: when the cook
+  created the meal (`entryCreated`), its Undo calls
   `undoMarkRecipeCookedTodayAction`, which runs
   `undoMarkMealEntryCookedAction` and then deletes the entry it created
   (only while uncooked, household-scoped), so an undone "I cooked this"
-  leaves nothing on the plan or in the cooked count. A second tap on a
+  leaves nothing on the plan or in the cooked count; when it cooked a meal
+  that was already planned, Undo is the planner's own and the meal goes
+  back to planned, uncooked. A second tap on a
   stale toast finds no entry and does nothing. There is no "Plan
   leftovers" button here, since the Recipes tab has no planner to host it;
   recorded leftovers still land in Meal prep.

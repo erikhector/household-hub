@@ -81,7 +81,8 @@ const txItemAliasUpsertMock = vi.fn();
 
 const txClient = {
   recipeIngredient: { findMany: recipeIngredientFindManyMock, update: recipeIngredientUpdateMock },
-  itemAlias: { upsert: txItemAliasUpsertMock },
+  itemAlias: { upsert: txItemAliasUpsertMock, findUnique: vi.fn(async () => null), deleteMany: vi.fn() },
+  itemUnitConversion: { findUnique: vi.fn(async () => null), upsert: vi.fn(), deleteMany: vi.fn() },
   inventoryItem: {
     findMany: inventoryItemFindManyMock,
     update: inventoryItemUpdateMock,
@@ -1054,7 +1055,7 @@ describe("markMealEntryCookedAction → low-stock auto-add (AUTO-8)", () => {
     const result = await markMealEntryCookedAction({}, fd);
 
     expect(addToDefaultListOnLowStockMock).toHaveBeenCalledWith(txClient, "household-1", "inv-1", 5, 2);
-    expect(result).toEqual({ autoAdded: [autoAdded] });
+    expect(result).toEqual({ autoAdded: [autoAdded], undo: { taken: [{ itemId: "inv-1", quantity: 3 }] } });
   });
 });
 
@@ -1067,7 +1068,9 @@ describe("markMealEntryCookedAction → Not counted fixes", () => {
       consumedAt: null,
       recipe: { servings: 2 },
     });
-    recipeIngredientFindManyMock.mockResolvedValueOnce([{ id: "ing-garlic", name: "vitlök" }]);
+    recipeIngredientFindManyMock.mockResolvedValueOnce([
+      { id: "ing-garlic", name: "vitlök", untracked: false, inventoryItemId: null },
+    ]);
     inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-garlic", name: "Garlic", unit: "pcs", quantity: 5 }]);
 
     const fd = new FormData();
@@ -1078,10 +1081,20 @@ describe("markMealEntryCookedAction → Not counted fixes", () => {
     fd.append("itemQuantity", "2");
     const result = await markMealEntryCookedAction({}, fd);
 
-    expect(result).toEqual({});
+    // A14: the link and the alias it taught come back for Undo.
+    expect(result).toEqual({
+      undo: {
+        taken: [{ itemId: "inv-garlic", quantity: 2 }],
+        fixes: {
+          ingredients: [{ ingredientId: "ing-garlic", untracked: false, inventoryItemId: null }],
+          aliases: [{ normalizedName: "vitlök", existed: false, inventoryItemId: null }],
+          conversions: [],
+        },
+      },
+    });
     expect(recipeIngredientFindManyMock).toHaveBeenCalledWith({
       where: { id: { in: ["ing-garlic"] }, recipe: { householdId: "household-1" } },
-      select: { id: true, name: true },
+      select: { id: true, name: true, untracked: true, inventoryItemId: true },
     });
     expect(recipeIngredientUpdateMock).toHaveBeenCalledWith({
       where: { id: "ing-garlic" },
@@ -1239,6 +1252,46 @@ describe("markMealEntryCookedAction → leftovers (GAP-8)", () => {
       where: { id: "entry-1" },
       data: { consumedAt: expect.any(Date) },
     });
+  });
+});
+
+describe("undoMarkMealEntryCookedAction → the cook's fixes (A14)", () => {
+  // A "Don't track" tapped by mistake and undone must not keep the
+  // ingredient out of every later missing list and cook.
+  it("puts the fixes the cook saved back, household-scoped", async () => {
+    mealPlanEntryFindFirstMock.mockResolvedValue({ id: "entry-1", consumedAt: new Date(), preparedBatchId: null });
+    recipeIngredientFindManyMock.mockResolvedValueOnce([{ id: "ing-water" }]);
+    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-water", quantity: 0 }]);
+    mealPlanEntryUpdateMock.mockResolvedValue({});
+
+    const result = await undoMarkMealEntryCookedAction("entry-1", [], undefined, {
+      ingredients: [{ ingredientId: "ing-water", untracked: false, inventoryItemId: "inv-water" }],
+      aliases: [{ normalizedName: "water", existed: false, inventoryItemId: null }],
+      conversions: [],
+    });
+
+    expect(result).toEqual({});
+    expect(recipeIngredientFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: { in: ["ing-water"] }, recipe: { householdId: "household-1" } } }),
+    );
+    expect(recipeIngredientUpdateMock).toHaveBeenCalledWith({
+      where: { id: "ing-water" },
+      data: { untracked: false, inventoryItemId: "inv-water" },
+    });
+    expect(txClient.itemAlias.deleteMany).toHaveBeenCalledWith({
+      where: { householdId: "household-1", normalizedName: "water" },
+    });
+  });
+
+  it("ignores a malformed fixes payload and still undoes the cook", async () => {
+    mealPlanEntryFindFirstMock.mockResolvedValue({ id: "entry-1", consumedAt: new Date(), preparedBatchId: null });
+    mealPlanEntryUpdateMock.mockResolvedValue({});
+
+    const result = await undoMarkMealEntryCookedAction("entry-1", [], undefined, { ingredients: "nope" } as never);
+
+    expect(result).toEqual({});
+    expect(recipeIngredientUpdateMock).not.toHaveBeenCalled();
+    expect(mealPlanEntryUpdateMock).toHaveBeenCalledWith({ where: { id: "entry-1" }, data: { consumedAt: null } });
   });
 });
 
@@ -1437,7 +1490,8 @@ describe("markRecipeCookedTodayAction (kitchen loop)", () => {
     recipeFindFirstMock.mockResolvedValueOnce({ id: "soup", servings: 4 });
     mealPlanUpsertMock.mockResolvedValueOnce({ id: "plan-1" });
     mealPlanEntryCreateMock.mockResolvedValueOnce({ id: "entry-new" });
-    mealPlanEntryFindFirstMock.mockResolvedValue({
+    // Nothing planned for today yet, then the new meal as the cook loads it.
+    mealPlanEntryFindFirstMock.mockResolvedValueOnce(null).mockResolvedValue({
       id: "entry-new",
       recipeId: "soup",
       portions: 2,
@@ -1451,7 +1505,11 @@ describe("markRecipeCookedTodayAction (kitchen loop)", () => {
 
     const result = await markRecipeCookedTodayAction({}, cookTodayForm());
 
-    expect(result).toEqual({ entryId: "entry-new" });
+    expect(result).toEqual({
+      entryId: "entry-new",
+      entryCreated: true,
+      undo: { taken: [{ itemId: "inv-1", quantity: 3 }] },
+    });
     // Wednesday 7 Jan 2026 is in the week starting Monday 5 Jan.
     expect(mealPlanUpsertMock).toHaveBeenCalledWith({
       where: {
@@ -1492,7 +1550,8 @@ describe("markRecipeCookedTodayAction (kitchen loop)", () => {
     recipeFindFirstMock.mockResolvedValueOnce({ id: "soup", servings: 4 });
     mealPlanUpsertMock.mockResolvedValueOnce({ id: "plan-1" });
     mealPlanEntryCreateMock.mockResolvedValueOnce({ id: "entry-new" });
-    mealPlanEntryFindFirstMock.mockResolvedValue({
+    // Nothing planned for today yet, then the new meal as the cook loads it.
+    mealPlanEntryFindFirstMock.mockResolvedValueOnce(null).mockResolvedValue({
       id: "entry-new",
       recipeId: "soup",
       portions: 2,
@@ -1509,6 +1568,64 @@ describe("markRecipeCookedTodayAction (kitchen loop)", () => {
     expect(mealPlanEntryDeleteManyMock).toHaveBeenCalledWith({
       where: { id: "entry-new", mealPlan: { householdId: "household-1" }, consumedAt: null },
     });
+  });
+});
+
+describe("markRecipeCookedTodayAction → a meal already planned today (A7)", () => {
+  function cookTodayForm(fields: Record<string, string> = {}) {
+    const fd = formData({ recipeId: "soup", portions: "2", date: "2026-01-07", mealType: "DINNER", ...fields });
+    fd.append("itemId", "inv-1");
+    fd.append("itemQuantity", "3");
+    return fd;
+  }
+  const plannedEntry = {
+    id: "entry-planned",
+    recipeId: "soup",
+    portions: 2,
+    consumedAt: null,
+    preparedBatchId: null,
+    recipe: { servings: 4 },
+  };
+
+  // A new entry would leave the planned one to be cooked again later
+  // (taking the ingredients off twice) and count the cook twice.
+  it("cooks the planned, uncooked meal instead of creating another", async () => {
+    recipeFindFirstMock.mockResolvedValueOnce({ id: "soup", servings: 4 });
+    mealPlanEntryFindFirstMock.mockResolvedValueOnce({ id: "entry-planned" }).mockResolvedValue(plannedEntry);
+    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-1", quantity: 5, lowStockThreshold: null }]);
+    inventoryItemUpdateMock.mockResolvedValue({});
+    addToDefaultListOnLowStockMock.mockResolvedValue(null);
+
+    const result = await markRecipeCookedTodayAction({}, cookTodayForm());
+
+    expect(mealPlanEntryFindFirstMock).toHaveBeenNthCalledWith(1, {
+      where: {
+        mealPlan: { householdId: "household-1" },
+        date: new Date("2026-01-07T00:00:00.000Z"),
+        recipeId: "soup",
+        consumedAt: null,
+        preparedBatchId: null,
+      },
+      orderBy: { id: "asc" },
+      select: { id: true },
+    });
+    expect(mealPlanEntryCreateMock).not.toHaveBeenCalled();
+    expect(mealPlanEntryUpdateMock).toHaveBeenCalledWith({
+      where: { id: "entry-planned" },
+      data: { consumedAt: expect.any(Date) },
+    });
+    // Undo then only un-cooks it (no entryCreated), never deletes it.
+    expect(result).toMatchObject({ entryId: "entry-planned", entryCreated: false });
+  });
+
+  it("leaves the planned meal on the plan when the cook is rejected", async () => {
+    recipeFindFirstMock.mockResolvedValueOnce({ id: "soup", servings: 4 });
+    mealPlanEntryFindFirstMock.mockResolvedValueOnce({ id: "entry-planned" }).mockResolvedValue(plannedEntry);
+
+    const result = await markRecipeCookedTodayAction({}, cookTodayForm({ leftoverServings: "-1" }));
+
+    expect(result.error).toBeTruthy();
+    expect(mealPlanEntryDeleteManyMock).not.toHaveBeenCalled();
   });
 });
 

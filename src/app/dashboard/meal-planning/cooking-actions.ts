@@ -22,9 +22,13 @@ import type { MissingIngredientData } from "@/components/meal-planning/types";
 import {
   MAX_INGREDIENT_QUANTITY,
   applyCookFixes,
+  cookFixesUndoSchema,
   creditCookedIngredients,
   deductCookedIngredients,
+  isEmptyFixesUndo,
   parseCookFixes,
+  revertCookFixes,
+  type CookFixesUndo,
   parseCookedRows,
   previewCookForRecipe,
   type CookPreview,
@@ -472,10 +476,16 @@ export async function previewCookedRecipeAction(
   return await previewCookForRecipe(household.id, recipe.recipeId, recipe.portions, recipe.servings);
 }
 
+// What a cook's Undo needs back from it: the amounts that actually came off
+// each item (`taken`: deductCookedIngredients stops at 0, so it can be less
+// than what was posted) and the in-place fixes it saved, with their earlier
+// values (`fixes`, CookFixesUndo).
+export type CookedUndo = { taken: { itemId: string; quantity: number }[]; fixes?: CookFixesUndo };
+
 export async function markMealEntryCookedAction(
   _prevState: ActionState,
   formData: FormData,
-): Promise<ActionState & { autoAdded?: AutoAddedItem[]; leftovers?: LeftoversChange }> {
+): Promise<ActionState & { autoAdded?: AutoAddedItem[]; leftovers?: LeftoversChange; undo?: CookedUndo }> {
   const { household, userId } = await requireHousehold();
 
   const entryId = String(formData.get("entryId") ?? "");
@@ -514,10 +524,12 @@ export async function markMealEntryCookedAction(
   // Set inside the transaction when leftovers were recorded — returned so
   // the same toast Undo can reverse them (see LeftoversChange).
   let leftovers: LeftoversChange | undefined;
+  const taken: CookedUndo["taken"] = [];
+  let fixesUndo: CookFixesUndo | null = null;
   try {
     await prisma.$transaction(async (tx) => {
-      if (fixes) await applyCookFixes(tx, household.id, fixes);
-      autoAdded.push(...(await deductCookedIngredients(tx, household.id, userId, rows)));
+      if (fixes) fixesUndo = await applyCookFixes(tx, household.id, fixes);
+      autoAdded.push(...(await deductCookedIngredients(tx, household.id, userId, rows, taken)));
 
       // GAP-8: leftovers, in the same transaction as the cook so the two
       // can never disagree (a cook that rolls back never leaves a stray
@@ -560,9 +572,14 @@ export async function markMealEntryCookedAction(
   revalidatePath("/dashboard/inventory");
   revalidatePath("/dashboard");
   revalidateAutoAdded(autoAdded);
+  // Re-typed: TypeScript can't see the transaction callback assign it.
+  const savedFixes = fixesUndo as CookFixesUndo | null;
   return {
     ...(autoAdded.length > 0 ? { autoAdded } : {}),
     ...(leftovers ? { leftovers } : {}),
+    ...(taken.length > 0 || (savedFixes && !isEmptyFixesUndo(savedFixes))
+      ? { undo: { taken, ...(savedFixes && !isEmptyFixesUndo(savedFixes) ? { fixes: savedFixes } : {}) } }
+      : {}),
   };
 }
 
@@ -575,12 +592,22 @@ export async function markMealEntryCookedAction(
 // way). This only covers the fat-finger case: MarkCookedDialog surfaces it
 // as an "Undo" action on the confirmation toast for a few seconds, then it's
 // gone and the entry is final again, same as before.
+//
+// `rows` are the amounts the cook actually took off (its `undo.taken`), and
+// `fixesUndo` the in-place fixes it saved with their earlier values: Undo
+// puts every one of them back too (revertCookFixes), so a mistaken "Don't
+// track", "Same as…" or remembered amount doesn't outlive the cook it came
+// with.
 export async function undoMarkMealEntryCookedAction(
   entryId: string,
   rows: { itemId: string; quantity: number }[],
   leftoversChange?: LeftoversChange,
+  fixesUndo?: CookFixesUndo,
 ): Promise<ActionState> {
   const { household, userId } = await requireHousehold();
+  // Malformed, it's skipped like a malformed leftovers payload below.
+  const parsedFixes = fixesUndo === undefined ? null : cookFixesUndoSchema.safeParse(fixesUndo);
+  const fixesToRevert = parsedFixes?.success ? parsedFixes.data : null;
 
   // A malformed payload just skips the leftovers part of the undo rather
   // than failing the whole thing — crediting the ingredients back is still
@@ -603,6 +630,7 @@ export async function undoMarkMealEntryCookedAction(
   try {
     await prisma.$transaction(async (tx) => {
       if (!fromBatch) await creditCookedIngredients(tx, household.id, userId, rows);
+      if (!fromBatch && fixesToRevert) await revertCookFixes(tx, household.id, fixesToRevert);
 
       // GAP-8: reverse the leftovers batch too — undoing the cook should
       // undo everything it caused, same as the AUTO-8 auto-add rows. Once
@@ -656,7 +684,15 @@ const cookRecipeTodaySchema = recipeAtPortionsSchema.extend({
 export async function markRecipeCookedTodayAction(
   prevState: ActionState,
   formData: FormData,
-): Promise<ActionState & { autoAdded?: AutoAddedItem[]; leftovers?: LeftoversChange; entryId?: string }> {
+): Promise<
+  ActionState & {
+    autoAdded?: AutoAddedItem[];
+    leftovers?: LeftoversChange;
+    undo?: CookedUndo;
+    entryId?: string;
+    entryCreated?: boolean;
+  }
+> {
   const { household } = await requireHousehold();
 
   const parsed = cookRecipeTodaySchema.safeParse({
@@ -671,25 +707,47 @@ export async function markRecipeCookedTodayAction(
 
   const day = parseDateKey(parsed.data.date);
   let entryId: string;
+  let entryCreated = false;
   try {
-    const weekStartDate = getWeekStart(day);
-    const plan = await prisma.mealPlan.upsert({
-      where: { householdId_weekStartDate: { householdId: household.id, weekStartDate } },
-      update: {},
-      create: { householdId: household.id, weekStartDate },
-      select: { id: true },
-    });
-    const entry = await prisma.mealPlanEntry.create({
-      data: {
-        mealPlanId: plan.id,
+    // The same recipe already planned for today and not cooked yet: that's
+    // the meal being cooked, so it's the one marked. A second, new entry
+    // would leave the planned one to be cooked again later (taking the
+    // ingredients off twice) and count the cook twice. A meal eaten from a
+    // prep batch isn't this cook (its ingredients came off at prep time).
+    const planned = await prisma.mealPlanEntry.findFirst({
+      where: {
+        mealPlan: { householdId: household.id },
         date: day,
-        mealType: parsed.data.mealType,
         recipeId: recipe.recipeId,
-        portions: recipe.portions,
+        consumedAt: null,
+        preparedBatchId: null,
       },
+      orderBy: { id: "asc" },
       select: { id: true },
     });
-    entryId = entry.id;
+    if (planned) {
+      entryId = planned.id;
+    } else {
+      const weekStartDate = getWeekStart(day);
+      const plan = await prisma.mealPlan.upsert({
+        where: { householdId_weekStartDate: { householdId: household.id, weekStartDate } },
+        update: {},
+        create: { householdId: household.id, weekStartDate },
+        select: { id: true },
+      });
+      const entry = await prisma.mealPlanEntry.create({
+        data: {
+          mealPlanId: plan.id,
+          date: day,
+          mealType: parsed.data.mealType,
+          recipeId: recipe.recipeId,
+          portions: recipe.portions,
+        },
+        select: { id: true },
+      });
+      entryId = entry.id;
+      entryCreated = true;
+    }
   } catch (error) {
     return toFriendlyError(error);
   }
@@ -697,6 +755,8 @@ export async function markRecipeCookedTodayAction(
   formData.set("entryId", entryId);
   const result = await markMealEntryCookedAction(prevState, formData);
   if (result.error) {
+    // A planned meal stays planned: only a meal this cook created goes.
+    if (!entryCreated) return result;
     // The cook didn't happen (a bad leftovers count, a failed write), so
     // neither did the meal: take it back off today's plan. Best effort: if
     // this fails too, the household sees an uncooked meal on today's plan,
@@ -706,7 +766,10 @@ export async function markRecipeCookedTodayAction(
       .catch(() => undefined);
     return result;
   }
-  return { ...result, entryId };
+  // `entryCreated` tells the toast's Undo which undo to use: a meal this
+  // cook created goes again (undoMarkRecipeCookedTodayAction), a planned
+  // meal it cooked only goes back to uncooked (undoMarkMealEntryCookedAction).
+  return { ...result, entryId, entryCreated };
 }
 
 // The toast's Undo for the action above: the ordinary undo (credits the
@@ -718,6 +781,7 @@ export async function undoMarkRecipeCookedTodayAction(
   entryId: string,
   rows: { itemId: string; quantity: number }[],
   leftoversChange?: LeftoversChange,
+  fixesUndo?: CookFixesUndo,
 ): Promise<ActionState> {
   const { household } = await requireHousehold();
 
@@ -729,7 +793,7 @@ export async function undoMarkRecipeCookedTodayAction(
   });
   if (!exists) return {};
 
-  const undone = await undoMarkMealEntryCookedAction(entryId, rows, leftoversChange);
+  const undone = await undoMarkMealEntryCookedAction(entryId, rows, leftoversChange, fixesUndo);
   if (undone.error) return undone;
 
   try {

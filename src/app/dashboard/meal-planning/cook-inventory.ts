@@ -4,6 +4,7 @@
 // functions — not the constant and the sync parser below. Deliberately no
 // `import "server-only"`: the existing action tests import this module
 // unmocked and that guard throws outside the Next.js server bundle.
+import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { round2 } from "@/lib/math";
@@ -23,6 +24,7 @@ import { createItemResolver, isConfidentResolution } from "@/lib/item-resolve";
 import { learnItemAlias } from "@/lib/item-alias";
 import { normalizeItemName } from "@/lib/item-matching";
 import { rememberItemUnitConversion } from "@/lib/inventory/item-units";
+import { canonicalUnit } from "@/lib/units";
 
 // Mirrors recipe-actions.ts's identical bound on an ingredient's quantity,
 // kept as its own copy here (rather than imported) to keep this feature's
@@ -196,28 +198,66 @@ export function parseCookFixes(formData: FormData): CookFixes {
   };
 }
 
+// What applyCookFixes changed, with the values from before, so the cook's
+// Undo can put every one of them back (revertCookFixes): a "Don't track"
+// tapped by mistake and undone must not silently drop the ingredient from
+// every later missing list, auto-add and cook. `aliases[].inventoryItemId`
+// is the alias's earlier target, null for an earlier untracked alias, and
+// `existed: false` means there was none (Undo deletes it); a conversion's
+// `factor: null` likewise means there was none.
+export type CookFixesUndo = {
+  ingredients: { ingredientId: string; untracked: boolean; inventoryItemId: string | null }[];
+  aliases: { normalizedName: string; existed: boolean; inventoryItemId: string | null }[];
+  conversions: { itemId: string; fromUnit: string; factor: number | null }[];
+};
+
+const emptyFixesUndo = (): CookFixesUndo => ({ ingredients: [], aliases: [], conversions: [] });
+
+/** True when a cook changed nothing an Undo would have to put back. */
+export function isEmptyFixesUndo(undo: CookFixesUndo): boolean {
+  return undo.ingredients.length === 0 && undo.aliases.length === 0 && undo.conversions.length === 0;
+}
+
+// The Undo posts CookFixesUndo back from the client: bounded like the fixes
+// themselves, and every id is checked against the household again in
+// revertCookFixes.
+const undoId = z.string().trim().min(1).max(64);
+export const cookFixesUndoSchema = z.object({
+  ingredients: z
+    .array(z.object({ ingredientId: undoId, untracked: z.boolean(), inventoryItemId: undoId.nullable() }))
+    .max(MAX_COOK_FIXES),
+  aliases: z
+    .array(z.object({ normalizedName: z.string().min(1).max(200), existed: z.boolean(), inventoryItemId: undoId.nullable() }))
+    .max(MAX_COOK_FIXES * 2),
+  conversions: z
+    .array(z.object({ itemId: undoId, fromUnit: z.string().min(1).max(20), factor: z.number().positive().finite().nullable() }))
+    .max(MAX_COOK_FIXES),
+});
+
 // Applies the fixes inside the cook's transaction, so they stick for next
 // time: a "Same as…" ingredient is linked to the item (and its name learned
 // as an alias, MATCH-5, the way the recipe review does), "Don't track" sets
 // RecipeIngredient.untracked and remembers the name as untracked (the
 // review's own rule, so the same name defaults to it in the next recipe),
 // and a remembered amount is saved as an ItemUnitConversion. Anything not
-// this household's is skipped, like deductCookedIngredients.
+// this household's is skipped, like deductCookedIngredients. Returns what
+// it changed, with the earlier values (CookFixesUndo).
 export async function applyCookFixes(
   tx: Prisma.TransactionClient,
   householdId: string,
   fixes: CookFixes,
-): Promise<void> {
+): Promise<CookFixesUndo> {
+  const undo = emptyFixesUndo();
   const ingredientIds = [...new Set([...fixes.links.map((link) => link.ingredientId), ...fixes.untracked])];
   const itemIds = [
     ...new Set([...fixes.links.map((link) => link.itemId), ...fixes.conversions.map((c) => c.itemId)]),
   ];
-  if (ingredientIds.length === 0 && itemIds.length === 0) return;
+  if (ingredientIds.length === 0 && itemIds.length === 0) return undo;
   const [ingredients, items] = await Promise.all([
     ingredientIds.length > 0
       ? tx.recipeIngredient.findMany({
           where: { id: { in: ingredientIds }, recipe: { householdId } },
-          select: { id: true, name: true },
+          select: { id: true, name: true, untracked: true, inventoryItemId: true },
         })
       : [],
     itemIds.length > 0
@@ -230,25 +270,50 @@ export async function applyCookFixes(
   const ingredientsById = new Map(ingredients.map((ingredient) => [ingredient.id, ingredient]));
   const itemsById = new Map(items.map((item) => [item.id, item]));
 
+  // The earliest value wins: a second fix of the same row or name in one
+  // cook must not record the first fix's result as "before".
+  const rememberIngredient = (ingredient: (typeof ingredients)[number]) => {
+    if (undo.ingredients.some((entry) => entry.ingredientId === ingredient.id)) return;
+    undo.ingredients.push({
+      ingredientId: ingredient.id,
+      untracked: ingredient.untracked,
+      inventoryItemId: ingredient.inventoryItemId,
+    });
+  };
+  const rememberAlias = async (normalizedName: string) => {
+    if (!normalizedName || undo.aliases.some((entry) => entry.normalizedName === normalizedName)) return;
+    const before = await tx.itemAlias.findUnique({
+      where: { householdId_normalizedName: { householdId, normalizedName } },
+      select: { inventoryItemId: true },
+    });
+    undo.aliases.push({ normalizedName, existed: before !== null, inventoryItemId: before?.inventoryItemId ?? null });
+  };
+
   for (const link of fixes.links) {
     const ingredient = ingredientsById.get(link.ingredientId);
     const item = itemsById.get(link.itemId);
     if (!ingredient || !item) continue;
+    rememberIngredient(ingredient);
     await tx.recipeIngredient.update({
       where: { id: ingredient.id },
       data: { inventoryItemId: item.id, untracked: false },
     });
-    await learnItemAlias(tx, householdId, ingredientBaseName(ingredient.name), item);
+    const baseName = ingredientBaseName(ingredient.name);
+    // learnItemAlias skips a name that is the item's own.
+    if (normalizeItemName(baseName) !== normalizeItemName(item.name)) await rememberAlias(normalizeItemName(baseName));
+    await learnItemAlias(tx, householdId, baseName, item);
   }
   for (const ingredientId of fixes.untracked) {
     const ingredient = ingredientsById.get(ingredientId);
     if (!ingredient) continue;
+    rememberIngredient(ingredient);
     await tx.recipeIngredient.update({
       where: { id: ingredient.id },
       data: { untracked: true, inventoryItemId: null },
     });
     const normalizedName = normalizeItemName(ingredientBaseName(ingredient.name));
     if (normalizedName) {
+      await rememberAlias(normalizedName);
       await tx.itemAlias.upsert({
         where: { householdId_normalizedName: { householdId, normalizedName } },
         create: { householdId, normalizedName, inventoryItemId: null },
@@ -258,7 +323,83 @@ export async function applyCookFixes(
   }
   for (const conversion of fixes.conversions) {
     const item = itemsById.get(conversion.itemId);
-    if (item) await rememberItemUnitConversion(tx, item, conversion.fromUnit, conversion.factor);
+    if (!item) continue;
+    const fromUnit = canonicalUnit(conversion.fromUnit);
+    const before = await tx.itemUnitConversion.findUnique({
+      where: { inventoryItemId_fromUnit: { inventoryItemId: item.id, fromUnit } },
+      select: { factor: true },
+    });
+    if (await rememberItemUnitConversion(tx, item, conversion.fromUnit, conversion.factor)) {
+      if (!undo.conversions.some((entry) => entry.itemId === item.id && entry.fromUnit === fromUnit)) {
+        undo.conversions.push({ itemId: item.id, fromUnit, factor: before?.factor ?? null });
+      }
+    }
+  }
+  return undo;
+}
+
+// Puts back what applyCookFixes changed (the cook's Undo). The payload comes
+// from the client, so every id is checked against the household again:
+// an ingredient outside it, or an earlier target item that isn't (or no
+// longer is) this household's, is skipped rather than written.
+export async function revertCookFixes(
+  tx: Prisma.TransactionClient,
+  householdId: string,
+  undo: CookFixesUndo,
+): Promise<void> {
+  const itemIds = [
+    ...new Set([
+      ...undo.ingredients.map((entry) => entry.inventoryItemId),
+      ...undo.aliases.map((entry) => entry.inventoryItemId),
+      ...undo.conversions.map((entry) => entry.itemId),
+    ]),
+  ].filter((id): id is string => id !== null);
+  const [ingredients, items] = await Promise.all([
+    undo.ingredients.length > 0
+      ? tx.recipeIngredient.findMany({
+          where: { id: { in: undo.ingredients.map((entry) => entry.ingredientId) }, recipe: { householdId } },
+          select: { id: true },
+        })
+      : [],
+    itemIds.length > 0
+      ? tx.inventoryItem.findMany({ where: { id: { in: itemIds }, householdId }, select: { id: true } })
+      : [],
+  ]);
+  const ownIngredients = new Set(ingredients.map((ingredient) => ingredient.id));
+  const ownItems = new Set(items.map((item) => item.id));
+  // An earlier target: none (null) or one of this household's items.
+  const ownTarget = (id: string | null) => id === null || ownItems.has(id);
+
+  for (const entry of undo.ingredients) {
+    if (!ownIngredients.has(entry.ingredientId) || !ownTarget(entry.inventoryItemId)) continue;
+    await tx.recipeIngredient.update({
+      where: { id: entry.ingredientId },
+      data: { untracked: entry.untracked, inventoryItemId: entry.inventoryItemId },
+    });
+  }
+  for (const entry of undo.aliases) {
+    if (!entry.existed) {
+      await tx.itemAlias.deleteMany({ where: { householdId, normalizedName: entry.normalizedName } });
+      continue;
+    }
+    if (!ownTarget(entry.inventoryItemId)) continue;
+    await tx.itemAlias.upsert({
+      where: { householdId_normalizedName: { householdId, normalizedName: entry.normalizedName } },
+      create: { householdId, normalizedName: entry.normalizedName, inventoryItemId: entry.inventoryItemId },
+      update: { inventoryItemId: entry.inventoryItemId },
+    });
+  }
+  for (const entry of undo.conversions) {
+    if (!ownItems.has(entry.itemId)) continue;
+    if (entry.factor === null) {
+      await tx.itemUnitConversion.deleteMany({ where: { inventoryItemId: entry.itemId, fromUnit: entry.fromUnit } });
+    } else {
+      await tx.itemUnitConversion.upsert({
+        where: { inventoryItemId_fromUnit: { inventoryItemId: entry.itemId, fromUnit: entry.fromUnit } },
+        create: { inventoryItemId: entry.itemId, fromUnit: entry.fromUnit, factor: entry.factor },
+        update: { factor: entry.factor },
+      });
+    }
   }
 }
 
@@ -281,11 +422,15 @@ export function parseCookedRows(formData: FormData): CookedRow[] {
 
 // Decrements the rows' inventory items (this household's only; others are skipped),
 // recording out-of-stock transitions and AUTO-8 auto-adds to "Next shop".
+// `taken`, when given, collects what actually came off per item: less than
+// the row asked for when the stock ran out (it stops at 0), so an Undo
+// credits back what was taken, not what was posted.
 export async function deductCookedIngredients(
   tx: Prisma.TransactionClient,
   householdId: string,
   userId: string,
   rows: CookedRow[],
+  taken?: CookedRow[],
 ): Promise<AutoAddedItem[]> {
   const autoAdded: AutoAddedItem[] = [];
   if (rows.length > 0) {
@@ -306,6 +451,12 @@ export async function deductCookedIngredients(
       // to an item the checklist already had) takes off this row's result,
       // not the stale read.
       itemsById.set(item.id, { ...item, quantity: nextQuantity });
+      if (taken) {
+        const amount = round2(item.quantity - nextQuantity);
+        const earlier = taken.find((entry) => entry.itemId === item.id);
+        if (earlier) earlier.quantity = round2(earlier.quantity + amount);
+        else taken.push({ itemId: item.id, quantity: amount });
+      }
       await recordOutOfStockTransition(tx, householdId, item.id, item.quantity, nextQuantity, userId);
       await recordStockEvent(tx, {
         householdId,
