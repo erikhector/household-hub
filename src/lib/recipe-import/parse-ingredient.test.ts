@@ -358,6 +358,18 @@ describe("parseIngredientString — real-world lines", () => {
     expect(parseIngredientString(raw)).toEqual({ ...expected, rawText: raw });
   });
 
+  // Review of #1858: the recipe-only unit words still read as units here,
+  // and "1,500 kg" is a decimal comma like on the shopping list.
+  it.each([
+    ["2 cups flour", "cups", 2],
+    ["1 pinch salt", "pinch", 1],
+    ["1 tin tomatoes", "tin", 1],
+    ["1,500 kg potatis", "kg", 1.5],
+    ["1,000 g mjöl", "g", 1000],
+  ])("reads %s with the recipe vocabulary", (raw, unit, quantity) => {
+    expect(parseIngredientString(raw)).toMatchObject({ unit, quantity });
+  });
+
   it("keeps a number glued to a word that isn't a unit in the name", () => {
     expect(parseIngredientString("7up")).toEqual({ name: "7up", quantity: 1, unit: "pcs", rawText: "7up" });
   });

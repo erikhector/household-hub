@@ -2215,7 +2215,17 @@ every lookup the old one did.
   `a bag of apples` (1 bag). The list has no note field, so a pack size or
   a second `+ 1 tsk` measure is dropped rather than left in the name, where
   it would become part of a new pantry item's name. A number glued to a
-  word that isn't a unit (`7up`) stays the name. A comma
+  word that isn't a unit (`7up`) stays the name. The list reads the
+  tokenizer's "shopping" vocabulary: unit words that also start a product
+  (`port`, `pound(s)`, `cup(s)`, `tin(s)`, `stick(s)`, `head(s)`,
+  `dash(es)`, `cube(s)`, `slice(s)`, `pinch(es)`) stay in the name, so `2
+  cup noodles`, `1 pound cake`, `1 tin foil` and `2 port wine` are those
+  products, not an amount of noodles or wine; only after a pack size (`2 x
+  400g tins tomatoes`) is such a word the unit. Voice add's unit check uses
+  the same vocabulary. One thousands group before a large metric unit
+  (`kg`, `hg`, `l`, `dl`, `cl` and their spelled-out forms) is a Swedish
+  decimal comma: `1,500 kg potatis` is 1.5 kg, while `1,000 g flour`,
+  `1,500 ml` and `1,000,000 kg` keep the thousands reading. A comma
   inside brackets doesn't split (UX-88): `dishwasher tablets (lemon-free,
   120 st), paper towels` is two rows with the brackets intact (an unclosed
   bracket doesn't count, so a stray `(` can't swallow the line). Nor does
@@ -6345,7 +6355,9 @@ imported recipe" requirement.
     `parseIngredientString` best-effort-splits each with the quantity/unit
     tokenizer it shares with the shopping list's smart add and paste
     dialogs (`src/lib/quantity-parse.ts`, one English + Swedish unit
-    vocabulary), so a line reads the same in both places. It handles plain
+    vocabulary), so a line reads the same in both places, except that
+    recipe lines also read the recipe-only unit words the shopping list
+    keeps in the name (`2 cups flour`, `a pinch of salt`, `1 tin tomatoes`). It handles plain
     integers/decimals, simple fractions and mixed numbers like `"1 1/2"`,
     and an amount at the end when none leads (`milk 2l`, `mjölk 2 l`). When
     no amount can be read confidently the whole string goes into `name`
@@ -6381,7 +6393,9 @@ imported recipe" requirement.
     unicode fraction (`½ ¼ ¾ ⅓ ⅔ …`, `1½`, `1 ½`, and `1⁄2` with a fraction
     slash), a comma decimal (`1,5`), an English thousands separator
     (`1,000`, read as 1000; only a non-zero lead of 1–3 digits followed by
-    groups of exactly three, so `0,125` and `1,25` stay decimals), or a range (`2-3`, `2–3`, `½-1`),
+    groups of exactly three, so `0,125` and `1,25` stay decimals, and a
+    single group before `kg`/`hg`/`l`/`dl`/`cl` is a decimal comma, so
+    `1,500 kg potatis` is 1.5 kg; `quantityForUnit`), or a range (`2-3`, `2–3`, `½-1`),
     which takes the upper bound and keeps `2–3` in the note. A leading
     `ca`/`ca.`/`c:a`/`cirka`/`ungefär`/`about`/`approx.`/`approximately` is
     dropped. A unit glued to the number (`500g`, `2dl`) is read like a

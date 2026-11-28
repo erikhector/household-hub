@@ -11,12 +11,26 @@
 // import uses too (src/lib/quantity-parse.ts), so a line reads the same in
 // both places.
 
-import { readLeadingNumber, readTrailingAmount, readUnit } from "@/lib/quantity-parse";
+import {
+  isUnitWord as isAnyUnitWord,
+  quantityForUnit,
+  readLeadingNumber,
+  readTrailingAmount,
+  readUnit,
+} from "@/lib/quantity-parse";
 
 export type ParsedItem = { name: string; quantity: number; unit: string };
 
-// Voice add imports this from here; the vocabulary lives in the tokenizer.
-export { isUnitWord } from "@/lib/quantity-parse";
+// Everything here reads the "shopping" vocabulary: unit words that also
+// start a product name ("2 cup noodles", "1 pound cake", "1 tin foil") stay
+// in the name. See RECIPE_ONLY_UNIT_WORDS in the tokenizer.
+const VOCABULARY = "shopping";
+
+/** Whether `word` is a unit word on a shopping list. Voice add imports
+ * this from here; the vocabulary lives in the tokenizer. */
+export function isUnitWord(word: string): boolean {
+  return isAnyUnitWord(word, VOCABULARY);
+}
 
 // Strips a leading bullet/checkbox marker some apps' share text uses
 // ("- Mjölk", "• Ägg", "[ ] Bröd", "☐ Smör", "✓ Ost") before the count/unit
@@ -36,11 +50,12 @@ export function stripListMarker(raw: string): string {
 // the name: smart add creates a pantry item from the name when nothing
 // matches, and "400g chopped tomatoes" would be a permanent wrong item.
 function parseLeading(line: string): ParsedItem | null {
-  const leading = readLeadingNumber(line);
+  const leading = readLeadingNumber(line, VOCABULARY);
   if (!leading?.rest) return null;
-  const split = readUnit(leading.rest, leading.glued);
+  const split = readUnit(leading.rest, leading.glued, VOCABULARY);
   if (!split) return null;
-  return { name: split.name, quantity: leading.quantity, unit: split.unit ?? "pcs" };
+  const quantity = leading.raw ? quantityForUnit(leading.raw, leading.quantity, split.unit) : leading.quantity;
+  return { name: split.name, quantity, unit: split.unit ?? "pcs" };
 }
 
 function parseLine(raw: string): ParsedItem | null {
@@ -59,7 +74,7 @@ function parseLine(raw: string): ParsedItem | null {
     }
   }
 
-  const trailingUnit = readTrailingAmount(line);
+  const trailingUnit = readTrailingAmount(line, VOCABULARY);
   if (trailingUnit) return trailingUnit;
 
   return { name: line, quantity: 1, unit: "pcs" };

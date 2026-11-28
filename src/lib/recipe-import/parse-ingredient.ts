@@ -1,4 +1,11 @@
-import { NUMBER_SRC, parseQuantity, readLeadingNumber, readTrailingAmount, readUnit } from "@/lib/quantity-parse";
+import {
+  NUMBER_SRC,
+  parseQuantity,
+  quantityForUnit,
+  readLeadingNumber,
+  readTrailingAmount,
+  readUnit,
+} from "@/lib/quantity-parse";
 import type { ParsedIngredient } from "./types";
 
 // ---------------------------------------------------------------------------
@@ -156,7 +163,8 @@ export function parseIngredientString(raw: string): ParsedIngredient {
   // quantity) and keeps the range itself in the note.
   const rangeNote = leading.range ? [leading.range] : [];
   const { name, notes } = splitNote(split.name);
-  return withNote({ name, quantity: leading.quantity, unit: split.unit ?? "pcs", rawText }, [
+  const quantity = leading.raw ? quantityForUnit(leading.raw, leading.quantity, split.unit) : leading.quantity;
+  return withNote({ name, quantity, unit: split.unit ?? "pcs", rawText }, [
     ...rangeNote,
     ...parenNotes,
     ...split.notes,
