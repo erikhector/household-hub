@@ -5720,7 +5720,12 @@ place-a-pick sheet.
     and link silently. A fuzzy hit is only ever a suggestion
     (`isSuggestedResolution`): similarity can't tell "mjöl" (flour) from
     "Mjölk" (milk, 0.86), and a wrong link moves stock on the wrong item.
-    Two equally plausible items at any step (`alternatives`) is a tie,
+    Exact twins ("Milk" and "milk.") aren't a tie: they are the same
+    name, so the oldest (smallest cuid, which starts with its creation
+    time) is picked, confidently, every time; treating them as a tie made
+    smart add create yet another duplicate on every add and left pasted
+    rows unlinked. Two equally plausible items at any later step
+    (`alternatives`: two size variants, two fold or fuzzy hits) is a tie,
     neither confident nor a suggestion. Each entry point keeps its own
     create/no-create rule; only the matching is shared:
     - smart add line: confident links; a suggestion links with a "Linked

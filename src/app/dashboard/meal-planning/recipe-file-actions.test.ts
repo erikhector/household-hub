@@ -149,12 +149,12 @@ describe("importRecipesFromFileAction", () => {
     expect(itemAliasFindManyMock).toHaveBeenCalledWith(expect.objectContaining({ where: { householdId: "h1" } }));
   });
 
-  it("leaves an ingredient unlinked when two pantry items have its name", async () => {
+  it("links the oldest of two pantry items with its name (A2)", async () => {
     setup();
     inventoryItemFindManyMock.mockResolvedValue([
       { id: "i-flour", name: "Flour" },
-      { id: "i-egg-1", name: "Eggs" },
       { id: "i-egg-2", name: "eggs" },
+      { id: "i-egg-1", name: "Eggs" },
     ]);
     await importRecipesFromFileAction({}, upload(archive, [0]));
     const call = recipeCreateMock.mock.calls[0][0] as {
@@ -162,7 +162,7 @@ describe("importRecipesFromFileAction", () => {
     };
     expect(call.data.ingredients.create.map((row) => [row.name, row.inventoryItemId])).toEqual([
       ["flour", "i-flour"],
-      ["eggs", null],
+      ["eggs", "i-egg-1"],
     ]);
     expect(inventoryItemFindManyMock).toHaveBeenCalledWith(expect.objectContaining({ where: { householdId: "h1" } }));
   });

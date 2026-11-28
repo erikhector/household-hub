@@ -93,14 +93,18 @@ describe("createItemResolver", () => {
     expect(resolve("mjölk")).toMatchObject({ item: { id: "milk3" }, confidence: "fold" });
   });
 
-  it("reports a tie instead of picking", () => {
+  // A2: exact twins are the same name, so a tie there made smart add create
+  // yet another duplicate every time. The oldest (smallest cuid) wins.
+  it("picks the oldest of exact twins, confidently, whatever order they come in", () => {
     const twins = createItemResolver([
-      { id: "a", name: "Milk" },
-      { id: "b", name: "milk." },
+      { id: "cb", name: "milk." },
+      { id: "ca", name: "Milk" },
     ]);
-    expect(twins("milk")).toMatchObject({ item: { id: "a" }, confidence: "exact", alternatives: [{ id: "b" }] });
-    expect(isConfidentResolution(twins("milk"))).toBe(false);
+    expect(twins("milk")).toMatchObject({ item: { id: "ca" }, confidence: "exact", alternatives: [] });
+    expect(isConfidentResolution(twins("milk"))).toBe(true);
+  });
 
+  it("reports a tie instead of picking past the exact step", () => {
     const sizes = createItemResolver([
       { id: "a", name: "Mjölk 3%" },
       { id: "b", name: "Mjölk 0,5%" },

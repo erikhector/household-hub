@@ -38,11 +38,19 @@
 // Change"); one without (import, templates, the planner and cook
 // fallbacks) links only confident hits and leaves the rest unlinked.
 //
-// Two equally plausible items at any step (exact twins "Milk" and "milk.",
-// two size variants, two fold hits, two fuzzy hits) is a tie: the
-// resolution names the first and lists the others in `alternatives`, and
-// is neither confident nor a suggestion. Callers treat it as no match,
-// bar the recipe review, which shows the choice.
+// Exact twins ("Milk" and "milk.") are not a tie: they're the same name,
+// so whichever is picked is right, and treating them as no match made the
+// smart add line create a third "milk" every time (and the next time a
+// fourth), and left pasted rows unlinked that used to link. The pick is
+// deterministic, the oldest item (the smallest id: a cuid starts with its
+// creation time), so a household with twins always gets the same one and
+// the duplicate finder (MATCH-7) can merge them.
+//
+// Two equally plausible items at any later step (two size variants, two
+// fold hits, two fuzzy hits) is a tie: the resolution names the first and
+// lists the others in `alternatives`, and is neither confident nor a
+// suggestion. Callers treat it as no match, bar the recipe review, which
+// shows the choice.
 //
 // Pure and dependency-free apart from the other pure matchers, so it runs
 // in client dialogs and tests alike. Callers load the household's items
@@ -159,7 +167,10 @@ export function createItemResolver<T extends InventoryMatchCandidate>(
     const similarity = (item: T) => itemNameSimilarity(name, item.name);
 
     const exact = indexed.filter((entry) => entry.normalized === normalized).map((entry) => entry.item);
-    if (exact.length > 0) return hit(exact, "exact", () => 1);
+    if (exact.length > 0) {
+      const oldest = exact.reduce((a, b) => (b.id < a.id ? b : a));
+      return { item: oldest, confidence: "exact", score: 1, alternatives: [] };
+    }
 
     const aliased = byId.get(aliasItemId(name) ?? "");
     if (aliased) return hit([aliased], "alias", () => 1);
