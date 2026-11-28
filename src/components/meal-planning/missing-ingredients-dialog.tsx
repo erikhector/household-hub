@@ -133,7 +133,12 @@ export function MissingIngredientsDialog({
   // exactly the pre-GAP-32 behavior: the visible planner week.
   const [preset, setPreset] = useState<RangePreset>("week");
   const [customFrom, setCustomFrom] = useState(weekStartKey);
-  const [customThrough, setCustomThrough] = useState(() => defaultCustomThrough(weekStartKey));
+  // Recipe scope has no planner week (weekStartKey is ""), and parsing an
+  // empty key throws an invalid-date RangeError, so the range state stays
+  // empty there; it's never read in that scope.
+  const [customThrough, setCustomThrough] = useState(() =>
+    weekStartKey ? defaultCustomThrough(weekStartKey) : "",
+  );
   // Switching range while a preview is still in flight must not let the
   // older (slower) response overwrite the newer one's items.
   const latestPreviewRef = useRef(0);
