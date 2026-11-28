@@ -55,7 +55,11 @@ async function fillIngredient(page: Page, name: string, quantity: string, unit: 
   await dialog.getByPlaceholder("Ingredient").fill(name);
   // Leave the name field so its suggestion list closes.
   await dialog.getByPlaceholder("Qty").fill(quantity);
+  // The unit is a combobox now (UX-127): leave it with Tab so its open
+  // suggestion list, which hides the rest of the dialog from the
+  // accessibility tree, closes before the next button is looked for.
   await dialog.getByPlaceholder("Unit").fill(unit);
+  await dialog.getByPlaceholder("Unit").press("Tab");
 }
 
 // A save that needs no review closes the dialog and lists the recipe. Wait
@@ -155,6 +159,7 @@ test("the review step creates a new item, blocks an incomplete row, and folds aw
   await dialog.getByPlaceholder("Ingredient").nth(1).fill(spice);
   await dialog.getByPlaceholder("Qty").nth(1).fill("1");
   await dialog.getByPlaceholder("Unit").nth(1).fill("krm");
+  await dialog.getByPlaceholder("Unit").nth(1).press("Tab");
   await dialog.getByRole("button", { name: "Create recipe" }).click();
 
   const review = page.getByRole("dialog", { name: "Match ingredients" });
@@ -480,7 +485,11 @@ test("ingredient rows are added from below and Enter starts the next row", async
   await expect(quantity).toBeFocused();
   await quantity.fill("25");
   await quantity.press("Enter");
-  const unit = dialog.getByRole("combobox", { name: "Unit", exact: true }).nth(1);
+  // By placeholder, not role: once the unit's suggestions open, the other
+  // rows' unit comboboxes leave the accessibility tree and `.nth(1)` by role
+  // would find nothing.
+  const unit = dialog.getByPlaceholder("Unit").nth(1);
+  await expect(unit).toHaveRole("combobox");
   await expect(unit).toBeFocused();
   await unit.fill("g");
   // No suggestion highlighted, so Enter is the row's, not the popup's.

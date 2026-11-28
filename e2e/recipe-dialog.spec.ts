@@ -60,6 +60,9 @@ test("the new recipe dialog scrolls as one sheet on both steps", async ({ page }
   await dialog.getByPlaceholder("Ingredient").fill(nonsenseName());
   await dialog.getByPlaceholder("Qty").fill("1");
   await dialog.getByPlaceholder("Unit").fill("pcs");
+  // Tab closes the unit combobox's suggestions, which otherwise hide the
+  // dialog's buttons from the accessibility tree.
+  await dialog.getByPlaceholder("Unit").press("Tab");
   await dialog.getByRole("button", { name: "Create recipe" }).click();
 
   const review = page.getByRole("dialog", { name: "Match ingredients" });

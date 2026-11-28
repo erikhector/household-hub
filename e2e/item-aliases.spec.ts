@@ -33,6 +33,9 @@ async function createRecipe(page: Page, name: string, ingredient: { name: string
   // Leave the name field so its suggestion list closes.
   await dialog.getByPlaceholder("Qty").fill(ingredient.quantity);
   await dialog.getByPlaceholder("Unit").fill(ingredient.unit);
+  // Tab closes the unit combobox's suggestions, which otherwise hide the
+  // dialog's buttons from the accessibility tree.
+  await dialog.getByPlaceholder("Unit").press("Tab");
   await dialog.getByRole("button", { name: "Create recipe" }).click();
 }
 
