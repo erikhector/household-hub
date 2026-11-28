@@ -36,14 +36,14 @@ const addItemSchema = z.object({
  * Shared by addAdHocItemAction and quickAddShoppingListItemAction below —
  * both just create a shopping-list item ad hoc, auto-linking to inventory
  * through the shared resolver (resolveInventoryItem in inventory-lookup.ts,
- * src/lib/item-resolve.ts): an exact name, a learned alias or a size/plural
- * fold links silently. They differ in where the input comes from and what
- * they hand back to the caller.
+ * src/lib/item-resolve.ts): only an exact name or a learned alias links
+ * silently. They differ in where the input comes from and what they hand
+ * back to the caller.
  *
- * A fuzzy-only hit is a guess, linked only when the caller says it will
- * show it (`linkSuggestion`: the "+" dialog's "Linked to X · Change"
- * toast); `linkGuessed` tells it so. Otherwise, and on a tie, the row is left
- * unlinked.
+ * A size or plural fold, or a fuzzy hit, is a guess, linked only when the
+ * caller says it will show it (`linkSuggestion`: the "+" dialog's "Linked to
+ * X · Change" toast); `linkGuessed` tells it so. Otherwise, and on a tie, the
+ * row is left unlinked.
  *
  * `newItemDetails`, when given, lets the caller (ReceiptScanDialog's "add as
  * new item" shortcut) specify the category/unit a brand-new InventoryItem

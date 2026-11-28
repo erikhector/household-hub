@@ -57,8 +57,8 @@ const roundQuantity = (quantity: number) => Math.round(quantity * 1000) / 1000;
  *      household's — anything else is ignored, not trusted);
  *   2. otherwise the shared resolver's pick (createSmartAddMatcher,
  *      src/lib/item-resolve.ts) — an exact (normalized) name, the
- *      household's learned alias for it (MATCH-5), a size or plural fold
- *      ("mjölk" → "Mjölk 3%", "eggs" → "Egg"), or a lone fuzzy hit. A
+ *      household's learned alias for it (MATCH-5) or a size fold ("mjölk" →
+ *      "Mjölk 3%") links silently; a plural fold ("eggs" → "Egg") or a lone
  *      fuzzy hit is a guess: its new row is reported in `guessedLinks` so
  *      the bar says so and offers Change, never a silent link;
  *   3. otherwise a new InventoryItem (quantity 0, the row's unit, a

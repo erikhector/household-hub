@@ -346,10 +346,11 @@ const registerReceiptSchema = z.object({
  * create a new one (created here, same shape as createAdHocShoppingListItem's
  * newItemDetails path). Neither set falls back to matching by name, kept
  * only for callers that predate the review step: the exact name, then the
- * shared resolver (src/lib/item-resolve.ts), linking only a confident hit
- * (a learned alias, a size or plural fold). A fuzzy look-alike stays
- * unlinked, since nobody sees it here: the review step is where a guess is
- * shown (matchReceiptLines pre-selects it under "Use existing").
+ * shared resolver (src/lib/item-resolve.ts), linking only a learned alias
+ * or a size fold ("Whole milk 1l" → "Whole milk"). A plural fold or a fuzzy
+ * look-alike stays unlinked, since nobody sees it here: the review step is
+ * where a guess is shown (matchReceiptLines pre-selects it under "Use
+ * existing").
  *
  * Inventory matches/creates are resolved up front (before the transaction
  * below, which only performs writes). Quantity deltas are accumulated per
