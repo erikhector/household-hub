@@ -119,6 +119,8 @@ const {
       },
       priceHistory: { create: priceHistoryCreateMock },
       itemAlias: { upsert: itemAliasUpsertMock },
+      // MATCH-3: no saved unit conversions in these fixtures.
+      itemUnitConversion: { findMany: vi.fn(async () => []) },
       notification: {
         findFirst: notificationFindFirstMock,
         create: notificationCreateMock,
@@ -275,8 +277,8 @@ describe("applyReceiptScanAction", () => {
   const baseList = {
     id: "list-1",
     items: [
-      { id: "sli-1", purchased: false, quantity: 2, unit: "pcs", inventoryItem: { id: "inv-1", quantity: 1 } },
-      { id: "sli-2", purchased: true, quantity: 1, unit: "pcs", inventoryItem: { id: "inv-2", quantity: 5 } },
+      { id: "sli-1", purchased: false, quantity: 2, unit: "pcs", inventoryItem: { id: "inv-1", unit: "pcs", quantity: 1 } },
+      { id: "sli-2", purchased: true, quantity: 1, unit: "pcs", inventoryItem: { id: "inv-2", unit: "pcs", quantity: 5 } },
     ],
   };
 
@@ -285,7 +287,7 @@ describe("applyReceiptScanAction", () => {
   it("divides a receipt line's price by the line's own quantity for PriceHistory and lastKnownPrice (BUG-3)", async () => {
     shoppingListFindFirstMock.mockResolvedValue({
       id: "list-1",
-      items: [{ id: "sli-1", purchased: false, quantity: 1, unit: "l", inventoryItem: { id: "inv-1", quantity: 1 } }],
+      items: [{ id: "sli-1", purchased: false, quantity: 1, unit: "l", inventoryItem: { id: "inv-1", unit: "l", quantity: 1 } }],
     });
 
     const result = await applyReceiptScanAction("list-1", "SEK", [
@@ -361,8 +363,8 @@ describe("applyReceiptScanAction", () => {
     shoppingListFindFirstMock.mockResolvedValue({
       id: "list-1",
       items: [
-        { id: "sli-1", purchased: false, quantity: 2, unit: "pcs", inventoryItem: { id: "inv-1", quantity: 1 } },
-        { id: "sli-2", purchased: false, quantity: 1, unit: "kg", inventoryItem: { id: "inv-2", quantity: 5 } },
+        { id: "sli-1", purchased: false, quantity: 2, unit: "pcs", inventoryItem: { id: "inv-1", unit: "pcs", quantity: 1 } },
+        { id: "sli-2", purchased: false, quantity: 1, unit: "kg", inventoryItem: { id: "inv-2", unit: "kg", quantity: 5 } },
         { id: "sli-3", purchased: false, quantity: 3, unit: "pcs", inventoryItem: null },
       ],
     });
@@ -482,8 +484,10 @@ describe("applyReceiptScanAction", () => {
           id: "sli-1",
           purchased: false,
           quantity: 1,
+          unit: "pcs",
           inventoryItem: {
             id: "inv-1",
+            unit: "pcs",
             quantity: 0,
             category: "Meat & fish",
             expiresAt: null,
@@ -903,7 +907,7 @@ describe("applyReceiptScanAction — put-away mode (ON_PUT_AWAY)", () => {
     shoppingListFindFirstMock.mockResolvedValue({
       id: "list-1",
       items: [
-        { id: "sli-1", purchased: false, putAwayAt: null, priceRecordedAt: null, quantity: 1, unit: "l", inventoryItem: { id: "inv-1", quantity: 0 } },
+        { id: "sli-1", purchased: false, putAwayAt: null, priceRecordedAt: null, quantity: 1, unit: "l", inventoryItem: { id: "inv-1", unit: "l", quantity: 0 } },
       ],
     });
 
@@ -920,9 +924,9 @@ describe("applyReceiptScanAction — put-away mode (ON_PUT_AWAY)", () => {
     shoppingListFindFirstMock.mockResolvedValue({
       id: "list-1",
       items: [
-        { id: "sli-1", purchased: false, putAwayAt: null, priceRecordedAt: null, quantity: 2, unit: "pcs", inventoryItem: { id: "inv-1", quantity: 0 } },
+        { id: "sli-1", purchased: false, putAwayAt: null, priceRecordedAt: null, quantity: 2, unit: "pcs", inventoryItem: { id: "inv-1", unit: "pcs", quantity: 0 } },
         // Ticked in the store, scanned at home — the usual order.
-        { id: "sli-2", purchased: true, putAwayAt: null, priceRecordedAt: null, quantity: 1, unit: "kg", inventoryItem: { id: "inv-2", quantity: 5 } },
+        { id: "sli-2", purchased: true, putAwayAt: null, priceRecordedAt: null, quantity: 1, unit: "kg", inventoryItem: { id: "inv-2", unit: "kg", quantity: 5 } },
       ],
     });
 
@@ -985,7 +989,7 @@ describe("applyReceiptScanAction — put-away mode (ON_PUT_AWAY)", () => {
     asPutAwayHousehold();
     shoppingListFindFirstMock.mockResolvedValue({
       id: "list-1",
-      items: [{ id: "sli-1", purchased: true, putAwayAt: null, priceRecordedAt: null, quantity: 1, unit: "pcs", inventoryItem: { id: "inv-1", quantity: 0 } }],
+      items: [{ id: "sli-1", purchased: true, putAwayAt: null, priceRecordedAt: null, quantity: 1, unit: "pcs", inventoryItem: { id: "inv-1", unit: "pcs", quantity: 0 } }],
     });
     txShoppingListItemUpdateManyMock.mockResolvedValueOnce({ count: 0 });
 
@@ -1000,8 +1004,8 @@ describe("applyReceiptScanAction — put-away mode (ON_PUT_AWAY)", () => {
     shoppingListFindFirstMock.mockResolvedValue({
       id: "list-1",
       items: [
-        { id: "sli-1", purchased: true, putAwayAt: null, priceRecordedAt: new Date(), quantity: 2, unit: "pcs", inventoryItem: { id: "inv-1", quantity: 0 } },
-        { id: "sli-2", purchased: true, putAwayAt: new Date(), priceRecordedAt: null, quantity: 1, unit: "kg", inventoryItem: { id: "inv-2", quantity: 5 } },
+        { id: "sli-1", purchased: true, putAwayAt: null, priceRecordedAt: new Date(), quantity: 2, unit: "pcs", inventoryItem: { id: "inv-1", unit: "pcs", quantity: 0 } },
+        { id: "sli-2", purchased: true, putAwayAt: new Date(), priceRecordedAt: null, quantity: 1, unit: "kg", inventoryItem: { id: "inv-2", unit: "kg", quantity: 5 } },
       ],
     });
 
@@ -1017,7 +1021,7 @@ describe("applyReceiptScanAction — put-away mode (ON_PUT_AWAY)", () => {
   it("in ON_CHECK mode a receipt line is the arrival, and the row is put away", async () => {
     shoppingListFindFirstMock.mockResolvedValue({
       id: "list-1",
-      items: [{ id: "sli-1", purchased: false, quantity: 2, unit: "pcs", inventoryItem: { id: "inv-1", quantity: 1 } }],
+      items: [{ id: "sli-1", purchased: false, quantity: 2, unit: "pcs", inventoryItem: { id: "inv-1", unit: "pcs", quantity: 1 } }],
     });
 
     await applyReceiptScanAction("list-1", "SEK", [{ shoppingListItemId: "sli-1", price: 10 }]);
@@ -1032,6 +1036,25 @@ describe("applyReceiptScanAction — put-away mode (ON_PUT_AWAY)", () => {
     });
   });
 
+  it("in ON_CHECK mode a line whose unit doesn't convert adds nothing and leaves the row for put away", async () => {
+    shoppingListFindFirstMock.mockResolvedValue({
+      id: "list-1",
+      items: [{ id: "sli-1", purchased: false, quantity: 2, unit: "l", inventoryItem: { id: "inv-1", unit: "pcs", quantity: 1 } }],
+    });
+
+    const result = await applyReceiptScanAction("list-1", "SEK", [{ shoppingListItemId: "sli-1", price: 10 }]);
+
+    // The price still lands on the row (and the budget), for the put-away
+    // dialog to record with the stock once it knows the conversion.
+    expect(result).toEqual({ itemsUpdated: 1, totalAmount: 10 });
+    expect(inventoryItemUpdateMock).not.toHaveBeenCalled();
+    expect(priceHistoryCreateMock).not.toHaveBeenCalled();
+    expect(shoppingListItemUpdateMock).toHaveBeenLastCalledWith({
+      where: { id: "sli-1" },
+      data: { putAwayAt: null, priceRecordedAt: null },
+    });
+  });
+
   it("in ON_CHECK mode two lines for the same inventory item both land, each on the re-read stock", async () => {
     const shared = { id: "inv-1", quantity: 1 };
     shoppingListFindFirstMock.mockResolvedValue({
@@ -1042,9 +1065,9 @@ describe("applyReceiptScanAction — put-away mode (ON_PUT_AWAY)", () => {
       ],
     });
     txShoppingListItemFindUniqueMock
-      .mockResolvedValueOnce({ id: "sli-1", quantity: 2, unit: "pcs", inventoryItem: { id: "inv-1", quantity: 1 } })
+      .mockResolvedValueOnce({ id: "sli-1", quantity: 2, unit: "pcs", inventoryItem: { id: "inv-1", unit: "pcs", quantity: 1 } })
       // After the first line's write inside the same transaction.
-      .mockResolvedValueOnce({ id: "sli-2", quantity: 3, unit: "pcs", inventoryItem: { id: "inv-1", quantity: 3 } });
+      .mockResolvedValueOnce({ id: "sli-2", quantity: 3, unit: "pcs", inventoryItem: { id: "inv-1", unit: "pcs", quantity: 3 } });
 
     await applyReceiptScanAction("list-1", "SEK", [
       { shoppingListItemId: "sli-1", price: 10 },

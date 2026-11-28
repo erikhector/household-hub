@@ -1922,10 +1922,37 @@ every lookup the old one did.
     hooks with the caller's `tx`. Before this, the dashboard and share-link
     toggles each carried their own copy; the share-link one never applied
     AUTO-7/GAP-28, and now does in `ON_CHECK` mode like every other path.
+  - *Units at arrival*: a row can be in any unit, so the arrival converts
+    its quantity into the item's own unit with `convertForItem` (the same
+    unit or a synonym, then the generic table, then the item's saved
+    `ItemUnitConversion`s, which are only read when the table can't
+    convert) before adding it: "500 g" onto an item counted in kg adds 0.5.
+    `lastKnownPrice` is per one of the *item's* unit (30 kr for 500 g is
+    60 per kg), since a new row's estimate and the recipe cost scale it by
+    an amount in that unit; the `PriceHistory` row keeps the row's own
+    quantity and unit, which GAP-9's spike check converts itself.
+    `reverseStockArrival` takes back the converted amount the same way.
+    When nothing converts it ("1 pack" onto grams, "2 l" onto pcs, no saved
+    conversion), the arrival writes nothing at all (no stock, no price) and
+    returns `counted: false`, because adding the row's number as-is would
+    put a wrong amount in the pantry without anyone noticing. Every caller
+    then leaves the row awaiting put-away: an `ON_CHECK` tick, a share-link
+    tick and an `ON_CHECK` receipt line take back the `putAwayAt` and
+    `priceRecordedAt` they had just stamped (`leaveForPutAway`; a receipt's
+    price stays on the row for the put-away to record), and a put-away
+    releases its claim. The signed-in tick returns the row in `uncounted`,
+    and the list shows "Milk wasn't counted · The list said 2 l, your
+    inventory counts pcs" (`showUncountedToast`) with a "Put away" action
+    that opens the sheet through `?putAway=1`. A toast rather than a
+    dialog, so a tick in the store is never blocked; ignoring it is fine,
+    because the row keeps its place under "Put away (N)" like any row still
+    waiting.
   - *Putting away* (`putAwayItemsAction(listId, entries)`, a click action):
     each entry is an item id plus the quantity that actually came home
     (default: the row's), an optional best-before date (`YYYY-MM-DD`), an
-    optional location, or `notBought`. Validated with Zod (at most 300
+    optional location, an optional `perUnit` (the answer to the unit
+    question below, how much of the item's unit one of the row's unit is,
+    in the same range as the item page's conversions), or `notBought`. Validated with Zod (at most 300
     entries). The list must be this household's and `ACTIVE` or
     `COMPLETED`, and every entry must be a row on that list — one foreign
     id fails the whole call. That pre-read is for tenancy only. In one
@@ -1937,8 +1964,14 @@ every lookup the old one did.
     runs on the re-read item, recording the price only if `priceRecordedAt`
     is still null — against the row's *listed* quantity, the one the price
     was paid for, so correcting the quantity can't distort the unit price
-    or raise a false price jump. "Not bought" is the same claim writing an
-    un-tick instead (it goes back on the list, `priceRecordedAt` cleared).
+    or raise a false price jump. A `perUnit` answer is first saved as the
+    item's `ItemUnitConversion` for the row's canonical unit (an upsert, so
+    a newer answer replaces an older one), only when the unit really needs
+    one (not the item's own, not one the generic table converts). A row
+    whose unit still doesn't convert is left waiting, untouched apart from
+    the released claim, and returned in `uncounted`. "Not bought" is the
+    same claim writing an un-tick instead (it goes back on the list,
+    `priceRecordedAt` cleared).
     **What's guaranteed**: a row's stock is counted at most once, however
     many members put away at once, and a row un-ticked meanwhile is
     skipped; the claim holds the row's lock until commit and receipt apply
@@ -1963,7 +1996,18 @@ every lookup the old one did.
     it). Rows open collapsed to one line (name, quantity, price) with an
     "Edit" button that reveals the choice and the stock fields (UX-81), so
     a 15-item trip is a short list to confirm rather than 15 forms; a row
-    set to Later or Didn't get it says so on its collapsed line. "Put away
+    set to Later or Didn't get it says so on its collapsed line. A row
+    whose unit doesn't convert into its item's (the list page works this
+    out from the household's conversions as `stockUnit`) shows one question
+    under it even while collapsed, because it can't be put away without the
+    answer: "1 pack of minced beef is how many g?", a decimal field with
+    the item's unit beside it, and "Asked once. It's saved for minced
+    beef." Confirming without an answer says what's missing; Later skips
+    the row. If the server still finds such a row the page didn't know
+    about, the rest are put away and the sheet stays open with the
+    refreshed rows asking. "Put everything away" (UX-81) sends no answers,
+    so it leaves those rows waiting, still finishes the list, and shows the
+    same "wasn't counted" toast, whose action opens the sheet. "Put away
     all" confirms. `?putAway=1` on the list URL opens it
     straight away (the reminder links there). The client watches the
     parameter rather than reading it once on mount, so tapping the bell

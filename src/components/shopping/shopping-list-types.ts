@@ -47,6 +47,12 @@ export type ShoppingListItemRow = {
   // The linked InventoryItem's current location, the put-away dialog's
   // "stays where it is" placeholder.
   location: string | null;
+  // The linked item's unit when this row's unit can't be converted into it
+  // (no generic conversion and no saved ItemUnitConversion), else null. The
+  // put-away dialog then asks "1 pack of … is how many g?" instead of
+  // adding the row's number as-is. Optional: rows made on the client (an
+  // offline add) don't know it, and the server re-checks anyway.
+  stockUnit?: string | null;
 };
 
 export type InventoryItemOption = { id: string; name: string; category: string; unit?: string };

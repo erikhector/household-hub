@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { replayTickAction, togglePurchasedAction } from "@/app/dashboard/shopping-list/purchase-actions";
 import { deleteShoppingListItemAction } from "@/app/dashboard/shopping-list/item-actions";
 import { showAutoAddedToast } from "@/components/shopping/auto-added-toast";
+import { showUncountedToast } from "@/components/shopping/uncounted-toast";
+import { useUnitLabel } from "@/components/units-provider";
 import type { ShoppingListData, ShoppingListDict, ShoppingListItemRow } from "@/components/shopping/shopping-list-types";
 import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { startUndoableDelete } from "@/components/shared/start-undoable-delete";
@@ -76,6 +78,8 @@ export function useShoppingTicks({
   autoAddDict: Dictionary["inventory"]["autoAdd"];
 }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const unitLabel = useUnitLabel();
   const isActive = list.status === "ACTIVE";
 
   // UX-14 + UX-37: ticking is instant. Every tick — a row's checkbox or the
@@ -217,6 +221,14 @@ export function useShoppingTicks({
         overlay: tickSettled(current.overlay, item.id, result !== null, serverPurchased(current.items, item.id)),
       }));
       if (result) showAutoAddedToast(result.autoAdded, autoAddDict);
+      // An ON_CHECK tick whose unit didn't convert: nothing was counted. The
+      // toast's action opens the put-away sheet through the same
+      // `?putAway=1` the reminder links to (usePutAwayDialog).
+      if (result) {
+        showUncountedToast(result.uncounted, dict.putAway, unitLabel, () =>
+          router.replace(`${pathname}?putAway=1`, { scroll: false }),
+        );
+      }
     })();
   };
 

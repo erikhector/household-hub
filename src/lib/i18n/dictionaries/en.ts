@@ -97,6 +97,7 @@ export const en = {
     unitTooLong: "Unit must be 20 characters or fewer",
     locationTooLong: "Location must be 120 characters or fewer",
     quantityPositive: "Quantity must be greater than 0",
+    unitFactorRange: "That amount is out of range. Check for a typo.",
     quantityNegative: "Quantity can't be negative",
     thresholdNegative: "Threshold can't be negative",
     useWithinDaysInvalid: "Use-within days must be a whole number above 0",
@@ -1208,6 +1209,20 @@ export const en = {
       locationLabel: "Location",
       locationPlaceholder: "Unchanged",
       notLinkedHint: "Not linked to your inventory, so there's no stock to add.",
+      // A row whose unit doesn't convert into the item's ("1 pack" onto an
+      // item counted in g): asked once, saved as the item's conversion.
+      unitQuestion: "1 {unit} of {name} is how many {stockUnit}?",
+      unitQuestionHint: "Asked once. It's saved for {name}.",
+      unitAnswerInvalid: "Say how many {stockUnit} 1 {unit} of {name} is, or choose Later.",
+      unitQuestionsLeft: "Some units don't match your inventory. Answer the question under each, then put away.",
+      // A tick or "Put everything away" that couldn't count a row for that
+      // reason. Its action opens the put-away sheet, which asks.
+      uncountedToast: {
+        one: "{name} wasn't counted",
+        other: "{count} items weren't counted",
+      },
+      uncountedDescription: "The list said {quantity} {unit}, your inventory counts {stockUnit}.",
+      uncountedManyDescription: "Their units don't match your inventory.",
       confirmAll: "Put away all",
       confirm: {
         one: "Put away {count} item",
