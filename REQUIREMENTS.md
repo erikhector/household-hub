@@ -6548,8 +6548,27 @@ how many pending rows were topped up ("Added 2 items to "Weekly shop"",
 already on …" when the list already covered everything) and has an "Open
 list" action that goes to that list
 (`addMissingIngredientsToShoppingListAction` returns `{ listId, addedCount,
-toppedUpCount }`). Home's one-tap "add missing" button keeps its
-added-only toast.
+toppedUpCount }`). Home's one-tap "add missing" button and the recipe
+sheet's say it the same way: the wording lives in one helper,
+`addMissingToastText` (`src/components/meal-planning/add-missing-toast.ts`).
+
+**From one recipe (kitchen loop).** A household that cooks without
+planning gets the same bridge from the recipe's sheet: "Add missing to list"
+(see "Recipe sheet" below) opens this review dialog scoped to that one
+recipe instead of a date range. The "Plan period" picker becomes a
+"Portions" −/+ stepper (`PortionStepper`, 1–99, starting at the recipe's
+servings), and each change re-previews. The title names the recipe ("Add
+missing for Lentil soup"), and nothing missing reads "You already have
+everything this recipe needs." Everything else is the planner's: the same
+target-list picker, editable amounts, top-up rule and toast with "Open
+list". The preview is not a second computation: `previewMissingIngredientsAction`
+takes a date range **or** `{ recipeId, portions }` (Zod-validated, portions
+1–1,000 like a planned meal's), looks the recipe up in the caller's
+household for its servings ("Recipe not found" otherwise), and
+`loadMissingIngredients` (`missing-for-range.ts`) takes the matching scope.
+A recipe scope reads as one unplanned meal of that recipe and goes through
+the same expansion, unlinked-name fallback and diff as the planned meals of
+a range; week picks and the plan are not read.
 The review dialog (`MissingIngredientsDialog`,
 `src/components/meal-planning/missing-ingredients-dialog.tsx`) opens from
 that button or the ⋯ menu in the weekly planner (`WeekPlanner`). By default it's scoped to the whole visible week — the
@@ -6807,6 +6826,34 @@ actually used, once they've cooked it.
   it caused.
   Deleting the meal-plan entry afterward doesn't reverse the decrement
   either, for the same reason.
+- **"I cooked this" without a plan (kitchen loop)**: the recipe sheet's "I
+  cooked this", and Cook mode's "Done — mark as cooked" when Cook mode was
+  opened from the Recipes tab, open the same `MarkCookedDialog` for a recipe
+  instead of an entry (title "I cooked Lentil soup"). It adds a "Portions"
+  −/+ stepper (1–99, starting at the recipe's servings) above the checklist;
+  each change re-previews through `previewCookedRecipeAction`, which is
+  `previewCookedIngredientsForRecipe` with the recipe looked up in the
+  caller's household. The hint says where the meal goes ("Saved on today's
+  plan as Dinner"): today on the browser's own calendar
+  (`toLocalDateKey`) in the slot for the time of day (`mealTypeForHour`,
+  `meal-types.ts`: breakfast before 11, lunch before 16, dinner after, never
+  a snack). The meal is created only on confirm, never when the dialog
+  opens, so closing it leaves nothing behind. `markRecipeCookedTodayAction`
+  validates the recipe, portions, date and slot (Zod), upserts that week's
+  `MealPlan`, creates the `MealPlanEntry`, then hands the same form to
+  `markMealEntryCookedAction` with the new entry's id, so the decrement,
+  idempotency, leftovers, low-stock auto-add and Cook soon clearing are the
+  planner's own code, not a copy. If that rejects the cook (a bad leftovers
+  count, a failed write), the new entry is deleted again. The meal stays on
+  today's plan as cooked, so it counts toward the recipe's "Cooked N
+  times". The toast is the planner's, with one difference: its Undo calls
+  `undoMarkRecipeCookedTodayAction`, which runs
+  `undoMarkMealEntryCookedAction` and then deletes the entry it created
+  (only while uncooked, household-scoped), so an undone "I cooked this"
+  leaves nothing on the plan or in the cooked count. A second tap on a
+  stale toast finds no entry and does nothing. There is no "Plan
+  leftovers" button here, since the Recipes tab has no planner to host it;
+  recorded leftovers still land in Meal prep.
 - **One word for portions (UX-95)**: English says "portions" everywhere a
   recipe's yield shows (recipe list and form, per-portion nutrition and
   cost, planner, Mark as cooked, Meal prep); the Prisma column stays
@@ -7660,6 +7707,23 @@ answers "what's for dinner?" without opening Cook or Edit.
   row. The Planner tab's week is passed in as `plannerWeekStartKey`, so a
   date in another week gets the "View that week" toast. Covered by
   `e2e/recipe-sheet-plan.spec.ts`.
+- **Add missing to list and I cooked this (kitchen loop)**: the next two
+  buttons, so a household that cooks without planning still gets the
+  shop → cook → stock loop. "Add missing to list" (only when the recipe has
+  ingredients or sub-recipes) closes the sheet and opens the bridge's review
+  dialog for this recipe (see "Meal-plan → shopping-list bridge", "From one
+  recipe"); "I cooked this" opens the recipe mode of `MarkCookedDialog` (see
+  "Mark meal as cooked", "I cooked this without a plan"). Placement
+  (DESIGN.md Hierarchy, M2, M6): the sheet has no ⋯ menu; its hierarchy is
+  one primary in the sticky footer (Cook, with Edit beside it) and a list of
+  outline actions above it. Both new actions are outline buttons in that
+  list, not primaries, so Cook stays the sheet's one primary and the footer
+  doesn't grow a third button on a 412 px phone. They sit right under Add
+  to plan because the three are one journey in the order it happens (plan,
+  shop, cook), above the occasional actions (Cook soon, Review matches,
+  Copy, Duplicate). They aren't behind a menu either: they're what the
+  sheet is opened for as often as Add to plan, and a menu would hide the
+  loop the finding was about. Covered by `e2e/recipe-sheet-loop.spec.ts`.
 - **Linked ingredients (UX-203)**: an ingredient linked to a pantry item
   is a link to its item page (MATCH-6). A one-per-line list of links isn't
   running text, so on touch (`max-sm`, `pointer-coarse`) a linked row is a
@@ -7680,7 +7744,12 @@ is a full-screen read view for cooking from a phone.
   action, beside "Edit recipe" in the footer that sticks to the sheet's
   bottom on phones, so a long ingredient list never scrolls it out of
   reach, M2) and in a planned meal's sheet (`MealEntryRow`). Both only exist
-  when the recipe has non-blank instructions.
+  when the recipe has non-blank instructions. From either, ticking the last
+  step offers "Done — mark as cooked": from a planned, uncooked meal it
+  opens that meal's Mark as cooked review; from the Recipes tab (kitchen
+  loop) it opens "I cooked this", which records today's meal on confirm
+  (see "Mark meal as cooked"), so cooking from the Recipes tab also ends in
+  the inventory review.
 - **Content**: the title and portion count, the ingredients, then the
   steps in large type. Steps are `instructions` split one per line
   (`splitSteps`, `src/lib/cook-mode-calc.ts`). Sub-recipe components aren't
@@ -7728,8 +7797,8 @@ is a full-screen read view for cooking from a phone.
   reduced motion). Once every step is ticked, a view opened from a planned,
   not yet cooked meal swaps it for a primary "Done — mark as cooked" that
   closes cook mode without the prompt and opens that meal's mark-as-cooked
-  review; opened from the recipe list there is no meal, so only Close
-  remains. Ingredients are tickable rows (44 px, `aria-pressed`, check and
+  review; opened from the recipe list the same button opens "I cooked
+  this" (kitchen loop; before, only Close remained there). Ingredients are tickable rows (44 px, `aria-pressed`, check and
   strike-through) for gathering during prep. All still component state.
 - **Tests**: `cook-mode-calc.test.ts` (splitting, scaling, formatting,
   duration parsing); `e2e/cook-mode.spec.ts` opens the view, ticks and

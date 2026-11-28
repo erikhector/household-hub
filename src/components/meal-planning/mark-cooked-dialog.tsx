@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState, useTransition } from "react";
+import { useActionState, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,9 +13,15 @@ import {
 } from "@/components/ui/dialog";
 import {
   markMealEntryCookedAction,
+  markRecipeCookedTodayAction,
   previewCookedIngredientsAction,
+  previewCookedRecipeAction,
   undoMarkMealEntryCookedAction,
+  undoMarkRecipeCookedTodayAction,
 } from "@/app/dashboard/meal-planning/cooking-actions";
+import { mealTypeForHour, type MealType } from "@/app/dashboard/meal-planning/meal-types";
+import { toLocalDateKey } from "@/lib/local-date";
+import { PortionStepper } from "@/components/meal-planning/portion-stepper";
 import { undoAutoAddedItemsAction } from "@/app/dashboard/shopping-list/item-actions";
 import { Input } from "@/components/ui/input";
 import { suggestLeftoversDayAction } from "@/app/dashboard/meal-planning/planner-actions";
@@ -36,6 +42,13 @@ type MealPlanningDict = Dictionary["mealPlanning"];
 
 const initialState: ActionState = {};
 
+const mealTypeDictKey = {
+  BREAKFAST: "mealTypeBreakfast",
+  LUNCH: "mealTypeLunch",
+  DINNER: "mealTypeDinner",
+  SNACK: "mealTypeSnack",
+} as const satisfies Record<MealType, keyof MealPlanningDict>;
+
 // GAP-39: what "Plan leftovers" hands up to WeekPlanner, which owns the
 // add-to-plan dialog it opens. It can't live here: once the meal is cooked
 // the row swaps this component for the cooked badge, which unmounts it
@@ -49,23 +62,42 @@ export type PlanLeftoversRequest = {
   servings: number;
 };
 
+// Kitchen loop: what is being marked cooked. A planned meal (the planner),
+// or a recipe cooked without planning (the recipe sheet's "I cooked this",
+// and Cook mode's Done from the Recipes tab): that one asks for portions
+// and creates today's meal only on confirm (markRecipeCookedTodayAction),
+// so everything below the preview is the planned meal's own flow.
+type CookTarget =
+  | { entry: MealPlanEntryData; recipe?: undefined }
+  | { recipe: { id: string; name: string; servings: number }; entry?: undefined };
+
+// The recipe mode's portions stepper tops out where Pick meals' does.
+const MAX_COOKED_PORTIONS = 99;
+
 export function MarkCookedDialog({
   dict,
   entry,
+  recipe,
   onPlanLeftovers,
   handle,
   onDismissed,
 }: {
   dict: MealPlanningDict;
-  entry: MealPlanEntryData;
-  onPlanLeftovers: (request: PlanLeftoversRequest) => void;
+  /** Planned meals only; the recipe sheet has no planner to plan them on
+   * (the leftovers still land in Meal prep). */
+  onPlanLeftovers?: (request: PlanLeftoversRequest) => void;
   /** Opened from the planner row's sheet, so no trigger of its own. */
   handle: DialogHandle;
   /** Week picks: closed without marking it cooked (Escape, the X, a swipe
    * or back). A successful cook closes it without calling this. */
   onDismissed?: () => void;
-}) {
+} & CookTarget) {
   const [open, setOpen] = useState(false);
+  // Recipe mode: portions (default the recipe's servings), and today's slot
+  // on the cook's own clock, taken when the dialog opens.
+  const defaultPortions = recipe ? Math.min(Math.max(recipe.servings, 1), MAX_COOKED_PORTIONS) : 0;
+  const [portions, setPortions] = useState(defaultPortions);
+  const [slot, setSlot] = useState<{ date: string; mealType: MealType } | null>(null);
   const [isPreviewPending, startPreviewTransition] = useTransition();
   const [items, setItems] = useState<ReviewItem[] | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -75,14 +107,18 @@ export function MarkCookedDialog({
   // GAP-49: a meal planned from a meal-prep batch was cooked when the batch
   // was, so "Eaten" only marks it consumed: no ingredient checklist (the
   // batch's own ingredients came off at prep time) and no leftovers field.
-  const fromBatch = !!entry.preparedBatchId;
+  const fromBatch = !!entry?.preparedBatchId;
 
   const [state, formAction, pending] = useActionState(async (
     prevState: ActionState,
     formData: FormData,
   ) => {
-    const result = await markMealEntryCookedAction(prevState, formData);
-    if (!result.error && fromBatch) {
+    const result: Awaited<ReturnType<typeof markRecipeCookedTodayAction>> = entry
+      ? await markMealEntryCookedAction(prevState, formData)
+      : await markRecipeCookedTodayAction(prevState, formData);
+    // Recipe mode: the meal the cook created, which its Undo removes again.
+    const createdEntryId = result.entryId;
+    if (!result.error && fromBatch && entry) {
       setOpen(false);
       // No item rows on purpose, even if the entry was edited since the
       // dialog opened: nothing was deducted, so Undo must credit nothing back.
@@ -132,9 +168,9 @@ export function MarkCookedDialog({
 
       // GAP-39: offered only when this cook actually recorded leftovers of a
       // recipe. It rides in Sonner's second button slot next to Undo.
-      const recipeId = entry.recipeId;
+      const recipeId = entry?.recipeId;
       const planLeftovers =
-        leftovers && leftoverServings > 0 && recipeId
+        entry && onPlanLeftovers && leftovers && leftoverServings > 0 && recipeId
           ? {
               label: dict.planLeftoversAction,
               onClick: () => {
@@ -162,7 +198,11 @@ export function MarkCookedDialog({
           label: dict.undoMarkCooked,
           onClick: () => {
             void Promise.all([
-              undoMarkMealEntryCookedAction(entry.id, rows, leftovers),
+              entry
+                ? undoMarkMealEntryCookedAction(entry.id, rows, leftovers)
+                : createdEntryId
+                  ? undoMarkRecipeCookedTodayAction(createdEntryId, rows, leftovers)
+                  : Promise.resolve<ActionState>({}),
               autoAdded.length > 0
                 ? undoAutoAddedItemsAction(autoAdded.map((added) => added.shoppingListItemId))
                 : Promise.resolve<ActionState>({}),
@@ -187,18 +227,45 @@ export function MarkCookedDialog({
 
     // Always recompute on open — inventory or the meal plan may have
     // changed since this was last shown (mirrors MissingIngredientsDialog).
+    setLeftoverServings("");
+    if (fromBatch) {
+      setItems(null);
+      setPreviewError(null);
+      return;
+    }
+    if (recipe) {
+      const now = new Date();
+      setSlot({ date: toLocalDateKey(now), mealType: mealTypeForHour(now.getHours()) });
+      setPortions(defaultPortions);
+    }
+    loadPreview(defaultPortions);
+  }
+
+  // Switching portions while a preview is in flight must not let the older
+  // response overwrite the newer one's rows (as in MissingIngredientsDialog).
+  const latestPreviewRef = useRef(0);
+  function loadPreview(forPortions: number) {
+    const requestId = ++latestPreviewRef.current;
     setItems(null);
     setPreviewError(null);
-    setLeftoverServings("");
-    if (fromBatch) return;
     startPreviewTransition(async () => {
-      const result = await previewCookedIngredientsAction(entry.id);
+      const result = entry
+        ? await previewCookedIngredientsAction(entry.id)
+        : await previewCookedRecipeAction({ recipeId: recipe.id, portions: forPortions });
+      if (requestId !== latestPreviewRef.current) return;
       if ("error" in result) {
         setPreviewError(result.error);
       } else {
         setItems(toReviewItems(result.items));
       }
     });
+  }
+
+  // Recipe mode: the amounts scale with the portions, so a change asks the
+  // server again (and drops any amounts edited for the old count).
+  function changePortions(next: number) {
+    setPortions(next);
+    loadPreview(next);
   }
 
   function toggleItem(key: string) {
@@ -217,10 +284,33 @@ export function MarkCookedDialog({
     <Dialog open={open} onOpenChange={handleOpenChange} handle={handle}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{fromBatch ? dict.prepEatenDialogTitle : dict.markCookedDialogTitle}</DialogTitle>
+          <DialogTitle>
+            {recipe
+              ? format(dict.cookedTodayDialogTitle, { name: recipe.name })
+              : fromBatch
+                ? dict.prepEatenDialogTitle
+                : dict.markCookedDialogTitle}
+          </DialogTitle>
         </DialogHeader>
 
-        {fromBatch ? (
+        {/* Outside the preview's loading state, so the stepper stays put
+            while the amounts reload for the new count. */}
+        {recipe && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-medium">{dict.portionsLabel}</span>
+            <PortionStepper
+              value={portions}
+              min={1}
+              max={MAX_COOKED_PORTIONS}
+              onChange={changePortions}
+              label={format(dict.weekPicks.portionsOf, { name: recipe.name })}
+              decreaseLabel={format(dict.weekPicks.fewerPortions, { name: recipe.name })}
+              increaseLabel={format(dict.weekPicks.morePortions, { name: recipe.name })}
+            />
+          </div>
+        )}
+
+        {fromBatch && entry ? (
           <form action={formAction} className="flex flex-col gap-4">
             <input type="hidden" name="entryId" value={entry.id} />
             <p className="text-sm text-muted-foreground">{dict.prepEatenDialogHint}</p>
@@ -235,8 +325,24 @@ export function MarkCookedDialog({
           <p className="text-sm text-muted-foreground">{previewError ?? dict.loadingCookedIngredients}</p>
         ) : (
           <form action={formAction} className="flex flex-col gap-4">
-            <input type="hidden" name="entryId" value={entry.id} />
-            <p className="text-sm text-muted-foreground">{dict.markCookedDialogHint}</p>
+            {entry ? (
+              <>
+                <input type="hidden" name="entryId" value={entry.id} />
+                <p className="text-sm text-muted-foreground">{dict.markCookedDialogHint}</p>
+              </>
+            ) : (
+              slot && (
+                <>
+                  <input type="hidden" name="recipeId" value={recipe.id} />
+                  <input type="hidden" name="portions" value={portions} />
+                  <input type="hidden" name="date" value={slot.date} />
+                  <input type="hidden" name="mealType" value={slot.mealType} />
+                  <p className="text-sm text-muted-foreground">
+                    {format(dict.cookedTodayDialogHint, { meal: dict[mealTypeDictKey[slot.mealType]] })}
+                  </p>
+                </>
+              )
+            )}
 
             {items.length === 0 ? (
               <p className="text-sm text-muted-foreground">{dict.noCookedIngredientsLinked}</p>
@@ -248,12 +354,12 @@ export function MarkCookedDialog({
                 when the household types a number here (Guardrails: suggest,
                 don't silently mutate), never inferred from servings. */}
             <div className="flex flex-col gap-1">
-              <label htmlFor={`leftover-servings-${entry.id}`} className="text-sm font-medium">
+              <label htmlFor={`leftover-servings-${entry?.id ?? recipe?.id}`} className="text-sm font-medium">
                 {dict.leftoverServingsLabel}
               </label>
               <Input
                 enterKeyHint="done"
-                id={`leftover-servings-${entry.id}`}
+                id={`leftover-servings-${entry?.id ?? recipe?.id}`}
                 name="leftoverServings"
                 type="number"
                 inputMode="numeric"

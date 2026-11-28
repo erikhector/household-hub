@@ -8,12 +8,16 @@ import { getDictionary, getLocale } from "@/lib/i18n/get-dictionary";
 import { datedName } from "@/lib/i18n/format";
 import { fail, toFriendlyError, v, zodFail } from "@/lib/actions/errors";
 import type { ActionState } from "@/lib/actions/auth";
-import { NEW_SHOPPING_LIST_SENTINEL } from "@/app/dashboard/meal-planning/meal-types";
+import { MEAL_TYPES, NEW_SHOPPING_LIST_SENTINEL } from "@/app/dashboard/meal-planning/meal-types";
+import { getWeekStart, isDateKey, parseDateKey, toDateKey } from "@/app/dashboard/meal-planning/date-utils";
 import {
   parseMissingIngredientsRange,
   type MissingIngredientsRange,
 } from "@/app/dashboard/meal-planning/missing-ingredients";
-import { loadMissingIngredients } from "@/app/dashboard/meal-planning/missing-for-range";
+import {
+  loadMissingIngredients,
+  type MissingIngredientsScope,
+} from "@/app/dashboard/meal-planning/missing-for-range";
 import type { MissingIngredientData, CookedIngredientData } from "@/components/meal-planning/types";
 import {
   MAX_INGREDIENT_QUANTITY,
@@ -88,19 +92,33 @@ const roundQuantity = (quantity: number) => Math.round(quantity * 1000) / 1000;
 // This is a read-only preview — no rows are written — so the user can review
 // suggested quantities before anything is committed via
 // addMissingIngredientsToShoppingListAction below.
+//
+// Kitchen loop: the input can instead be one recipe at a portion count, the
+// recipe sheet's "Add missing to list" for a household that cooks without
+// planning. Same diff, same review dialog and same add action; only which
+// meals are read differs (see loadMissingIngredients' scope).
 export async function previewMissingIngredientsAction(
-  range: MissingIngredientsRange,
+  input: MissingIngredientsInput,
 ): Promise<{ items: MissingIngredientPreview[] } | { error: string }> {
   const { household } = await requireHousehold();
 
-  // Zod-validated and capped server-side (see missing-ingredients.ts) — the
-  // dialog checks the same thing, but a Server Action is callable directly.
-  const parsed = parseMissingIngredientsRange(range);
-  if (!parsed) {
-    return await fail("invalidDateRange");
+  let scope: MissingIngredientsScope;
+  if (typeof input === "object" && input !== null && "recipeId" in input) {
+    const recipe = await loadRecipeAtPortions(household.id, input);
+    if ("error" in recipe) return recipe;
+    scope = recipe;
+  } else {
+    // Zod-validated and capped server-side (see missing-ingredients.ts) —
+    // the dialog checks the same thing, but a Server Action is callable
+    // directly.
+    const parsed = parseMissingIngredientsRange(input);
+    if (!parsed) {
+      return await fail("invalidDateRange");
+    }
+    scope = parsed;
   }
 
-  const result = await loadMissingIngredients(household.id, parsed);
+  const result = await loadMissingIngredients(household.id, scope);
   if ("error" in result) return result;
 
   // What each linked row already has pending on every ACTIVE list, so the
@@ -133,6 +151,34 @@ export async function previewMissingIngredientsAction(
       return onLists.length > 0 ? { ...item, onLists } : item;
     }),
   };
+}
+
+/** What the review dialog previews: a date range, or one recipe (kitchen loop). */
+export type MissingIngredientsInput = MissingIngredientsRange | RecipeAtPortions;
+/** One recipe cooked at a portion count, not (yet) on the plan. */
+export type RecipeAtPortions = { recipeId: string; portions: number };
+
+// The recipe sheet's portions field. Same bounds as a planned meal's
+// portions (planner-actions.ts).
+const recipeAtPortionsSchema = z.object({
+  recipeId: z.string().min(1).max(100),
+  portions: z.coerce.number().int().min(1, v("portionsMin")).max(1_000),
+});
+
+// Validates an untrusted recipe + portions and looks the recipe up in the
+// caller's household, for its own servings (what the portions scale against).
+async function loadRecipeAtPortions(
+  householdId: string,
+  input: unknown,
+): Promise<{ recipeId: string; portions: number; servings: number } | { error: string }> {
+  const parsed = recipeAtPortionsSchema.safeParse(input);
+  if (!parsed.success) return await zodFail(parsed.error);
+  const recipe = await prisma.recipe.findFirst({
+    where: { id: parsed.data.recipeId, householdId },
+    select: { id: true, servings: true },
+  });
+  if (!recipe) return await fail("recipeNotFound");
+  return { recipeId: recipe.id, portions: parsed.data.portions, servings: recipe.servings };
 }
 
 // computeMissingIngredients keys a row `<inventoryItemId>::<unit>`, or
@@ -409,6 +455,22 @@ export async function previewCookedIngredientsAction(
   };
 }
 
+// Kitchen loop: the same preview for "I cooked this" on the recipe sheet,
+// before any meal exists. markRecipeCookedTodayAction below creates the
+// meal only when the household confirms.
+export async function previewCookedRecipeAction(
+  input: RecipeAtPortions,
+): Promise<{ items: CookedIngredientData[] } | { error: string }> {
+  const { household } = await requireHousehold();
+
+  const recipe = await loadRecipeAtPortions(household.id, input);
+  if ("error" in recipe) return recipe;
+
+  return {
+    items: await previewCookedIngredientsForRecipe(household.id, recipe.recipeId, recipe.portions, recipe.servings),
+  };
+}
+
 export async function markMealEntryCookedAction(
   _prevState: ActionState,
   formData: FormData,
@@ -565,5 +627,112 @@ export async function undoMarkMealEntryCookedAction(
   revalidatePath(MEAL_PLANNING_PATH);
   revalidatePath("/dashboard/inventory");
   revalidatePath("/dashboard");
+  return {};
+}
+
+// --- "I cooked this" from the recipe sheet (kitchen loop) --------------------
+//
+// A household that cooks without planning still gets the decrement: this
+// records today's meal of the recipe and marks it cooked through
+// markMealEntryCookedAction itself, so the checklist rows, idempotency,
+// leftovers, low-stock auto-add and Cook soon clearing are the planner's own,
+// not a copy. The meal is created only on confirm (not when the dialog
+// opens), so closing the dialog leaves nothing behind. It lands on today's
+// plan in the slot for the time of day the browser sends (mealTypeForHour in
+// meal-types.ts), and counts towards the recipe's "Cooked N times" like any
+// planned meal.
+const cookRecipeTodaySchema = recipeAtPortionsSchema.extend({
+  // The browser's own calendar day, not the server's UTC one: at 00:30 in
+  // Stockholm the server would still say yesterday.
+  date: z.string().refine((key) => isDateKey(key) && toDateKey(parseDateKey(key)) === key, v("invalidDate")),
+  mealType: z.enum(MEAL_TYPES),
+});
+
+export async function markRecipeCookedTodayAction(
+  prevState: ActionState,
+  formData: FormData,
+): Promise<ActionState & { autoAdded?: AutoAddedItem[]; leftovers?: LeftoversChange; entryId?: string }> {
+  const { household } = await requireHousehold();
+
+  const parsed = cookRecipeTodaySchema.safeParse({
+    recipeId: formData.get("recipeId"),
+    portions: formData.get("portions"),
+    date: formData.get("date"),
+    mealType: formData.get("mealType"),
+  });
+  if (!parsed.success) return await zodFail(parsed.error);
+  const recipe = await loadRecipeAtPortions(household.id, parsed.data);
+  if ("error" in recipe) return recipe;
+
+  const day = parseDateKey(parsed.data.date);
+  let entryId: string;
+  try {
+    const weekStartDate = getWeekStart(day);
+    const plan = await prisma.mealPlan.upsert({
+      where: { householdId_weekStartDate: { householdId: household.id, weekStartDate } },
+      update: {},
+      create: { householdId: household.id, weekStartDate },
+      select: { id: true },
+    });
+    const entry = await prisma.mealPlanEntry.create({
+      data: {
+        mealPlanId: plan.id,
+        date: day,
+        mealType: parsed.data.mealType,
+        recipeId: recipe.recipeId,
+        portions: recipe.portions,
+      },
+      select: { id: true },
+    });
+    entryId = entry.id;
+  } catch (error) {
+    return toFriendlyError(error);
+  }
+
+  formData.set("entryId", entryId);
+  const result = await markMealEntryCookedAction(prevState, formData);
+  if (result.error) {
+    // The cook didn't happen (a bad leftovers count, a failed write), so
+    // neither did the meal: take it back off today's plan. Best effort: if
+    // this fails too, the household sees an uncooked meal on today's plan,
+    // which they can cook or delete there.
+    await prisma.mealPlanEntry
+      .deleteMany({ where: { id: entryId, mealPlan: { householdId: household.id }, consumedAt: null } })
+      .catch(() => undefined);
+    return result;
+  }
+  return { ...result, entryId };
+}
+
+// The toast's Undo for the action above: the ordinary undo (credits the
+// rows back, removes the leftovers batch), then the meal it created, so an
+// undone "I cooked this" leaves no trace on the plan or the cooked count.
+// Only an uncooked entry is deleted, so an undo that failed half-way never
+// deletes a meal that still counts as cooked.
+export async function undoMarkRecipeCookedTodayAction(
+  entryId: string,
+  rows: { itemId: string; quantity: number }[],
+  leftoversChange?: LeftoversChange,
+): Promise<ActionState> {
+  const { household } = await requireHousehold();
+
+  // A second tap on a stale toast: the meal is already gone, so there's
+  // nothing left to undo (rather than "Meal not found").
+  const exists = await prisma.mealPlanEntry.findFirst({
+    where: { id: entryId, mealPlan: { householdId: household.id } },
+    select: { id: true },
+  });
+  if (!exists) return {};
+
+  const undone = await undoMarkMealEntryCookedAction(entryId, rows, leftoversChange);
+  if (undone.error) return undone;
+
+  try {
+    await prisma.mealPlanEntry.deleteMany({
+      where: { id: entryId, mealPlan: { householdId: household.id }, consumedAt: null },
+    });
+  } catch (error) {
+    return toFriendlyError(error);
+  }
   return {};
 }

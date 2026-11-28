@@ -34,7 +34,15 @@ const {
   preparedBatchDeleteManyMock,
   mealPlanEntryCountMock,
   householdMemberFindUniqueMock,
+  recipeFindFirstMock,
+  mealPlanUpsertMock,
+  mealPlanEntryCreateMock,
+  mealPlanEntryDeleteManyMock,
 } = vi.hoisted(() => ({
+  recipeFindFirstMock: vi.fn(),
+  mealPlanUpsertMock: vi.fn(),
+  mealPlanEntryCreateMock: vi.fn(),
+  mealPlanEntryDeleteManyMock: vi.fn(async () => ({ count: 1 })),
   preparedBatchCreateMock: vi.fn(),
   preparedBatchDeleteManyMock: vi.fn(),
   mealPlanEntryCountMock: vi.fn(),
@@ -91,8 +99,14 @@ vi.mock("@/lib/prisma", () => ({
       createManyAndReturn: inventoryItemCreateManyAndReturnMock,
     },
     itemAlias: { findMany: itemAliasFindManyMock },
-    recipe: { findMany: recipeFindManyMock },
-    mealPlanEntry: { findFirst: mealPlanEntryFindFirstMock, findMany: mealPlanEntryFindManyMock },
+    recipe: { findMany: recipeFindManyMock, findFirst: recipeFindFirstMock },
+    mealPlan: { upsert: mealPlanUpsertMock },
+    mealPlanEntry: {
+      findFirst: mealPlanEntryFindFirstMock,
+      findMany: mealPlanEntryFindManyMock,
+      create: mealPlanEntryCreateMock,
+      deleteMany: mealPlanEntryDeleteManyMock,
+    },
     mealPlanPick: { findMany: mealPlanPickFindManyMock },
     shoppingList: { create: shoppingListCreateMock, findFirst: shoppingListFindFirstMock },
     shoppingListItem: { findMany: shoppingListItemFindManyMock, createMany: shoppingListItemCreateManyMock },
@@ -139,6 +153,9 @@ const {
   addMissingIngredientsToShoppingListAction,
   undoMarkMealEntryCookedAction,
   markMealEntryCookedAction,
+  previewCookedRecipeAction,
+  markRecipeCookedTodayAction,
+  undoMarkRecipeCookedTodayAction,
 } = await import("@/app/dashboard/meal-planning/cooking-actions");
 const { NEW_SHOPPING_LIST_SENTINEL } = await import("@/app/dashboard/meal-planning/meal-types");
 const { weekRange } = await import("@/app/dashboard/meal-planning/missing-ingredients");
@@ -1221,5 +1238,236 @@ describe("undoMarkMealEntryCookedAction → leftovers (GAP-8)", () => {
     expect(result).toEqual({});
     expect(preparedBatchDeleteManyMock).not.toHaveBeenCalled();
     expect(mealPlanEntryUpdateMock).toHaveBeenCalled();
+  });
+});
+
+// Kitchen loop: the recipe sheet's "Add missing to list" previews one recipe
+// at a portion count through the same loader as the planner's range.
+describe("previewMissingIngredientsAction → one recipe (kitchen loop)", () => {
+  const soupGraph = [
+    {
+      id: "soup",
+      ingredients: [{ inventoryItemId: null, inventoryItem: null, name: "Carrot", unit: "kg", quantity: 2 }],
+      components: [],
+    },
+  ];
+
+  it("rejects an invalid portion count without querying anything", async () => {
+    const result = await previewMissingIngredientsAction({ recipeId: "soup", portions: 0 });
+
+    expect(result).toEqual({ error: "Portions must be at least 1" });
+    expect(recipeFindFirstMock).not.toHaveBeenCalled();
+    expect(mealPlanEntryFindManyMock).not.toHaveBeenCalled();
+  });
+
+  it("returns 'Recipe not found' for a recipe outside the caller's household (IDOR guard)", async () => {
+    recipeFindFirstMock.mockResolvedValueOnce(null);
+
+    const result = await previewMissingIngredientsAction({ recipeId: "someone-elses", portions: 4 });
+
+    expect(result).toEqual({ error: "Recipe not found" });
+    expect(recipeFindFirstMock).toHaveBeenCalledWith({
+      where: { id: "someone-elses", householdId: "household-1" },
+      select: { id: true, servings: true },
+    });
+    expect(recipeFindManyMock).not.toHaveBeenCalled();
+  });
+
+  it("diffs the recipe scaled to the portions against the pantry, without reading the plan", async () => {
+    recipeFindFirstMock.mockResolvedValueOnce({ id: "soup", servings: 4 });
+    recipeFindManyMock.mockResolvedValue(soupGraph);
+    inventoryItemFindManyMock.mockResolvedValue([]);
+
+    const result = await previewMissingIngredientsAction({ recipeId: "soup", portions: 2 });
+
+    // 2 of 4 servings: half the recipe's 2 kg.
+    expect(result).toEqual({
+      items: [{ key: "name:carrot::kg", name: "Carrot", unit: "kg", missingQuantity: 1, unitMismatch: false, note: null }],
+    });
+    expect(recipeFindManyMock).toHaveBeenCalledWith(expect.objectContaining({ where: { householdId: "household-1" } }));
+    expect(mealPlanEntryFindManyMock).not.toHaveBeenCalled();
+    expect(mealPlanPickFindManyMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("previewCookedRecipeAction (kitchen loop)", () => {
+  it("returns 'Recipe not found' for a recipe outside the caller's household (IDOR guard)", async () => {
+    recipeFindFirstMock.mockResolvedValueOnce(null);
+
+    expect(await previewCookedRecipeAction({ recipeId: "someone-elses", portions: 2 })).toEqual({
+      error: "Recipe not found",
+    });
+    expect(recipeFindManyMock).not.toHaveBeenCalled();
+  });
+
+  it("previews the linked rows scaled to the portions asked for", async () => {
+    recipeFindFirstMock.mockResolvedValueOnce({ id: "soup", servings: 4 });
+    recipeFindManyMock.mockResolvedValue([
+      {
+        id: "soup",
+        ingredients: [
+          {
+            inventoryItemId: "inv-carrot",
+            inventoryItem: { id: "inv-carrot", name: "Carrot", quantity: 3, unit: "kg", unitConversions: [] },
+            name: "Carrot",
+            unit: "kg",
+            quantity: 2,
+          },
+        ],
+        components: [],
+      },
+    ]);
+
+    const result = await previewCookedRecipeAction({ recipeId: "soup", portions: 8 });
+
+    expect(result).toEqual({
+      items: [expect.objectContaining({ inventoryItemId: "inv-carrot", requiredQuantity: 4, requiredUnit: "kg" })],
+    });
+  });
+});
+
+describe("markRecipeCookedTodayAction (kitchen loop)", () => {
+  function cookTodayForm(fields: Record<string, string> = {}) {
+    const fd = formData({ recipeId: "soup", portions: "2", date: "2026-01-07", mealType: "DINNER", ...fields });
+    fd.append("itemId", "inv-1");
+    fd.append("itemQuantity", "3");
+    return fd;
+  }
+
+  it("rejects an impossible date or meal type before writing anything", async () => {
+    const invalid: Record<string, string>[] = [{ date: "2026-02-31" }, { date: "today" }, { mealType: "BRUNCH" }];
+    for (const fields of invalid) {
+      const result = await markRecipeCookedTodayAction({}, cookTodayForm(fields));
+      expect(result.error).toBeTruthy();
+    }
+    expect(mealPlanUpsertMock).not.toHaveBeenCalled();
+    expect(mealPlanEntryCreateMock).not.toHaveBeenCalled();
+  });
+
+  it("returns 'Recipe not found' for a recipe outside the caller's household without creating a meal (IDOR guard)", async () => {
+    recipeFindFirstMock.mockResolvedValueOnce(null);
+
+    const result = await markRecipeCookedTodayAction({}, cookTodayForm());
+
+    expect(result).toEqual({ error: "Recipe not found" });
+    expect(recipeFindFirstMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "soup", householdId: "household-1" } }),
+    );
+    expect(mealPlanEntryCreateMock).not.toHaveBeenCalled();
+  });
+
+  it("creates today's meal in the caller's week and marks it cooked through the planner's own action", async () => {
+    recipeFindFirstMock.mockResolvedValueOnce({ id: "soup", servings: 4 });
+    mealPlanUpsertMock.mockResolvedValueOnce({ id: "plan-1" });
+    mealPlanEntryCreateMock.mockResolvedValueOnce({ id: "entry-new" });
+    mealPlanEntryFindFirstMock.mockResolvedValue({
+      id: "entry-new",
+      recipeId: "soup",
+      portions: 2,
+      consumedAt: null,
+      preparedBatchId: null,
+      recipe: { servings: 4 },
+    });
+    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-1", quantity: 5, lowStockThreshold: null }]);
+    inventoryItemUpdateMock.mockResolvedValue({});
+    addToDefaultListOnLowStockMock.mockResolvedValue(null);
+
+    const result = await markRecipeCookedTodayAction({}, cookTodayForm());
+
+    expect(result).toEqual({ entryId: "entry-new" });
+    // Wednesday 7 Jan 2026 is in the week starting Monday 5 Jan.
+    expect(mealPlanUpsertMock).toHaveBeenCalledWith({
+      where: {
+        householdId_weekStartDate: {
+          householdId: "household-1",
+          weekStartDate: new Date("2026-01-05T00:00:00.000Z"),
+        },
+      },
+      update: {},
+      create: { householdId: "household-1", weekStartDate: new Date("2026-01-05T00:00:00.000Z") },
+      select: { id: true },
+    });
+    expect(mealPlanEntryCreateMock).toHaveBeenCalledWith({
+      data: {
+        mealPlanId: "plan-1",
+        date: new Date("2026-01-07T00:00:00.000Z"),
+        mealType: "DINNER",
+        recipeId: "soup",
+        portions: 2,
+      },
+      select: { id: true },
+    });
+    // The planner's decrement, on the new meal.
+    expect(mealPlanEntryFindFirstMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "entry-new", mealPlan: { householdId: "household-1" } } }),
+    );
+    expect(inventoryItemUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "inv-1" }, data: expect.objectContaining({ quantity: 2 }) }),
+    );
+    expect(mealPlanEntryUpdateMock).toHaveBeenCalledWith({
+      where: { id: "entry-new" },
+      data: { consumedAt: expect.any(Date) },
+    });
+    expect(mealPlanEntryDeleteManyMock).not.toHaveBeenCalled();
+  });
+
+  it("takes the meal back off the plan when the cook itself is rejected", async () => {
+    recipeFindFirstMock.mockResolvedValueOnce({ id: "soup", servings: 4 });
+    mealPlanUpsertMock.mockResolvedValueOnce({ id: "plan-1" });
+    mealPlanEntryCreateMock.mockResolvedValueOnce({ id: "entry-new" });
+    mealPlanEntryFindFirstMock.mockResolvedValue({
+      id: "entry-new",
+      recipeId: "soup",
+      portions: 2,
+      consumedAt: null,
+      preparedBatchId: null,
+      recipe: { servings: 4 },
+    });
+
+    const result = await markRecipeCookedTodayAction({}, cookTodayForm({ leftoverServings: "-1" }));
+
+    expect(result.error).toBeTruthy();
+    expect(result).not.toHaveProperty("entryId");
+    expect(transactionMock).not.toHaveBeenCalled();
+    expect(mealPlanEntryDeleteManyMock).toHaveBeenCalledWith({
+      where: { id: "entry-new", mealPlan: { householdId: "household-1" }, consumedAt: null },
+    });
+  });
+});
+
+describe("undoMarkRecipeCookedTodayAction (kitchen loop)", () => {
+  it("is a no-op when the meal is already gone (stale toast)", async () => {
+    mealPlanEntryFindFirstMock.mockResolvedValue(null);
+
+    expect(await undoMarkRecipeCookedTodayAction("entry-new", [{ itemId: "inv-1", quantity: 3 }])).toEqual({});
+    expect(transactionMock).not.toHaveBeenCalled();
+    expect(mealPlanEntryDeleteManyMock).not.toHaveBeenCalled();
+  });
+
+  it("credits the rows back and then removes the meal it created, household-scoped", async () => {
+    mealPlanEntryFindFirstMock.mockResolvedValue({ id: "entry-new", consumedAt: new Date(), preparedBatchId: null });
+    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-1", quantity: 2, lowStockThreshold: null }]);
+    inventoryItemUpdateMock.mockResolvedValue({});
+    mealPlanEntryUpdateMock.mockResolvedValue({});
+
+    const result = await undoMarkRecipeCookedTodayAction("entry-new", [{ itemId: "inv-1", quantity: 3 }]);
+
+    expect(result).toEqual({});
+    expect(inventoryItemUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "inv-1" }, data: expect.objectContaining({ quantity: 5 }) }),
+    );
+    expect(mealPlanEntryDeleteManyMock).toHaveBeenCalledWith({
+      where: { id: "entry-new", mealPlan: { householdId: "household-1" }, consumedAt: null },
+    });
+  });
+
+  it("keeps the meal when crediting the rows back fails", async () => {
+    mealPlanEntryFindFirstMock.mockResolvedValue({ id: "entry-new", consumedAt: new Date(), preparedBatchId: null });
+    transactionMock.mockRejectedValueOnce(new Error("db down"));
+
+    const result = await undoMarkRecipeCookedTodayAction("entry-new", [{ itemId: "inv-1", quantity: 3 }]);
+
+    expect(result.error).toBeTruthy();
+    expect(mealPlanEntryDeleteManyMock).not.toHaveBeenCalled();
   });
 });

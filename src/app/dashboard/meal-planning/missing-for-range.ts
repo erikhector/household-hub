@@ -21,11 +21,28 @@ import { addDays } from "@/app/dashboard/meal-planning/date-utils";
 // parseMissingIngredientsRange; callers scope it to their own household.
 // `mealType` narrows it to one meal of the day: Home's "Missing …" line
 // (UX-HOME-3) asks about tonight's dinner only, not the day's lunch too.
+//
+// Kitchen loop: the scope is either a date range or one recipe at a portion
+// count (the recipe sheet's "Add missing to list", for a household that
+// cooks without planning). A recipe scope reads as one unplanned meal of
+// that recipe and goes through the same expansion, fallback and diff below,
+// so the two can't disagree. Its `servings` is the recipe's own, looked up
+// (household-scoped) by the caller; the recipe graph is household-scoped
+// too, so a foreign recipe id expands to nothing.
+export type MissingIngredientsScope =
+  | { from: Date; to: Date }
+  | { recipeId: string; portions: number; servings: number };
+
 export async function loadMissingIngredients(
   householdId: string,
-  range: { from: Date; to: Date },
+  scope: MissingIngredientsScope,
   mealType?: MealType,
 ): Promise<{ items: MissingIngredientData[] }> {
+  if ("recipeId" in scope) {
+    const meal = { recipeId: scope.recipeId, portions: scope.portions, recipe: { servings: scope.servings } };
+    return loadMissingForMeals(householdId, [meal], []);
+  }
+  const range = scope;
   // Filters on each entry's own `date` rather than looking up one MealPlan
   // by weekStartDate, so a range can span several weeks' MealPlan rows (or
   // start mid-week) — the same shape the meal-variety recap's query in
@@ -70,6 +87,23 @@ export async function loadMissingIngredients(
           select: { recipeId: true, portions: true, recipe: { select: { servings: true } } },
         }),
   ]);
+  return loadMissingForMeals(householdId, entries, picks);
+}
+
+// One meal to shop for: a planned entry, or (recipe scope) the recipe sheet's
+// unplanned one. A custom meal has no recipe and lists its own lines.
+type MissingMeal = {
+  recipeId: string | null;
+  freeformIngredients?: string | null;
+  portions: number;
+  recipe: { servings: number } | null;
+};
+
+async function loadMissingForMeals(
+  householdId: string,
+  entries: MissingMeal[],
+  picks: MissingMeal[],
+): Promise<{ items: MissingIngredientData[] }> {
 
   // A recipe entry's ingredients are its recipe's, whatever else is stored;
   // only a recipe-less entry reads its own typed lines.
