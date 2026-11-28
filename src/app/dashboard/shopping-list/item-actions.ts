@@ -17,7 +17,7 @@ import { recordListClearedTransition } from "@/lib/notifications";
 import { learnItemAlias } from "@/lib/item-alias";
 import { createCategoryResolver, scheduleAiCategoryFallback } from "@/lib/inventory/category-resolver";
 import { createInventoryLinker } from "@/lib/shopping/inventory-link";
-import { defaultLineEstimate } from "@/lib/shopping/unit-price";
+import { itemLineEstimate } from "@/lib/shopping/unit-price";
 import { isConfidentResolution, isSuggestedResolution } from "@/lib/item-resolve";
 import { findExactInventoryItem, resolveInventoryItem } from "./inventory-lookup";
 import { updateItemPriceSchema } from "./price-schema";
@@ -113,7 +113,11 @@ async function createAdHocShoppingListItem(
       // 2-pack priced at "24" books as 24, not 48), hence the multiply.
       // This only ever runs at creation; once the user corrects a row's
       // price, nothing here touches it again (Guardrails: corrections stick).
-      estimatedPrice: defaultLineEstimate(inventoryItem?.lastKnownPrice, quantity),
+      // The row can be in another unit than the item ("500 g" of an item
+      // counted in kg), and lastKnownPrice is per one of the item's unit.
+      estimatedPrice: inventoryItem
+        ? itemLineEstimate(inventoryItem.lastKnownPrice, quantity, unit || inventoryItem.unit, inventoryItem)
+        : undefined,
     },
   });
   // Only surfaced to the caller when the link just happened automatically
@@ -610,7 +614,9 @@ export async function importShoppingListItemsAction(
         quantity: item.quantity,
         unit: item.unit || inventoryItem?.unit || "pcs",
         // AUTO-4: same last-known-price default as the ad-hoc add path.
-        estimatedPrice: defaultLineEstimate(inventoryItem?.lastKnownPrice, item.quantity),
+        estimatedPrice: inventoryItem
+          ? itemLineEstimate(inventoryItem.lastKnownPrice, item.quantity, item.unit || inventoryItem.unit, inventoryItem)
+          : undefined,
       };
     });
 

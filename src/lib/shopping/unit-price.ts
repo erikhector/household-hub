@@ -1,15 +1,18 @@
-// BUG-3: `InventoryItem.lastKnownPrice` is the price of ONE of a shopping
-// line's quantity (one carton, one pack), while a line's `estimatedPrice`
+// BUG-3: `InventoryItem.lastKnownPrice` is the price of ONE of the item's
+// own unit (one carton for an item counted in pcs, one kg for an item
+// counted in kg), while a line's `estimatedPrice`
 // is what the whole line costs (completeShoppingListAction sums it without
 // multiplying by quantity). Two small conversions keep the two honest:
 // every writer of lastKnownPrice divides the line price by the quantity it
-// was paid for, and every create path that defaults a new row's estimate
-// multiplies it back by that row's quantity. Without them a receipt line
+// was paid for, converted into the item's unit, and every create path that
+// defaults a new row's estimate multiplies it back by that row's quantity,
+// converted the same way (itemLineEstimate). Without them a receipt line
 // "3 x Milk 45,00" would make next week's "Milk x1" cost 45 instead of 15.
 //
 // Pure and Prisma-free so both directions are unit-tested in one place.
 
 import { round2 } from "@/lib/math";
+import { convertForItem, type ItemUnitConversionLike } from "@/lib/units";
 
 /** The price of one unit of a line's quantity: `linePrice` ÷ `quantity`.
  * Deliberately not rounded: `lastKnownPrice` is a Float, and any fixed
@@ -31,4 +34,25 @@ export function defaultLineEstimate(unitPrice: number | null | undefined, quanti
   if (unitPrice == null) return undefined;
   if (!Number.isFinite(quantity) || quantity <= 0) return unitPrice;
   return round2(unitPrice * quantity);
+}
+
+/** A new row's default estimate when the row may be in another unit than
+ * the item: lastKnownPrice is per one of the *item's* unit (put-away.ts,
+ * receipt-actions.ts), so the row's quantity is converted into the item's
+ * unit first (convertForItem: the same unit, the generic table, then the
+ * item's saved conversions when the caller has them). "500 g" of an item
+ * counted in kg at 60 per kg is 30. A unit that doesn't convert ("1 pack"
+ * of an item counted in g, no saved conversion) gets no estimate rather
+ * than the price multiplied by the wrong number. */
+export function itemLineEstimate(
+  unitPrice: number | null | undefined,
+  quantity: number,
+  unit: string,
+  item: { unit: string },
+  conversions?: readonly ItemUnitConversionLike[],
+): number | undefined {
+  if (unitPrice == null) return undefined;
+  const inItemUnit = convertForItem(quantity, unit || item.unit, item, conversions);
+  if (inItemUnit === null) return undefined;
+  return defaultLineEstimate(unitPrice, inItemUnit);
 }

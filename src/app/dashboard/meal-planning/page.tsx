@@ -448,10 +448,10 @@ async function RecipesTabSection({
   // GAP-15: an estimated cost per recipe from each linked ingredient's
   // lastKnownPrice, joined in memory against the same cached inventory fetch
   // rather than a nested include on the recipe query (which the Planner and
-  // Cook tabs would pay for too). lastKnownPrice is the price of one
-  // unit of a purchased line's quantity (BUG-3), not of one inventory unit, so computeRecipeCost
-  // also needs the purchased lines themselves to divide it by the quantity
-  // it bought — see its doc comment. That's the one extra query here, only
+  // Cook tabs would pay for too). lastKnownPrice is the price of one of
+  // the item's unit (BUG-3), but older rows hold other meanings, so
+  // computeRecipeCost also needs the purchased lines themselves to tell
+  // which one it is — see its doc comment. That's the one extra query here, only
   // run on this tab, and narrowed to the inventory items some recipe
   // actually links to (and that have a price at all) so it doesn't pull
   // the household's whole purchase history. Newest-first so

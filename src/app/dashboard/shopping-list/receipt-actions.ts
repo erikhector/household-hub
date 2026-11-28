@@ -21,7 +21,6 @@ import { frozenResetOnArrival, openedResetOnArrival } from "@/lib/inventory/expi
 import { applyStockArrival, itemUnitPrice, leaveForPutAway } from "@/lib/shopping/put-away";
 import { awaitsReceiptPrice, defersToPutAway } from "@/lib/shopping/put-away-calc";
 import type { InventoryItem } from "@/generated/prisma/client";
-import { unitPriceOf } from "@/lib/shopping/unit-price";
 import { findExactInventoryItem } from "./inventory-lookup";
 import { createItemResolver, isConfidentResolution } from "@/lib/item-resolve";
 import type { ItemAliasLike } from "@/lib/item-alias";
@@ -463,20 +462,24 @@ export async function registerReceiptAction(
   // purchases.
   const inventoryDeltas = new Map<
     string,
-    { currentQuantity: number; delta: number; lastKnownPrice: number; item: InventoryItem }
+    {
+      currentQuantity: number;
+      delta: number;
+      lastLine: { price: number; quantity: number; unit: string };
+      item: InventoryItem;
+    }
   >();
   for (const item of preparedItems) {
     if (!item.inventoryItem) continue;
+    const lastLine = { price: item.convertedPrice, quantity: item.quantity, unit: item.unit };
     const existing = inventoryDeltas.get(item.inventoryItem.id) ?? {
       currentQuantity: item.inventoryItem.quantity,
       delta: 0,
-      lastKnownPrice: unitPriceOf(item.convertedPrice, item.quantity),
+      lastLine,
       item: item.inventoryItem,
     };
     existing.delta += item.quantity;
-    // BUG-3: the line's price is for its whole quantity ("3 x Milk 45,00"),
-    // lastKnownPrice is per unit of it, so the next "Milk x1" starts at 15.
-    existing.lastKnownPrice = unitPriceOf(item.convertedPrice, item.quantity);
+    existing.lastLine = lastLine;
     inventoryDeltas.set(item.inventoryItem.id, existing);
   }
 
@@ -534,8 +537,13 @@ export async function registerReceiptAction(
         }
       }
 
-      for (const [inventoryItemId, { currentQuantity, delta, lastKnownPrice, item }] of inventoryDeltas) {
+      for (const [inventoryItemId, { currentQuantity, delta, lastLine, item }] of inventoryDeltas) {
         const nextQuantity = currentQuantity + delta;
+        // BUG-3: the line's price is for its whole quantity ("3 x Milk
+        // 45,00"), lastKnownPrice is per one of the *item's* unit, so the
+        // next "Milk x1" starts at 15, and 30 for "500 g" of an item counted
+        // in kg is 60. A line unit that doesn't convert leaves the old price.
+        const lastKnownPrice = await itemUnitPrice(tx, item, lastLine.price, lastLine.quantity, lastLine.unit);
         // AUTO-7: registering a receipt is a stock-arrival event too — same
         // rule as applyReceiptScanAction/togglePurchasedAction (purchase-actions.ts).
         const expiryUpdate = estimatedExpiryUpdate(item, currentQuantity, nextQuantity);
@@ -548,7 +556,7 @@ export async function registerReceiptAction(
           data: {
             quantity: nextQuantity,
             ...(nextQuantity > 0 ? { everStocked: true } : {}),
-            lastKnownPrice,
+            ...(lastKnownPrice !== null ? { lastKnownPrice } : {}),
             ...openedReset,
             ...frozenReset,
             ...expiryUpdate,

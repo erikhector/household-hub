@@ -370,6 +370,21 @@ describe("smartAddShoppingListItemsAction", () => {
     expect(shoppingListItemCreateMock.mock.calls[0][0].data).toMatchObject({ name: "flour", quantity: 500, unit: "g" });
   });
 
+  // A1: lastKnownPrice is per one of the item's unit: "500 g" of mince
+  // counted in kg at 60 per kg is 30, not 30 000.
+  it("converts the row's unit into the item's for the default estimate", async () => {
+    shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
+    inventoryItemFindManyMock.mockResolvedValue([
+      { id: "inv-mince", name: "Mince", unit: "kg", category: "Meat", lastKnownPrice: 60, unitConversions: [] },
+    ]);
+    shoppingListItemFindManyMock.mockResolvedValue([]);
+    mockCreates();
+
+    await smartAddShoppingListItemsAction("list-1", [{ name: "mince", quantity: 500, unit: "g" }]);
+
+    expect(shoppingListItemCreateMock.mock.calls[0][0].data).toMatchObject({ quantity: 500, unit: "g", estimatedPrice: 30 });
+  });
+
   it("tops up a pending row instead of adding a duplicate, summing same or convertible units", async () => {
     shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
     inventoryItemFindManyMock.mockResolvedValue([

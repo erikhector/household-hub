@@ -2907,9 +2907,9 @@ item is marked purchased with an estimated price
     judged better than dropping emptied items, which would make throwing
     something out erase it from the recap.
   - **Value.** One `lastKnownPrice` per item, never `lastKnownPrice ×
-    quantity`: `lastKnownPrice` is the price of one unit of a shopping
-    line's quantity (BUG-3), not a price per inventory unit, so
-    multiplying it by a quantity in grams or millilitres would be nonsense.
+    quantity`: `lastKnownPrice` is the price of one of the item's unit
+    (BUG-3), but older rows still hold a line price, so multiplying it by
+    a quantity in grams or millilitres could be nonsense.
     The figure is shown with "≈". Items with no known price are listed and
     counted ("N of them have no known price yet") but add nothing to the
     sum.
@@ -2940,8 +2940,7 @@ item is marked purchased with an estimated price
     are counted — they're physically there, and whether they were wasted
     is GAP-17's question.
   - **Value.** Same rule as GAP-17: one `lastKnownPrice` per item, never
-    `lastKnownPrice × quantity` (it's a price per unit of a shopping
-    line's quantity, not per inventory unit), so a half-used bag counts at its full last price and the
+    `lastKnownPrice × quantity` (older rows still hold a line price), so a half-used bag counts at its full last price and the
     figure is shown with "≈". Items with no known price (null or 0) add
     nothing but are counted, and the card always says what the figure is
     built from: "Based on N of M items with a known price."
@@ -3011,16 +3010,29 @@ low-stock items" (`generateFromLowStockAction`), pasted/CSV import
 (`importShoppingListItemsAction`), and the smart add line
 (`smartAddShoppingListItemsAction`, for a row that resolves to an *existing*
 inventory item — a brand-new one has no price yet). `lastKnownPrice` is the
-price of **one unit of a line's quantity** and a row's `estimatedPrice` is the
+price of **one of the item's own unit** (one carton for an item counted in
+pcs, one kg for an item counted in kg) and a row's `estimatedPrice` is the
 whole line (`completeShoppingListAction` sums it as is, so a row priced "24"
-books as 24 whatever its quantity), so every writer divides and every create
-path multiplies (`src/lib/shopping/unit-price.ts`: `unitPriceOf`,
-`defaultLineEstimate`): after 3 cartons for 45 the item's `lastKnownPrice` is
-15, and the next "Milk ×1" starts at 15 and a "Milk ×2" at 30 (BUG-3). The
-writers are `applyStockArrival` (tick, share-link tick, put-away: the price
-over `priceQuantity`, the quantity it was paid for), the put-away-mode branch
-of `applyReceiptScanAction` and `registerReceiptAction`. Older rows hold the
-line price, which is the same number for a ×1 line; there was no backfill.
+books as 24 whatever its quantity), so every writer divides by the quantity
+it was paid for *converted into the item's unit*, and every create path
+multiplies by the new row's quantity converted the same way
+(`src/lib/shopping/unit-price.ts`: `unitPriceOf`, `defaultLineEstimate`,
+`itemLineEstimate`; `convertForItem`: the same unit, the generic table,
+then the item's saved conversions where the path has them loaded): after 3
+cartons for 45 the item's `lastKnownPrice` is 15, and the next "Milk ×1"
+starts at 15 and a "Milk ×2" at 30 (BUG-3); 30 for "500 g" of mince
+counted in kg is 60, and the next "500 g" row starts at 30. A row whose
+unit doesn't convert into the item's ("1 pack" of an item counted in g, no
+saved conversion) gets no estimate rather than a wrong one. The writers are
+`applyStockArrival` (tick, share-link tick, put-away: the price over
+`priceQuantity`, the quantity it was paid for), the put-away-mode branch of
+`applyReceiptScanAction` (`itemUnitPrice`) and `registerReceiptAction`
+(which leaves the old price when the line's unit doesn't convert). The
+readers are every create path above plus templates, "Buy again", the
+cook's "Add missing", and GAP-15's recipe cost. Older rows hold the line
+price, or (before arrivals converted units) the price per one of the
+line's own unit; both are the same number for a line in the item's unit,
+there was no backfill, and the recipe cost reads all three forms.
 This only ever runs once, at creation: a receipt-driven create
 (`registerReceiptAction`) keeps setting `estimatedPrice` from the receipt's
 own (real) price instead, and once a user corrects a row's price nothing
@@ -5226,7 +5238,7 @@ below.
   quantity, which is what a receipt line's price already means, so typed
   rows go through `applyReceiptScanAction` / `registerReceiptAction`
   exactly like scanned ones: `estimatedPrice`, PriceHistory (with the
-  quantity), `lastKnownPrice` (the price per unit of that quantity, 45 for
+  quantity), `lastKnownPrice` (the price per one of the item's unit, 45 for
   3 is 15; see AUTO-4 and `recipe-cost.ts`) and `priceRecordedAt`. The hand-typed subtitle
   shows only when every row was typed, not when "Add line" joins a scanned
   receipt. Covered by `e2e/manual-receipt-prices.spec.ts`, with the vision
@@ -5324,7 +5336,8 @@ below.
   "3 × 15.00" (quantity × unit price, from the editable price) under the
   name when the quantity isn't 1, so a misread count or price is visible
   before applying. `registerReceiptAction` stores `lastKnownPrice` the
-  same way. Covered by `e2e/manual-receipt-prices.spec.ts` (a ×3 line, then
+  same way, per one of the item's unit (a line unit that doesn't convert
+  leaves the item's old price). Covered by `e2e/manual-receipt-prices.spec.ts` (a ×3 line, then
   the next ×2 row estimating 30).
 - **`RegisterReceiptDialog`'s own inventory match/create-new review**: since
   this flow has no existing shopping list to match against, each reviewed
@@ -6203,10 +6216,12 @@ by AUTO-4, above) and the purchased shopping-list line that set it — through
 the same unit table (`src/lib/units.ts`) the
 meal-plan → shopping-list bridge uses.
 
-- **Per-unit price** (BUG-3: lines saved since then store `lastKnownPrice`
-  per unit of the line's quantity, so the line that set it has `price =
-  lastKnownPrice × quantity`, and `unitPriceFromLastPurchase` reads both
-  that and the older form below): `lastKnownPrice` was the price of one purchased
+- **Per-unit price** (BUG-3: `lastKnownPrice` is now per one of the item's
+  own unit, so the line that set it has `price = lastKnownPrice × (its
+  quantity in the item's unit)` and the price is used as is; lines saved
+  before arrivals converted units have `price = lastKnownPrice × quantity`
+  in the line's own unit, and `unitPriceFromLastPurchase` reads both
+  of those and the oldest form below): `lastKnownPrice` was the price of one purchased
   shopping-list *line*, whatever quantity that line was for (a 500 g pack
   of flour for 24 records 24), not the price of one of the item's unit. So
   `unitPriceFromLastPurchase` recovers the line that set it — the newest

@@ -767,6 +767,38 @@ describe("registerReceiptAction", () => {
     });
   });
 
+  // A1: lastKnownPrice is per one of the *item's* unit, the same meaning
+  // every arrival writes, so "500 g" for 30 of an item counted in kg is 60.
+  it("stores lastKnownPrice per one of the item's unit when the line is in another unit", async () => {
+    shoppingListCreateMock.mockResolvedValue({ id: "list-1", name: "My receipt" });
+    inventoryItemFindFirstMock.mockResolvedValue({ id: "inv-1", quantity: 1, unit: "kg" });
+    shoppingListItemCreateMock.mockResolvedValue({ id: "item-1" });
+
+    await registerReceiptAction("My receipt", "SEK", [
+      { name: "Mince", quantity: 500, unit: "g", price: 30, inventoryItemId: "inv-1" },
+    ]);
+
+    expect(inventoryItemUpdateMock).toHaveBeenCalledWith({
+      where: { id: "inv-1" },
+      data: expect.objectContaining({ lastKnownPrice: 60 }),
+    });
+  });
+
+  it("leaves lastKnownPrice alone when the line's unit doesn't convert into the item's", async () => {
+    shoppingListCreateMock.mockResolvedValue({ id: "list-1", name: "My receipt" });
+    inventoryItemFindFirstMock.mockResolvedValue({ id: "inv-1", quantity: 1, unit: "g" });
+    shoppingListItemCreateMock.mockResolvedValue({ id: "item-1" });
+
+    await registerReceiptAction("My receipt", "SEK", [
+      { name: "Flour", quantity: 1, unit: "pack", price: 30, inventoryItemId: "inv-1" },
+    ]);
+
+    expect(inventoryItemUpdateMock).toHaveBeenCalledWith({
+      where: { id: "inv-1" },
+      data: expect.not.objectContaining({ lastKnownPrice: expect.anything() }),
+    });
+  });
+
   it("sums quantity across two lines matching the same inventory item instead of overwriting each other", async () => {
     shoppingListCreateMock.mockResolvedValue({ id: "list-1", name: "My receipt" });
     inventoryItemFindFirstMock.mockResolvedValue({ id: "inv-1", quantity: 10, unit: "pcs" });

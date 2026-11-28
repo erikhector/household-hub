@@ -154,7 +154,8 @@ export async function addItemsToDefaultList(
       quantity: Math.max(1, item.lowStockThreshold - item.quantity),
       unit: item.unit,
       addedAutomatically,
-      estimatedPrice: item.lastKnownPrice ?? undefined,
+      // Per one of the item's unit (BUG-3), and the row is in that unit.
+      estimatedPrice: defaultLineEstimate(item.lastKnownPrice, Math.max(1, item.lowStockThreshold - item.quantity)),
     })),
   });
   return { list, added: toAdd.length };

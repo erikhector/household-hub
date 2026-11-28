@@ -5,8 +5,8 @@
 // module plain rows, so it's unit-testable without mocking anything; see
 // recipe-cost.test.ts.
 //
-// `lastKnownPrice` is NOT the price of one of the item's own unit. It's the
-// price of one purchased shopping-list *line*, whatever quantity that line
+// Before BUG-3, `lastKnownPrice` was NOT the price of one of the item's own
+// unit. It was the price of one purchased shopping-list *line*, whatever quantity that line
 // was for: togglePurchasedAction records the line's `estimatedPrice`, and
 // both receipt paths record the line's converted price (shopping-list
 // actions.ts; estimated-total.ts calls it "per-unit, unmultiplied by
@@ -14,10 +14,11 @@
 // last 500 g pack cost 24, `lastKnownPrice` is 24, and multiplying it by a
 // recipe's 200 g would claim the recipe costs 4800.
 //
-// BUG-3 refined that: new writers store the price per unit of the line's
-// quantity (3 cartons for 45 is 15), so "one 500 g pack for 24" is still 24
-// but "2 packs for 48" is 24 too, not 48. Lines saved before that kept the
-// line price; unitPriceFromLastPurchase reads both.
+// BUG-3 refined that: writers now store the price per one of the *item's*
+// unit (3 cartons for 45 is 15; 30 for "500 g" of an item counted in kg is
+// 60), which is exactly the per-unit price this module wants. Lines saved
+// before that kept the line price, or the price per unit of the line's own
+// quantity; unitPriceFromLastPurchase reads all three.
 //
 // There's no quantity on PriceHistory or InventoryItem to divide by, but
 // every writer of `lastKnownPrice` leaves behind the purchased,
@@ -107,19 +108,26 @@ export function unitPriceFromLastPurchase(item: NonNullable<RecipeCostIngredient
   const price = item.lastKnownPrice;
   if (price == null) return null;
 
-  // BUG-3: lastKnownPrice is now per unit of the line's quantity, so the
-  // line that set it has `price === lastKnownPrice × quantity` (to the
-  // cent: the unit price is stored unrounded, so this is float noise only). Lines recorded before
-  // that stored the line price as is (`price === lastKnownPrice`); for a
-  // quantity of 1 the two readings are the same number.
+  // BUG-3: lastKnownPrice is per one of the *item's* unit, so the line
+  // that set it has `price === lastKnownPrice × (its quantity in the item's
+  // unit)` (to the cent: the unit price is stored unrounded, so this is
+  // float noise only), and it already is the price this wants. Two older
+  // meanings are still read: per unit of the line's own quantity (BUG-3
+  // before arrivals converted units, `price === lastKnownPrice × quantity`),
+  // and the line price as is (`price === lastKnownPrice`). When the line
+  // is in the item's unit the first two are the same number, and for a
+  // quantity of 1 all three are.
   for (const p of item.purchases) {
+    const purchasedInItemUnit = toItemUnit(p.quantity, p.unit, item);
+    if (purchasedInItemUnit !== null && purchasedInItemUnit > 0 && Math.abs(p.price - price * purchasedInItemUnit) < 0.01) {
+      return price;
+    }
     if (Math.abs(p.price - price * p.quantity) < 0.01) {
       const oneInItemUnit = toItemUnit(1, p.unit, item);
       if (oneInItemUnit === null || !(oneInItemUnit > 0)) return null;
       return price / oneInItemUnit;
     }
     if (p.price === price) {
-      const purchasedInItemUnit = toItemUnit(p.quantity, p.unit, item);
       // A zero/negative quantity would divide into Infinity or a negative
       // price; treat it as unrecoverable like any other bad row.
       if (purchasedInItemUnit === null || !(purchasedInItemUnit > 0)) return null;

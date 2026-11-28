@@ -39,7 +39,7 @@ import {
 import { defaultBatchExpiry } from "@/app/dashboard/meal-planning/prepared-batch-calc";
 import { findSessionMemberId } from "@/app/dashboard/meal-planning/prep-assign";
 import { clearCookSoon } from "@/app/dashboard/meal-planning/cook-soon";
-import { defaultLineEstimate } from "@/lib/shopping/unit-price";
+import { itemLineEstimate } from "@/lib/shopping/unit-price";
 import { invalidateHome } from "@/lib/household-cache";
 import { INTERACTIVE_TX_OPTIONS } from "@/lib/db-transaction";
 import { canonicalUnit, convertForItem } from "@/lib/units";
@@ -373,7 +373,9 @@ export async function addMissingIngredientsToShoppingListAction(
         unit: row.unit,
         note: row.note,
         // AUTO-4: same last-known-price default as the other add paths.
-        estimatedPrice: defaultLineEstimate(inventoryItem?.lastKnownPrice, row.quantity),
+        estimatedPrice: inventoryItem
+          ? itemLineEstimate(inventoryItem.lastKnownPrice, row.quantity, row.unit, inventoryItem, inventoryItem.unitConversions)
+          : undefined,
         addedAutomatically: true,
       });
     }

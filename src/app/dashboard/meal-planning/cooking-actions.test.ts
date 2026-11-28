@@ -739,11 +739,40 @@ describe("addMissingIngredientsToShoppingListAction", () => {
     );
   });
 
+  // A1: lastKnownPrice is per one of the item's unit, so "300 g" of an item
+  // counted in kg at 60 per kg is 18; a "1 pack" of an item counted in g
+  // with its saved conversion (500 g) at 0.05 per g is 25.
+  it("converts each row's unit into the item's for the default estimate", async () => {
+    shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
+    shoppingListItemFindManyMock.mockResolvedValue([]);
+    inventoryItemFindManyMock.mockResolvedValue([
+      { id: "inv-mince", name: "mince", unit: "kg", lastKnownPrice: 60, unitConversions: [] },
+      { id: "inv-flour", name: "flour", unit: "g", lastKnownPrice: 0.05, unitConversions: [{ fromUnit: "pack", factor: 500 }] },
+    ]);
+    shoppingListItemCreateManyMock.mockResolvedValue({});
+    const fd = formData({ targetListId: "list-1" });
+    fd.append("itemName", "Mince");
+    fd.append("itemQuantity", "300");
+    fd.append("itemUnit", "g");
+    fd.append("itemName", "Flour");
+    fd.append("itemQuantity", "1");
+    fd.append("itemUnit", "pack");
+
+    await addMissingIngredientsToShoppingListAction({}, fd);
+
+    expect(shoppingListItemCreateManyMock).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({ inventoryItemId: "inv-mince", estimatedPrice: 18 }),
+        expect.objectContaining({ inventoryItemId: "inv-flour", estimatedPrice: 25 }),
+      ],
+    });
+  });
+
   it("links a known ingredient and leaves an unmatched one unlinked, never creating an inventory item (MATCH-1)", async () => {
     shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
     shoppingListItemFindManyMock.mockResolvedValue([]);
     // "Carrot" exists (case-insensitive match); "Kale" doesn't.
-    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-carrot", name: "carrot", lastKnownPrice: 4 }]);
+    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-carrot", name: "carrot", unit: "pcs", lastKnownPrice: 4 }]);
     shoppingListItemCreateManyMock.mockResolvedValue({});
     const fd = formData({ targetListId: "list-1" });
     fd.append("itemName", "Carrot");

@@ -13,7 +13,7 @@ import { fail, toFriendlyError, zodFail } from "@/lib/actions/errors";
 import { learnItemAlias } from "@/lib/item-alias";
 import { createCategoryResolver, scheduleAiCategoryFallback } from "@/lib/inventory/category-resolver";
 import { createSmartAddMatcher } from "@/lib/shopping/smart-add-suggestions";
-import { defaultLineEstimate } from "@/lib/shopping/unit-price";
+import { itemLineEstimate } from "@/lib/shopping/unit-price";
 import { invalidateHome } from "@/lib/household-cache";
 import { canonicalUnit, convertForItem } from "@/lib/units";
 import { listCreatedItemFields, listCreatedItemName } from "@/lib/shopping/list-created-item";
@@ -143,7 +143,8 @@ export async function smartAddShoppingListItemsAction(
       unit: string;
       inventoryItemId?: string;
       newKey?: string;
-      lastKnownPrice?: number | null;
+      /** The linked item, for the default estimate (itemLineEstimate). */
+      priceItem?: { unit: string; lastKnownPrice: number | null; unitConversions: { fromUnit: string; factor: number }[] };
       /** The item's name when the link was a fuzzy guess. */
       guessedName?: string;
     };
@@ -212,7 +213,7 @@ export async function smartAddShoppingListItemsAction(
           quantity: row.quantity,
           unit: row.unit || existing.unit || "pcs",
           inventoryItemId: existing.id,
-          lastKnownPrice: existing.lastKnownPrice,
+          priceItem: existing,
           guessedName: linkGuessed ? existing.name : undefined,
         };
         plannedByKey.set(existing.id, next);
@@ -270,7 +271,17 @@ export async function smartAddShoppingListItemsAction(
               // AUTO-4: same last-known-price default as the other create
               // paths — a brand-new item has no price yet, so this only
               // ever fires for a matched one.
-              estimatedPrice: defaultLineEstimate(row.lastKnownPrice, row.quantity),
+              // lastKnownPrice is per one of the item's unit, and the row
+              // can be in another ("500 g" of an item counted in kg).
+              estimatedPrice: row.priceItem
+                ? itemLineEstimate(
+                    row.priceItem.lastKnownPrice,
+                    row.quantity,
+                    row.unit,
+                    row.priceItem,
+                    row.priceItem.unitConversions,
+                  )
+                : undefined,
             },
           });
           addedIds.push(created.id);

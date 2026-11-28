@@ -390,13 +390,27 @@ describe("addAdHocItemAction / quickAddShoppingListItemAction (shared createAdHo
 
   it("defaults estimatedPrice from the linked item's lastKnownPrice (AUTO-4)", async () => {
     shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
-    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-1", name: "milk", lastKnownPrice: 18.5 }]);
+    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-1", name: "milk", unit: "pcs", lastKnownPrice: 18.5 }]);
     shoppingListItemCreateMock.mockResolvedValue({ id: "item-1" });
 
     await addAdHocItemAction({}, formData({ listId: "list-1", name: "Milk", quantity: "1" }));
 
     expect(shoppingListItemCreateMock).toHaveBeenCalledWith({
       data: expect.objectContaining({ estimatedPrice: 18.5 }),
+    });
+  });
+
+  // A1: lastKnownPrice is per one of the item's unit, so a "500 g" row of
+  // an item counted in kg at 60 per kg is 30, not 30 000.
+  it("converts the row's quantity into the item's unit for the default estimate", async () => {
+    shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
+    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-1", name: "mince", unit: "kg", lastKnownPrice: 60 }]);
+    shoppingListItemCreateMock.mockResolvedValue({ id: "item-1" });
+
+    await addAdHocItemAction({}, formData({ listId: "list-1", name: "Mince", quantity: "500", unit: "g" }));
+
+    expect(shoppingListItemCreateMock).toHaveBeenCalledWith({
+      data: expect.objectContaining({ unit: "g", estimatedPrice: 30 }),
     });
   });
 
@@ -628,6 +642,24 @@ describe("importShoppingListItemsAction", () => {
     expect(shoppingListItemCreateManyMock).toHaveBeenCalledWith({
       data: [expect.objectContaining({ inventoryItemId: "inv-1", estimatedPrice: 19.9 })],
     });
+  });
+
+  it("converts a pasted row's unit into the item's for the estimate, and gives none when it can't (A1)", async () => {
+    shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
+    inventoryItemFindManyMock.mockResolvedValue([
+      { id: "inv-1", name: "Mince", unit: "kg", lastKnownPrice: 60 },
+      { id: "inv-2", name: "Flour", unit: "g", lastKnownPrice: 0.02 },
+    ]);
+    shoppingListItemCreateManyMock.mockResolvedValue({ count: 2 });
+
+    await importShoppingListItemsAction("list-1", [
+      { name: "Mince", quantity: 500, unit: "g" },
+      { name: "Flour", quantity: 1, unit: "pack" },
+    ]);
+
+    const data = shoppingListItemCreateManyMock.mock.calls[0][0].data;
+    expect(data[0].estimatedPrice).toBe(30);
+    expect(data[1].estimatedPrice).toBeUndefined();
   });
 });
 
