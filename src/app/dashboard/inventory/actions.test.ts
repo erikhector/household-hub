@@ -1305,7 +1305,8 @@ describe("bulkUpdateFieldAction", () => {
     });
   });
 
-  it.each(["24/12/2026", "2026-13-45", "soon"])("rejects the expiry value %s", async (value) => {
+  // A5: "2026-02-31" and "2026-04-31" parse, rolled over into the next month.
+  it.each(["24/12/2026", "2026-13-45", "soon", "2026-02-31", "2026-04-31", "2025-02-29"])("rejects the expiry value %s", async (value) => {
     const result = await bulkUpdateFieldAction(["item-1"], "expiresAt", value);
 
     expect(result.error).toBe("Invalid date");

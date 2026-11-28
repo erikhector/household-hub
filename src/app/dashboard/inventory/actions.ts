@@ -1082,6 +1082,12 @@ export async function undoFreezeItemAction(
 // pantry while still bounding the `IN (…)` list a single request can build.
 const MAX_BULK_FIELD_ITEM_IDS = 1_000;
 
+function isRealIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
 const bulkFieldSchemas = {
   category: itemSchema.shape.category,
   location: itemSchema.shape.location,
@@ -1090,11 +1096,12 @@ const bulkFieldSchemas = {
   lowStockThreshold: itemSchema.shape.lowStockThreshold,
   // A native date input's "YYYY-MM-DD", or blank to clear the date. Checked
   // here, unlike the item form's field, because a bulk write that stored an
-  // Invalid Date would do it across the whole selection.
+  // Invalid Date would do it across the whole selection. Round-tripped, not
+  // just parsed: Date.parse rolls "2026-02-31" over to 3 March.
   expiresAt: z
     .string()
     .trim()
-    .refine((value) => value === "" || (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value))), v("invalidDate"))
+    .refine((value) => value === "" || isRealIsoDate(value), v("invalidDate"))
     .transform((value) => (value ? new Date(value) : null)),
 } satisfies Record<BulkEditableField, z.ZodTypeAny>;
 
