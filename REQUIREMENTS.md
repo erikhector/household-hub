@@ -11940,6 +11940,13 @@ UX-14's rapid ticks and the rollback toast.
   A page measured or asserted straight after `goto` uses `gotoRevealed`,
   which waits for React 19.2's batched Suspense reveals (a cold WebKit
   could still show the tasks page's Add task skeleton after 5 s).
+  A test that picks its path by which control is showing (the desktop
+  sidebar or the phone's More menu) first waits for one of them with
+  `expect(a.or(b)).toBeVisible()`: the dashboard shell streams in behind a
+  Suspense boundary with no fallback, so a bare `isVisible()` straight
+  after `goto` can read "no sidebar" on desktop and then wait 20 s on the
+  phone's More button, which never shows there (MAINT-127,
+  `wrapped.spec.ts`'s `openFromNav`).
   A control that sits behind a `loading.tsx` skeleton is first awaited
   with `expectHydrated`, whose 20 s covers the stream plus hydration, even
   when the test only asserts it's there: the planner's "Add first dinner"
