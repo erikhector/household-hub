@@ -87,7 +87,7 @@ function collectRecipeNodes(value: unknown, out: JsonLdNode[], depth = 0): void 
 }
 
 function hasIngredients(node: JsonLdNode): boolean {
-  return ingredientLines(node.recipeIngredient ?? node.ingredients).length > 0;
+  return recipeIngredientLines(node).length > 0;
 }
 
 /**
@@ -119,21 +119,34 @@ export function findRecipeNode(jsonLdBlocks: string[]): JsonLdNode | null {
  * comes out as one plain-text line per ingredient, with any markup or
  * HTML entities the site left in ("Mac &amp; cheese") cleaned up.
  */
-function ingredientLines(value: unknown): string[] {
+function ingredientLines(value: unknown, depth = 0): string[] {
+  // Same bound as the Recipe search: real groups nest two or three levels
+  // (array → HowToSection → itemListElement → line), and a hostile page's
+  // thousands-deep array would otherwise overflow the stack.
+  if (depth > MAX_SEARCH_DEPTH) return [];
   if (typeof value === "string") {
     return value
       .split(/\r?\n|<br\s*\/?>/i)
       .map((line) => htmlToText(line))
       .filter(Boolean);
   }
-  if (Array.isArray(value)) return value.flatMap(ingredientLines);
+  if (Array.isArray(value)) return value.flatMap((item) => ingredientLines(item, depth + 1));
   if (value && typeof value === "object") {
     const node = value as JsonLdNode;
-    if (node.itemListElement !== undefined) return ingredientLines(node.itemListElement);
-    if (typeof node.text === "string") return ingredientLines(node.text);
-    if (typeof node.name === "string") return ingredientLines(node.name);
+    if (node.itemListElement !== undefined) return ingredientLines(node.itemListElement, depth + 1);
+    if (typeof node.text === "string") return ingredientLines(node.text, depth + 1);
+    if (typeof node.name === "string") return ingredientLines(node.name, depth + 1);
   }
   return [];
+}
+
+// The older `ingredients` field some sites still emit is the fallback, used
+// whenever `recipeIngredient` yields no lines (missing, or an empty array).
+// Both choosing the recipe node and mapping it read this, so a teaser with
+// `recipeIngredient: []` and real `ingredients` counts the same in each.
+function recipeIngredientLines(node: JsonLdNode): string[] {
+  const lines = ingredientLines(node.recipeIngredient);
+  return lines.length > 0 ? lines : ingredientLines(node.ingredients);
 }
 
 // ---------------------------------------------------------------------------
@@ -180,9 +193,7 @@ export function flattenInstructions(value: unknown): string {
 export function mapJsonLdToRecipe(node: JsonLdNode): ParsedRecipe {
   const name = typeof node.name === "string" ? htmlToText(node.name) : "";
 
-  // The older `ingredients` field some sites still emit is the fallback.
-  const lines = ingredientLines(node.recipeIngredient);
-  const ingredients = (lines.length > 0 ? lines : ingredientLines(node.ingredients)).flatMap(parseIngredientLine);
+  const ingredients = recipeIngredientLines(node).flatMap(parseIngredientLine);
 
   const instructions = flattenInstructions(node.recipeInstructions);
 

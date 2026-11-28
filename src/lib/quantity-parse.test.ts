@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { isUnitWord, parseQuantity, readLeadingNumber, readTrailingAmount, readUnit } from "@/lib/quantity-parse";
+import {
+  isUnitWord,
+  parseQuantity,
+  quantityForUnit,
+  readLeadingNumber,
+  readTrailingAmount,
+  readUnit,
+} from "@/lib/quantity-parse";
 
 describe("parseQuantity", () => {
   it.each([
@@ -31,13 +38,36 @@ describe("isUnitWord", () => {
   });
 });
 
+describe("isUnitWord vocabularies", () => {
+  it("leaves recipe-only words out of the shopping vocabulary", () => {
+    for (const word of ["port", "pound", "cups", "tin", "stick", "head", "dash", "cube", "slice", "pinch"]) {
+      expect(isUnitWord(word)).toBe(true);
+      expect(isUnitWord(word, "shopping")).toBe(false);
+    }
+    expect(isUnitWord("kg", "shopping")).toBe(true);
+  });
+});
+
+describe("quantityForUnit", () => {
+  it.each<[string, number, string | null, number]>([
+    ["1,500", 1500, "kg", 1.5],
+    ["1,500", 1500, "dl", 1.5],
+    ["1,500", 1500, "g", 1500],
+    ["1,500", 1500, null, 1500],
+    ["1,000,000", 1_000_000, "kg", 1_000_000],
+    ["2", 2, "kg", 2],
+  ])("%s %s → %d", (raw, quantity, unit, expected) => {
+    expect(quantityForUnit(raw, quantity, unit)).toBe(expected);
+  });
+});
+
 describe("readLeadingNumber", () => {
   it("reads a number with its rest", () => {
-    expect(readLeadingNumber("2 dl grädde")).toEqual({ quantity: 2, range: null, rest: "dl grädde", glued: false });
+    expect(readLeadingNumber("2 dl grädde")).toEqual({ quantity: 2, range: null, rest: "dl grädde", glued: false, raw: "2" });
   });
 
   it("marks a unit glued to the number", () => {
-    expect(readLeadingNumber("500g smör")).toEqual({ quantity: 500, range: null, rest: "g smör", glued: true });
+    expect(readLeadingNumber("500g smör")).toEqual({ quantity: 500, range: null, rest: "g smör", glued: true, raw: "500" });
   });
 
   it("takes a range's upper bound and keeps the range", () => {

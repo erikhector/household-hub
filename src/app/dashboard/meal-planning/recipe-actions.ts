@@ -1116,7 +1116,21 @@ export async function importRecipeFromUrlAction(
     return { error: importErrorMessage(fetched.error, dict.mealPlanning) };
   }
 
-  const recipe = parseRecipeFromHtml(fetched.html);
+  // The parsers are pure and bounded, but they read whatever a stranger's
+  // page holds: an exception there (a stack overflow on some shape no bound
+  // anticipated) must come back as "no recipe found", not crash the action.
+  // Logged under its own reason, with the error's name only (its message can
+  // quote the page).
+  let recipe: ReturnType<typeof parseRecipeFromHtml>;
+  try {
+    recipe = parseRecipeFromHtml(fetched.html);
+  } catch (error) {
+    reportImportFailure(url, "parseError", {
+      errorName: error instanceof Error ? error.name : typeof error,
+      htmlLength: fetched.html.length,
+    });
+    return { error: dict.mealPlanning.importErrorNoRecipeFound };
+  }
   if (!recipe) {
     // All three tiers (JSON-LD, Microdata, heading heuristic) ran and found
     // nothing. The page size and JSON-LD block count tell a bot wall or

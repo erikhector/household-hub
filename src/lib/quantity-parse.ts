@@ -149,16 +149,52 @@ const UNIT_WORDS = new Set([
   "nypor",
 ]);
 
+// Unit words that are also the first word of a product people put on a
+// shopping list: "2 port wine", "1 pound cake", "2 cup noodles", "1 tin
+// foil", "1 stick blender", "1 head torch", "1 dash cam", "2 cube steaks",
+// "1 slice toaster"… In a recipe line they're almost always the measure,
+// so recipe import reads them as units; smart add and the paste dialogs
+// (the "shopping" vocabulary) keep them in the name, as they did before the
+// tokenizer was shared. The one exception is after a pack size ("1 x 400g
+// tin tomatoes"), where nothing but a unit can stand.
+const RECIPE_ONLY_UNIT_WORDS = new Set([
+  "port",
+  "pound",
+  "pounds",
+  "cup",
+  "cups",
+  "tin",
+  "tins",
+  "stick",
+  "sticks",
+  "head",
+  "heads",
+  "dash",
+  "dashes",
+  "cube",
+  "cubes",
+  "slice",
+  "slices",
+  "pinch",
+  "pinches",
+]);
+
+/** Which unit words count: all of them for recipe lines, or all but
+ * RECIPE_ONLY_UNIT_WORDS for what people type into the shopping list. */
+export type UnitVocabulary = "recipe" | "shopping";
+
 // "tbsp." and "st." are the same unit; a stray comma ("1 msk, socker") too.
 function unitKey(word: string): string {
   return word.toLowerCase().replace(/[.,]$/, "");
 }
 
-/** Whether `word` is a unit word ("dl", "msk", "cans", "tbsp.") — voice
- * add (normalizeVoiceTranscript) uses it to know a spoken number belongs
- * to a unit even when the number isn't first in the item. */
-export function isUnitWord(word: string): boolean {
-  return UNIT_WORDS.has(unitKey(word));
+/** Whether `word` is a unit word ("dl", "msk", "cans", "tbsp.") in the
+ * given vocabulary — voice add (normalizeVoiceTranscript) uses it, with
+ * the shopping vocabulary, to know a spoken number belongs to a unit even
+ * when the number isn't first in the item. */
+export function isUnitWord(word: string, vocabulary: UnitVocabulary = "recipe"): boolean {
+  const key = unitKey(word);
+  return UNIT_WORDS.has(key) && (vocabulary === "recipe" || !RECIPE_ONLY_UNIT_WORDS.has(key));
 }
 
 // Unicode vulgar fractions as recipe sites and phones write them ("½ tsk
@@ -182,12 +218,44 @@ const FRACTION_CHARS = Object.keys(UNICODE_FRACTIONS).join("");
 const UNICODE_QUANTITY_RE = new RegExp(`^(\\d*)\\s*([${FRACTION_CHARS}])$`);
 
 // "1,000" / "12,500": a non-zero lead of 1–3 digits, then groups of exactly
-// three. Read as thousands, not as a Swedish decimal, because an amount
-// with three decimals ("1,500 kg") is far rarer than an English "1,000 g",
-// and reading that as 1 g would be silently wrong. A leading zero ("0,125
-// l") stays a decimal.
+// three. Read as thousands, not as a Swedish decimal, because an English
+// "1,000 g" is far more common than a three-decimal amount, and reading it
+// as 1 g would be silently wrong. A leading zero ("0,125 l") stays a
+// decimal. One group in front of a large metric unit is the exception (see
+// BULK_METRIC_UNITS): "1,500 kg potatis" is a Swede's 1.5 kg.
 const THOUSANDS_SRC = "[1-9]\\d{0,2}(?:,\\d{3})+(?![\\d,])";
 const THOUSANDS_RE = new RegExp(`^${THOUSANDS_SRC}$`);
+const ONE_GROUP_THOUSANDS_RE = /^[1-9]\d{0,2},\d{3}$/;
+
+// Units where a whole thousand is implausible on a shopping list or in a
+// recipe (1,500 kg of potatoes, 1,000 l of milk) and a Swedish decimal comma
+// with three decimals is what was meant. Grams, millilitres, counts and the
+// imperial units keep the thousands reading ("1,000 g", "1,500 ml").
+const BULK_METRIC_UNITS = new Set([
+  "kg",
+  "kilo",
+  "kilogram",
+  "kilograms",
+  "hg",
+  "l",
+  "liter",
+  "liters",
+  "litre",
+  "litres",
+  "dl",
+  "cl",
+]);
+
+/**
+ * `quantity` as parsed from `raw`, unless `raw` is a single-group
+ * thousands number ("1,500") and `unit` is a large metric unit, where it's
+ * read as a decimal comma instead (1.5). Every caller that pairs a number
+ * with its unit goes through this.
+ */
+export function quantityForUnit(raw: string, quantity: number, unit: string | null): number {
+  if (!unit || !ONE_GROUP_THOUSANDS_RE.test(raw) || !BULK_METRIC_UNITS.has(unitKey(unit))) return quantity;
+  return Number(raw.replace(",", "."));
+}
 
 // One quantity: "1½" / "1 ½", "1 1/2", "1/2", "1,000", "1.5" / "1,5", "3",
 // or a bare "½". Order matters: the longer forms must be tried before a
@@ -248,6 +316,9 @@ type LeadingNumber = {
   rest: string;
   /** No space between the number and the rest ("500g", "7up"). */
   glued: boolean;
+  /** The number as written when it isn't a range, for quantityForUnit
+   * once the unit is known. */
+  raw?: string;
 };
 
 /**
@@ -256,11 +327,11 @@ type LeadingNumber = {
  * unit word. Null when the line doesn't start with one, or the number
  * isn't a positive amount.
  */
-export function readLeadingNumber(text: string): LeadingNumber | null {
+export function readLeadingNumber(text: string, vocabulary: UnitVocabulary = "recipe"): LeadingNumber | null {
   const match = text.match(LEADING_NUMBER_RE);
   if (!match) {
     const article = text.match(LEADING_ARTICLE_RE);
-    if (article && isUnitWord(article[1])) {
+    if (article && isUnitWord(article[1], vocabulary)) {
       return { quantity: 1, range: null, rest: text.replace(/^\S+\s+/, ""), glued: false };
     }
     return null;
@@ -275,12 +346,13 @@ export function readLeadingNumber(text: string): LeadingNumber | null {
     range: highRaw ? `${lowRaw}–${highRaw}` : null,
     rest: rest.trim(),
     glued: space === "" && rest !== "",
+    raw: highRaw ? undefined : lowRaw,
   };
 }
 
-function takeUnitWord(text: string): { unit: string; rest: string } | null {
+function takeUnitWord(text: string, vocabulary: UnitVocabulary): { unit: string; rest: string } | null {
   const first = text.match(/^\S+/)?.[0];
-  if (!first || !isUnitWord(first)) return null;
+  if (!first || !isUnitWord(first, vocabulary)) return null;
   return { unit: unitKey(first), rest: text.slice(first.length).trim() };
 }
 
@@ -312,27 +384,31 @@ type UnitSplit = {
  * word on its own ("2 cans") is the name, not a unit, as both parsers
  * always did.
  */
-export function readUnit(rest: string, glued: boolean): UnitSplit | null {
+export function readUnit(rest: string, glued: boolean, vocabulary: UnitVocabulary = "recipe"): UnitSplit | null {
   const notes: string[] = [];
   let text = rest;
   let isGlued = glued;
+  let unitVocabulary = vocabulary;
 
   const multiplier = text.match(MULTIPLIER_RE);
   if (multiplier) {
     const after = text.slice(multiplier[0].length);
     const pack = after.match(NUMBER_AT_START_RE);
-    const packUnit = pack ? takeUnitWord(after.slice(pack[0].length).trimStart()) : null;
+    const packUnit = pack ? takeUnitWord(after.slice(pack[0].length).trimStart(), vocabulary) : null;
     if (pack && packUnit?.rest) {
       notes.push(after.slice(0, after.length - packUnit.rest.length).trim());
       text = packUnit.rest;
       isGlued = false;
+      // After a pack size ("1 x 400g tin …") only a unit can stand, so the
+      // full vocabulary.
+      unitVocabulary = "recipe";
     } else if (!pack && after) {
       text = after;
       isGlued = false;
     }
   }
 
-  const unitWord = takeUnitWord(text);
+  const unitWord = takeUnitWord(text, unitVocabulary);
   if (!unitWord || !unitWord.rest) {
     if (isGlued) return null;
     return { unit: null, name: text, notes };
@@ -340,7 +416,7 @@ export function readUnit(rest: string, glued: boolean): UnitSplit | null {
 
   let name = unitWord.rest;
   const combo = name.match(COMBO_RE);
-  if (combo && isUnitWord(combo[1])) {
+  if (combo && isUnitWord(combo[1], vocabulary)) {
     notes.push(name.slice(0, name.length - combo[2].length).trim());
     name = combo[2];
   }
@@ -355,11 +431,15 @@ export function readUnit(rest: string, glued: boolean): UnitSplit | null {
 const TRAILING_AMOUNT_RE = new RegExp(`^(.+?)[\\s,]+(${NUMBER_SRC})\\s*([^\\s\\d,]+)$`, "i");
 
 /** Reads a trailing "amount unit" off `text`, or null if it doesn't end in one. */
-export function readTrailingAmount(text: string): { name: string; quantity: number; unit: string } | null {
+export function readTrailingAmount(
+  text: string,
+  vocabulary: UnitVocabulary = "recipe",
+): { name: string; quantity: number; unit: string } | null {
   const match = text.match(TRAILING_AMOUNT_RE);
   if (!match) return null;
   const name = match[1].trim();
   const quantity = parseQuantity(match[2]);
-  if (!/\p{L}/u.test(name) || quantity === null || quantity <= 0 || !isUnitWord(match[3])) return null;
-  return { name, quantity, unit: unitKey(match[3]) };
+  if (!/\p{L}/u.test(name) || quantity === null || quantity <= 0 || !isUnitWord(match[3], vocabulary)) return null;
+  const unit = unitKey(match[3]);
+  return { name, quantity: quantityForUnit(match[2], quantity, unit), unit };
 }

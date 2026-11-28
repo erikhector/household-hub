@@ -32,8 +32,10 @@ function createFakeEmitter() {
   };
 }
 
-const { lookupMock, connectSpy, responsePlans, requestMock } = vi.hoisted(() => {
+const { lookupMock, connectSpy, responsePlans, requestMock, bodyCalls } = vi.hoisted(() => {
   const responsePlans: FakeResponsePlan[] = [];
+  // What fetchRecipeHtml did with each response body it didn't read.
+  const bodyCalls: string[] = [];
   const connectSpy = vi.fn();
   const lookupMock = vi.fn();
   const requestMock = vi.fn(
@@ -76,8 +78,8 @@ const { lookupMock, connectSpy, responsePlans, requestMock } = vi.hoisted(() => 
           };
           res.statusCode = plan.statusCode;
           res.headers = plan.headers ?? {};
-          res.resume = () => {};
-          res.destroy = () => {};
+          res.resume = () => bodyCalls.push("resume");
+          res.destroy = () => bodyCalls.push("destroy");
           callback(res);
           queueMicrotask(() => {
             for (const chunk of plan.bodyChunks ?? []) res.emit("data", typeof chunk === "string" ? Buffer.from(chunk) : chunk);
@@ -91,7 +93,7 @@ const { lookupMock, connectSpy, responsePlans, requestMock } = vi.hoisted(() => 
       return req;
     },
   );
-  return { lookupMock, connectSpy, responsePlans, requestMock };
+  return { lookupMock, connectSpy, responsePlans, requestMock, bodyCalls };
 });
 
 vi.mock("node:dns", () => ({ promises: { lookup: lookupMock } }));
@@ -244,6 +246,7 @@ beforeEach(() => {
   requestMock.mockClear();
   connectSpy.mockClear();
   responsePlans.length = 0;
+  bodyCalls.length = 0;
 });
 
 // SEC-2: assertResolvesToPublicAddress used to check the hostname once, then
@@ -456,10 +459,46 @@ describe("fetchRecipeHtml — talking to real recipe sites", () => {
     lookupMock.mockResolvedValueOnce(PUBLIC);
     responsePlans.push({ statusCode: 200, headers: { "content-encoding": "zstd" }, bodyChunks: ["\x28\xb5\x2f\xfd"] });
 
-    expect(await fetchRecipeHtml("https://recipe-site.example/page")).toMatchObject({
+    // Its own code, so the log tells it apart from a dropped connection.
+    expect(await fetchRecipeHtml("https://recipe-site.example/page")).toEqual({
       ok: false,
       error: "fetchFailed",
+      code: "EUNSUPPORTEDENCODING",
     });
+  });
+
+  it("reports a multi-value Content-Encoding with the same distinct code", async () => {
+    lookupMock.mockResolvedValueOnce(PUBLIC);
+    responsePlans.push({ statusCode: 200, headers: { "content-encoding": "gzip, br" }, bodyChunks: ["x"] });
+
+    expect(await fetchRecipeHtml("https://recipe-site.example/page")).toEqual({
+      ok: false,
+      error: "fetchFailed",
+      code: "EUNSUPPORTEDENCODING",
+    });
+  });
+
+  it("reads a <meta charset> that claims UTF-16 as UTF-8, as the HTML spec does", async () => {
+    const html = '<meta charset="utf-16"><p>Smörgåstårta</p>';
+    lookupMock.mockResolvedValueOnce(PUBLIC);
+    responsePlans.push({ statusCode: 200, headers: { "content-type": "text/html" }, bodyChunks: [Buffer.from(html, "utf-8")] });
+
+    expect(await fetchRecipeHtml("https://recipe-site.example/page")).toEqual({ ok: true, html });
+  });
+
+  // Review of #1858: resume() kept downloading a body nobody reads after
+  // the deadline was cleared, so a hostile server could stream forever.
+  it.each([
+    ["a redirect", { statusCode: 302, headers: { location: "http://169.254.169.254/" } }],
+    ["a non-2xx", { statusCode: 500 }],
+    ["an oversized Content-Length", { statusCode: 200, headers: { "content-length": String(6 * 1024 * 1024) } }],
+  ])("destroys the unread body of %s instead of draining it", async (_label, plan) => {
+    lookupMock.mockResolvedValueOnce(PUBLIC);
+    responsePlans.push(plan);
+
+    await fetchRecipeHtml("https://recipe-site.example/page");
+
+    expect(bodyCalls).toEqual(["destroy"]);
   });
 
   it("decodes by the Content-Type charset", async () => {

@@ -1,4 +1,11 @@
-import { NUMBER_SRC, parseQuantity, readLeadingNumber, readTrailingAmount, readUnit } from "@/lib/quantity-parse";
+import {
+  NUMBER_SRC,
+  parseQuantity,
+  quantityForUnit,
+  readLeadingNumber,
+  readTrailingAmount,
+  readUnit,
+} from "@/lib/quantity-parse";
 import type { ParsedIngredient } from "./types";
 
 // ---------------------------------------------------------------------------
@@ -156,7 +163,8 @@ export function parseIngredientString(raw: string): ParsedIngredient {
   // quantity) and keeps the range itself in the note.
   const rangeNote = leading.range ? [leading.range] : [];
   const { name, notes } = splitNote(split.name);
-  return withNote({ name, quantity: leading.quantity, unit: split.unit ?? "pcs", rawText }, [
+  const quantity = leading.raw ? quantityForUnit(leading.raw, leading.quantity, split.unit) : leading.quantity;
+  return withNote({ name, quantity, unit: split.unit ?? "pcs", rawText }, [
     ...rangeNote,
     ...parenNotes,
     ...split.notes,
@@ -174,28 +182,52 @@ const SALT_RE = new RegExp(`^(?:${SALT_SRC})$`, "i");
 const PEPPER_RE = new RegExp(`^(?:${PEPPER_SRC})$`, "i");
 
 // Sites put sub-headings in the ingredient list itself ("Sås:", "Till
-// servering:", "For the sauce", "For the dressing:"). A line ending in a
-// colon, or a short "For (the) …" / "Till …" with no digit in it, is a
-// heading, not something to buy. Only when no amount starts the line:
-// "2 dl grädde:" is still cream.
+// servering:", "For the sauce", "For the dressing:"). Only a line with
+// nothing after its colon, or a "For …" / "Till …" too short to name
+// anything to buy, is a heading: "For the X" or "For the X Y" (the article
+// makes it a heading), or "For X" / "Till X" with a single word. Anything
+// longer carries the ingredient after the purpose ("Till servering: ris",
+// "For frying oil", "Till stekning smör"), which `splitPurpose` keeps.
+// Never when an amount starts the line: "2 dl grädde:" is still cream.
 const HEADER_COLON_RE = /:$/;
-const HEADER_PHRASE_RE = /^(?:for|till)\s+(?:the\s+)?[^\d\s]+(?:\s+[^\d\s]+){0,3}$/i;
+const HEADER_PHRASE_RE = /^(?:(?:for|till)\s+[^\d\s:]+|for\s+the\s+[^\d\s:]+(?:\s+[^\d\s:]+)?)$/i;
 
-function isSectionHeader(raw: string): boolean {
-  const line = raw.trim().replace(/\s+/g, " ");
+function isSectionHeader(line: string): boolean {
   if (!line || readLeadingNumber(line)) return false;
   return HEADER_COLON_RE.test(line) || HEADER_PHRASE_RE.test(line);
+}
+
+// "Till servering: ris", "For the sauce: 2 dl cream" (up to four words
+// before the colon), or "For frying oil", "Till stekning smör", "for
+// garnish parsley" (one purpose word, then the ingredient): the purpose
+// goes to the note and the rest is parsed as the ingredient line.
+const PURPOSE_COLON_RE = /^((?:for|till)(?:\s+[^\d\s:]+){1,4}):\s*(.+)$/i;
+const PURPOSE_WORD_RE = /^((?:for|till)\s+(?!the\s)[^\d\s:]+)\s+(.+)$/i;
+
+function splitPurpose(line: string): { purpose: string; rest: string } | null {
+  const match = line.match(PURPOSE_COLON_RE) ?? line.match(PURPOSE_WORD_RE);
+  return match ? { purpose: match[1].toLowerCase(), rest: match[2] } : null;
 }
 
 /**
  * Parse one ingredient line into zero or more rows: `parseIngredientString`,
  * plus splitting "salt och peppar" into a salt row and a pepper row (both
- * keep the line's quantity, unit, note and `rawText`), and no row at all
- * for a section header ("Sås:", "For the sauce"). Every caller flatMaps
+ * keep the line's quantity, unit, note and `rawText`), no row at all for a
+ * section header ("Sås:", "For the sauce"), and a purpose prefix ("Till
+ * servering: ris", "For frying oil") moved to the note. Every caller flatMaps
  * lines, so a header simply drops out of the list.
  */
 export function parseIngredientLine(raw: string): ParsedIngredient[] {
-  if (isSectionHeader(raw)) return [];
+  const line = raw.trim().replace(/\s+/g, " ");
+  if (isSectionHeader(line)) return [];
+  const purpose = splitPurpose(line);
+  if (purpose) {
+    return parseIngredientLine(purpose.rest).map((ingredient) => ({
+      ...ingredient,
+      note: ingredient.note ? `${purpose.purpose}, ${ingredient.note}` : purpose.purpose,
+      rawText: line,
+    }));
+  }
   const parsed = parseIngredientString(raw);
   const pair = parsed.name.match(SALT_AND_PEPPER_RE);
   if (pair) {

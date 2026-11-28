@@ -2218,7 +2218,17 @@ every lookup the old one did.
   `a bag of apples` (1 bag). The list has no note field, so a pack size or
   a second `+ 1 tsk` measure is dropped rather than left in the name, where
   it would become part of a new pantry item's name. A number glued to a
-  word that isn't a unit (`7up`) stays the name. A comma
+  word that isn't a unit (`7up`) stays the name. The list reads the
+  tokenizer's "shopping" vocabulary: unit words that also start a product
+  (`port`, `pound(s)`, `cup(s)`, `tin(s)`, `stick(s)`, `head(s)`,
+  `dash(es)`, `cube(s)`, `slice(s)`, `pinch(es)`) stay in the name, so `2
+  cup noodles`, `1 pound cake`, `1 tin foil` and `2 port wine` are those
+  products, not an amount of noodles or wine; only after a pack size (`2 x
+  400g tins tomatoes`) is such a word the unit. Voice add's unit check uses
+  the same vocabulary. One thousands group before a large metric unit
+  (`kg`, `hg`, `l`, `dl`, `cl` and their spelled-out forms) is a Swedish
+  decimal comma: `1,500 kg potatis` is 1.5 kg, while `1,000 g flour`,
+  `1,500 ml` and `1,000,000 kg` keep the thousands reading. A comma
   inside brackets doesn't split (UX-88): `dishwasher tablets (lemon-free,
   120 st), paper towels` is two rows with the brackets intact (an unclosed
   bracket doesn't count, so a stray `(` can't swallow the line). Nor does
@@ -6379,7 +6389,8 @@ imported recipe" requirement.
     strings, or an array of `HowToStep`/`HowToSection` objects) is flattened
     to plain text, one step per line (`flattenInstructions`).
   - `recipeIngredient` (or the older `ingredients` field some sites still
-    emit, used when `recipeIngredient` yields no lines) is normally a flat
+    emit, used when `recipeIngredient` yields no lines, both when choosing
+    among several Recipe nodes and when mapping the chosen one) is normally a flat
     array of strings like `"2 cups flour"`. Sites also send one newline- or
     `<br>`-joined string (split into one line each), groups as
     `HowToSection`s with the lines in `itemListElement` (the group heading
@@ -6389,7 +6400,9 @@ imported recipe" requirement.
     `parseIngredientString` best-effort-splits each with the quantity/unit
     tokenizer it shares with the shopping list's smart add and paste
     dialogs (`src/lib/quantity-parse.ts`, one English + Swedish unit
-    vocabulary), so a line reads the same in both places. It handles plain
+    vocabulary), so a line reads the same in both places, except that
+    recipe lines also read the recipe-only unit words the shopping list
+    keeps in the name (`2 cups flour`, `a pinch of salt`, `1 tin tomatoes`). It handles plain
     integers/decimals, simple fractions and mixed numbers like `"1 1/2"`,
     and an amount at the end when none leads (`milk 2l`, `mjölk 2 l`). When
     no amount can be read confidently the whole string goes into `name`
@@ -6411,15 +6424,23 @@ imported recipe" requirement.
     `liten`/`litet`, `små`, `medelstor(a)`) go to the note like a prep word,
     so `1 large onion, diced` is `onion` with note `large, diced` and
     links to the pantry's Onion. `parseIngredientLine` returns no row for a
-    section header: a line ending in `:` with no leading amount (`Sås:`,
-    `Till servering:`, `For the dressing:`) or a short `For (the) …` /
-    `Till …` with no digit (`For the sauce`); every caller flatMaps, so the
-    header just drops out.
+    section header: a line with nothing after its `:` and no leading
+    amount (`Sås:`, `Till servering:`, `For the dressing:`), or a `For` /
+    `Till` with one word (`Till servering`, `For serving`) or `For the`
+    with one or two (`For the sauce`, `For the chocolate glaze`); every
+    caller flatMaps, so the header just drops out. A longer line keeps the
+    ingredient after the purpose, which goes to the note: `Till servering:
+    ris` and `For serving: rice` (up to four words before the colon), or
+    one purpose word then the ingredient (`For frying oil`, `Till stekning
+    smör`, `for garnish parsley`) is `ris`/`oil`/`smör`/`parsley` with note
+    `till servering`/`for frying`/….
   - **Richer ingredient lines (MATCH-4)**: the leading number may also be a
     unicode fraction (`½ ¼ ¾ ⅓ ⅔ …`, `1½`, `1 ½`, and `1⁄2` with a fraction
     slash), a comma decimal (`1,5`), an English thousands separator
     (`1,000`, read as 1000; only a non-zero lead of 1–3 digits followed by
-    groups of exactly three, so `0,125` and `1,25` stay decimals), or a range (`2-3`, `2–3`, `½-1`),
+    groups of exactly three, so `0,125` and `1,25` stay decimals, and a
+    single group before `kg`/`hg`/`l`/`dl`/`cl` is a decimal comma, so
+    `1,500 kg potatis` is 1.5 kg; `quantityForUnit`), or a range (`2-3`, `2–3`, `½-1`),
     which takes the upper bound and keeps `2–3` in the note. A leading
     `ca`/`ca.`/`c:a`/`cirka`/`ungefär`/`about`/`approx.`/`approximately` is
     dropped. A unit glued to the number (`500g`, `2dl`) is read like a
@@ -6528,15 +6549,17 @@ imported recipe" requirement.
     `Accept-Encoding: gzip, deflate, br` is sent and the body is
     decompressed with `node:zlib` streams (gzip/x-gzip, br, and deflate
     whether zlib-wrapped or raw; a stream the server cut short yields what
-    it has). An encoding it can't read fails as `fetchFailed` rather than
-    handing compressed bytes to the parser. The size cap (5MB, up from 3MB:
+    it has). An encoding it can't read (`zstd`, or a multi-value `gzip,
+    br`) fails as `fetchFailed` with code `EUNSUPPORTEDENCODING` rather
+    than handing compressed bytes to the parser. The size cap (5MB, up from 3MB:
     some real recipe pages are 3–4MB of HTML once unzipped) counts both the
     bytes on the wire and the decompressed bytes while streaming, and tears
     both streams down the moment either passes it, so a zip bomb stops at
     5MB of output.
   - **Charset**: the body is decoded by its byte-order mark, then the
     `Content-Type` charset, then a `<meta charset>` or `<meta http-equiv=
-    "Content-Type">` in the first 4KB, then UTF-8 (`TextDecoder`, so
+    "Content-Type">` in the first 4KB (a `<meta>` claiming UTF-16 reads as
+    UTF-8, as the HTML spec says), then UTF-8 (`TextDecoder`, so
     ISO-8859-1/windows-1252 pages keep their å/ä/ö; an unknown label falls
     back to UTF-8).
   - **Errors**: HTTP 401/403/429 come back as `siteBlocked` (shown as
@@ -6544,7 +6567,9 @@ imported recipe" requirement.
     typing the recipe in), any other non-2xx as `fetchFailed`. A failed
     result also carries the HTTP `status` or the connection's error `code`
     (`"timeout"` when the deadline hit) for the log below; neither is shown
-    to the user.
+    to the user. A body that isn't read (a redirect's, a non-2xx's, or one
+    whose `Content-Length` is over the cap) is destroyed, not drained, so
+    nothing keeps downloading after the deadline is cleared.
   `recipe-import/fetch.test.ts`
   exercises this network-dependent path by mocking `node:dns`/`node:http`/
   `node:https` (never a real connection) — covering the DNS-rebinding guard,
@@ -6591,11 +6616,15 @@ imported recipe" requirement.
   line and a warning-level `Sentry.captureMessage` with the same message,
   tagged `recipeImportHost` (the hostname only, never the path or query,
   which can carry a share token, and nothing about the household or user)
-  and `recipeImportReason` (the fetch error, or `noRecipeFound`). Fetch
-  failures add the HTTP `status` / error `code`; `noRecipeFound` adds the
-  tiers that ran, the page's length and its JSON-LD block count, which tell
-  a bot wall or consent page apart from markup the parsers misread. A spike
-  for one host means that site's protection or markup changed.
+  and `recipeImportReason` (the fetch error, `noRecipeFound`, or
+  `parseError`). Fetch failures add the HTTP `status` / error `code`;
+  `noRecipeFound` adds the tiers that ran, the page's length and its
+  JSON-LD block count, which tell a bot wall or consent page apart from
+  markup the parsers misread. A parser that throws (it shouldn't: the
+  JSON-LD walks, ingredient lines included, stop eight levels deep) is
+  caught and shown as "no recipe found", reported as `parseError` with the
+  error's name and the page's length. A spike for one host means that
+  site's protection or markup changed.
 - **Import from a photo (GAP-54)**: an "Import from a photo" button in the
   same box as the URL input (create and edit) reads a cookbook page, recipe
   card or screenshot. The client resizes the image (`fileToResizedDataUrl`)

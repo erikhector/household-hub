@@ -253,3 +253,21 @@ describe("findRecipeNode — several Recipe-ish nodes", () => {
     expect(findRecipeNode([JSON.stringify({ "@type": "NotARecipeThing", name: "C" })])).toBeNull();
   });
 });
+
+// Review of #1858.
+describe("findRecipeNode / mapJsonLdToRecipe — review fixes", () => {
+  it("counts the `ingredients` fallback when `recipeIngredient` is empty, like the mapping does", () => {
+    const block = JSON.stringify([
+      { "@type": "Recipe", name: "Real", recipeIngredient: [], ingredients: ["1 egg"] },
+      { "@type": "Recipe", name: "Other", recipeIngredient: ["2 dl mjölk"] },
+    ]);
+    expect(findRecipeNode([block])?.name).toBe("Real");
+  });
+
+  it("stops at a deeply nested recipeIngredient instead of overflowing the stack", () => {
+    let nested: unknown = "1 egg";
+    for (let i = 0; i < 100_000; i++) nested = [nested];
+    const recipe = mapJsonLdToRecipe({ "@type": "Recipe", name: "Deep", recipeIngredient: [["2 dl mjölk"], nested] });
+    expect(recipe.ingredients.map((i) => i.name)).toEqual(["mjölk"]);
+  });
+});
