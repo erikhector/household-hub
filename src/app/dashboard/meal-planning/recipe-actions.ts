@@ -1,14 +1,17 @@
 "use server";
 
 import { z } from "zod";
+import * as Sentry from "@sentry/nextjs";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { logger } from "@/lib/logger";
 import { requireHousehold } from "@/lib/session";
 import { getDictionary } from "@/lib/i18n/get-dictionary";
 import { format } from "@/lib/i18n/format";
 import { checkRateLimit } from "@/lib/rate-limit";
 import type { ActionState } from "@/lib/actions/auth";
 import {
+  extractJsonLdBlocks,
   fetchRecipeHtml,
   parseRecipeFromHtml,
   type FetchRecipeError,
@@ -1036,12 +1039,37 @@ function importErrorMessage(error: FetchRecipeError, dict: MealPlanningDict): st
       return dict.importErrorInvalidUrl;
     case "blockedHost":
       return dict.importErrorBlockedHost;
+    case "siteBlocked":
+      return dict.importErrorSiteBlocked;
     case "tooLarge":
     case "tooManyRedirects":
     case "fetchFailed":
     default:
       return dict.importErrorFetchFailed;
   }
+}
+
+/**
+ * One log line plus a Sentry event (a warning, not an exception: these are
+ * expected, but a spike on one site means its markup or bot protection
+ * changed) for an import that didn't produce a recipe. Only the hostname
+ * goes out, never the path or query — a pasted link can carry a session
+ * token or a private share id — and nothing about the household or user.
+ * Sentry.captureMessage is a no-op without SENTRY_DSN, like reportError.
+ */
+function reportImportFailure(url: string, reason: string, detail: Record<string, string | number | undefined>): void {
+  let host: string;
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return; // nothing to learn from a typo that isn't a URL
+  }
+  logger.warn("Recipe import failed", { host, reason, ...detail });
+  Sentry.captureMessage("Recipe import failed", {
+    level: "warning",
+    tags: { recipeImportHost: host, recipeImportReason: reason },
+    extra: detail,
+  });
 }
 
 // Fetches a user-supplied recipe URL server-side and extracts its recipe
@@ -1081,10 +1109,25 @@ export async function importRecipeFromUrlAction(
   if (!url) return { error: dict.mealPlanning.importErrorInvalidUrl };
 
   const fetched = await fetchRecipeHtml(url);
-  if (!fetched.ok) return { error: importErrorMessage(fetched.error, dict.mealPlanning) };
+  if (!fetched.ok) {
+    if (fetched.error !== "invalidUrl") {
+      reportImportFailure(url, fetched.error, { status: fetched.status, code: fetched.code });
+    }
+    return { error: importErrorMessage(fetched.error, dict.mealPlanning) };
+  }
 
   const recipe = parseRecipeFromHtml(fetched.html);
-  if (!recipe) return { error: dict.mealPlanning.importErrorNoRecipeFound };
+  if (!recipe) {
+    // All three tiers (JSON-LD, Microdata, heading heuristic) ran and found
+    // nothing. The page size and JSON-LD block count tell a bot wall or
+    // consent page (tiny, no blocks) apart from markup the parser misreads.
+    reportImportFailure(url, "noRecipeFound", {
+      tiers: "jsonld,microdata,heuristic",
+      htmlLength: fetched.html.length,
+      jsonLdBlocks: extractJsonLdBlocks(fetched.html).length,
+    });
+    return { error: dict.mealPlanning.importErrorNoRecipeFound };
+  }
 
   // The address the person pasted, not the post-redirect one: it is the link
   // they recognise. fetchRecipeHtml already rejected anything but http(s).

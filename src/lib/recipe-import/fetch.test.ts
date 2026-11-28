@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import zlib from "node:zlib";
 
 // fetchRecipeHtml (SEC-2) is the one part of this module that touches the
 // network: it resolves DNS via node:dns and connects via node:http/https, so
@@ -14,7 +15,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 type FakeResponsePlan = {
   statusCode: number;
   headers?: Record<string, string>;
-  bodyChunks?: string[];
+  bodyChunks?: Array<string | Buffer>;
   onEnd?: () => void;
 };
 
@@ -79,7 +80,7 @@ const { lookupMock, connectSpy, responsePlans, requestMock } = vi.hoisted(() => 
           res.destroy = () => {};
           callback(res);
           queueMicrotask(() => {
-            for (const chunk of plan.bodyChunks ?? []) res.emit("data", Buffer.from(chunk));
+            for (const chunk of plan.bodyChunks ?? []) res.emit("data", typeof chunk === "string" ? Buffer.from(chunk) : chunk);
             plan.onEnd?.();
             res.emit("end");
           });
@@ -344,3 +345,221 @@ describe("fetchRecipeHtml — abort timer covers the body read (SEC-2)", () => {
   });
 });
 
+// Real recipe sites refused or garbled the import: bot protection 403'd the
+// old `HouseholdHubRecipeImporter/1.0` agent, big pages blew the 3MB cap
+// because nothing asked for compression, and ISO-8859-1 pages were read as
+// UTF-8. These cover the request headers, decompression (with the cap on
+// the decompressed bytes), charset decoding and the site-blocked statuses.
+describe("fetchRecipeHtml — talking to real recipe sites", () => {
+  const PUBLIC = [{ address: "93.184.216.34", family: 4 }];
+  const MB = 1024 * 1024;
+
+  function requestHeaders(): Record<string, string> {
+    const options = requestMock.mock.calls[0][1] as unknown as { headers: Record<string, string> };
+    return options.headers;
+  }
+
+  it("sends the headers a browser sends, including Accept-Encoding", async () => {
+    lookupMock.mockResolvedValueOnce(PUBLIC);
+    responsePlans.push({ statusCode: 200, bodyChunks: ["<html></html>"] });
+
+    await fetchRecipeHtml("https://recipe-site.example/page");
+
+    const headers = requestHeaders();
+    expect(headers["user-agent"]).toMatch(/^Mozilla\/5\.0 .*Chrome\//);
+    expect(headers["user-agent"]).not.toMatch(/HouseholdHub/i);
+    expect(headers.accept).toMatch(/^text\/html,application\/xhtml\+xml/);
+    expect(headers["accept-language"]).toMatch(/^sv/);
+    expect(headers["accept-language"]).toMatch(/en/);
+    expect(headers["accept-encoding"]).toBe("gzip, deflate, br");
+  });
+
+  it.each([
+    ["gzip", (b: Buffer) => zlib.gzipSync(b)],
+    ["x-gzip", (b: Buffer) => zlib.gzipSync(b)],
+    ["br", (b: Buffer) => zlib.brotliCompressSync(b)],
+    ["deflate", (b: Buffer) => zlib.deflateSync(b)],
+    ["deflate", (b: Buffer) => zlib.deflateRawSync(b)], // raw deflate mislabelled as "deflate"
+  ])("decompresses a %s body", async (encoding, compress) => {
+    const html = "<html><h1>Kanelbullar</h1></html>";
+    lookupMock.mockResolvedValueOnce(PUBLIC);
+    responsePlans.push({
+      statusCode: 200,
+      headers: { "content-encoding": encoding, "content-type": "text/html; charset=utf-8" },
+      bodyChunks: [compress(Buffer.from(html))],
+    });
+
+    expect(await fetchRecipeHtml("https://recipe-site.example/page")).toEqual({ ok: true, html });
+  });
+
+  it("decompresses a body split across several chunks", async () => {
+    const html = `<html>${"<p>steg</p>".repeat(2000)}</html>`;
+    const gz = zlib.gzipSync(Buffer.from(html));
+    lookupMock.mockResolvedValueOnce(PUBLIC);
+    responsePlans.push({
+      statusCode: 200,
+      headers: { "content-encoding": "gzip" },
+      bodyChunks: [gz.subarray(0, 10), gz.subarray(10, 200), gz.subarray(200)],
+    });
+
+    expect(await fetchRecipeHtml("https://recipe-site.example/page")).toEqual({ ok: true, html });
+  });
+
+  it("keeps what it could read from a gzip stream the server cut short", async () => {
+    const html = `<html>${"<li>1 dl mjölk</li>".repeat(4000)}</html>`;
+    const gz = zlib.gzipSync(Buffer.from(html));
+    lookupMock.mockResolvedValueOnce(PUBLIC);
+    responsePlans.push({
+      statusCode: 200,
+      headers: { "content-encoding": "gzip" },
+      bodyChunks: [gz.subarray(0, gz.length - 100)],
+    });
+
+    const result = await fetchRecipeHtml("https://recipe-site.example/page");
+
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(html.startsWith(result.html.slice(0, 1000))).toBe(true);
+  });
+
+  it("refuses a zip bomb by its decompressed size, though it is tiny on the wire", async () => {
+    const bomb = zlib.gzipSync(Buffer.alloc(64 * MB, 0x20));
+    expect(bomb.length).toBeLessThan(MB);
+    lookupMock.mockResolvedValueOnce(PUBLIC);
+    responsePlans.push({
+      statusCode: 200,
+      headers: { "content-encoding": "gzip", "content-length": String(bomb.length) },
+      bodyChunks: [bomb],
+    });
+
+    expect(await fetchRecipeHtml("https://recipe-site.example/page")).toEqual({ ok: false, error: "tooLarge" });
+  });
+
+  it("reads a 4MB page whole, past the old 3MB cap", async () => {
+    const chunk = "x".repeat(MB);
+    lookupMock.mockResolvedValueOnce(PUBLIC);
+    responsePlans.push({ statusCode: 200, bodyChunks: [chunk, chunk, chunk, chunk] });
+
+    const result = await fetchRecipeHtml("https://recipe-site.example/page");
+
+    expect(result.ok && result.html.length).toBe(4 * MB);
+  });
+
+  it("refuses an uncompressed body once it passes 5MB", async () => {
+    const chunk = "x".repeat(MB);
+    lookupMock.mockResolvedValueOnce(PUBLIC);
+    responsePlans.push({ statusCode: 200, bodyChunks: [chunk, chunk, chunk, chunk, chunk, "x"] });
+
+    expect(await fetchRecipeHtml("https://recipe-site.example/page")).toEqual({ ok: false, error: "tooLarge" });
+  });
+
+  it("fails rather than hand compressed bytes to the parser for an encoding it can't read", async () => {
+    lookupMock.mockResolvedValueOnce(PUBLIC);
+    responsePlans.push({ statusCode: 200, headers: { "content-encoding": "zstd" }, bodyChunks: ["\x28\xb5\x2f\xfd"] });
+
+    expect(await fetchRecipeHtml("https://recipe-site.example/page")).toMatchObject({
+      ok: false,
+      error: "fetchFailed",
+    });
+  });
+
+  it("decodes by the Content-Type charset", async () => {
+    lookupMock.mockResolvedValueOnce(PUBLIC);
+    responsePlans.push({
+      statusCode: 200,
+      headers: { "content-type": "text/html; charset=ISO-8859-1" },
+      bodyChunks: [Buffer.from("<h1>Räksmörgås</h1>", "latin1")],
+    });
+
+    expect(await fetchRecipeHtml("https://recipe-site.example/page")).toEqual({
+      ok: true,
+      html: "<h1>Räksmörgås</h1>",
+    });
+  });
+
+  it("decodes by a <meta charset> when the header has none", async () => {
+    // 0x96 is "–" in windows-1252 (and a control character in latin1).
+    const before = '<html><head><meta charset="windows-1252"></head><body>Äppelkaka ';
+    const after = " 4 äpplen</body></html>";
+    const html = `${before}–${after}`;
+    lookupMock.mockResolvedValueOnce(PUBLIC);
+    responsePlans.push({
+      statusCode: 200,
+      headers: { "content-type": "text/html" },
+      bodyChunks: [Buffer.concat([Buffer.from(before, "latin1"), Buffer.from([0x96]), Buffer.from(after, "latin1")])],
+    });
+
+    expect(await fetchRecipeHtml("https://recipe-site.example/page")).toEqual({ ok: true, html });
+  });
+
+  it("decodes by a <meta http-equiv> Content-Type", async () => {
+    const html = '<meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1"><p>Köttbullar</p>';
+    lookupMock.mockResolvedValueOnce(PUBLIC);
+    responsePlans.push({ statusCode: 200, bodyChunks: [Buffer.from(html, "latin1")] });
+
+    expect(await fetchRecipeHtml("https://recipe-site.example/page")).toEqual({ ok: true, html });
+  });
+
+  it("falls back to UTF-8, and to UTF-8 for a charset label it doesn't know", async () => {
+    lookupMock.mockResolvedValue(PUBLIC);
+    responsePlans.push(
+      { statusCode: 200, bodyChunks: [Buffer.from("<p>Smörgåstårta</p>", "utf-8")] },
+      {
+        statusCode: 200,
+        headers: { "content-type": "text/html; charset=made-up-charset" },
+        bodyChunks: [Buffer.from("<p>Smörgåstårta</p>", "utf-8")],
+      },
+    );
+
+    expect(await fetchRecipeHtml("https://recipe-site.example/a")).toEqual({ ok: true, html: "<p>Smörgåstårta</p>" });
+    expect(await fetchRecipeHtml("https://recipe-site.example/b")).toEqual({ ok: true, html: "<p>Smörgåstårta</p>" });
+  });
+
+  it.each([401, 403, 429])("reports HTTP %i as siteBlocked, with the status", async (status) => {
+    lookupMock.mockResolvedValueOnce(PUBLIC);
+    responsePlans.push({ statusCode: status });
+
+    expect(await fetchRecipeHtml("https://recipe-site.example/page")).toEqual({
+      ok: false,
+      error: "siteBlocked",
+      status,
+    });
+  });
+
+  it("reports any other error status as fetchFailed, with the status", async () => {
+    lookupMock.mockResolvedValueOnce(PUBLIC);
+    responsePlans.push({ statusCode: 404 });
+
+    expect(await fetchRecipeHtml("https://recipe-site.example/page")).toEqual({
+      ok: false,
+      error: "fetchFailed",
+      status: 404,
+    });
+  });
+
+  it("reports a connection failure's error code", async () => {
+    lookupMock.mockRejectedValueOnce(Object.assign(new Error("getaddrinfo ENOTFOUND"), { code: "ENOTFOUND" }));
+
+    expect(await fetchRecipeHtml("https://no-such-site.example/page")).toEqual({
+      ok: false,
+      error: "fetchFailed",
+      code: "ENOTFOUND",
+    });
+  });
+
+  it("arms one deadline for the whole import, not one per redirect hop", async () => {
+    const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
+    lookupMock.mockResolvedValue(PUBLIC);
+    responsePlans.push(
+      { statusCode: 301, headers: { location: "https://recipe-site.example/consent" } },
+      { statusCode: 302, headers: { location: "https://recipe-site.example/recipe" } },
+      { statusCode: 200, bodyChunks: ["<html></html>"] },
+    );
+
+    const result = await fetchRecipeHtml("https://recipe-site.example/page");
+
+    expect(result).toEqual({ ok: true, html: "<html></html>" });
+    const deadlines = setTimeoutSpy.mock.calls.filter(([, ms]) => ms === 12_000);
+    expect(deadlines).toHaveLength(1);
+    setTimeoutSpy.mockRestore();
+  });
+});

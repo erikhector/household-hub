@@ -2,6 +2,8 @@ import { promises as dns, type LookupAddress, type LookupOptions } from "node:dn
 import http, { type IncomingMessage } from "node:http";
 import https from "node:https";
 import net from "node:net";
+import type { Transform } from "node:stream";
+import zlib from "node:zlib";
 
 
 type UrlValidationError = "invalidUrl" | "blockedHost";
@@ -281,7 +283,21 @@ function createPinnedPublicLookup(): (
   };
 }
 
-const RECIPE_IMPORT_USER_AGENT = "HouseholdHubRecipeImporter/1.0";
+// What a real browser sends. Recipe publishers sit behind bot protection
+// (Cloudflare, Akamai, Fastly's own rules) that answers an unfamiliar
+// `HouseholdHubRecipeImporter/1.0` agent, or a request with no `Accept`, with
+// a 403 — which used to come back as a bare "Couldn't load that page". This
+// is one GET per paste, made on the user's behalf for a page they could open
+// in their own browser, so looking like that browser is honest about what
+// the request is. Swedish first because most of this app's households are,
+// and many recipe sites serve a localized page from the same URL.
+const REQUEST_HEADERS = {
+  "user-agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+  "accept-language": "sv-SE,sv;q=0.9,en;q=0.8",
+  "accept-encoding": "gzip, deflate, br",
+};
 
 type RawHttpResponse = { statusCode: number; headers: http.IncomingHttpHeaders; body: IncomingMessage };
 
@@ -293,7 +309,7 @@ function requestOnce(url: URL, signal: AbortSignal): Promise<RawHttpResponse> {
       url,
       {
         method: "GET",
-        headers: { "user-agent": RECIPE_IMPORT_USER_AGENT },
+        headers: REQUEST_HEADERS,
         // Forces a fresh socket (and so a fresh `lookup` call) for this
         // request — a pooled keep-alive socket from an earlier request
         // could otherwise be reused for a different hop's hostname without
@@ -309,35 +325,176 @@ function requestOnce(url: URL, signal: AbortSignal): Promise<RawHttpResponse> {
   });
 }
 
-const MAX_RESPONSE_BYTES = 3 * 1024 * 1024; // 3MB — plenty for a recipe page's HTML
+// Counted on the *decompressed* HTML, which is what the parsers have to
+// walk. 5MB rather than the old 3MB: big publishers inline their whole app
+// state, ads config and image srcsets into the page, and a few real recipe
+// pages land between 3 and 4MB once unzipped. The parsers are linear (see
+// html.ts's stripNonContent and sliceElement's scan cap), so 5MB is still a
+// fraction of a second of CPU, and the cap is enforced while streaming, so a
+// zip bomb stops the moment it passes it instead of filling memory first.
+const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
-const FETCH_TIMEOUT_MS = 8000;
+// One deadline for the whole import — every redirect hop, connect, headers
+// and the full body read — rather than 8s per hop. A slow publisher behind a
+// consent redirect could need more than 8s in total while each hop alone is
+// fine, and per-hop timers let a redirect chain run for 6 × 8s. 12s is about
+// what a person waits on a spinner before giving up anyway.
+const FETCH_TIMEOUT_MS = 12_000;
 
-/** Reads a Node response stream up to `limitBytes`, destroying it and rejecting once exceeded. */
-function readBodyWithLimit(body: IncomingMessage, limitBytes: number): Promise<string> {
+class TooLargeError extends Error {
+  constructor() {
+    super("tooLarge");
+  }
+}
+
+/**
+ * The decoder for a `Content-Encoding`, or `undefined` for one we can't
+ * read. We only ever ask for gzip/deflate/br, but a server can still send
+ * anything, so unknown encodings fail rather than handing compressed bytes
+ * to the parser as if they were HTML. The flush options make a stream that
+ * ends early (servers do truncate) yield what it has instead of throwing.
+ */
+function decoderFor(encoding: string | undefined, firstByte: number): Transform | null | undefined {
+  const value = (encoding ?? "").trim().toLowerCase();
+  if (value === "" || value === "identity") return null;
+  if (value === "gzip" || value === "x-gzip") return zlib.createGunzip({ finishFlush: zlib.constants.Z_SYNC_FLUSH });
+  if (value === "br") {
+    return zlib.createBrotliDecompress({ finishFlush: zlib.constants.BROTLI_OPERATION_FLUSH });
+  }
+  if (value === "deflate") {
+    // "deflate" is meant to be zlib-wrapped, but some servers send raw
+    // deflate under that name; a zlib stream's first byte has 8 (deflate)
+    // in its low nibble, raw deflate's practically never does.
+    const options = { finishFlush: zlib.constants.Z_SYNC_FLUSH };
+    return (firstByte & 0x0f) === 8 ? zlib.createInflate(options) : zlib.createInflateRaw(options);
+  }
+  return undefined;
+}
+
+/**
+ * Reads a response body to a Buffer, decompressing it per its
+ * `Content-Encoding`, and rejects with TooLargeError the moment either the
+ * bytes on the wire or the decompressed bytes pass `limitBytes` — tearing
+ * both streams down, so a small compressed body that expands without end
+ * never gets the chance to.
+ */
+function readBodyWithLimit(
+  body: IncomingMessage,
+  encoding: string | undefined,
+  limitBytes: number,
+): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
-    let total = 0;
-    body.on("data", (chunk: Buffer) => {
-      total += chunk.length;
-      if (total > limitBytes) {
-        body.destroy();
-        reject(new Error("tooLarge"));
-        return;
-      }
+    let wireBytes = 0;
+    let outputBytes = 0;
+    let decoder: Transform | null | undefined;
+    let decoderChosen = false;
+    let settled = false;
+
+    const fail = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      body.destroy();
+      decoder?.destroy();
+      reject(error);
+    };
+    const onOutput = (chunk: Buffer) => {
+      if (settled) return;
+      outputBytes += chunk.length;
+      if (outputBytes > limitBytes) return fail(new TooLargeError());
       chunks.push(chunk);
+    };
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks));
+    };
+
+    body.on("data", (chunk: Buffer) => {
+      if (settled) return;
+      wireBytes += chunk.length;
+      if (wireBytes > limitBytes) return fail(new TooLargeError());
+      if (!decoderChosen) {
+        decoderChosen = true;
+        decoder = decoderFor(encoding, chunk[0]);
+        if (decoder === undefined) return fail(new Error(`unsupported content-encoding ${encoding}`));
+        decoder?.on("data", onOutput);
+        decoder?.on("end", finish);
+        decoder?.on("error", fail);
+      }
+      if (decoder) decoder.write(chunk);
+      else onOutput(chunk);
     });
-    body.on("end", () => resolve(Buffer.concat(chunks).toString("utf-8")));
-    body.on("error", reject);
+    body.on("end", () => {
+      if (decoder) decoder.end();
+      else finish();
+    });
+    body.on("error", fail);
   });
 }
+
+// How far into the page a `<meta charset>` is looked for. The HTML spec
+// has browsers prescan the first 1024 bytes; 4KB allows for the long
+// `<head>`s real sites have before it while staying cheap.
+const CHARSET_SNIFF_BYTES = 4096;
+
+function charsetFromContentType(contentType: string | undefined): string | null {
+  const match = contentType?.match(/charset\s*=\s*["']?([\w.:-]+)/i);
+  return match ? match[1] : null;
+}
+
+/**
+ * Picks the page's encoding the way a browser roughly does: a byte-order
+ * mark, then the `Content-Type` header's charset, then a `<meta charset>` /
+ * `<meta http-equiv="Content-Type" content="…; charset=…">` near the top,
+ * then UTF-8. Older Swedish recipe sites still serve ISO-8859-1 or
+ * windows-1252, which read as UTF-8 turned every å/ä/ö into "�".
+ * TextDecoder implements the WHATWG labels, so `iso-8859-1`, `latin1` and
+ * `windows-1252` all decode correctly; a label it doesn't know falls back
+ * to UTF-8 rather than failing the import.
+ */
+function decodeHtml(bytes: Buffer, contentType: string | undefined): string {
+  let label = "utf-8";
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+    label = "utf-8";
+  } else if (bytes[0] === 0xff && bytes[1] === 0xfe) {
+    label = "utf-16le";
+  } else if (bytes[0] === 0xfe && bytes[1] === 0xff) {
+    label = "utf-16be";
+  } else {
+    // latin1 maps every byte to one char, so the ASCII markup of the
+    // `<head>` reads the same whatever the real encoding is.
+    const head = bytes.subarray(0, CHARSET_SNIFF_BYTES).toString("latin1");
+    label =
+      charsetFromContentType(contentType) ??
+      head.match(/<meta[^>]+charset\s*=\s*["']?([\w.:-]+)/i)?.[1] ??
+      "utf-8";
+  }
+  try {
+    return new TextDecoder(label).decode(bytes);
+  } catch {
+    return new TextDecoder("utf-8").decode(bytes);
+  }
+}
+
+// A site that answers with one of these is refusing automated requests (a
+// bot wall, a login wall, or a rate limit), not missing the page — worth
+// telling the user apart from "check the link", since retrying won't help
+// and copying the recipe in by hand will.
+const SITE_BLOCKED_STATUSES = new Set([401, 403, 429]);
 
 export type FetchRecipeError =
   | UrlValidationError
   | "fetchFailed"
+  | "siteBlocked"
   | "tooLarge"
   | "tooManyRedirects";
-export type FetchRecipeResult = { ok: true; html: string } | { ok: false; error: FetchRecipeError };
+// `status` (the HTTP status of a refused response) and `code` (the Node
+// error code of a failed connection, or "timeout") are diagnostics for the
+// caller's log line, never shown to the user.
+export type FetchRecipeResult =
+  | { ok: true; html: string }
+  | { ok: false; error: FetchRecipeError; status?: number; code?: string };
 
 /**
  * Fetches a user-supplied recipe URL server-side, guarding against SSRF:
@@ -352,31 +509,44 @@ export type FetchRecipeResult = { ok: true; html: string } | { ok: false; error:
  * Built on node:http/https rather than `fetch` specifically so the lookup
  * that *validates* a hostname is the one that *connects* to it (fetch/undici
  * has no supported hook for that short of constructing an `undici.Agent`,
- * and undici isn't a direct dependency here). One consequence: this doesn't
- * send `Accept-Encoding`, so responses arrive uncompressed instead of via
- * fetch's automatic gzip/br negotiation — heavier over the wire, but this
- * fetches one page per import and MAX_RESPONSE_BYTES still applies.
+ * and undici isn't a direct dependency here). So compression is negotiated
+ * by hand: `Accept-Encoding: gzip, deflate, br` is sent and the body is
+ * decompressed with node:zlib in readBodyWithLimit, with MAX_RESPONSE_BYTES
+ * applied to the decompressed bytes.
  *
- * The abort timer set per hop stays armed through the body read below, not
- * just until headers arrive — a slow-drip response has nothing else to cut
- * it off past FETCH_TIMEOUT_MS otherwise (SEC-2).
+ * The abort timer covers the whole import, every hop and through the body
+ * read below, not just until headers arrive — a slow-drip response has
+ * nothing else to cut it off past FETCH_TIMEOUT_MS otherwise (SEC-2).
  */
 export async function fetchRecipeHtml(rawUrl: string): Promise<FetchRecipeResult> {
   const initial = validateRecipeUrl(rawUrl);
   if (!initial.ok) return initial;
 
   let currentUrl = initial.url;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const failure = (error: FetchRecipeError, detail: { status?: number; code?: string } = {}): FetchRecipeResult => ({
+    ok: false,
+    error,
+    ...detail,
+    ...(controller.signal.aborted ? { code: "timeout" } : {}),
+  });
 
-  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-    try {
-      const response = await requestOnce(currentUrl, controller.signal);
+  try {
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      let response: RawHttpResponse;
+      try {
+        response = await requestOnce(currentUrl, controller.signal);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === EBLOCKEDHOST) return { ok: false, error: "blockedHost" };
+        return failure("fetchFailed", code ? { code } : {});
+      }
 
       if (response.statusCode >= 300 && response.statusCode < 400) {
         response.body.resume(); // discard the redirect's own body, if any
         const location = response.headers.location;
-        if (!location) return { ok: false, error: "fetchFailed" };
+        if (!location) return failure("fetchFailed", { status: response.statusCode });
         let nextUrl: URL;
         try {
           nextUrl = new URL(location, currentUrl);
@@ -391,7 +561,8 @@ export async function fetchRecipeHtml(rawUrl: string): Promise<FetchRecipeResult
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
         response.body.resume();
-        return { ok: false, error: "fetchFailed" };
+        const status = response.statusCode;
+        return failure(SITE_BLOCKED_STATUSES.has(status) ? "siteBlocked" : "fetchFailed", { status });
       }
 
       const contentLength = response.headers["content-length"];
@@ -401,18 +572,21 @@ export async function fetchRecipeHtml(rawUrl: string): Promise<FetchRecipeResult
       }
 
       try {
-        const html = await readBodyWithLimit(response.body, MAX_RESPONSE_BYTES);
-        return { ok: true, html };
-      } catch {
-        return { ok: false, error: "tooLarge" };
+        const bytes = await readBodyWithLimit(
+          response.body,
+          response.headers["content-encoding"],
+          MAX_RESPONSE_BYTES,
+        );
+        return { ok: true, html: decodeHtml(bytes, response.headers["content-type"]) };
+      } catch (error) {
+        if (error instanceof TooLargeError) return { ok: false, error: "tooLarge" };
+        const code = (error as NodeJS.ErrnoException).code;
+        return failure("fetchFailed", code ? { code } : {});
       }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === EBLOCKEDHOST) return { ok: false, error: "blockedHost" };
-      return { ok: false, error: "fetchFailed" };
-    } finally {
-      clearTimeout(timeout);
     }
-  }
 
-  return { ok: false, error: "tooManyRedirects" };
+    return { ok: false, error: "tooManyRedirects" };
+  } finally {
+    clearTimeout(timeout);
+  }
 }

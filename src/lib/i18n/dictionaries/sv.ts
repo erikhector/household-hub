@@ -2357,6 +2357,8 @@ export const sv = {
     importErrorInvalidUrl: "Ange en giltig webbadress (som börjar med http:// eller https://).",
     importErrorBlockedHost: "Den adressen kan inte hämtas.",
     importErrorFetchFailed: "Kunde inte läsa in sidan. Kontrollera länken och försök igen.",
+    importErrorSiteBlocked:
+      "Den här sajten tillåter inte import. Prova ”Importera från ett foto” med en skärmbild av receptet, eller fyll i det nedan.",
     importErrorNoRecipeFound: "Kunde inte läsa ett recept från den sidan.",
     importErrorRateLimited: "För många receptimporter på kort tid — vänta lite och försök igen.",
     importPhotoButton: "Importera från ett foto",
