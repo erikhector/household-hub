@@ -19,9 +19,9 @@ describe("parsePastedList", () => {
       { name: "bröd", quantity: 1, unit: "pcs" },
     ]);
     expect(parsePastedList("mjölk 1,5 l")).toEqual([{ name: "mjölk", quantity: 1.5, unit: "l" }]);
-    expect(parsePastedList("havredryck 1,5 liter")).toEqual([
-      { name: "havredryck 1,5 liter", quantity: 1, unit: "pcs" },
-    ]);
+    // "liter" is a unit word in the shared vocabulary (recipe import knew
+    // it before smart add did).
+    expect(parsePastedList("havredryck 1,5 liter")).toEqual([{ name: "havredryck", quantity: 1.5, unit: "liter" }]);
     // Only a comma with a digit directly on both sides is a decimal: a space
     // on either side still separates items.
     expect(parsePastedList("ägg 6, 2 l mjölk")).toEqual([
@@ -82,6 +82,34 @@ describe("parsePastedList", () => {
       { name: "Cheese", quantity: 1, unit: "pcs" },
       { name: "Yogurt", quantity: 1, unit: "pcs" },
     ]);
+  });
+
+  // What people type into smart add or paste, in both languages. These go
+  // through the same tokenizer as recipe import, so each line reads the
+  // same in both places (before, "500g minced beef" became a pantry item
+  // with that name).
+  it.each<[string, { name: string; quantity: number; unit: string }]>([
+    // English
+    ["500g minced beef", { name: "minced beef", quantity: 500, unit: "g" }],
+    ["½ l cream", { name: "cream", quantity: 0.5, unit: "l" }],
+    ["milk 2l", { name: "milk", quantity: 2, unit: "l" }],
+    ["1 x 400g tin chopped tomatoes", { name: "chopped tomatoes", quantity: 1, unit: "tin" }],
+    ["2x milk", { name: "milk", quantity: 2, unit: "pcs" }],
+    ["2-3 lemons", { name: "lemons", quantity: 3, unit: "pcs" }],
+    ["a bag of apples", { name: "apples", quantity: 1, unit: "bag" }],
+    ["1,000 g flour", { name: "flour", quantity: 1000, unit: "g" }],
+    ["7up", { name: "7up", quantity: 1, unit: "pcs" }],
+    // Swedish
+    ["2 msk olja", { name: "olja", quantity: 2, unit: "msk" }],
+    ["1,5dl grädde", { name: "grädde", quantity: 1.5, unit: "dl" }],
+    ["mjölk 2 l", { name: "mjölk", quantity: 2, unit: "l" }],
+    ["1½ kg potatis", { name: "potatis", quantity: 1.5, unit: "kg" }],
+    ["1 msk + 1 tsk socker", { name: "socker", quantity: 1, unit: "msk" }],
+    ["ca 500 g köttfärs", { name: "köttfärs", quantity: 500, unit: "g" }],
+    ["en påse äpplen", { name: "äpplen", quantity: 1, unit: "påse" }],
+    ["2 tärningar buljong", { name: "buljong", quantity: 2, unit: "tärningar" }],
+  ])("reads %s", (raw, expected) => {
+    expect(parsePastedList(raw)).toEqual([expected]);
   });
 
   it("ignores blank lines and blank comma segments", () => {

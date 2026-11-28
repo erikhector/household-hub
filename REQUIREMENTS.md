@@ -2077,7 +2077,17 @@ every lookup the old one did.
   so rows scrolled under it never show through, UX-82). Typing `2 l mjölk, bröd, 6 ägg` and pressing
   Enter adds three rows; the text goes through the shared
   `parsePastedList` (via `parseSmartAddInput`), and a row with no typed
-  unit takes its inventory item's usual unit rather than "pcs". A comma
+  unit takes its inventory item's usual unit rather than "pcs". The amount
+  is read by the tokenizer recipe import uses too
+  (`src/lib/quantity-parse.ts`), so the list understands the same inputs:
+  a unit glued to the number (`500g minced beef`, `1,5dl grädde`), unicode
+  fractions (`½ l cream`), Swedish and English units (`2 msk olja`,
+  `2 tärningar buljong`), ranges (`2-3 lemons` → 3), an amount at the end
+  (`milk 2l`, `mjölk 2 l`), `1 x 400g tin chopped tomatoes` (1 tin) and
+  `a bag of apples` (1 bag). The list has no note field, so a pack size or
+  a second `+ 1 tsk` measure is dropped rather than left in the name, where
+  it would become part of a new pantry item's name. A number glued to a
+  word that isn't a unit (`7up`) stays the name. A comma
   inside brackets doesn't split (UX-88): `dishwasher tablets (lemon-free,
   120 st), paper towels` is two rows with the brackets intact (an unclosed
   bracket doesn't count, so a stray `(` can't swallow the line). Nor does
@@ -6078,16 +6088,35 @@ imported recipe" requirement.
     to plain text, one step per line (`flattenInstructions`).
   - `recipeIngredient` (or the older `ingredients` field some sites still
     emit) is a flat array of strings like `"2 cups flour"`;
-    `parseIngredientString` best-effort-splits each via a leading-number
-    regex (handling plain integers/decimals, simple fractions, and mixed
-    numbers like `"1 1/2"`) plus a fixed list of common unit words. When
-    there's no leading number, or a recognized unit word isn't the very next
-    word, the whole string goes into `name` with quantity `1` rather than
-    guessing wrong, per the task's explicit instruction — e.g. `"2 cups
-    flour"` → `{quantity: 2, unit: "cups", name: "flour"}`, `"2 eggs"` →
-    `{quantity: 2, unit: "pcs", name: "eggs"}` (no recognized unit word, but
-    a confident leading number), `"a pinch of salt"` → `{quantity: 1, unit:
-    "pcs", name: "a pinch of salt"}` (no leading number at all).
+    `parseIngredientString` best-effort-splits each with the quantity/unit
+    tokenizer it shares with the shopping list's smart add and paste
+    dialogs (`src/lib/quantity-parse.ts`, one English + Swedish unit
+    vocabulary), so a line reads the same in both places. It handles plain
+    integers/decimals, simple fractions and mixed numbers like `"1 1/2"`,
+    and an amount at the end when none leads (`milk 2l`, `mjölk 2 l`). When
+    no amount can be read confidently the whole string goes into `name`
+    with quantity `1` rather than guessing wrong — e.g. `"2 cups flour"` →
+    `{quantity: 2, unit: "cups", name: "flour"}`, `"2 eggs"` → `{quantity:
+    2, unit: "pcs", name: "eggs"}` (no recognized unit word, but a
+    confident leading number), `"7up"` stays whole (a number glued to a
+    word that isn't a unit is part of the name).
+  - **Garbled lines (shop → cook → stock review)**: the vocabulary covers
+    `tärning(ar)`, `paket`, `nypa`/`nypor`, `knippe`, `kruka`, `kvist`,
+    `stick`, `tin(s)`, `sprig(s)`, `handful` and the rest of both earlier
+    lists. `1 x 400g tin chopped tomatoes` is 1 tin with `400g` in the
+    note; `1 msk + 1 tsk socker` keeps the first measure and puts `+ 1 tsk`
+    in the note; an article before a unit word is 1 (`a pinch of salt`,
+    `en nypa salt`, with the `of` dropped, as in `2 cups of flour`);
+    `Juice of 1 lemon` / `saften av 1 citron` / `rivet skal av ½ apelsin`
+    is the fruit, with the part used (`juice`) in the note. Size words in
+    front of the name (`large`, `small`, `medium`, `big`, `stor(a)`,
+    `liten`/`litet`, `små`, `medelstor(a)`) go to the note like a prep word,
+    so `1 large onion, diced` is `onion` with note `large, diced` and
+    links to the pantry's Onion. `parseIngredientLine` returns no row for a
+    section header: a line ending in `:` with no leading amount (`Sås:`,
+    `Till servering:`, `For the dressing:`) or a short `For (the) …` /
+    `Till …` with no digit (`For the sauce`); every caller flatMaps, so the
+    header just drops out.
   - **Richer ingredient lines (MATCH-4)**: the leading number may also be a
     unicode fraction (`½ ¼ ¾ ⅓ ⅔ …`, `1½`, `1 ½`, and `1⁄2` with a fraction
     slash), a comma decimal (`1,5`), an English thousands separator
@@ -6406,7 +6435,7 @@ uses — but it can cover any date range up to 31 days (GAP-32):
   enough of is never suggested. A recipe ingredient's unit and its linked
   inventory item's unit are reconciled via a small fixed conversion table
   (`src/lib/units.ts`, covering the metric/US volume and weight units
-  KNOWN_UNITS already recognizes when parsing imported recipes) — e.g. 1
+  the shared unit vocabulary in `src/lib/quantity-parse.ts` recognizes) — e.g. 1
   liter of olive oil on hand correctly covers a recipe that calls for 3
   tablespoons. **Known simplification**: this table only converts within
   the same dimension (volume↔volume, weight↔weight); it can't cross
