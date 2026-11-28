@@ -1109,6 +1109,11 @@ export const en = {
       // Kitchen loop: a repeat of a pending item adds to its row.
       toppedUp: "Topped up {items}",
       toppedUpItem: "{name}: {from} → {to}",
+      // Kitchen loop: a name only fuzzily like an item is linked as a
+      // visible guess, never silently.
+      guessedLink: "Linked {typed} to {name}, a best guess",
+      guessedLinkChange: "Change",
+      guessedLinkUndone: "{name} isn't linked now. Use Match item on its row to pick the right one.",
       addedAnnouncement: {
         one: "Added {count} item",
         other: "Added {count} items",
@@ -1333,6 +1338,9 @@ export const en = {
     needsMappingToast: "{name} is new to your pantry — match it or add it as a new item to keep stock in sync.",
     matchItemButton: "Match item",
     autoLinkedName: "Linked to {name}",
+    // Kitchen loop: under autoLinkedName when the link was a fuzzy guess.
+    autoLinkedGuess: "A best guess for {name}",
+    autoLinkedChange: "Change",
     unresolvedNotice: {
       one: "Completed — {count} item wasn't linked to inventory, so it didn't update your stock.",
       other: "Completed — {count} items weren't linked to inventory, so they didn't update your stock.",

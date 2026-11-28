@@ -5,16 +5,32 @@
 
 import { prisma } from "@/lib/prisma";
 import { findInventoryMatches } from "@/lib/item-matching";
-import { AUTO_FUZZY_MATCH_MIN_SCORE } from "@/lib/shopping/inventory-link";
+import { createItemResolver } from "@/lib/item-resolve";
 import type { InventoryItem } from "@/generated/prisma/client";
 
 /**
- * Case-insensitive exact-name lookup only — never creates. Used wherever a
- * shopping-list item should be auto-linked when it obviously already
- * matches something in inventory, but left unlinked (rather than spawning a
- * near-duplicate item) when it doesn't; the user then resolves it via
- * linkShoppingListItemAction/createInventoryItemFromShoppingListItemAction
- * (item-actions.ts; see ShoppingItemFormDialog's edit mode).
+ * Which existing item a name typed into the "+" dialog (or Home's "Add to
+ * list") means, through the resolver every entry point shares
+ * (src/lib/item-resolve.ts): exact name, learned alias, size/plural fold,
+ * then a lone fuzzy hit as a suggestion. One read of the household's items
+ * and aliases; never creates. The caller decides what to do with a
+ * suggestion (link it and say so) or a tie (leave the row unlinked).
+ */
+export async function resolveInventoryItem(householdId: string, name: string) {
+  const [items, aliases] = await Promise.all([
+    prisma.inventoryItem.findMany({ where: { householdId } }),
+    prisma.itemAlias.findMany({
+      where: { householdId },
+      select: { normalizedName: true, inventoryItemId: true },
+    }),
+  ]);
+  return createItemResolver(items, aliases)(name);
+}
+
+/**
+ * Case-insensitive exact-name lookup only — never creates. Used by the
+ * receipt register path to auto-link a scanned line when it obviously
+ * already matches something in inventory.
  */
 export async function findExactInventoryItem(householdId: string, name: string) {
   return prisma.inventoryItem.findFirst({
@@ -22,10 +38,15 @@ export async function findExactInventoryItem(householdId: string, name: string) 
   });
 }
 
+// The receipt register path's own fuzzy bar, tuned for OCR'd lines. Every
+// typed or imported name goes through the shared resolver instead
+// (item-resolve.ts, RESOLVE_FUZZY_MIN_SCORE).
+const RECEIPT_FUZZY_MATCH_MIN_SCORE = 0.6;
+
 /**
  * Fuzzy fallback for findExactInventoryItem, used only when there's no exact
- * match: auto-links a new shopping-list item to an existing inventory item
- * when exactly one candidate scores above AUTO_FUZZY_MATCH_MIN_SCORE. With
+ * match: auto-links a receipt line to an existing inventory item when
+ * exactly one candidate scores above RECEIPT_FUZZY_MATCH_MIN_SCORE. With
  * two candidates both scoring above it, guessing wrong is worse than leaving
  * the item unlinked, so that case is left alone too.
  *
@@ -34,6 +55,6 @@ export async function findExactInventoryItem(householdId: string, name: string) 
  */
 export async function findFuzzyInventoryItem(householdId: string, name: string, preloaded?: InventoryItem[]) {
   const candidates = preloaded ?? (await prisma.inventoryItem.findMany({ where: { householdId } }));
-  const matches = findInventoryMatches(name, candidates, { minScore: AUTO_FUZZY_MATCH_MIN_SCORE, limit: 2 });
+  const matches = findInventoryMatches(name, candidates, { minScore: RECEIPT_FUZZY_MATCH_MIN_SCORE, limit: 2 });
   return matches.length === 1 ? matches[0] : null;
 }

@@ -8,6 +8,7 @@ const {
   recipeFindManyMock,
   recipeCreateMock,
   inventoryItemFindManyMock,
+  itemAliasFindManyMock,
   transactionMock,
   revalidatePathMock,
   checkRateLimitMock,
@@ -16,6 +17,7 @@ const {
   recipeFindManyMock: vi.fn(),
   recipeCreateMock: vi.fn((args: unknown) => ({ __create: args })),
   inventoryItemFindManyMock: vi.fn(),
+  itemAliasFindManyMock: vi.fn(),
   transactionMock: vi.fn(),
   revalidatePathMock: vi.fn(),
   checkRateLimitMock: vi.fn(async () => true),
@@ -25,6 +27,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     recipe: { findMany: recipeFindManyMock, create: recipeCreateMock },
     inventoryItem: { findMany: inventoryItemFindManyMock },
+    itemAlias: { findMany: itemAliasFindManyMock },
     $transaction: transactionMock,
   },
 }));
@@ -59,6 +62,7 @@ function setup() {
   requireHouseholdMock.mockResolvedValue({ household: { id: "h1" } });
   recipeFindManyMock.mockResolvedValue([]);
   inventoryItemFindManyMock.mockResolvedValue([]);
+  itemAliasFindManyMock.mockResolvedValue([]);
   transactionMock.mockResolvedValue([]);
 }
 
@@ -122,7 +126,30 @@ describe("importRecipesFromFileAction", () => {
     expect(revalidatePathMock).toHaveBeenCalledWith("/dashboard/meal-planning");
   });
 
-  it("links an ingredient only to a pantry item with exactly one matching name", async () => {
+  it("links through the shared resolver: a plural fold and a learned alias, but no fuzzy guess", async () => {
+    setup();
+    inventoryItemFindManyMock.mockResolvedValue([
+      { id: "i-egg", name: "Egg" },
+      { id: "i-wheat", name: "Vetemjöl" },
+      { id: "i-onion", name: "Onions red" },
+    ]);
+    itemAliasFindManyMock.mockResolvedValue([{ normalizedName: "flour", inventoryItemId: "i-wheat" }]);
+    await importRecipesFromFileAction({}, upload(archive, [0, 1]));
+    const rows = recipeCreateMock.mock.calls.flatMap(
+      ([call]) =>
+        (call as { data: { ingredients: { create: { name: string; inventoryItemId: string | null }[] } } }).data
+          .ingredients.create,
+    );
+    expect(rows.map((row) => [row.name, row.inventoryItemId])).toEqual([
+      ["flour", "i-wheat"],
+      ["eggs", "i-egg"],
+      // Only fuzzily like "Onions red": with no review step, left unlinked.
+      ["onion", null],
+    ]);
+    expect(itemAliasFindManyMock).toHaveBeenCalledWith(expect.objectContaining({ where: { householdId: "h1" } }));
+  });
+
+  it("leaves an ingredient unlinked when two pantry items have its name", async () => {
     setup();
     inventoryItemFindManyMock.mockResolvedValue([
       { id: "i-flour", name: "Flour" },

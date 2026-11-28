@@ -1036,6 +1036,9 @@ export const sv = {
       },
       toppedUp: "Fyllde på {items}",
       toppedUpItem: "{name}: {from} → {to}",
+      guessedLink: "Kopplade {typed} till {name}, en gissning",
+      guessedLinkChange: "Ändra",
+      guessedLinkUndone: "{name} är inte kopplad nu. Välj rätt vara med Koppla vara på raden.",
       addedAnnouncement: {
         one: "La till {count} vara",
         other: "La till {count} varor",
@@ -1234,6 +1237,8 @@ export const sv = {
     needsMappingToast: "{name} är ny i ditt skafferi — koppla den eller lägg till den som en ny vara för att hålla lagret synkat.",
     matchItemButton: "Koppla vara",
     autoLinkedName: "Kopplad till {name}",
+    autoLinkedGuess: "En gissning för {name}",
+    autoLinkedChange: "Ändra",
     unresolvedNotice: {
       one: "Klarmarkerad — {count} vara kopplades inte till lagret och uppdaterade därför inte ditt lager.",
       other: "Klarmarkerad — {count} varor kopplades inte till lagret och uppdaterade därför inte ditt lager.",

@@ -7,7 +7,12 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { smartAddShoppingListItemsAction, type SmartAddTopUp } from "@/app/dashboard/shopping-list/smart-add-actions";
+import {
+  smartAddShoppingListItemsAction,
+  type SmartAddGuessedLink,
+  type SmartAddTopUp,
+} from "@/app/dashboard/shopping-list/smart-add-actions";
+import { unlinkShoppingListItemAction } from "@/app/dashboard/shopping-list/item-actions";
 import { findItemByBarcodeAction } from "@/lib/actions/barcode";
 import { BarcodeScannerButton } from "@/components/shared/barcode-scanner";
 import { format, plural } from "@/lib/i18n/format";
@@ -136,8 +141,29 @@ export function SmartAddBar({
     });
   };
 
-  const reportAdded = (result: { addedIds?: string[]; alreadyOnList?: string[]; toppedUp?: SmartAddTopUp[] }) => {
+  const reportAdded = (result: {
+    addedIds?: string[];
+    alreadyOnList?: string[];
+    toppedUp?: SmartAddTopUp[];
+    guessedLinks?: SmartAddGuessedLink[];
+  }) => {
     const addedIds = result.addedIds ?? [];
+    // A name only fuzzily like an item ("mjöl" → Mjölk) is linked as a
+    // visible guess (item-resolve.ts). Change unlinks the row, which then
+    // asks through its Match item chip.
+    for (const guess of result.guessedLinks ?? []) {
+      toast.info(format(dict.guessedLink, { typed: guess.typed, name: guess.name }), {
+        action: {
+          label: dict.guessedLinkChange,
+          onClick: () => {
+            void unlinkShoppingListItemAction(guess.id).then((unlinked) => {
+              if (unlinked.error) toast.error(unlinked.error);
+              else toast.info(format(dict.guessedLinkUndone, { name: guess.typed }));
+            });
+          },
+        },
+      });
+    }
     const alreadyOnList = result.alreadyOnList ?? [];
     const toppedUp = result.toppedUp ?? [];
     if (addedIds.length > 0) {

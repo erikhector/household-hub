@@ -388,6 +388,8 @@ export default async function DashboardOverviewPage(props: PageProps<"/dashboard
                       addItemUnitPlaceholder: sl.addItemUnitPlaceholder,
                       adding: sl.adding,
                       autoLinkedName: sl.autoLinkedName,
+                      autoLinkedGuess: sl.autoLinkedGuess,
+                      autoLinkedChange: sl.autoLinkedChange,
                       needsMappingToast: sl.needsMappingToast,
                       editItem: sl.editItem,
                       comboboxNoMatches: sl.comboboxNoMatches,

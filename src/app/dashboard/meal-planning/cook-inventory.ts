@@ -14,6 +14,8 @@ import { computeCookedIngredients, type CookedIngredientNeed } from "@/app/dashb
 import { expandRecipeIngredients, portionsMultiplier } from "@/app/dashboard/meal-planning/recipe-expansion";
 import type { CookedIngredientData } from "@/components/meal-planning/types";
 import { normalizeDecimal } from "@/lib/decimal-input";
+import { ingredientBaseName } from "@/lib/recipes/ingredient-match";
+import { createInventoryLinker } from "@/lib/shopping/inventory-link";
 
 // Mirrors recipe-actions.ts's identical bound on an ingredient's quantity,
 // kept as its own copy here (rather than imported) to keep this feature's
@@ -44,26 +46,28 @@ export async function previewCookedIngredientsForRecipe(
     new Set(),
   );
 
-  // Same fallback as previewMissingIngredientsAction: an ingredient's
-  // inventoryItemId is normally always set (find-or-create-linked at
-  // recipe-save time), but the relation is `onDelete: SetNull`, so a
-  // since-deleted inventory item can leave one unlinked.
-  const looseNames = new Set<string>();
-  for (const ingredient of expanded) {
-    if (!ingredient.inventoryItemId) looseNames.add(ingredient.name.toLowerCase());
-  }
-  const looseMatches =
-    looseNames.size > 0
-      ? await prisma.inventoryItem.findMany({
+  // Same fallback as loadMissingIngredients (missing-for-range.ts): an
+  // unlinked ingredient (imported without a confident match, or its item
+  // deleted, the relation being `onDelete: SetNull`) goes through the
+  // shared resolver (src/lib/item-resolve.ts) against the household's
+  // items and learned aliases, and counts only on a confident hit, so
+  // "eggs" deducts from the pantry's "Egg" but a fuzzy look-alike never
+  // moves stock on the wrong item. One read for the whole recipe, and only
+  // when something is unlinked.
+  const hasLoose = expanded.some((ingredient) => !ingredient.inventoryItemId);
+  const [looseItems, aliases] = hasLoose
+    ? await Promise.all([
+        prisma.inventoryItem.findMany({
           where: { householdId },
           include: { unitConversions: { select: { fromUnit: true, factor: true } } },
-        })
-      : [];
-  const looseByName = new Map(
-    looseMatches
-      .filter((item) => looseNames.has(item.name.toLowerCase()))
-      .map((item) => [item.name.toLowerCase(), item]),
-  );
+        }),
+        prisma.itemAlias.findMany({
+          where: { householdId },
+          select: { normalizedName: true, inventoryItemId: true },
+        }),
+      ])
+    : [[], []];
+  const linkLoose = createInventoryLinker(looseItems, aliases);
 
   const needs: CookedIngredientNeed[] = [];
   for (const ingredient of expanded) {
@@ -79,7 +83,7 @@ export async function previewCookedIngredientsForRecipe(
       });
       continue;
     }
-    const loose = looseByName.get(ingredient.name.toLowerCase());
+    const loose = linkLoose(ingredientBaseName(ingredient.name));
     // Nothing to decrement for an ingredient with no matching inventory
     // item — unlike the shopping-list bridge, this can't propose creating
     // one, so it's simply dropped from the review list.

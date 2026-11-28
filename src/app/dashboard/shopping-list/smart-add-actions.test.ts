@@ -516,15 +516,30 @@ describe("smartAddShoppingListItemsAction", () => {
   it("creates a new item rather than guessing when two existing items are equally plausible", async () => {
     shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
     inventoryItemFindManyMock.mockResolvedValue([
-      { id: "inv-1", name: "Tomato", unit: "pcs", category: "Produce" },
-      { id: "inv-2", name: "Tomatoes", unit: "pcs", category: "Produce" },
+      { id: "inv-1", name: "Sourdough bread", unit: "pcs", category: "Bakery" },
+      { id: "inv-2", name: "Sourdough breads", unit: "pcs", category: "Bakery" },
     ]);
     shoppingListItemFindManyMock.mockResolvedValue([]);
     mockCreates();
 
-    await smartAddShoppingListItemsAction("list-1", [{ name: "Tomatoe", quantity: 1 }]);
+    const result = await smartAddShoppingListItemsAction("list-1", [{ name: "Sourdough breadx", quantity: 1 }]);
 
-    expect(shoppingListItemCreateMock.mock.calls[0][0].data.inventoryItemId).toBe("new-Tomatoe");
+    expect(shoppingListItemCreateMock.mock.calls[0][0].data.inventoryItemId).toBe("new-Sourdough breadx");
+    expect(result.guessedLinks).toBeUndefined();
+  });
+
+  it("links a lone fuzzy hit but reports it as a guess, so the bar can offer Change", async () => {
+    shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
+    // The known case: "mjöl" (flour) only looks like Mjölk (milk).
+    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-milk", name: "Mjölk", unit: "l", category: "Dairy" }]);
+    shoppingListItemFindManyMock.mockResolvedValue([]);
+    mockCreates();
+
+    const result = await smartAddShoppingListItemsAction("list-1", [{ name: "mjöl", quantity: 1 }]);
+
+    const [created] = shoppingListItemCreateMock.mock.calls[0];
+    expect(created.data.inventoryItemId).toBe("inv-milk");
+    expect(result.guessedLinks).toEqual([{ id: result.addedIds![0], typed: "mjöl", name: "Mjölk" }]);
   });
 });
 

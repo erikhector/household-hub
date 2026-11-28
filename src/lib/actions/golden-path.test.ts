@@ -78,6 +78,8 @@ const {
     householdMembers: [] as Row[],
     emailVerificationTokens: [] as Row[],
     inventoryItems: [] as Row[],
+    // MATCH-5: the shared item resolver reads learned aliases; none here.
+    itemAliases: [] as Row[],
     shoppingLists: [] as Row[],
     shoppingListItems: [] as Row[],
     budgetCategories: [] as Row[],
@@ -195,6 +197,7 @@ const {
     householdMember: makeDelegate(store.householdMembers, "household-member"),
     emailVerificationToken: emailVerificationTokenDelegate,
     inventoryItem: makeDelegate(store.inventoryItems, "inventory-item"),
+    itemAlias: makeDelegate(store.itemAliases, "item-alias"),
     // ShoppingList.status defaults to ACTIVE in the real schema
     // (prisma/schema.prisma) — createShoppingListAction relies on that
     // default rather than setting it explicitly, so the fake must too.
