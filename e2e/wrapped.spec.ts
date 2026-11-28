@@ -245,7 +245,9 @@ test("Escape closes the year in review", async ({ page }) => {
 async function openFromNav(page: Page) {
   const sidebarLink = page.getByRole("complementary").getByRole("link", { name: "Year in review" });
   const more = page.getByRole("navigation").getByRole("button", { name: "More" });
-  await expect(sidebarLink.or(more)).toBeVisible();
+  // As long as expectHydrated (MAINT-86): the shell's reveal on a loaded
+  // runner can outlast the default 5 s.
+  await expect(sidebarLink.or(more)).toBeVisible({ timeout: 20_000 });
   if (await sidebarLink.isVisible()) {
     await expectHydrated(sidebarLink);
     await sidebarLink.click();
