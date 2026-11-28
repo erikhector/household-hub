@@ -6,5 +6,5 @@
 // async functions, so a plain const/array exported from one gets proxied
 // into a server-action reference for client imports instead of its real
 // value (breaking `.map`, `.includes`, etc. on the client).
-export const bulkEditableFields = ["category", "location", "unit", "quantity", "lowStockThreshold"] as const;
+export const bulkEditableFields = ["category", "location", "unit", "quantity", "lowStockThreshold", "expiresAt"] as const;
 export type BulkEditableField = (typeof bulkEditableFields)[number];

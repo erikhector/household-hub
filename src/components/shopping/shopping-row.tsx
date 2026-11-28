@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useOptimistic, useRef, useState, useTransition } from "react";
 import { Check, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,11 @@ import {
   setShoppingListItemUrgentAction,
   updateShoppingListItemPriceAction,
 } from "@/app/dashboard/shopping-list/item-actions";
-import { format } from "@/lib/i18n/format";
+import { changeShoppingListItemQuantityAction } from "@/app/dashboard/shopping-list/quantity-actions";
+import { RowQuantityStepper } from "@/components/shopping/row-quantity-stepper";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
+import { applyRowQuantityChange, type RowQuantityChange } from "@/lib/shopping/row-quantity-step";
+import { format, formatDecimal } from "@/lib/i18n/format";
 import { useTickFeedback } from "@/lib/tick-feedback";
 import { SwipeRow } from "@/components/shared/swipe-row";
 import { RowActionsMenu } from "@/components/shared/row-actions-menu";
@@ -79,9 +83,24 @@ export function ShoppingRow({
   numberFormat: Intl.NumberFormat;
 }) {
   const unitLabel = useUnitLabel();
+  // The quantity stepper's optimistic amount: each −/+ tap shows at once, in
+  // this row's own transition (like the inventory stepper, UX-14), so other
+  // rows stay usable while it saves; a refused save snaps back with a toast.
+  const [quantity, applyOptimisticChange] = useOptimistic(item.quantity, applyRowQuantityChange);
+  const [, startQuantityTransition] = useTransition();
+  function changeQuantity(change: RowQuantityChange) {
+    startQuantityTransition(async () => {
+      applyOptimisticChange(change);
+      await settleOptimisticAction(
+        () => changeShoppingListItemQuantityAction(item.id, change),
+        dict.rowQuantity.saveFailed,
+      );
+    });
+  }
   // No locale prop here, but the money format was built for the viewer's
   // locale, so the amount follows it too: "1,5 l" in sv (UX-200).
-  const itemLabel = formatShoppingItemLabel(item, unitLabel, numberFormat.resolvedOptions().locale);
+  const locale = numberFormat.resolvedOptions().locale;
+  const itemLabel = formatShoppingItemLabel({ ...item, quantity }, unitLabel, locale);
   const needsMapping = item.inventoryItemId === null;
   const purchased = item.purchased;
   // UX-54: the box fills (with a haptic) before the row moves.
@@ -89,6 +108,8 @@ export function ShoppingRow({
   // UX-37: an unticked row on an ACTIVE list is shopping mode proper — the
   // row you're reading at arm's length in the aisle — so it gets large
   // type. Ticked rows (In the cart) and read-only lists stay compact.
+  // The same rows get the quantity stepper, which then shows the amount
+  // instead of the name's "× 2 l".
   const large = editable && !purchased;
   // UX-79: on a phone a large row whose controls are only price and ⋯ keeps
   // them on the name's line, so it is one 56 px line instead of two (118 px)
@@ -226,7 +247,16 @@ export function ShoppingRow({
               )}
               title={itemLabel}
             >
-              {itemLabel}
+              {large ? (
+                <>
+                  {item.name}
+                  {/* The amount stays in the checkbox's name ("Milk × 2 l")
+                      for a screen reader; the eye reads it on the stepper. */}
+                  <span className="sr-only">{itemLabel.slice(item.name.length)}</span>
+                </>
+              ) : (
+                itemLabel
+              )}
             </span>
             {/* GAP-86: a word, not colour alone, so it reads in any theme
                 and to a screen reader as part of the row's label. */}
@@ -280,6 +310,18 @@ export function ShoppingRow({
                 categories={categories}
                 disabled={isPending}
                 dict={dict.categoryChip}
+              />
+            )}
+            {large && (
+              <RowQuantityStepper
+                name={item.name}
+                quantity={quantity}
+                unit={item.unit}
+                formatAmount={(q) => `${formatDecimal(q, locale, 10)} ${unitLabel(item.unit)}`}
+                large={large}
+                disabled={isPending}
+                onChange={changeQuantity}
+                dict={dict.rowQuantity}
               />
             )}
             <PriceTag item={item} editable={editable} isPending={isPending} startTransition={startTransition} numberFormat={numberFormat} dict={dict} hideAddOnPhone={inline} />

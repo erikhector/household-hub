@@ -55,6 +55,7 @@ export const en = {
     moveUndoStale: "That list has changed, so the move can't be undone",
     // GAP-86
     urgentItemPurchased: "A ticked-off item can't be marked urgent",
+    quantityItemPurchased: "A ticked-off item's amount can't be changed",
     shareLinkNotFound: "Share link not found",
     shareLinkInvalid: "This share link is invalid or has been revoked",
     linkItemToPantryFirst: "Link this item to your pantry first",
@@ -1066,6 +1067,17 @@ export const en = {
     markUrgent: "Mark urgent",
     unmarkUrgent: "Not urgent",
     urgentBadge: "Urgent",
+    // The row's quantity stepper (−/+ on a desktop, the amount on a phone)
+    // and the sheet tapping the amount opens. Each tap saves at once.
+    rowQuantity: {
+      openAriaLabel: "Change the amount of {name} ({amount})",
+      decreaseAriaLabel: "Decrease {name}",
+      increaseAriaLabel: "Increase {name}",
+      sheetDescription: "Each tap saves straight away.",
+      presetsLabel: "Usual amounts",
+      done: "Done",
+      saveFailed: "Couldn't save the amount. Try again.",
+    },
     // AUTO-4: the header's running estimate and each row's tappable "≈
     // price" / inline correction input.
     estimatedTotal: "≈ {amount} still to buy ({priced} of {total} priced)",
@@ -1939,6 +1951,11 @@ export const en = {
       applying: "Applying…",
       selectAll: "Select all",
       clearSelection: "Clear selection",
+      clearDate: "Clear date",
+      unitSkippedToast: {
+        one: "{count} item kept its unit because it has stock or unit conversions. Use “Change unit…” on its details page.",
+        other: "{count} items kept their unit because they have stock or unit conversions. Use “Change unit…” on their details pages.",
+      },
       updatedToast: {
         one: "Updated {field} for {count} item",
         other: "Updated {field} for {count} items",

@@ -1719,6 +1719,41 @@ every lookup the old one did.
   template is a standing list, not today's. The public share page shows
   the badge read-only (`getShoppingListByShareToken` returns `urgent`). No
   notification: the bell is for real problems.
+- **Changing a row's amount in place** — an unbought row on an ACTIVE
+  list changes its quantity without the edit dialog (which was ⋯ → Edit
+  → field → Save). The amount moves out of the name onto its own control
+  (`RowQuantityStepper`, `src/components/shopping/row-quantity-stepper.tsx`):
+  "Milk  × 2 l", with the default 1 pcs shown as a muted "× 1" (the label
+  itself still leaves it out, UX-86). The checkbox's accessible name keeps
+  the whole "Milk × 2 l" (the amount stays in the label as `sr-only`
+  text). On a desktop the amount sits between − and +; on a phone only
+  the amount shows, as a 44 px target, because a shopping-mode row has
+  room for the name, one more control and the ⋯ on its 56 px line
+  (UX-79). Tapping the amount (any width) opens a small sheet with −/+ at
+  full size, the current amount (read out as it changes) and chips for
+  the unit's usual amounts (the inventory sheet's presets: 100/200/500 g,
+  0.25/0.5/1 l, 1/2/5 pcs). Every tap saves at once, with no Save
+  button. The step suits the unit like the inventory stepper's (UX-119:
+  50 g, 0.25 kg/l, otherwise 1), rounded to 2 decimals
+  (`applyRowQuantityChange`, `src/lib/shopping/row-quantity-step.ts`,
+  shared by the optimistic update and the action). − stops at the last
+  step above zero instead of offering to remove the row, so one tap too
+  many in a shop can't delete an item; removing stays the row's delete
+  with Undo. The change is optimistic in the row's own transition (other
+  rows stay usable), and a refused save snaps back with a toast.
+  `changeShoppingListItemQuantityAction`
+  (`src/app/dashboard/shopping-list/quantity-actions.ts`) takes a step
+  (`{ by }`) or a chip's amount (`{ to }`), Zod-checked. A step is added
+  to the amount the server holds, so it adds to another member's change
+  rather than overwriting it: the write is an `updateMany` conditional on
+  the amount it read and on `purchased: false`, retried up to three times
+  if the row moved in between. It's household-scoped through the row's
+  list, only on an ACTIVE list, and refuses a result at or below 0 or
+  above 100 000, and a ticked row ("A ticked-off item's amount can't be
+  changed"). The unit and the estimated price are left as they are, as in
+  the edit dialog. Ticked rows and read-only lists keep the amount in the
+  label with no control.
+  `e2e/quick-edits.spec.ts`.
 - **Always-on default list (AUTO-8)** — every household has one
   `ACTIVE` list flagged `ShoppingList.isDefault`, named "Next shop" /
   "Att handla" in the locale of whoever caused it to exist, and restocking
@@ -1844,6 +1879,24 @@ every lookup the old one did.
     it's measured). The count ("2 varor markerade") wraps instead of
     truncating. At 412 px in Chromium the bar is still two rows.
     `e2e/ux-198.mobile.spec.ts`.
+  - **Bulk expiry date, and the bulk unit guard.** The bar's fields
+    (`src/lib/inventory/bulk-editable-fields.ts`) are category, location,
+    unit, quantity, running-low threshold and "Expires on". Expiry takes a
+    native date input: a date sets it on every selected item, and an empty
+    one clears it, with Apply then reading "Clear date" so a bare Apply
+    can't wipe dates by surprise. Either way `expiresAtEstimated` becomes
+    false (a typed date is real, AUTO-7), and setting a date on an item
+    marked "Doesn't expire" (`shelfLifeDays` -1) lifts that opt-out, so
+    its edit form doesn't open with the box ticked and drop the date on
+    the next save. `bulkUpdateFieldAction` checks the value is blank or a
+    real `YYYY-MM-DD` ("Invalid date"). A bulk unit change follows the
+    item form's MATCH-6 rule: an item holding stock or saved unit
+    conversions keeps its unit (a bare rename would rescale its amounts),
+    unless the new unit is the same one spelled differently ("gram" →
+    "g"). The rest of the selection still changes, the action returns
+    `skipped`, and the bar shows a warning toast: "2 items kept their unit
+    because they have stock or unit conversions. Use “Change unit…” on
+    their details pages." `e2e/quick-edits.spec.ts`.
   - **Add to shopping list keeps the stock (UX-122).** The inventory row
     (a cart button on desktop, a menu entry on phones) and the bulk bar
     offer "Add to shopping list" (`addInventoryItemsToShoppingListAction`):
@@ -3167,7 +3220,9 @@ and confirms with a toast.
   "Bananas × 1 pcs") in list rows, the shopping-mode dock, the print view, the
   public share page and the copied text (`isDefaultAmount` /
   `formatShoppingItemLabel`, same file). Any other amount ("Milk × 2 l",
-  "Eggs × 2 pcs", "1 l") still shows.
+  "Eggs × 2 pcs", "1 l") still shows. An unbought row on an active list
+  shows its amount on its stepper instead, a muted "× 1" for the default
+  (see "Changing a row's amount in place").
 - **Clipboard and share**: the success toast waits for `clipboard.writeText`;
   a rejection shows an error toast. On a coarse pointer with
   `navigator.share` (`canNativeShare`, as the invite link) a **"Share as
