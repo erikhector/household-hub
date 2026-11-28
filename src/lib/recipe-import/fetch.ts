@@ -417,7 +417,11 @@ function readBodyWithLimit(
       if (!decoderChosen) {
         decoderChosen = true;
         decoder = decoderFor(encoding, chunk[0]);
-        if (decoder === undefined) return fail(new Error(`unsupported content-encoding ${encoding}`));
+        if (decoder === undefined) {
+          // Its own code, so the failure log tells an encoding we can't read
+          // (zstd, or a multi-value "gzip, br") from a dropped connection.
+          return fail(Object.assign(new Error(`unsupported content-encoding ${encoding}`), { code: "EUNSUPPORTEDENCODING" }));
+        }
         decoder?.on("data", onOutput);
         decoder?.on("end", finish);
         decoder?.on("error", fail);
@@ -446,13 +450,21 @@ function charsetFromContentType(contentType: string | undefined): string | null 
 /**
  * Picks the page's encoding the way a browser roughly does: a byte-order
  * mark, then the `Content-Type` header's charset, then a `<meta charset>` /
- * `<meta http-equiv="Content-Type" content="…; charset=…">` near the top,
- * then UTF-8. Older Swedish recipe sites still serve ISO-8859-1 or
+ * `<meta http-equiv="Content-Type" content="…; charset=…">` near the top
+ * (one claiming UTF-16 reads as UTF-8, as the HTML spec says), then UTF-8. Older Swedish recipe sites still serve ISO-8859-1 or
  * windows-1252, which read as UTF-8 turned every å/ä/ö into "�".
  * TextDecoder implements the WHATWG labels, so `iso-8859-1`, `latin1` and
  * `windows-1252` all decode correctly; a label it doesn't know falls back
  * to UTF-8 rather than failing the import.
  */
+function isUtf16Label(label: string): boolean {
+  try {
+    return new TextDecoder(label).encoding.startsWith("utf-16");
+  } catch {
+    return false;
+  }
+}
+
 function decodeHtml(bytes: Buffer, contentType: string | undefined): string {
   let label = "utf-8";
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
@@ -465,10 +477,11 @@ function decodeHtml(bytes: Buffer, contentType: string | undefined): string {
     // latin1 maps every byte to one char, so the ASCII markup of the
     // `<head>` reads the same whatever the real encoding is.
     const head = bytes.subarray(0, CHARSET_SNIFF_BYTES).toString("latin1");
-    label =
-      charsetFromContentType(contentType) ??
-      head.match(/<meta[^>]+charset\s*=\s*["']?([\w.:-]+)/i)?.[1] ??
-      "utf-8";
+    const fromHeader = charsetFromContentType(contentType);
+    const fromMeta = head.match(/<meta[^>]+charset\s*=\s*["']?([\w.:-]+)/i)?.[1];
+    // The HTML spec reads a `<meta>` that claims UTF-16 as UTF-8: the meta
+    // tag was itself just read as ASCII bytes, so the page can't be UTF-16.
+    label = fromHeader ?? (fromMeta && !isUtf16Label(fromMeta) ? fromMeta : "utf-8");
   }
   try {
     return new TextDecoder(label).decode(bytes);
@@ -544,7 +557,11 @@ export async function fetchRecipeHtml(rawUrl: string): Promise<FetchRecipeResult
       }
 
       if (response.statusCode >= 300 && response.statusCode < 400) {
-        response.body.resume(); // discard the redirect's own body, if any
+        // Destroy, not resume(): resume() would keep downloading the
+        // redirect's body after the deadline below is cleared, so a hostile
+        // server could stream forever. agent:false means there's no pooled
+        // socket worth saving by draining it.
+        response.body.destroy();
         const location = response.headers.location;
         if (!location) return failure("fetchFailed", { status: response.statusCode });
         let nextUrl: URL;
@@ -560,14 +577,14 @@ export async function fetchRecipeHtml(rawUrl: string): Promise<FetchRecipeResult
       }
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        response.body.resume();
+        response.body.destroy();
         const status = response.statusCode;
         return failure(SITE_BLOCKED_STATUSES.has(status) ? "siteBlocked" : "fetchFailed", { status });
       }
 
       const contentLength = response.headers["content-length"];
       if (contentLength && Number(contentLength) > MAX_RESPONSE_BYTES) {
-        response.body.resume();
+        response.body.destroy();
         return { ok: false, error: "tooLarge" };
       }
 

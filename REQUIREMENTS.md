@@ -6490,15 +6490,17 @@ imported recipe" requirement.
     `Accept-Encoding: gzip, deflate, br` is sent and the body is
     decompressed with `node:zlib` streams (gzip/x-gzip, br, and deflate
     whether zlib-wrapped or raw; a stream the server cut short yields what
-    it has). An encoding it can't read fails as `fetchFailed` rather than
-    handing compressed bytes to the parser. The size cap (5MB, up from 3MB:
+    it has). An encoding it can't read (`zstd`, or a multi-value `gzip,
+    br`) fails as `fetchFailed` with code `EUNSUPPORTEDENCODING` rather
+    than handing compressed bytes to the parser. The size cap (5MB, up from 3MB:
     some real recipe pages are 3–4MB of HTML once unzipped) counts both the
     bytes on the wire and the decompressed bytes while streaming, and tears
     both streams down the moment either passes it, so a zip bomb stops at
     5MB of output.
   - **Charset**: the body is decoded by its byte-order mark, then the
     `Content-Type` charset, then a `<meta charset>` or `<meta http-equiv=
-    "Content-Type">` in the first 4KB, then UTF-8 (`TextDecoder`, so
+    "Content-Type">` in the first 4KB (a `<meta>` claiming UTF-16 reads as
+    UTF-8, as the HTML spec says), then UTF-8 (`TextDecoder`, so
     ISO-8859-1/windows-1252 pages keep their å/ä/ö; an unknown label falls
     back to UTF-8).
   - **Errors**: HTTP 401/403/429 come back as `siteBlocked` (shown as
@@ -6506,7 +6508,9 @@ imported recipe" requirement.
     typing the recipe in), any other non-2xx as `fetchFailed`. A failed
     result also carries the HTTP `status` or the connection's error `code`
     (`"timeout"` when the deadline hit) for the log below; neither is shown
-    to the user.
+    to the user. A body that isn't read (a redirect's, a non-2xx's, or one
+    whose `Content-Length` is over the cap) is destroyed, not drained, so
+    nothing keeps downloading after the deadline is cleared.
   `recipe-import/fetch.test.ts`
   exercises this network-dependent path by mocking `node:dns`/`node:http`/
   `node:https` (never a real connection) — covering the DNS-rebinding guard,
