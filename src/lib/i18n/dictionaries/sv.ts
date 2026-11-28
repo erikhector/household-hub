@@ -74,6 +74,7 @@ export const sv = {
     ingredientNameTooLong: "Ingrediensnamn får vara högst {max} tecken",
     ingredientUnitTooLong: "Ingrediensenheter får vara högst {max} tecken",
     ingredientQuantityPositive: "Ingrediensmängder måste vara större än 0",
+    missingIngredientQuantityInvalid: "Kolla mängden för {name}: skriv ett tal större än 0",
     taskNotFound: "Uppgiften hittades inte",
     skipNeedsRepeat: "Bara återkommande uppgifter kan hoppas över",
     memberNotFound: "Medlemmen hittades inte",
@@ -1020,6 +1021,8 @@ export const sv = {
         one: "{names} finns redan på listan",
         other: "{names} finns redan på listan",
       },
+      toppedUp: "Fyllde på {items}",
+      toppedUpItem: "{name}: {from} → {to}",
       addedAnnouncement: {
         one: "La till {count} vara",
         other: "La till {count} varor",
@@ -2628,6 +2631,10 @@ export const sv = {
     missingIngredientUnitMismatchNote:
       "Du kanske redan har lite — enheten går inte att jämföra, så den räknas som helt saknad",
     missingIngredientSubstitutionHint: "Prova i stället: {substitute}",
+    missingIngredientQuantityLabel: "Mängd {name}",
+    missingIngredientAmount: "{quantity} {unit}",
+    missingIngredientOnListRaise: "På listan: {from} → {to}",
+    missingIngredientOnListCovered: "Finns redan på listan: {amount}",
     substitutions: {
       buttermilk: "filmjölk, eller mjölk med 1 msk citronsaft eller ättika per 2½ dl som fått stå i 5 minuter",
       sourCream: "turkisk yoghurt",
@@ -2664,6 +2671,11 @@ export const sv = {
       other: '{count} varor tillagda i "{list}"',
     },
     missingIngredientsAlreadyOnListToast: 'Allt fanns redan i "{list}"',
+    missingIngredientsToppedUpToast: {
+      one: 'Fyllde på {count} vara i "{list}"',
+      other: 'Fyllde på {count} varor i "{list}"',
+    },
+    missingIngredientsAddedAndToppedUpToast: 'La till {added}, fyllde på {toppedUp} i "{list}"',
     openShoppingList: "Öppna listan",
     addMissingToShoppingList: "Lägg till {count} saknade i inköpslista",
     markCookedAriaLabel: "Markera som lagad",

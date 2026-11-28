@@ -22,6 +22,7 @@ import { findExactInventoryItem, findFuzzyInventoryItem } from "./inventory-look
 import { updateItemPriceSchema } from "./price-schema";
 import { normalizeDecimal } from "@/lib/decimal-input";
 import { invalidateHome } from "@/lib/household-cache";
+import { listCreatedItemFields } from "@/lib/shopping/list-created-item";
 
 const addItemSchema = z.object({
   listId: z.string().min(1),
@@ -412,13 +413,15 @@ export async function createInventoryItemFromShoppingListItemAction(
 
   try {
     const guessed = trimmedCategory || (await createCategoryResolver(household.id)(item.name));
+    // The row's unit (it used to fall back to the schema's "pcs" even on a
+    // "2 kg" row), a capitalised name and a non-zero threshold, so the new
+    // item can read low and come back onto the list (listCreatedItemFields).
     const inventoryItem = await prisma.inventoryItem.create({
       data: {
         householdId: household.id,
-        name: item.name,
+        ...listCreatedItemFields(item),
         category: guessed || "Uncategorized",
         quantity: 0,
-        lowStockThreshold: 0,
         createdFromList: true,
       },
     });

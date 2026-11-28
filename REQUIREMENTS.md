@@ -2133,17 +2133,37 @@ every lookup the old one did.
     scoring ≥ 0.8. A tie at either fuzzy step creates rather than guesses.
     Otherwise a new `InventoryItem` is created (quantity 0, category from
     AUTO-2's `createCategoryResolver`), shared by any repeat of the same
-    name in the batch. The whole-word step runs before the bigram score
+    name in the batch. It starts whole (`listCreatedItemFields`,
+    `src/lib/shopping/list-created-item.ts`, unit-tested): the row's unit,
+    the name with its first letter capitalised and the rest as typed
+    ("bananas" → "Bananas"; the list row keeps what was typed), and a
+    non-zero `lowStockThreshold` so it can read low and come back onto the
+    list: 1 for a count, half the row's amount for a weight or volume
+    ("500 g" warns at 250 g, so the purchase itself reads in stock), 1 for
+    an unknown unit. "Resolve mappings"' "create new" and the edit dialog's
+    "Create new" (`createInventoryItemFromShoppingListItemAction`) use the
+    same fields; before, all three wrote threshold 0 and the last two
+    dropped the unit to "pcs". The whole-word step runs before the bigram score
     because bigrams can't tell a size suffix from a different word: "Mjöl"
     (flour) scores higher against "mjölk" than "Mjölk 3%" does. Known gap:
     with *only* "Mjölk" in the pantry, "mjöl" still links to it by score.
     The autocomplete (which shows "Mjölk" while typing) and the row's edit
     dialog ("Change" link) are the ways out.
-  - **Dedupe** is the same as "Add low-stock items": a row whose item is
-    already pending on the list, or earlier in the same batch, is skipped,
-    not added again or merged into the existing row's quantity, and named
-    in an "already on the list" toast (`shoppingList.smartAdd` in both
-    dictionaries).
+  - **Top up, not duplicate**: a row whose item is already pending on the
+    list (the oldest such row) adds its amount to that row: "2 l milk" with
+    "milk × 1 l" pending leaves one "milk × 3 l" row and a toast "Topped up
+    Milk: 1 l → 3 l" (`smartAdd.toppedUp`/`toppedUpItem`). A row with no
+    typed unit is in the pending row's unit; otherwise the amounts are
+    summed when the units are the same or convert (`convertForItem`, so
+    the item's saved conversions count when the row is in the item's own
+    unit), and an estimate already on the row scales with the amount. The
+    write is scoped to the list and to still-pending rows, so a row ticked
+    off meanwhile isn't bumped. A repeat earlier in the same batch is added
+    to the row being created the same way. Only when the units don't
+    convert ("2 pcs" against a row in litres) is the row skipped and named
+    in an "already on the list" toast, as before. Smart add is an explicit
+    add, so it sums; "Add missing" raises instead (see "Meal-plan →
+    shopping-list bridge").
   - **Voice add (AUTO-12)** — a mic button beside the scan button, using
     the browser's Web Speech API (`useSpeechRecognition`,
     `src/components/shopping/use-speech-recognition.ts`). No schema
@@ -6321,10 +6341,14 @@ diff the dialog previews). It is a `PrimaryAction` button at the bottom of
 the planner, floating above the bottom bar on phones (M2), and it is hidden
 on an empty week or when nothing is missing. It opens the review dialog
 below; the ⋯ menu keeps "Add missing ingredients to shopping list" for
-other date ranges. After adding, the toast says how many items landed ("Added
-2 items to "Weekly shop"", or "Everything was already on …" when all were
-duplicates) and has an "Open list" action that goes to that list
-(`addMissingIngredientsToShoppingListAction` returns `{ listId, addedCount }`).
+other date ranges. After adding, the toast says how many items landed and
+how many pending rows were topped up ("Added 2 items to "Weekly shop"",
+"Topped up 1 item on …", "Added 2, topped up 1 on …", or "Everything was
+already on …" when the list already covered everything) and has an "Open
+list" action that goes to that list
+(`addMissingIngredientsToShoppingListAction` returns `{ listId, addedCount,
+toppedUpCount }`). Home's one-tap "add missing" button keeps its
+added-only toast.
 The review dialog (`MissingIngredientsDialog`,
 `src/components/meal-planning/missing-ingredients-dialog.tsx`) opens from
 that button or the ⋯ menu in the weekly planner (`WeekPlanner`). By default it's scoped to the whole visible week — the
@@ -6428,8 +6452,21 @@ uses — but it can cover any date range up to 31 days (GAP-32):
   name-match fallback's inventory query), never a query per recipe
   (PERF-1); the Cook tab uses the same path.
 - **Review before committing**: the dialog lists each proposed ingredient
-  (name + suggested quantity/unit) behind a checkbox (all checked by
-  default, individually deselectable), a target-list `<Select>` (any
+  (name, an editable amount starting at the shortfall, and the unit) behind
+  a checkbox (all checked by default, individually deselectable). The
+  amount is a `DecimalInput` (decimal keypad, a decimal comma accepted,
+  named "Amount of <name>"), outside the checkbox's label so tapping it
+  never toggles the row, and disabled with an unchecked row. The server
+  reads it with `normalizeDecimal` and Zod (above 0, at most
+  `MAX_INGREDIENT_QUANTITY`) and fails naming the row
+  ("Check the amount for …") rather than dropping it; a name or unit out
+  of bounds (they come from recipes) is still dropped. A linked row the
+  picked list already has pending shows "On the list: 1 l → 2 l" (what
+  adding raises it to) or "Already on the list: 2 l", following the
+  amount as it's edited: the preview returns each linked row's pending
+  rows on every `ACTIVE` list (`onLists`, one household-scoped query) so
+  switching lists needs no round trip. Generic unit conversions only in
+  the hint; an unlinked row gets none. There is also a target-list `<Select>` (any
   `ACTIVE` shopping list, or a "New shopping list…" sentinel — same sentinel
   pattern as `CUSTOM_RECIPE_SENTINEL`, here `NEW_SHOPPING_LIST_SENTINEL` in
   `meal-types.ts`) with an optional name field when creating new, and a
@@ -6443,12 +6480,20 @@ uses — but it can cover any date range up to 31 days (GAP-32):
   list or template) over one inventory and one alias fetch,
   and writes every row in a single `shoppingListItem.createMany`. A row
   with no match is added **unlinked** for "Resolve mappings" on the list;
-  it never creates an inventory item (MATCH-1). Items (or unlinked names)
-  already pending (unpurchased) on the target list are skipped rather than
-  duplicated, mirroring `generateFromLowStockAction`'s
-  existing dedupe in `src/app/dashboard/shopping-list/list-actions.ts`. On
-  success the dialog closes and a `sonner` toast confirms which list the
-  items were added to.
+  it never creates an inventory item (MATCH-1). An item (or unlinked name)
+  already pending (unpurchased) on the target list never gets a second
+  row: its oldest pending row is **raised** to the amount asked for,
+  converted into the row's unit (`convertForItem`, with the item's saved
+  conversions when the row is in its own unit), when that's more, and left
+  alone when it already covers it or the units don't convert. Raised, not
+  summed: the preview diffs the plan against the pantry, not the list, so
+  a second "Add missing" for the same week (after planning one more meal)
+  asks again for everything the first one added, and summing would double
+  it. Wanting more than the plan needs is one edit of the amount. New rows
+  and raises are written in one transaction; a raise is scoped to the
+  list and to still-pending rows, and an estimate already on the row
+  scales with the amount. On success the dialog closes and a `sonner`
+  toast confirms which list the items were added to.
 - **Substitution hints (GAP-25)**: a missing ingredient with a common,
   reliable swap gets a muted "Try instead: …" line under it in the review
   list ("no buttermilk? milk with 1 tbsp lemon juice per cup…"), the next
