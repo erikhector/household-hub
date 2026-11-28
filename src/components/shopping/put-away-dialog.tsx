@@ -115,7 +115,10 @@ function initialRows(items: PutAwayItem[]): Record<string, RowState> {
  *
  * "Set for all" fills the best-before date and location of every row that
  * has none yet, or still has the previous "for all" value, so a date typed
- * for one row is never overwritten.
+ * for one row is never overwritten. A blank location means "keep the item's
+ * own", so the location only fills rows whose item has none: an item that
+ * lives in the freezer isn't moved by a "Pantry" meant for the rest. Each
+ * row says where it's going ("· to Pantry"), even while collapsed.
  */
 export function PutAwayDialog({
   open,
@@ -204,7 +207,9 @@ export function PutAwayDialog({
   }
 
   // Rows with no value of their own (or still the old "for all" value)
-  // follow the new one; anything typed per row stays.
+  // follow the new one; anything typed per row stays. A blank location
+  // keeps the item's own, so a row whose item already has one isn't
+  // "empty": it's left alone.
   function setAll(field: "expiresAt" | "location", value: string) {
     const previous = forAll[field];
     setForAll((prev) => ({ ...prev, [field]: value }));
@@ -212,7 +217,8 @@ export function PutAwayDialog({
       const next = { ...prev };
       for (const item of items) {
         const row = next[item.id] ?? initialRows([item])[item.id];
-        if (row[field] === "" || row[field] === previous) next[item.id] = { ...row, [field]: value };
+        const unset = row[field] === "" && !(field === "location" && item.location);
+        if (unset || (previous !== "" && row[field] === previous)) next[item.id] = { ...row, [field]: value };
       }
       return next;
     });
@@ -383,6 +389,11 @@ export function PutAwayDialog({
                       )}
                       {row.choice !== "putAway" && (
                         <span className="ml-2 font-normal text-muted-foreground">· {t.options[row.choice]}</span>
+                      )}
+                      {row.choice === "putAway" && linked && row.location.trim() && (
+                        <span className="ml-2 font-normal text-muted-foreground">
+                          · {format(t.rowLocation, { location: row.location.trim() })}
+                        </span>
                       )}
                     </p>
                     <Button

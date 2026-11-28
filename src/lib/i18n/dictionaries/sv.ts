@@ -1120,6 +1120,7 @@ export const sv = {
       editRow: "Ändra",
       editRowAriaLabel: "Ändra {name}",
       rowQuantity: "× {quantity} {unit}",
+      rowLocation: "till {location}",
       title: "Ställ in varorna",
       description:
         "Kolla vad som faktiskt kom hem. Varorna läggs till i lagret när du bekräftar, och det du sparar till senare ligger kvar här.",

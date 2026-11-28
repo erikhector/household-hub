@@ -2088,7 +2088,10 @@ every lookup the old one did.
     confirm. "Set for all…" (shown with two or more rows) reveals one
     best-before date and one location that fill every row with no value of
     its own, or still the previous "for all" value, so a date typed for one
-    row always wins. "Put everything away" (UX-81) sends no answers,
+    row always wins. A blank location means "keep the item's own", so the
+    location only fills rows whose item has none: a "Pantry" for the rest
+    never silently moves an item that lives in the freezer. A row with a
+    location says so even collapsed ("· to Pantry"). "Put everything away" (UX-81) sends no answers,
     so it leaves those rows waiting, still finishes the list, and shows the
     same "wasn't counted" toast, whose action opens the sheet. "Put away
     all" confirms. `?putAway=1` on the list URL opens it

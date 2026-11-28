@@ -165,6 +165,58 @@ test("put away: Add to pantry creates the item with the row's stock", async ({ p
   );
 });
 
+// A16: a blank location means "keep the item's own", so "Set for all" only
+// fills rows whose item has none, and each row says where it's going.
+test("put away: Set for all location leaves an item that already has a place where it is", async ({ page }) => {
+  const frozen = unique("Peas");
+  const loose = unique("Lentils");
+  const frozenId = await seedItem(frozen, 0, "pcs");
+  const looseId = await seedItem(loose, 0, "pcs");
+  const listId = uniqueId(LIST);
+  await withDb(async (client) => {
+    await client.query(`UPDATE "InventoryItem" SET location = 'Freezer' WHERE id = $1 AND "householdId" = $2`, [
+      frozenId,
+      E2E_HOUSEHOLD.id,
+    ]);
+    await client.query(`INSERT INTO "ShoppingList" (id, "householdId", name) VALUES ($1, $2, $3)`, [
+      listId,
+      E2E_HOUSEHOLD.id,
+      unique("Trip"),
+    ]);
+    for (const [name, itemId] of [
+      [frozen, frozenId],
+      [loose, looseId],
+    ]) {
+      await client.query(
+        `INSERT INTO "ShoppingListItem" (id, "shoppingListId", "inventoryItemId", name, quantity, unit, purchased, "checkedOffAt")
+         VALUES ($1, $2, $3, $4, 1, 'pcs', true, now())`,
+        [uniqueId("e2e-cip-item"), listId, itemId, name],
+      );
+    }
+  });
+  const sheet = await openPutAway(page, `/dashboard/shopping-list/${listId}`);
+
+  await sheet.getByRole("button", { name: "Set for all…" }).click();
+  const forAll = sheet.getByRole("combobox", { name: "Location for all" });
+  await forAll.fill("Pantry");
+  await forAll.press("Escape");
+  // Said on the collapsed row it filled, and not on the other.
+  await expect(sheet.getByText(loose).locator("..")).toContainText("to Pantry");
+  await expect(sheet.getByText(frozen).locator("..")).not.toContainText("to Pantry");
+  await expectNoHorizontalOverflow(page);
+
+  await sheet.getByRole("button", { name: "Put away & finish" }).click();
+  await expect(page.getByRole("main").getByText("Trip complete")).toBeVisible();
+  const locations = await withDb(async (client) => {
+    const { rows } = await client.query<{ id: string; location: string | null }>(
+      `SELECT id, location FROM "InventoryItem" WHERE id = ANY($1) AND "householdId" = $2`,
+      [[frozenId, looseId], E2E_HOUSEHOLD.id],
+    );
+    return Object.fromEntries(rows.map((row) => [row.id, row.location]));
+  });
+  expect(locations).toEqual({ [frozenId]: "Freezer", [looseId]: "Pantry" });
+});
+
 test("put away: Set for all fills the best-before date of rows without one", async ({ page }) => {
   const first = unique("Yoghurt");
   const second = unique("Kefir");

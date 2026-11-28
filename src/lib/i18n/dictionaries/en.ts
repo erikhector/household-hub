@@ -1210,6 +1210,9 @@ export const en = {
       editRow: "Edit",
       editRowAriaLabel: "Edit {name}",
       rowQuantity: "× {quantity} {unit}",
+      // Where a row is going when a location was typed or set for all, so a
+      // collapsed row still says it.
+      rowLocation: "to {location}",
       title: "Put away your shopping",
       description:
         "Check what actually came home. It's added to your inventory when you confirm, and anything you leave for later stays here.",
