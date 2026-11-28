@@ -432,7 +432,8 @@ test("tapping the Use row accepts the typed ingredient and closes the suggestion
 test("tapping the Use row in the last unit field accepts it without adding a row", async ({ page }) => {
   const dialog = await openNewRecipe(page, unique("Blinis"));
   await dialog.getByPlaceholder("Ingredient").pressSequentially(unique("Zzyzx"));
-  const unit = dialog.getByRole("combobox", { name: "Unit" });
+  const unit = dialog.getByPlaceholder("Unit");
+  await unit.fill("");
   await unit.pressSequentially("qqx");
   const use = page.getByRole("button", { name: 'Use "qqx"' });
   await use.click();
