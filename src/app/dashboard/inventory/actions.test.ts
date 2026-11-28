@@ -1314,16 +1314,17 @@ describe("bulkUpdateFieldAction", () => {
   });
 
   // MATCH-6, as in the single-item form: a unit rename would rescale the
-  // stock or conversions measured in the old unit.
-  it("skips items holding stock or unit conversions on a unit change, and counts them", async () => {
+  // stock or conversions measured in the old unit. The guard sits in the
+  // write's own `where`, so stock or a conversion saved after the read
+  // still blocks the rename (no check-then-write race).
+  it("guards a unit change in the write itself and counts what it refused", async () => {
     findManyMock.mockResolvedValueOnce([
-      { id: "empty", unit: "pcs", quantity: 0 },
-      { id: "stocked", unit: "pcs", quantity: 3 },
-      { id: "converted", unit: "pcs", quantity: 0 },
+      { id: "empty", unit: "pcs" },
+      { id: "stocked", unit: "pcs" },
+      { id: "converted", unit: "pcs" },
       // "gram" and "g" are the same unit: a spelling fix, allowed with stock.
-      { id: "respelled", unit: "gram", quantity: 500 },
+      { id: "respelled", unit: "gram" },
     ]);
-    unitConversionFindManyMock.mockResolvedValueOnce([{ inventoryItemId: "converted" }]);
     updateManyMock.mockResolvedValue({ count: 2 });
 
     const result = await bulkUpdateFieldAction(["empty", "stocked", "converted", "respelled"], "unit", "g");
@@ -1333,24 +1334,36 @@ describe("bulkUpdateFieldAction", () => {
         where: { id: { in: ["empty", "stocked", "converted", "respelled"] }, householdId: "household-1" },
       }),
     );
-    expect(unitConversionFindManyMock).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { inventoryItemId: { in: ["empty", "stocked", "converted"] } } }),
-    );
     expect(updateManyMock).toHaveBeenCalledWith({
-      where: { id: { in: ["empty", "respelled"] }, householdId: "household-1" },
+      where: {
+        id: { in: ["empty", "stocked", "converted", "respelled"] },
+        householdId: "household-1",
+        OR: [
+          { id: { in: ["respelled"] } },
+          { id: { in: ["empty", "stocked", "converted"] }, quantity: { lte: 0 }, unitConversions: { none: {} } },
+        ],
+      },
       data: { unit: "g", updatedByUserId: "user-1" },
     });
     expect(result).toEqual(expect.objectContaining({ updated: 2, skipped: 2 }));
   });
 
-  it("writes nothing when every selected item is skipped on a unit change", async () => {
-    findManyMock.mockResolvedValueOnce([{ id: "stocked", unit: "pcs", quantity: 3 }]);
+  it("counts every item as skipped when the guarded write changes none", async () => {
+    findManyMock.mockResolvedValueOnce([{ id: "stocked", unit: "pcs" }]);
+    updateManyMock.mockResolvedValue({ count: 0 });
 
     const result = await bulkUpdateFieldAction(["stocked"], "unit", "kg");
 
-    expect(updateManyMock).not.toHaveBeenCalled();
-    expect(unitConversionFindManyMock).toHaveBeenCalled();
     expect(result).toEqual(expect.objectContaining({ updated: 0, skipped: 1 }));
+  });
+
+  it("skips nothing for an id outside the household on a unit change", async () => {
+    findManyMock.mockResolvedValueOnce([]);
+
+    const result = await bulkUpdateFieldAction(["foreign"], "unit", "kg");
+
+    expect(updateManyMock).not.toHaveBeenCalled();
+    expect(result).toEqual(expect.objectContaining({ updated: 0, skipped: 0 }));
   });
 });
 

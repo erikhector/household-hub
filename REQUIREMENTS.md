@@ -1893,8 +1893,10 @@ every lookup the old one did.
     item form's MATCH-6 rule: an item holding stock or saved unit
     conversions keeps its unit (a bare rename would rescale its amounts),
     unless the new unit is the same one spelled differently ("gram" →
-    "g"). The rest of the selection still changes, the action returns
-    `skipped`, and the bar shows a warning toast: "2 items kept their unit
+    "g"). The check is part of the write's own `where` (no stock, no
+    conversions), so stock put away between reading the selection and
+    writing it still blocks the rename. The rest of the selection still
+    changes, the action returns `skipped`, and the bar shows a warning toast: "2 items kept their unit
     because they have stock or unit conversions. Use “Change unit…” on
     their details pages." `e2e/quick-edits.spec.ts`.
   - **Add to shopping list keeps the stock (UX-122).** The inventory row

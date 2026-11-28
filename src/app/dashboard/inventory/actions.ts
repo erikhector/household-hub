@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@/generated/prisma/client";
 import { INTERACTIVE_TX_OPTIONS } from "@/lib/db-transaction";
 import { requireHousehold } from "@/lib/session";
 import { getDictionary } from "@/lib/i18n/get-dictionary";
@@ -1173,31 +1174,26 @@ export async function bulkUpdateFieldAction(
   const autoAdded: AutoAddedItem[] = [];
   try {
     let targetIds = ids;
+    // For a unit change, the MATCH-6 guard (no stock, no saved conversions)
+    // lives in the write's own `where`, so a put-away or saved conversion
+    // landing between our read and this write can't slip past it.
+    let unitGuard: Prisma.InventoryItemWhereInput | null = null;
     if (field === "unit") {
       const nextUnit = canonicalUnit(parsed.data as string);
       const items = await prisma.inventoryItem.findMany({
         where: { id: { in: ids }, householdId: household.id },
-        select: { id: true, unit: true, quantity: true },
+        select: { id: true, unit: true },
       });
+      targetIds = items.map((item) => item.id);
       // "gram" → "g" is the same unit and always allowed, as in the form.
-      const changing = items.filter((item) => canonicalUnit(item.unit) !== nextUnit);
-      const converted =
-        changing.length === 0
-          ? new Set<string>()
-          : new Set(
-              (
-                await prisma.itemUnitConversion.findMany({
-                  where: { inventoryItemId: { in: changing.map((item) => item.id) } },
-                  select: { inventoryItemId: true },
-                  distinct: ["inventoryItemId"],
-                })
-              ).map((conversion) => conversion.inventoryItemId),
-            );
-      const blocked = new Set(
-        changing.filter((item) => item.quantity > 0 || converted.has(item.id)).map((item) => item.id),
-      );
-      skipped = blocked.size;
-      targetIds = items.map((item) => item.id).filter((id) => !blocked.has(id));
+      const sameUnitIds = items.filter((item) => canonicalUnit(item.unit) === nextUnit).map((item) => item.id);
+      const changingIds = items.filter((item) => canonicalUnit(item.unit) !== nextUnit).map((item) => item.id);
+      unitGuard = {
+        OR: [
+          { id: { in: sameUnitIds } },
+          { id: { in: changingIds }, quantity: { lte: 0 }, unitConversions: { none: {} } },
+        ],
+      };
     }
 
     // Only needed to detect an out-of-stock/low-stock transition below — skipped for
@@ -1212,10 +1208,12 @@ export async function bulkUpdateFieldAction(
 
     if (targetIds.length > 0) {
       const result = await prisma.inventoryItem.updateMany({
-        where: { id: { in: targetIds }, householdId: household.id },
+        where: { id: { in: targetIds }, householdId: household.id, ...(unitGuard ?? {}) },
         data: { ...data, updatedByUserId: userId },
       });
       updated = result.count;
+      // Own items the guard refused: they hold stock or saved conversions.
+      if (unitGuard) skipped = targetIds.length - result.count;
     }
 
     // A date set on an item marked "Doesn't expire" (shelfLifeDays -1)
