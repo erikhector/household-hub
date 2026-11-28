@@ -1,97 +1,54 @@
 // Turns a freeform "brain dump" into structured rows — one item per line, or
 // per comma within a line, so "2 cans tomatoes, milk, AA batteries x8" and
 // three separate lines parse the same way. Deliberately simple: this only
-// needs to save the common cases (a leading count, a trailing "x8", or a
+// needs to save the common cases (a leading amount, a trailing "x8", or a
 // trailing "count unit" like the Swedish grocery-app share/export text this
 // also feeds — see ImportListDialog — tends to use: "Mjölk 1 l", "Ägg 12
 // st") from being retyped in the review step, not parse every possible
 // phrasing — anything it gets wrong is still editable there before anything
-// is saved.
+// is saved. The amount itself (numbers, fractions, ranges, unit words in
+// both languages, "500g", "1 x 400g tin") is read by the tokenizer recipe
+// import uses too (src/lib/quantity-parse.ts), so a line reads the same in
+// both places.
+
+import { readLeadingNumber, readTrailingAmount, readUnit } from "@/lib/quantity-parse";
 
 export type ParsedItem = { name: string; quantity: number; unit: string };
 
-// Recognized unit words directly after a leading count ("2 cans tomatoes")
-// or before a trailing count ("Ägg 12 st") — stripped out into `unit`
-// instead of staying part of the name. Includes the Swedish words a
-// Swedish-locale household is likely to paste (ICA's shared/exported lists
-// among them), alongside the English ones.
-const UNIT_WORDS = new Set([
-  "pcs",
-  "pc",
-  "piece",
-  "pieces",
-  "can",
-  "cans",
-  "bottle",
-  "bottles",
-  "bag",
-  "bags",
-  "box",
-  "boxes",
-  "pack",
-  "packs",
-  "packet",
-  "packets",
-  "carton",
-  "cartons",
-  "roll",
-  "rolls",
-  "jar",
-  "jars",
-  "bunch",
-  "bunches",
-  "kg",
-  "hg",
-  "g",
-  "l",
-  "dl",
-  "cl",
-  "ml",
-  // Swedish
-  "st",
-  "styck",
-  "förp",
-  "förpackning",
-  "förpackningar",
-  "paket",
-  "burk",
-  "burkar",
-  "påse",
-  "påsar",
-  "flaska",
-  "flaskor",
-  "låda",
-  "lådor",
-  "rulle",
-  "rullar",
-  "bunt",
-  "buntar",
-]);
-
-/** Whether `word` is one of the unit words the parser strips into `unit` —
- * voice add (normalizeVoiceTranscript) uses it to know a spoken number
- * belongs to a unit even when the number isn't first in the item. */
-export function isUnitWord(word: string): boolean {
-  return UNIT_WORDS.has(word.toLowerCase());
-}
+// Voice add imports this from here; the vocabulary lives in the tokenizer.
+export { isUnitWord } from "@/lib/quantity-parse";
 
 // Strips a leading bullet/checkbox marker some apps' share text uses
 // ("- Mjölk", "• Ägg", "[ ] Bröd", "☐ Smör", "✓ Ost") before the count/unit
 // patterns below ever see the line.
 const LEADING_MARKER = /^(?:[-*•]|\[\s?[xX]?\s?\]|[☐☑✓✔])\s*/;
 
-const LEADING_COUNT = /^(\d+(?:[.,]\d+)?)\s*(?:x|×)?\s+(.+)$/i;
 const TRAILING_COUNT = /^(.+?)\s*(?:x|×)\s*(\d+(?:[.,]\d+)?)$/i;
-const TRAILING_COUNT_UNIT = /^(.+?)\s+(\d+(?:[.,]\d+)?)\s*([^\s\d,]+)$/;
 
 /** A line as parseLine reads it: trimmed, with any bullet/checkbox removed. */
 export function stripListMarker(raw: string): string {
   return raw.trim().replace(LEADING_MARKER, "").trim();
 }
 
+// "2 l mjölk", "500g minced beef", "½ l cream", "1 x 400g tin tomatoes".
+// The list has no note field, so what the tokenizer would put in one (a
+// pack size, a second "+ 1 tsk" measure) is dropped rather than left in
+// the name: smart add creates a pantry item from the name when nothing
+// matches, and "400g chopped tomatoes" would be a permanent wrong item.
+function parseLeading(line: string): ParsedItem | null {
+  const leading = readLeadingNumber(line);
+  if (!leading?.rest) return null;
+  const split = readUnit(leading.rest, leading.glued);
+  if (!split) return null;
+  return { name: split.name, quantity: leading.quantity, unit: split.unit ?? "pcs" };
+}
+
 function parseLine(raw: string): ParsedItem | null {
   const line = stripListMarker(raw);
   if (!line) return null;
+
+  const leading = parseLeading(line);
+  if (leading) return leading;
 
   const trailing = line.match(TRAILING_COUNT);
   if (trailing) {
@@ -102,28 +59,8 @@ function parseLine(raw: string): ParsedItem | null {
     }
   }
 
-  const trailingUnit = line.match(TRAILING_COUNT_UNIT);
-  if (trailingUnit) {
-    const name = trailingUnit[1].trim();
-    const quantity = Number(trailingUnit[2].replace(",", "."));
-    const unit = trailingUnit[3].toLowerCase();
-    if (name && Number.isFinite(quantity) && quantity > 0 && UNIT_WORDS.has(unit)) {
-      return { name, quantity, unit };
-    }
-  }
-
-  const leading = line.match(LEADING_COUNT);
-  if (leading) {
-    const quantity = Number(leading[1].replace(",", "."));
-    const rest = leading[2].trim();
-    if (Number.isFinite(quantity) && quantity > 0 && rest) {
-      const [firstWord, ...restWords] = rest.split(/\s+/);
-      if (restWords.length > 0 && UNIT_WORDS.has(firstWord.toLowerCase())) {
-        return { name: restWords.join(" "), quantity, unit: firstWord.toLowerCase() };
-      }
-      return { name: rest, quantity, unit: "pcs" };
-    }
-  }
+  const trailingUnit = readTrailingAmount(line);
+  if (trailingUnit) return trailingUnit;
 
   return { name: line, quantity: 1, unit: "pcs" };
 }
