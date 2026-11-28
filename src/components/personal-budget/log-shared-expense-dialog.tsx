@@ -41,7 +41,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { createSharedExpenseFromPersonalBudgetAction } from "@/app/dashboard/budget/transaction-actions";
-import { checkSplitForm, evenSplitAmounts } from "@/components/budget/split-amounts";
+import {
+  checkSplitForm,
+  seedShares,
+  type SplitSeed,
+  type SplitSeedMember,
+} from "@/components/budget/split-amounts";
 import { SplitEditor } from "@/components/budget/split-editor";
 import { parseMonthKey, toMonthKey } from "@/lib/budget-date-utils";
 import { toLocalDateKey } from "@/lib/local-date";
@@ -53,7 +58,8 @@ import { FieldError, fieldErrorId } from "@/components/auth/field-error";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
 import { parseMoney } from "@/lib/decimal-input";
 
-type ShareableHouseholdMember = { id: string; displayName: string };
+/** `defaultSplitWeight` (GAP-93) seeds a new split's shares. */
+type ShareableHouseholdMember = SplitSeedMember & { displayName: string };
 export type ShareableHouseholdCategory = { id: string; name: string; type: "INCOME" | "EXPENSE" | "SAVINGS" };
 
 export type ShareableHousehold = {
@@ -101,10 +107,8 @@ function defaultPaidAmounts(household: ShareableHousehold | undefined, amount: s
   );
 }
 
-function evenShares(household: ShareableHousehold | undefined, total: string) {
-  const members = household?.members ?? [];
-  const even = evenSplitAmounts(parseMoney(total) || 0, members.length);
-  return Object.fromEntries(members.map((m, i) => [m.id, (even[i] ?? 0).toFixed(2)]));
+function seededShares(household: ShareableHousehold | undefined, total: string, seed: SplitSeed = "default") {
+  return seedShares(parseMoney(total) || 0, household?.members ?? [], seed);
 }
 
 function prefillSplitAmounts(prefill: SharedExpensePrefill, household: ShareableHousehold | undefined) {
@@ -159,12 +163,15 @@ export function LogSharedExpenseDialog({
   // See TransactionDialog's identical paidTouched.
   const [paidTouched, setPaidTouched] = useState(false);
   const [splitAmounts, setSplitAmounts] = useState<Record<string, string>>(() =>
-    prefill ? prefillSplitAmounts(prefill, household) : evenShares(household, ""),
+    prefill ? prefillSplitAmounts(prefill, household) : seededShares(household, ""),
   );
-  // UX-111: until a share is edited, the shares follow the amount (an even
-  // split of it) instead of sitting at 0.00 with a mismatch error. A due
-  // bill's saved shares are the template's own numbers, so they start touched.
+  // UX-111: until a share is edited, the shares follow the amount (the
+  // household's default split, GAP-93, or an even one) instead of sitting at
+  // 0.00 with a mismatch error. A due bill's saved shares are the template's
+  // own numbers, so they start touched and are never re-seeded.
   const [sharesTouched, setSharesTouched] = useState(!!prefill);
+  // See TransactionDialog's identical splitSeed.
+  const [splitSeed, setSplitSeed] = useState<SplitSeed>("default");
   // This signed-in user's own share of a prefilled due bill (F4) — never the
   // full amount above, which is the whole bill being logged. `undefined`
   // outside the "Log payment" prefill flow, where there's no single "your
@@ -192,8 +199,9 @@ export function LogSharedExpenseDialog({
     setDate(toLocalDateKey(defaultDateForMonth(monthKey)));
     setPaidAmounts(defaultPaidAmounts(next, prefill ? String(prefill.amount) : ""));
     setPaidTouched(false);
-    setSplitAmounts(prefill ? prefillSplitAmounts(prefill, next) : evenShares(next, ""));
+    setSplitAmounts(prefill ? prefillSplitAmounts(prefill, next) : seededShares(next, ""));
     setSharesTouched(!!prefill);
+    setSplitSeed("default");
   }
 
   function selectHousehold(id: string) {
@@ -201,8 +209,8 @@ export function LogSharedExpenseDialog({
     resetForHousehold(households.find((h) => h.id === id));
   }
 
-  function resetToEvenSplit(total: string) {
-    setSplitAmounts(evenShares(household, total));
+  function reseedShares(total: string, seed: SplitSeed = splitSeed) {
+    setSplitAmounts(seededShares(household, total, seed));
   }
 
   const splitCheck = checkSplitForm(amount, splitAmounts, paidAmounts);
@@ -210,7 +218,7 @@ export function LogSharedExpenseDialog({
 
   function handleAmountChange(next: string) {
     setAmount(next);
-    if (!sharesTouched) resetToEvenSplit(next);
+    if (!sharesTouched) reseedShares(next);
     if (!paidTouched) setPaidAmounts(defaultPaidAmounts(household, next));
   }
 
@@ -372,7 +380,13 @@ export function LogSharedExpenseDialog({
                 setPaidTouched(true);
               }}
               onSplitEvenly={() => {
-                resetToEvenSplit(amount);
+                setSplitSeed("even");
+                reseedShares(amount, "even");
+                setSharesTouched(false);
+              }}
+              onUseDefault={() => {
+                setSplitSeed("default");
+                reseedShares(amount, "default");
                 setSharesTouched(false);
               }}
               numberFormat={numberFormat}

@@ -16,13 +16,14 @@
 import { Button } from "@/components/ui/button";
 import { DecimalInput } from "@/components/shared/decimal-input";
 import { Label } from "@/components/ui/label";
-import { checkSplitForm } from "@/components/budget/split-amounts";
+import { checkSplitForm, hasDefaultSplit, type SplitSeedMember } from "@/components/budget/split-amounts";
 import { format } from "@/lib/i18n/format";
 import { parseMoney } from "@/lib/decimal-input";
 
 export type SplitEditorDict = {
   sharesLabel: string;
   splitEvenlyButton: string;
+  useDefaultSplitButton: string;
   shareColumn: string;
   paidColumn: string;
   amountAriaLabel: string;
@@ -41,10 +42,11 @@ export function SplitEditor({
   onSharesChange,
   onPaidChange,
   onSplitEvenly,
+  onUseDefault,
   numberFormat,
   dict,
 }: {
-  members: { id: string; displayName: string }[];
+  members: (SplitSeedMember & { displayName: string })[];
   /** The bill's total, as typed in the dialog's amount input. */
   amount: string;
   shares: Record<string, string>;
@@ -52,6 +54,8 @@ export function SplitEditor({
   onSharesChange: (next: Record<string, string>) => void;
   onPaidChange: (next: Record<string, string>) => void;
   onSplitEvenly: () => void;
+  /** GAP-93: re-seeds the shares from the household's default split. */
+  onUseDefault: () => void;
   /** UX-15: the caller's createMoneyFormat(locale, currencyCode), so the
    * warnings read "12,50 kr" to a Swedish household rather than a bare
    * `toFixed(2)` "12.50". The inputs take "12,50" or "12.50" alike (UX-30,
@@ -63,12 +67,14 @@ export function SplitEditor({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between">
-        <Label>{dict.sharesLabel}</Label>
-        <Button type="button" variant="outline" size="xs" onClick={onSplitEvenly}>
-          {dict.splitEvenlyButton}
-        </Button>
-      </div>
+      <SplitResetButtons
+        label={dict.sharesLabel}
+        members={members}
+        onSplitEvenly={onSplitEvenly}
+        onUseDefault={onUseDefault}
+        splitEvenlyLabel={dict.splitEvenlyButton}
+        useDefaultLabel={dict.useDefaultSplitButton}
+      />
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <span className="min-w-0 flex-1" />
         <span className="w-24 shrink-0">{dict.shareColumn}</span>
@@ -114,6 +120,48 @@ export function SplitEditor({
           {format(dict.leftDueHint, { amount: numberFormat.format(check.leftDue) })}
         </p>
       )}
+    </div>
+  );
+}
+
+/**
+ * The share grid's heading and its reset button(s), shared by SplitEditor
+ * and the two share-only grids (RecurringTemplateDialog,
+ * PlannedExpenseDialog). With no default split saved it's the one "Split
+ * evenly" button it always was. GAP-93: once the household has a default
+ * split, "Use default split" comes first (it's what the shares started
+ * from) and "Split evenly" stays one tap away beside it, for the odd bill
+ * that is shared down the middle. Both wrap under the label when a long
+ * Swedish label doesn't fit beside it at 412 px.
+ */
+export function SplitResetButtons({
+  label,
+  members,
+  onSplitEvenly,
+  onUseDefault,
+  splitEvenlyLabel,
+  useDefaultLabel,
+}: {
+  label: string | undefined;
+  members: SplitSeedMember[];
+  onSplitEvenly: () => void;
+  onUseDefault: () => void;
+  splitEvenlyLabel: string | undefined;
+  useDefaultLabel: string | undefined;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <Label>{label}</Label>
+      <div className="flex flex-wrap gap-2">
+        {hasDefaultSplit(members) && (
+          <Button type="button" variant="outline" size="xs" onClick={onUseDefault}>
+            {useDefaultLabel}
+          </Button>
+        )}
+        <Button type="button" variant="outline" size="xs" onClick={onSplitEvenly}>
+          {splitEvenlyLabel}
+        </Button>
+      </div>
     </div>
   );
 }

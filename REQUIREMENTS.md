@@ -3616,7 +3616,8 @@ household has more than one member (`members.length > 1`, fetched by
 "Share" and a "Paid" input. "Paid" defaults to the signed-in member paying
 the whole amount (following the amount field until the user edits a
 payment), and the editor shows how much is still left to pay. Shares
-start as an even split of the amount and follow it (typing or changing
+start as an even split of the amount (or the household's default split,
+GAP-93, below) and follow it (typing or changing
 the amount, or ticking the box afterwards, never shows 0.00 shares and a
 mismatch error) until one share is edited; a saved split (editing, a
 template's) is never overwritten (UX-111). "Split evenly" re-arms the
@@ -3652,6 +3653,55 @@ recipe-ingredient editing already uses. `TransactionList`
 category badge, plus an "{amount} left due" badge while part of it is
 unpaid. Personal Budget's shared rows say who paid and what's left due the
 same way.
+
+**Default split (GAP-93).** A couple who split by income (60/40, 70/30)
+saves it once instead of retyping every share. Each member has a
+`HouseholdMember.defaultSplitWeight Int?` (migration
+`20261128205203_household_member_default_split_weight`), a whole
+percentage; null on every member means no default, so splits start even
+as before. The owner edits it in the **Default split** card on the
+Household page's Settings tab (`DefaultSplitSetting`,
+`src/components/household/default-split-setting.tsx`), right after the
+budget month, shown only when the household has more than one member.
+One numeric field per member; before anything is saved they start as
+the even whole-percent split (50/50, 34/33/33). As the owner types, the
+card says what's left to assign or, in red, how far over 100 % the
+shares are, and Save stays disabled until they add up to exactly 100.
+"Split evenly instead" clears the default. Contributors see the saved
+split read-only with an owner-only hint. A member still at null once a
+default exists (someone who joined after it was saved) counts as 0 %,
+and the card flags them by name with a warning, so nobody's share is
+guessed. `setDefaultSplitAction` and `clearDefaultSplitAction`
+(`src/lib/actions/default-split.ts`) get the household from
+`requireHousehold()`, are owner-only, accept only whole percentages
+0–100 that sum to 100, and require the submitted member ids to be exactly
+the household's current members (re-checked in the database, so another
+household's member id or a stale form missing a new joiner is refused),
+writing with `updateMany` scoped by `householdId`.
+
+Every new split starts from the default: `seedShares` in
+`split-amounts.ts` uses `weightedSplitAmounts(total, weights)` when any
+member has a weight and `evenSplitAmounts` otherwise.
+`weightedSplitAmounts` is pure and unit-tested. It works in whole cents,
+truncating each share, and the last member with a non-zero weight takes
+the leftover cents, so the shares always sum to the total (60/40 of
+99.99 is 59.99 + 40.00) and a 0 % member never owes a stray cent. All
+five places that start a split seed from it: `TransactionDialog`,
+Personal Budget's "Split with household" (`useSharedSplit`),
+`LogSharedExpenseDialog` without a bill to prefill from,
+`PlannedExpenseDialog` and `RecurringTemplateDialog`. The member options
+the budget pages pass down carry the weight. Untouched shares follow the
+amount from the default (UX-111). `RecurringTemplateDialog` now follows
+the amount too, so a new template, whose split every expense logged
+from it inherits, starts from the default as well. With a default
+saved, the share grid's heading shows **Use default split** beside
+**Split evenly** (`SplitResetButtons` in `split-editor.tsx`). After
+"Split evenly" the shares keep following the amount evenly, until "Use
+default split" switches back. Saved splits are never re-seeded: editing
+a transaction, a saved template or planned bill, a recurring template's
+split carried into a logged payment, and a payment prefilled from its
+bill (`prefillSplitAmounts`). Covered by `split-amounts.test.ts`,
+`default-split.test.ts` and `e2e/budget-default-split.spec.ts`.
 
 **"Who owes whom"** (`HouseholdBalances`,
 `src/components/budget/household-balances.tsx`) — on the Budget page's

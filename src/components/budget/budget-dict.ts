@@ -21,7 +21,7 @@ import type { PlannedItemType } from "@/lib/planned-expense-calc";
 import type { LimitAlertsDict } from "@/components/budget/limit-alerts";
 
 type HouseholdPlannedDict = Dictionary["budget"]["planned"];
-type PlannedSplitKey = "splitWays" | "splitLabel" | "sharesLabel" | "splitEvenly" | "shareAriaLabel" | "sharesLeftHint" | "sharesOverWarning";
+type PlannedSplitKey = "splitWays" | "splitLabel" | "sharesLabel" | "splitEvenly" | "useDefaultSplit" | "shareAriaLabel" | "sharesLeftHint" | "sharesOverWarning";
 
 /** Planned bills' texts on either budget (budget.planned or
  * personalBudget.planned). The split texts are household-only, the same
@@ -120,6 +120,7 @@ export type BudgetDict = {
     sharesLabel: string;
     splitBadge: string;
     splitEvenlyButton: string;
+    useDefaultSplitButton: string;
     toggleLabel: string;
     // SplitEditor's "share" + "paid" columns (partial payments) and the
     // transaction list's "left due" badge.
@@ -214,6 +215,7 @@ export type BudgetDict = {
       sharesLabel: string;
       splitBadge: string;
       splitEvenlyButton: string;
+      useDefaultSplitButton: string;
       toggleLabel: string;
     };
     undo: string;
