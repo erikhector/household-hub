@@ -15,8 +15,12 @@ import { revalidateAutoAdded, type AutoAddedItem } from "@/lib/shopping/default-
 import { applyStockArrival, leaveForPutAway, reverseStockArrival } from "@/lib/shopping/put-away";
 import { defersToPutAway } from "@/lib/shopping/put-away-calc";
 import { invalidateHome } from "@/lib/household-cache";
-import { conversionProblem, isFactorInRange } from "@/lib/inventory/item-units";
-import { canonicalUnit } from "@/lib/units";
+import { isFactorInRange, rememberItemUnitConversion } from "@/lib/inventory/item-units";
+import { learnItemAlias } from "@/lib/item-alias";
+import { normalizeItemName } from "@/lib/item-matching";
+import { createCategoryResolver, scheduleAiCategoryFallback } from "@/lib/inventory/category-resolver";
+import { listCreatedItemFields } from "@/lib/shopping/list-created-item";
+import type { InventoryItem } from "@/generated/prisma/client";
 
 /**
  * A bought row whose stock wasn't counted because its unit doesn't convert
@@ -214,7 +218,15 @@ export type PutAwayEntry = {
    * item's own unit one of the row's unit is, for a row whose unit doesn't
    * convert. Saved as an ItemUnitConversion, so it's only ever asked once. */
   perUnit?: number;
+  /** An unlinked row's answer to "Not counted": "Add to pantry" (`new`)
+   * creates the item the way the list creates one, "Same as…"
+   * (`existing`) links the row to an item the household already has. Either
+   * way the row is linked first and its stock arrives in the same call.
+   * Ignored for a row that's already linked. */
+  link?: PutAwayLink;
 };
+
+type PutAwayLink = { kind: "new" } | { kind: "existing"; inventoryItemId: string };
 
 const putAwaySchema = z.object({
   listId: z.string().min(1),
@@ -232,6 +244,12 @@ const putAwaySchema = z.object({
           .transform((value) => (value ? new Date(value) : null)),
         location: z.string().trim().max(120, v("locationTooLong")).optional(),
         perUnit: z.number().refine(isFactorInRange, v("unitFactorRange")).optional(),
+        link: z
+          .discriminatedUnion("kind", [
+            z.object({ kind: z.literal("new") }),
+            z.object({ kind: z.literal("existing"), inventoryItemId: z.string().min(1) }),
+          ])
+          .optional(),
       }),
     )
     .min(1, v("nothingToPutAway"))
@@ -261,6 +279,18 @@ const putAwaySchema = z.object({
  * released, it stays waiting, and it comes back in `uncounted`, for the
  * dialog to ask about. That's also how "All done", which sends no answers,
  * leaves such rows for the dialog instead of adding a wrong number.
+ *
+ * Unlinked rows ("Not counted" in the dialog): without an entry `link` they
+ * are put away with nothing to count, as before. With one, the row is
+ * linked first, inside the same transaction: `existing` to the household's
+ * item (and the row's name is learned as an alias, MATCH-5, so the next
+ * trip links it without asking), `new` to an item created with the
+ * list-created defaults (listCreatedItemFields, category guessed by
+ * AUTO-2). The stock then arrives through the same applyStockArrival
+ * conversion path as any linked row, so a "Same as…" item counted in
+ * another unit comes back in `uncounted` like any other. The link is the
+ * user's explicit, per-row choice, so this stays "suggest, don't silently
+ * mutate".
  *
  * Partial on purpose: any subset of the ticked rows can be put away, the
  * rest stay incoming, and the list isn't completed by this. Works on ACTIVE
@@ -309,12 +339,41 @@ export async function putAwayItemsAction(
   // Tenancy only — the transaction below re-reads each row after claiming it.
   const rows = await prisma.shoppingListItem.findMany({
     where: { id: { in: ids }, shoppingListId: list.id },
-    select: { id: true },
+    select: { id: true, name: true, inventoryItemId: true },
   });
   if (rows.length !== ids.length) return await fail("itemNotFound");
 
   // Last entry per row wins, in the order the dialog sent them.
   const entryById = new Map(parsed.data.entries.map((entry) => [entry.itemId, entry]));
+
+  // "Same as…" targets must be this household's items: one foreign id fails
+  // the call, like a foreign row id above.
+  const linkTargetIds = [
+    ...new Set(
+      [...entryById.values()].flatMap((entry) =>
+        entry.link?.kind === "existing" && !entry.notBought ? [entry.link.inventoryItemId] : [],
+      ),
+    ),
+  ];
+  if (linkTargetIds.length > 0) {
+    const found = await prisma.inventoryItem.count({ where: { id: { in: linkTargetIds }, householdId: household.id } });
+    if (found !== linkTargetIds.length) return await fail("itemNotFound");
+  }
+  // "Add to pantry": categories are guessed up front (AUTO-2), so the
+  // transaction stays writes-only; a miss goes to the AI fallback once the
+  // items exist. Keyed by the normalized name, like the items made below.
+  const newCategories = new Map<string, string | null>();
+  const aiCandidates: string[] = [];
+  const resolveCategory = createCategoryResolver(household.id);
+  for (const row of rows) {
+    const entry = entryById.get(row.id);
+    if (entry?.link?.kind !== "new" || entry.notBought || row.inventoryItemId !== null) continue;
+    const key = normalizeItemName(row.name);
+    if (newCategories.has(key)) continue;
+    const guessed = await resolveCategory(row.name);
+    newCategories.set(key, guessed);
+    if (!guessed) aiCandidates.push(row.name);
+  }
 
   let putAway = 0;
   let notBought = 0;
@@ -324,6 +383,10 @@ export async function putAwayItemsAction(
   try {
     await prisma.$transaction(async (tx) => {
       const now = new Date();
+      // Two unlinked rows with the same name both added to the pantry in one
+      // go make one item, not two (kept up to date after each arrival, so
+      // the second row adds to the first one's stock).
+      const createdByName = new Map<string, InventoryItem>();
 
       for (const [itemId, entry] of entryById) {
         // Claim the row: only a write that still finds it ticked and not
@@ -351,26 +414,53 @@ export async function putAwayItemsAction(
         });
         if (!row) continue;
 
-        const quantity = entry.quantity ?? row.quantity;
-        const recordPrice = row.inventoryItem !== null && row.estimatedPrice != null && row.priceRecordedAt === null;
+        let inventoryItem = row.inventoryItem;
+        // Set only for a row "Add to pantry" linked (see createdByName).
+        let createdKey: string | null = null;
+        if (!inventoryItem && entry.link) {
+          if (entry.link.kind === "existing") {
+            // Re-read inside the transaction: deleted since the check above
+            // means there's nothing to link, and the row stays uncounted.
+            inventoryItem = await tx.inventoryItem.findFirst({
+              where: { id: entry.link.inventoryItemId, householdId: household.id },
+            });
+            if (inventoryItem) await learnItemAlias(tx, household.id, row.name, inventoryItem);
+          } else {
+            createdKey = normalizeItemName(row.name);
+            inventoryItem = createdByName.get(createdKey) ?? null;
+            if (!inventoryItem) {
+              inventoryItem = await tx.inventoryItem.create({
+                data: {
+                  householdId: household.id,
+                  ...listCreatedItemFields(row),
+                  category: newCategories.get(createdKey) ?? "Uncategorized",
+                  quantity: 0,
+                  createdFromList: true,
+                },
+              });
+              createdByName.set(createdKey, inventoryItem);
+            }
+          }
+          if (inventoryItem) {
+            await tx.shoppingListItem.update({ where: { id: row.id }, data: { inventoryItemId: inventoryItem.id } });
+          }
+        }
 
-        if (row.inventoryItem) {
+        const quantity = entry.quantity ?? row.quantity;
+        const recordPrice = inventoryItem !== null && row.estimatedPrice != null && row.priceRecordedAt === null;
+
+        if (inventoryItem) {
           // The dialog's answer for a unit that doesn't convert. Saved only
           // when it's really needed (not the item's own unit, not one the
           // generic table already converts), keyed like every other
           // conversion by the canonical unit, replacing an older answer.
-          if (entry.perUnit !== undefined && conversionProblem(row.unit, row.inventoryItem.unit) === null) {
-            const fromUnit = canonicalUnit(row.unit);
-            await tx.itemUnitConversion.upsert({
-              where: { inventoryItemId_fromUnit: { inventoryItemId: row.inventoryItem.id, fromUnit } },
-              create: { inventoryItemId: row.inventoryItem.id, fromUnit, factor: entry.perUnit },
-              update: { factor: entry.perUnit },
-            });
+          if (entry.perUnit !== undefined) {
+            await rememberItemUnitConversion(tx, inventoryItem, row.unit, entry.perUnit);
           }
           const arrival = await applyStockArrival(tx, {
             householdId: household.id,
             actingUserId: userId,
-            inventoryItem: row.inventoryItem,
+            inventoryItem,
             quantity,
             unit: row.unit,
             price: recordPrice ? row.estimatedPrice : null,
@@ -390,12 +480,15 @@ export async function putAwayItemsAction(
               name: row.name,
               quantity: row.quantity,
               unit: row.unit,
-              stockUnit: row.inventoryItem.unit,
+              stockUnit: inventoryItem.unit,
             });
             continue;
           }
           if (arrival.recordedPrice) recordedPrices.push(arrival.recordedPrice);
           if (arrival.autoAdded) autoAdded.push(arrival.autoAdded);
+          if (createdKey !== null) {
+            createdByName.set(createdKey, arrival.inventoryItem);
+          }
         }
         putAway++;
 
@@ -426,6 +519,7 @@ export async function putAwayItemsAction(
     return toFriendlyError(error);
   }
   recordPriceSpikes(household.id, recordedPrices, userId);
+  if (aiCandidates.length > 0) scheduleAiCategoryFallback(household.id, aiCandidates);
 
   invalidateHome(household.id);
   revalidatePath(`/dashboard/shopping-list/${list.id}`);

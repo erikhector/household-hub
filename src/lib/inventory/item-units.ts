@@ -8,6 +8,7 @@ import { canonicalUnit, convertForItem, convertQuantity, type ItemUnitConversion
 import { conversionLeadUnit } from "@/lib/recipes/unit-hints";
 import { MAX_UNIT_FACTOR, MIN_UNIT_FACTOR } from "@/lib/recipes/unit-choice";
 import { parseDecimal } from "@/lib/decimal-input";
+import type { Prisma } from "@/generated/prisma/client";
 
 export const isFactorInRange = (factor: number) =>
   Number.isFinite(factor) && factor >= MIN_UNIT_FACTOR && factor <= MAX_UNIT_FACTOR;
@@ -86,6 +87,31 @@ export function conversionProblem(fromUnit: string, itemUnit: string): Conversio
   if (canonicalUnit(fromUnit) === canonicalUnit(itemUnit)) return "ownUnit";
   if (convertQuantity(1, fromUnit, itemUnit) !== null) return "generic";
   return null;
+}
+
+/**
+ * Saves "1 `fromUnit` is `factor` of the item's own unit", for an answer
+ * given in passing (put away's "1 pack of … is how many g?", the cook
+ * dialog's "Remember"): only when such a conversion can be saved at all
+ * (conversionProblem) and the factor is in range, keyed by the canonical
+ * unit, replacing an older answer. Returns whether it wrote. The only
+ * Prisma import is a type; the caller has checked the item is the
+ * household's.
+ */
+export async function rememberItemUnitConversion(
+  db: Pick<Prisma.TransactionClient, "itemUnitConversion">,
+  item: { id: string; unit: string },
+  fromUnit: string,
+  factor: number,
+): Promise<boolean> {
+  if (conversionProblem(fromUnit, item.unit) !== null || !isFactorInRange(factor)) return false;
+  const unit = canonicalUnit(fromUnit);
+  await db.itemUnitConversion.upsert({
+    where: { inventoryItemId_fromUnit: { inventoryItemId: item.id, fromUnit: unit } },
+    create: { inventoryItemId: item.id, fromUnit: unit, factor },
+    update: { factor },
+  });
+  return true;
 }
 
 export type UnitChangeItem = {

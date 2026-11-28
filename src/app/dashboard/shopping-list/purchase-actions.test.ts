@@ -52,7 +52,16 @@ const {
   itemUnitConversionUpsertMock,
   itemAliasFindManyMock,
   itemAliasUpsertMock,
+  inventoryItemCountMock,
+  resolveCategoryMock,
+  scheduleAiCategoryFallbackMock,
 } = vi.hoisted(() => ({
+  // "Same as…" targets in put away: every one is the household's unless a
+  // test says otherwise (see the IDOR test).
+  inventoryItemCountMock: vi.fn(async (args: { where: { id: { in: string[] } } }) => args.where.id.in.length),
+  // AUTO-2's category guess for "Add to pantry"; none unless a test sets one.
+  resolveCategoryMock: vi.fn(async (_name: string): Promise<string | null> => null),
+  scheduleAiCategoryFallbackMock: vi.fn(),
   // MATCH-5: no learned aliases unless a test sets some.
   itemAliasFindManyMock: vi.fn(async () => [] as { normalizedName: string; inventoryItemId: string | null }[]),
   itemAliasUpsertMock: vi.fn(async () => ({})),
@@ -185,6 +194,7 @@ vi.mock("@/lib/prisma", () => ({
       create: inventoryItemCreateMock,
       update: inventoryItemUpdateMock,
       updateMany: inventoryItemUpdateManyMock,
+      count: inventoryItemCountMock,
     },
     shoppingListTemplate: { findFirst: shoppingListTemplateFindFirstMock },
     shoppingListItem: {
@@ -215,6 +225,10 @@ vi.mock("@/lib/inventory/stock-history", async (importOriginal) => ({
   recordStockEvents: recordStockEventsMock,
 }));
 vi.mock("@/lib/session", () => ({ requireHousehold: requireHouseholdMock }));
+vi.mock("@/lib/inventory/category-resolver", () => ({
+  createCategoryResolver: () => resolveCategoryMock,
+  scheduleAiCategoryFallback: scheduleAiCategoryFallbackMock,
+}));
 vi.mock("@/lib/i18n/get-dictionary", async () => ({
   getDictionary: vi.fn(async () => ({
     inventory: {
@@ -899,9 +913,142 @@ describe("putAwayItemsAction", () => {
     expect(result.error).toBe("Item not found");
     expect(shoppingListItemFindManyMock).toHaveBeenCalledWith({
       where: { id: { in: ["sli-1", "someone-elses-row"] }, shoppingListId: "list-1" },
-      select: { id: true },
+      select: { id: true, name: true, inventoryItemId: true },
     });
     expect(transactionMock).not.toHaveBeenCalled();
+  });
+
+  describe("unlinked rows (Not counted)", () => {
+    const unlinked = (overrides: Record<string, unknown> = {}) =>
+      row({ name: "oat milk", inventoryItem: null, inventoryItemId: null, ...overrides });
+
+    it("puts away a row left uncounted without touching inventory", async () => {
+      withRows(unlinked());
+
+      const result = await putAwayItemsAction("list-1", [{ itemId: "sli-1" }]);
+
+      expect(result).toEqual({ putAway: 1, notBought: 0 });
+      expect(inventoryItemCreateMock).not.toHaveBeenCalled();
+      expect(inventoryItemUpdateMock).not.toHaveBeenCalled();
+    });
+
+    it("Same as…: links the row, learns the name as an alias and counts its stock in the same call", async () => {
+      withRows(unlinked());
+      const oatDrink = { id: "inv-2", name: "Oat drink", unit: "l", quantity: 1, ...dairy };
+      inventoryItemFindFirstMock.mockResolvedValueOnce(oatDrink);
+
+      const result = await putAwayItemsAction("list-1", [
+        { itemId: "sli-1", link: { kind: "existing", inventoryItemId: "inv-2" } },
+      ]);
+
+      expect(result).toEqual({ putAway: 1, notBought: 0 });
+      expect(inventoryItemCountMock).toHaveBeenCalledWith({
+        where: { id: { in: ["inv-2"] }, householdId: "household-1" },
+      });
+      // Re-read inside the transaction, scoped to the household.
+      expect(inventoryItemFindFirstMock).toHaveBeenCalledWith({ where: { id: "inv-2", householdId: "household-1" } });
+      expect(shoppingListItemUpdateMock).toHaveBeenCalledWith({
+        where: { id: "sli-1" },
+        data: { inventoryItemId: "inv-2" },
+      });
+      expect(itemAliasUpsertMock).toHaveBeenCalledWith({
+        where: { householdId_normalizedName: { householdId: "household-1", normalizedName: "oat milk" } },
+        create: { householdId: "household-1", normalizedName: "oat milk", inventoryItemId: "inv-2" },
+        update: { inventoryItemId: "inv-2" },
+      });
+      const [[{ where, data }]] = inventoryItemUpdateMock.mock.calls;
+      expect(where).toEqual({ id: "inv-2" });
+      expect(data.quantity).toBe(3);
+    });
+
+    it("Same as…: refuses an item that isn't the household's before writing anything (IDOR guard)", async () => {
+      withRows(unlinked());
+      inventoryItemCountMock.mockResolvedValueOnce(0);
+
+      const result = await putAwayItemsAction("list-1", [
+        { itemId: "sli-1", link: { kind: "existing", inventoryItemId: "someone-elses-item" } },
+      ]);
+
+      expect(result.error).toBe("Item not found");
+      expect(transactionMock).not.toHaveBeenCalled();
+    });
+
+    it("Same as…: an item in another unit is linked but comes back uncounted, for the unit question", async () => {
+      withRows(unlinked({ quantity: 1, unit: "pack" }));
+      inventoryItemFindFirstMock.mockResolvedValueOnce({ id: "inv-2", name: "Oat drink", unit: "l", quantity: 1, ...dairy });
+
+      const result = await putAwayItemsAction("list-1", [
+        { itemId: "sli-1", link: { kind: "existing", inventoryItemId: "inv-2" } },
+      ]);
+
+      expect(result.uncounted).toEqual([{ itemId: "sli-1", name: "oat milk", quantity: 1, unit: "pack", stockUnit: "l" }]);
+      expect(shoppingListItemUpdateMock).toHaveBeenCalledWith({ where: { id: "sli-1" }, data: { inventoryItemId: "inv-2" } });
+      expect(inventoryItemUpdateMock).not.toHaveBeenCalled();
+    });
+
+    it("Add to pantry: creates the item with the list-created defaults, links the row and adds the stock", async () => {
+      withRows(unlinked(), unlinked({ id: "sli-2", name: "Oat milk", quantity: 1 }));
+      resolveCategoryMock.mockResolvedValueOnce("Dairy & eggs");
+      inventoryItemCreateMock.mockImplementationOnce(async ({ data }: { data: Record<string, unknown> }) => ({
+        id: "inv-new",
+        ...data,
+        ...dairy,
+        category: data.category,
+      }));
+
+      const result = await putAwayItemsAction("list-1", [
+        { itemId: "sli-1", link: { kind: "new" } },
+        { itemId: "sli-2", link: { kind: "new" } },
+      ]);
+
+      expect(result).toEqual({ putAway: 2, notBought: 0 });
+      // One item for two rows with the same name.
+      expect(inventoryItemCreateMock).toHaveBeenCalledTimes(1);
+      expect(inventoryItemCreateMock).toHaveBeenCalledWith({
+        data: {
+          householdId: "household-1",
+          name: "Oat milk",
+          unit: "l",
+          lowStockThreshold: 1,
+          category: "Dairy & eggs",
+          quantity: 0,
+          createdFromList: true,
+        },
+      });
+      expect(shoppingListItemUpdateMock).toHaveBeenCalledWith({ where: { id: "sli-1" }, data: { inventoryItemId: "inv-new" } });
+      expect(shoppingListItemUpdateMock).toHaveBeenCalledWith({ where: { id: "sli-2" }, data: { inventoryItemId: "inv-new" } });
+      // The second row builds on the first one's stock: 2 l, then 3 l.
+      expect(inventoryItemUpdateMock.mock.calls.map(([args]) => args.data.quantity)).toEqual([2, 3]);
+      expect(itemAliasUpsertMock).not.toHaveBeenCalled();
+      expect(scheduleAiCategoryFallbackMock).not.toHaveBeenCalled();
+    });
+
+    it("Add to pantry: a category the guess misses goes to the AI fallback after the transaction", async () => {
+      withRows(unlinked());
+      inventoryItemCreateMock.mockImplementationOnce(async ({ data }: { data: Record<string, unknown> }) => ({
+        id: "inv-new",
+        ...data,
+        ...dairy,
+      }));
+
+      await putAwayItemsAction("list-1", [{ itemId: "sli-1", link: { kind: "new" } }]);
+
+      expect(inventoryItemCreateMock).toHaveBeenCalledWith({
+        data: expect.objectContaining({ category: "Uncategorized" }),
+      });
+      expect(scheduleAiCategoryFallbackMock).toHaveBeenCalledWith("household-1", ["oat milk"]);
+    });
+
+    it("ignores a link for a row that's already linked", async () => {
+      withRows(row({}));
+
+      await putAwayItemsAction("list-1", [{ itemId: "sli-1", link: { kind: "new" } }]);
+
+      expect(inventoryItemCreateMock).not.toHaveBeenCalled();
+      expect(resolveCategoryMock).not.toHaveBeenCalled();
+      const [[{ where }]] = inventoryItemUpdateMock.mock.calls;
+      expect(where).toEqual({ id: "inv-1" });
+    });
   });
 
   it("rejects a non-positive quantity", async () => {

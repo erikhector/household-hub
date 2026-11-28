@@ -2005,7 +2005,9 @@ every lookup the old one did.
     (default: the row's), an optional best-before date (`YYYY-MM-DD`), an
     optional location, an optional `perUnit` (the answer to the unit
     question below, how much of the item's unit one of the row's unit is,
-    in the same range as the item page's conversions), or `notBought`. Validated with Zod (at most 300
+    in the same range as the item page's conversions), an optional `link`
+    for an unlinked row (`{ kind: "new" }` or `{ kind: "existing",
+    inventoryItemId }`, see "Not counted" below), or `notBought`. Validated with Zod (at most 300
     entries). The list must be this household's and `ACTIVE` or
     `COMPLETED`, and every entry must be a row on that list — one foreign
     id fails the whole call. That pre-read is for tenancy only. In one
@@ -2024,7 +2026,24 @@ every lookup the old one did.
     whose unit still doesn't convert is left waiting, untouched apart from
     the released claim, and returned in `uncounted`. "Not bought" is the
     same claim writing an un-tick instead (it goes back on the list,
-    `priceRecordedAt` cleared).
+    `priceRecordedAt` cleared). The answer is saved through
+    `rememberItemUnitConversion` (`src/lib/inventory/item-units.ts`), the
+    helper the cook dialog's "Remember" uses too.
+    **Not counted** (an unlinked row): with no `link` it's put away with
+    nothing to count, as before. With one it's linked first, in the same
+    transaction, and its stock then arrives through the same
+    `applyStockArrival` conversion path as any linked row: `existing`
+    links it to that item (every target is checked against the household
+    before the transaction, one foreign id fails the call, and the row's
+    name is learned as an alias with `learnItemAlias`, so the next trip
+    links it on its own); `new` creates the item with the list-created
+    defaults (`listCreatedItemFields`: capitalised name, the row's unit, a
+    non-zero threshold; category guessed by AUTO-2 before the transaction,
+    a miss scheduled for the AI fallback after it). Two unlinked rows of
+    the same name added in one call make one item and add up. A "Same as…"
+    item counted in a unit the row's doesn't convert to comes back in
+    `uncounted` already linked, so the refreshed sheet asks the unit
+    question.
     **What's guaranteed**: a row's stock is counted at most once, however
     many members put away at once, and a row un-ticked meanwhile is
     skipped; the claim holds the row's lock until commit and receipt apply
@@ -2058,7 +2077,18 @@ every lookup the old one did.
     beef." Confirming without an answer says what's missing; Later skips
     the row. If the server still finds such a row the page didn't know
     about, the rest are put away and the sheet stays open with the
-    refreshed rows asking. "Put everything away" (UX-81) sends no answers,
+    refreshed rows asking. An unlinked row says "Not counted: it isn't in
+    your pantry yet." under it, collapsed or not, with a radio group: Don't
+    count (the default) / Add to pantry / Same as… (hidden when the
+    household has no items). Same as… opens an item picker with the shared
+    resolver's one clear guess for the row's name pre-picked (a learned
+    alias or a fuzzy hit, never applied without the tap) and listed first;
+    confirming with Same as… but nothing picked says so. Either choice
+    makes the row's stock fields apply, and its stock arrives with the same
+    confirm. "Set for all…" (shown with two or more rows) reveals one
+    best-before date and one location that fill every row with no value of
+    its own, or still the previous "for all" value, so a date typed for one
+    row always wins. "Put everything away" (UX-81) sends no answers,
     so it leaves those rows waiting, still finishes the list, and shows the
     same "wasn't counted" toast, whose action opens the sheet. "Put away
     all" confirms. `?putAway=1` on the list URL opens it
@@ -5256,7 +5286,13 @@ below.
   `ON_PUT_AWAY` mode the receipt only proves what was paid: `PriceHistory`
   (with the store) and `lastKnownPrice` are written now and the row is
   stamped `priceRecordedAt`, but the stock waits for the put-away step,
-  which then doesn't record the price a second time; the list page opens
+  which then doesn't record the price a second time. `lastKnownPrice` is
+  per one of the *item's* unit, converted exactly as `applyStockArrival`
+  does (`itemUnitPrice` in `put-away.ts`: 30 kr for "500 g" of an item
+  counted in kg is 60), and a row whose unit doesn't convert gets neither
+  that nor `PriceHistory` nor `priceRecordedAt`: its price stays on the
+  row and the put-away, which asks the unit question, records it with the
+  stock; the list page opens
   the put-away dialog straight after. An unlinked row has no stock to wait
   for and no `PriceHistory` to write, so it's put away on the spot instead
   (otherwise it would stay matchable forever). Lines are applied one at a
@@ -5303,12 +5339,15 @@ below.
   editable category, rather than silently leaving the line unlinked. The
   user's choice is sent explicitly to `registerReceiptAction`
   (`inventoryItemId` or `newItemCategory` per line) instead of the action
-  re-guessing server-side — it only falls back to the old silent
-  exact-name-then-fuzzy auto-match when neither is sent, kept for backward
-  compatibility rather than as the primary path. That fallback reads the
-  household's inventory once per receipt (PERF-16), on the first line that
-  needs a fuzzy match, and matches every later line in memory (including
-  items the same receipt just created). A registered receipt is
+  re-guessing server-side — it only falls back to matching by name when
+  neither is sent, kept for backward compatibility rather than as the
+  primary path: the exact name, then the shared item resolver, linking
+  only a confident hit (a learned alias, a size or plural fold) and
+  leaving a fuzzy look-alike unlinked, since nobody would see the guess
+  there. That fallback reads the household's inventory and aliases once
+  per receipt (PERF-16), on the first line that needs more than the exact
+  name, and matches every later line in memory (including items the same
+  receipt just created). A registered receipt is
   after the shop by definition, so it updates inventory immediately in
   either `inventorySyncMode` and stamps every row `putAwayAt` (and
   `priceRecordedAt` when linked) — there's nothing left to put away.
@@ -5690,11 +5729,16 @@ place-a-pick sheet.
       `cook-inventory.ts`, one items + aliases read per request, only when
       something is unlinked; a trailing "(…)" prep note is ignored): no UI
       to show a guess, so confident hits only. "eggs" on an older recipe
-      now counts against the pantry's "Egg";
+      now counts against the pantry's "Egg". Mark as cooked then lists
+      what's left as "Not counted", with a fuzzy guess only pre-picked in
+      its "Same as…" picker (see "Mark meal as cooked");
     - recipe save: the review step (see "Matcher" above).
-    The receipt register path keeps its own OCR-tuned fallback
-    (`findFuzzyInventoryItem`, 0.6) and the receipt matcher its AUTO-11
-    thresholds.
+    - the receipt register path's server fallback (a line sent with
+      neither a picked item nor "Create new"): exact name, then the
+      resolver over one items + aliases read, confident hits only. Its old
+      silent 0.6 fuzzy link is gone; a guess belongs in the review step,
+      which shows one.
+    The receipt matcher keeps its AUTO-11 thresholds.
   - **Aliases outside recipes (MATCH-5)**: the same `ItemAlias` rows link
     shopping lists and receipts, so fixing "eggs → Egg" once fixes it
     everywhere. `src/lib/item-alias.ts` holds the pure lookup
@@ -6843,10 +6887,35 @@ actually used, once they've cooked it.
   as the shopping-list bridge above, plus its same fallback for an
   unlinked ingredient (the shared item resolver, confident hits only, so
   "eggs" deducts from "Egg" but "mjöl" never from "Mjölk";
-  `cook-inventory.test.ts`). Unlike that bridge, an ingredient that still doesn't resolve to
-  an existing `InventoryItem` is simply dropped from the list — there's
-  nothing to decrement for it, and (unlike the shopping-list case) nothing
-  useful to propose creating either.
+  `cook-inventory.test.ts`). An ingredient that still doesn't resolve to
+  an existing `InventoryItem` comes back in `notCounted`
+  (`previewCookForRecipe` in `cook-inventory.ts`; one row per
+  `RecipeIngredient`, a sub-recipe used twice summed), with the resolver's
+  one clear guess (`guessItemId`: a fuzzy hit with no equal second) and,
+  only then, the household's items as `pickerItems`. Record prep reads
+  just the counted rows (`previewCookedIngredientsForRecipe`).
+- **Not counted, fixed in place**: the dialog lists those ingredients
+  under "Not counted" (`NotCountedIngredients`,
+  `src/components/meal-planning/not-counted-ingredients.tsx`), each with
+  Skip (the default: nothing comes off, as before) / Same as… / Don't
+  track. Same as… opens an item picker with the guess pre-picked (never
+  applied without the tap) and, once an item is picked, the same amount
+  line as a checklist row (suggested by `computeCookedIngredients`, so it
+  converts the same way and can offer "Remember"). There's no "Add to
+  pantry": a new item has nothing to take off. On submit the fixes post
+  next to the rows (`linkIngredientId`/`linkItemId`,
+  `untrackIngredientId`) and `applyCookFixes` saves them in the cook's
+  transaction, every id checked against the household: Same as… sets the
+  `RecipeIngredient`'s item (and learns the ingredient's base name as an
+  alias, as the recipe review does), Don't track sets
+  `RecipeIngredient.untracked` and remembers the name as untracked, so
+  neither comes up again. A linked ingredient posts the same
+  `itemId`/`itemQuantity` pair as a checklist row, so it comes off in this
+  cook and Undo credits it back like any other (the link itself stays).
+  Two rows for the same item (an ingredient linked to an item the checklist
+  already had) take off one after the other. The "No inventory items are
+  linked" line shows only when there is neither a counted nor a not-counted
+  row.
 - **Aggregation**: `computeCookedIngredients`
   (`src/app/dashboard/meal-planning/cooked-ingredients.ts`, colocated
   `cooked-ingredients.test.ts`) sums each resolved `InventoryItem`'s
@@ -6860,7 +6929,14 @@ actually used, once they've cooked it.
   unit, or a different dimension with no saved conversion) is flagged
   (`unitMismatch`) and suggests `0` rather than a guessed conversion —
   the household sees the recipe's own required quantity/unit alongside it
-  and enters the equivalent themselves.
+  and enters the equivalent themselves. When none of the row's recipe
+  amounts converted and they share one unit a conversion can be saved for
+  (`rememberUnit`), typing an amount offers a "Remember: 1 clove = 2 pcs"
+  checkbox (the factor is the typed amount over the recipe's amount,
+  `rememberedFactor`, within the conversion bounds). Ticked, the cook saves
+  it as the item's `ItemUnitConversion` (`rememberItemUnitConversion`, the
+  helper put away's unit question uses), so the next cook suggests the
+  converted amount. Record prep doesn't offer it.
 - **Review before committing**: every row is checked by default with an
   **editable** quantity input (unlike the shopping-list bridge's read-only
   suggested quantity — this is a real mutation, so the default must be

@@ -718,6 +718,35 @@ describe("registerReceiptAction", () => {
     expect(result.unresolvedNotice).toBeUndefined();
   });
 
+  it("links a line by the household's learned alias but leaves a fuzzy look-alike unlinked", async () => {
+    shoppingListCreateMock.mockResolvedValue({ id: "list-1", name: "My receipt" });
+    inventoryItemFindFirstMock.mockResolvedValue(null);
+    inventoryItemFindManyMock.mockResolvedValue([
+      { id: "inv-milk", name: "Mjölk", category: "Dairy & eggs", quantity: 1, unit: "l" },
+      { id: "inv-egg", name: "Egg", category: "Dairy & eggs", quantity: 6, unit: "pcs" },
+    ]);
+    itemAliasFindManyMock.mockResolvedValueOnce([{ normalizedName: "ägg eko", inventoryItemId: "inv-egg" }]);
+    shoppingListItemCreateMock.mockResolvedValue({ id: "item-1" });
+
+    const result = await registerReceiptAction("My receipt", "SEK", [
+      { name: "Ägg eko", quantity: 1, price: 40 },
+      // "mjöl" (flour) only looks like Mjölk (milk): the old 0.6 bar linked it.
+      { name: "mjöl", quantity: 1, price: 20 },
+    ]);
+
+    expect(itemAliasFindManyMock).toHaveBeenCalledWith({
+      where: { householdId: "household-1" },
+      select: { normalizedName: true, inventoryItemId: true },
+    });
+    expect(shoppingListItemCreateMock).toHaveBeenCalledWith({
+      data: expect.objectContaining({ name: "Ägg eko", inventoryItemId: "inv-egg" }),
+    });
+    expect(shoppingListItemCreateMock).toHaveBeenCalledWith({
+      data: expect.objectContaining({ name: "mjöl", inventoryItemId: null }),
+    });
+    expect(result.unresolvedNotice).toBe("1 item wasn't linked");
+  });
+
   it("stores lastKnownPrice per unit, not the line total, for a multi-quantity line (BUG-3)", async () => {
     shoppingListCreateMock.mockResolvedValue({ id: "list-1", name: "My receipt" });
     inventoryItemFindFirstMock.mockResolvedValue({ id: "inv-1", quantity: 1, unit: "l" });
@@ -917,6 +946,46 @@ describe("applyReceiptScanAction — put-away mode (ON_PUT_AWAY)", () => {
     expect(priceHistoryCreateMock).toHaveBeenCalledWith({
       data: { inventoryItemId: "inv-1", price: 45, quantity: 3, unit: "l", store: null },
     });
+  });
+
+  it("records lastKnownPrice per one of the item's unit, converting the row's (500 g onto kg)", async () => {
+    asPutAwayHousehold();
+    shoppingListFindFirstMock.mockResolvedValue({
+      id: "list-1",
+      items: [
+        { id: "sli-1", purchased: true, putAwayAt: null, priceRecordedAt: null, quantity: 500, unit: "g", inventoryItem: { id: "inv-1", unit: "kg", quantity: 0 } },
+      ],
+    });
+
+    await applyReceiptScanAction("list-1", "SEK", [{ shoppingListItemId: "sli-1", price: 30 }]);
+
+    // 30 kr for 0.5 kg is 60 per kg, not 0.06.
+    expect(inventoryItemUpdateMock).toHaveBeenCalledWith({ where: { id: "inv-1" }, data: { lastKnownPrice: 60 } });
+    // PriceHistory keeps what was paid for, as listed.
+    expect(priceHistoryCreateMock).toHaveBeenCalledWith({
+      data: { inventoryItemId: "inv-1", price: 30, quantity: 500, unit: "g", store: null },
+    });
+  });
+
+  it("leaves the price of a row whose unit doesn't convert for the put-away to record", async () => {
+    asPutAwayHousehold();
+    shoppingListFindFirstMock.mockResolvedValue({
+      id: "list-1",
+      items: [
+        { id: "sli-1", purchased: true, putAwayAt: null, priceRecordedAt: null, quantity: 1, unit: "pack", inventoryItem: { id: "inv-1", unit: "g", quantity: 0 } },
+      ],
+    });
+
+    const result = await applyReceiptScanAction("list-1", "SEK", [{ shoppingListItemId: "sli-1", price: 45 }]);
+
+    expect(result.itemsUpdated).toBe(1);
+    // The row has its price (claim), but no priceRecordedAt, so put away records it.
+    expect(txShoppingListItemUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ estimatedPrice: 45 }) }),
+    );
+    expect(shoppingListItemUpdateMock).not.toHaveBeenCalled();
+    expect(inventoryItemUpdateMock).not.toHaveBeenCalled();
+    expect(priceHistoryCreateMock).not.toHaveBeenCalled();
   });
 
   it("prices and ticks the rows but leaves the stock for the put-away step", async () => {

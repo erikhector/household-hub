@@ -18,11 +18,13 @@ import { recordPriceSpikes, type RecordedPrice } from "@/lib/notifications";
 import { createCategoryResolver, scheduleAiCategoryFallback } from "@/lib/inventory/category-resolver";
 import { estimatedExpiryUpdate } from "@/lib/inventory/shelf-life";
 import { frozenResetOnArrival, openedResetOnArrival } from "@/lib/inventory/expiry";
-import { applyStockArrival, leaveForPutAway } from "@/lib/shopping/put-away";
+import { applyStockArrival, itemUnitPrice, leaveForPutAway } from "@/lib/shopping/put-away";
 import { awaitsReceiptPrice, defersToPutAway } from "@/lib/shopping/put-away-calc";
 import type { InventoryItem } from "@/generated/prisma/client";
 import { unitPriceOf } from "@/lib/shopping/unit-price";
-import { findExactInventoryItem, findFuzzyInventoryItem } from "./inventory-lookup";
+import { findExactInventoryItem } from "./inventory-lookup";
+import { createItemResolver, isConfidentResolution } from "@/lib/item-resolve";
+import type { ItemAliasLike } from "@/lib/item-alias";
 import { LoggedExpense, logGroceriesExpense, formatExpenseLogged } from "./expense-log";
 import { recordStockEvents } from "@/lib/inventory/stock-history";
 import { invalidateHome } from "@/lib/household-cache";
@@ -177,22 +179,37 @@ export async function applyReceiptScanAction(
         });
         if (!row) continue;
         const linked = row.inventoryItem !== null;
-        await tx.shoppingListItem.update({
-          where: { id: row.id },
-          data: {
-            ...(linked ? { priceRecordedAt: now } : {}),
-            ...(!deferStock || !linked ? { putAwayAt: now } : {}),
-          },
-        });
+        // Put-away mode: lastKnownPrice is per one of the *item's* unit, as
+        // applyStockArrival records it (BUG-3), so 30 kr for "500 g" of an
+        // item counted in kg is 60 per kg. A unit that doesn't convert can't
+        // be priced per unit yet: the price stays on the row and nothing is
+        // recorded, so the put-away (which asks how many of the item's unit
+        // one of the row's is) records it with the stock.
+        const unitPrice =
+          deferStock && row.inventoryItem
+            ? await itemUnitPrice(tx, row.inventoryItem, convertedPrice, priceQuantity, row.unit)
+            : null;
+        const pricedNow = linked && (!deferStock || unitPrice !== null);
+        const putAwayNow = !deferStock || !linked;
+        if (pricedNow || putAwayNow) {
+          await tx.shoppingListItem.update({
+            where: { id: row.id },
+            data: {
+              ...(pricedNow ? { priceRecordedAt: now } : {}),
+              ...(putAwayNow ? { putAwayAt: now } : {}),
+            },
+          });
+        }
         if (!row.inventoryItem) continue;
 
         if (deferStock) {
+          if (unitPrice === null) continue;
           // AUTO-4: a scanned receipt price is as real as it gets, so it
           // becomes the item's new lastKnownPrice even before the stock
           // itself is put away.
           await tx.inventoryItem.update({
             where: { id: row.inventoryItem.id },
-            data: { lastKnownPrice: unitPriceOf(convertedPrice, priceQuantity) },
+            data: { lastKnownPrice: unitPrice },
           });
           const history = await tx.priceHistory.create({
             data: {
@@ -300,8 +317,12 @@ const registerReceiptSchema = z.object({
  * existing/new toggle): `inventoryItemId` when they picked a suggested or
  * manually-chosen existing item, `newItemCategory` when they chose to
  * create a new one (created here, same shape as createAdHocShoppingListItem's
- * newItemDetails path). Neither set falls back to the old silent exact/fuzzy
- * auto-match, kept only for callers that predate the review step.
+ * newItemDetails path). Neither set falls back to matching by name, kept
+ * only for callers that predate the review step: the exact name, then the
+ * shared resolver (src/lib/item-resolve.ts), linking only a confident hit
+ * (a learned alias, a size or plural fold). A fuzzy look-alike stays
+ * unlinked, since nobody sees it here: the review step is where a guess is
+ * shown (matchReceiptLines pre-selects it under "Use existing").
  *
  * Inventory matches/creates are resolved up front (before the transaction
  * below, which only performs writes). Quantity deltas are accumulated per
@@ -359,15 +380,16 @@ export async function registerReceiptAction(
   let totalAmount = 0;
   let unresolvedCount = 0;
   const resolveCategory = createCategoryResolver(household.id);
-  // PERF-16: the household's inventory, loaded on the first line that needs
-  // a fuzzy match (a receipt whose lines are all linked or explicitly new
-  // costs no read) and matched in memory after that. Items this receipt
-  // creates are added so a later line can still fuzzy-match them, as it did
-  // when each line re-read the table. Keyed by id: a line that created an
-  // item *before* the lazy load is already in the read's result, and a
-  // duplicate candidate would make a single confident match look ambiguous
-  // (findFuzzyInventoryItem leaves a two-way tie unlinked).
+  // PERF-16: the household's inventory and learned aliases, loaded on the
+  // first line that needs matching by name beyond the exact one (a receipt
+  // whose lines are all linked or explicitly new costs no read) and
+  // matched in memory after that. Items this receipt creates are added so
+  // a later line can still match them, as it did when each line re-read
+  // the table. Keyed by id: a line that created an item *before* the lazy
+  // load is already in the read's result, and a duplicate candidate would
+  // make a single match look like a tie, which links nothing.
   let fuzzyCandidates: Map<string, InventoryItem> | null = null;
+  let aliases: ItemAliasLike[] = [];
   const createdThisReceipt: InventoryItem[] = [];
   // AUTO-2b(a): every "add as new item" line whose guess misses is a
   // candidate for the AI fallback, scheduled (batched) once every line has
@@ -401,10 +423,18 @@ export async function registerReceiptAction(
       inventoryItem = await findExactInventoryItem(household.id, line.name);
       if (!inventoryItem) {
         if (!fuzzyCandidates) {
-          const loaded = await prisma.inventoryItem.findMany({ where: { householdId: household.id } });
+          const [loaded, loadedAliases] = await Promise.all([
+            prisma.inventoryItem.findMany({ where: { householdId: household.id } }),
+            prisma.itemAlias.findMany({
+              where: { householdId: household.id },
+              select: { normalizedName: true, inventoryItemId: true },
+            }),
+          ]);
           fuzzyCandidates = new Map([...loaded, ...createdThisReceipt].map((item) => [item.id, item]));
+          aliases = loadedAliases;
         }
-        inventoryItem = await findFuzzyInventoryItem(household.id, line.name, [...fuzzyCandidates.values()]);
+        const resolution = createItemResolver([...fuzzyCandidates.values()], aliases)(line.name);
+        inventoryItem = resolution && isConfidentResolution(resolution) ? resolution.item : null;
       }
     }
     if (!inventoryItem) unresolvedCount++;

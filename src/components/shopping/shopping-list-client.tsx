@@ -767,6 +767,8 @@ export function ShoppingListClient({
               }}
               numberFormat={numberFormat}
               locations={locations}
+              inventoryItems={inventoryItems}
+              aliases={aliases}
               dict={dict}
               autoAddDict={autoAddDict}
             />

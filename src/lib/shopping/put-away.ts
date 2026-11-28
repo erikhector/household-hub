@@ -54,6 +54,24 @@ async function stockQuantityFor(
   return convertForItem(quantity, unit, item, await conversionsFor(tx, item, unit));
 }
 
+/**
+ * `price` paid for `quantity` of `unit`, per one of the item's own unit:
+ * what lastKnownPrice holds (BUG-3), worked out exactly as
+ * applyStockArrival does, for a path that records a price without the stock
+ * (a receipt applied in put-away mode). Null when the row's unit doesn't
+ * convert into the item's, so no per-unit price can be said yet.
+ */
+export async function itemUnitPrice(
+  tx: Prisma.TransactionClient,
+  item: Pick<InventoryItem, "id" | "unit">,
+  price: number,
+  quantity: number,
+  unit: string,
+): Promise<number | null> {
+  const converted = await stockQuantityFor(tx, item, quantity, unit);
+  return converted === null ? null : unitPriceOf(price, converted);
+}
+
 export type StockArrivalOptions = {
   householdId: string;
   /** The member whose action this is, excluded from the out-of-stock push. */

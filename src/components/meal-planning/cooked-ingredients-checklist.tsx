@@ -6,13 +6,14 @@ import { format } from "@/lib/i18n/format";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import type { CookedIngredientData } from "@/components/meal-planning/types";
 import { useUnitLabel } from "@/components/units-provider";
+import { rememberedFactor } from "@/app/dashboard/meal-planning/cooked-ingredients";
 
 type MealPlanningDict = Dictionary["mealPlanning"];
 
-export type ReviewItem = CookedIngredientData & { included: boolean; quantity: string };
+export type ReviewItem = CookedIngredientData & { included: boolean; quantity: string; remember: boolean };
 
 export function toReviewItems(items: CookedIngredientData[]): ReviewItem[] {
-  return items.map((item) => ({ ...item, included: true, quantity: String(item.suggestedQuantity) }));
+  return items.map((item) => ({ ...item, included: true, quantity: String(item.suggestedQuantity), remember: false }));
 }
 
 // The editable list of inventory items a cook will use up. Included rows emit
@@ -23,11 +24,15 @@ export function CookedIngredientsChecklist({
   items,
   onToggle,
   onQuantityChange,
+  onRememberChange,
 }: {
   dict: MealPlanningDict;
   items: ReviewItem[];
   onToggle: (key: string) => void;
   onQuantityChange: (key: string, quantity: string) => void;
+  /** Mark as cooked: offers "Remember: 1 dl = N pcs" on a row whose units
+   * don't convert. Left out (Record prep), no row offers it. */
+  onRememberChange?: (key: string, remember: boolean) => void;
 }) {
   const unitLabel = useUnitLabel();
   return (
@@ -46,32 +51,92 @@ export function CookedIngredientsChecklist({
               {format(dict.onHandQuantityLabel, { quantity: item.onHandQuantity, unit: unitLabel(item.unit) })}
             </span>
           </label>
-          <div className="flex items-center gap-2 pl-6">
-            <DecimalInput
-              className="w-24"
-              value={item.quantity}
+          <div className="pl-6">
+            <CookedQuantityLine
+              dict={dict}
+              item={item}
               disabled={!item.included}
-              onChange={(e) => onQuantityChange(item.key, e.target.value)}
-              aria-label={format(dict.cookedQuantityAriaLabel, { name: item.name })}
+              onQuantityChange={(quantity) => onQuantityChange(item.key, quantity)}
+              onRememberChange={onRememberChange && ((remember) => onRememberChange(item.key, remember))}
             />
-            <span className="text-xs text-muted-foreground">{unitLabel(item.unit)}</span>
-            {item.unitMismatch && (
-              <span className="text-xs text-warning">
-                {format(dict.cookedIngredientUnitMismatchNote, {
-                  quantity: item.requiredQuantity,
-                  unit: item.requiredUnit,
-                })}
-              </span>
-            )}
           </div>
-          {item.included && (
-            <>
-              <input type="hidden" name="itemId" value={item.inventoryItemId} />
-              <input type="hidden" name="itemQuantity" value={item.quantity} />
-            </>
-          )}
         </div>
       ))}
+    </div>
+  );
+}
+
+/**
+ * One row's amount to take off: the quantity field in the item's unit, the
+ * unit-mismatch note, and, when the recipe's unit doesn't convert and an
+ * amount has been typed, "Remember: 1 dl = N pcs" (saved as the item's
+ * conversion with the cook, so the next one converts on its own). Emits
+ * the row's hidden fields while it's included. Shared by the checklist and
+ * the cook dialog's "Not counted" rows once one is linked.
+ */
+export function CookedQuantityLine({
+  dict,
+  item,
+  disabled,
+  onQuantityChange,
+  onRememberChange,
+}: {
+  dict: MealPlanningDict;
+  item: ReviewItem;
+  disabled: boolean;
+  onQuantityChange: (quantity: string) => void;
+  onRememberChange?: (remember: boolean) => void;
+}) {
+  const unitLabel = useUnitLabel();
+  const factor =
+    onRememberChange && item.rememberUnit ? rememberedFactor(item.quantity, item.requiredQuantity) : null;
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <DecimalInput
+          className="w-24"
+          value={item.quantity}
+          disabled={disabled}
+          onChange={(e) => onQuantityChange(e.target.value)}
+          aria-label={format(dict.cookedQuantityAriaLabel, { name: item.name })}
+        />
+        <span className="text-xs text-muted-foreground">{unitLabel(item.unit)}</span>
+        {item.unitMismatch && (
+          <span className="text-xs text-warning">
+            {format(dict.cookedIngredientUnitMismatchNote, {
+              quantity: item.requiredQuantity,
+              unit: unitLabel(item.requiredUnit, item.requiredQuantity),
+            })}
+          </span>
+        )}
+      </div>
+      {factor !== null && item.rememberUnit && onRememberChange && (
+        <label className="flex min-h-11 items-center gap-3 text-sm">
+          <Checkbox
+            checked={item.remember}
+            disabled={disabled}
+            onChange={(e) => onRememberChange(e.target.checked)}
+          />
+          {format(dict.cookedRememberConversion, {
+            unit: unitLabel(item.rememberUnit, 1),
+            amount: factor,
+            stockUnit: unitLabel(item.unit, factor),
+          })}
+        </label>
+      )}
+      {!disabled && (
+        <>
+          <input type="hidden" name="itemId" value={item.inventoryItemId} />
+          <input type="hidden" name="itemQuantity" value={item.quantity} />
+          {factor !== null && item.remember && item.rememberUnit && (
+            <>
+              <input type="hidden" name="rememberItemId" value={item.inventoryItemId} />
+              <input type="hidden" name="rememberFromUnit" value={item.rememberUnit} />
+              <input type="hidden" name="rememberFactor" value={factor} />
+            </>
+          )}
+        </>
+      )}
     </div>
   );
 }

@@ -4,9 +4,7 @@
 // endpoint (see src/lib/use-server-exports.test.ts).
 
 import { prisma } from "@/lib/prisma";
-import { findInventoryMatches } from "@/lib/item-matching";
 import { createItemResolver } from "@/lib/item-resolve";
-import type { InventoryItem } from "@/generated/prisma/client";
 
 /**
  * Which existing item a name typed into the "+" dialog (or Home's "Add to
@@ -36,25 +34,4 @@ export async function findExactInventoryItem(householdId: string, name: string) 
   return prisma.inventoryItem.findFirst({
     where: { householdId, name: { equals: name, mode: "insensitive" } },
   });
-}
-
-// The receipt register path's own fuzzy bar, tuned for OCR'd lines. Every
-// typed or imported name goes through the shared resolver instead
-// (item-resolve.ts, RESOLVE_FUZZY_MIN_SCORE).
-const RECEIPT_FUZZY_MATCH_MIN_SCORE = 0.6;
-
-/**
- * Fuzzy fallback for findExactInventoryItem, used only when there's no exact
- * match: auto-links a receipt line to an existing inventory item when
- * exactly one candidate scores above RECEIPT_FUZZY_MATCH_MIN_SCORE. With
- * two candidates both scoring above it, guessing wrong is worse than leaving
- * the item unlinked, so that case is left alone too.
- *
- * A batch caller (registerReceiptAction) passes the household's items as
- * `preloaded` so N unmatched lines cost one table read, not N.
- */
-export async function findFuzzyInventoryItem(householdId: string, name: string, preloaded?: InventoryItem[]) {
-  const candidates = preloaded ?? (await prisma.inventoryItem.findMany({ where: { householdId } }));
-  const matches = findInventoryMatches(name, candidates, { minScore: RECEIPT_FUZZY_MATCH_MIN_SCORE, limit: 2 });
-  return matches.length === 1 ? matches[0] : null;
 }
