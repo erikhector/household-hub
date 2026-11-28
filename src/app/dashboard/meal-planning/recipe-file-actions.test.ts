@@ -126,7 +126,9 @@ describe("importRecipesFromFileAction", () => {
     expect(revalidatePathMock).toHaveBeenCalledWith("/dashboard/meal-planning");
   });
 
-  it("links through the shared resolver: a plural fold and a learned alias, but no fuzzy guess", async () => {
+  // A8: an import saves its links with no review, so a plural fold (which
+  // would also link "cream" to Creamer) stays unlinked like a fuzzy guess.
+  it("links through the shared resolver: a learned alias, but no plural fold or fuzzy guess", async () => {
     setup();
     inventoryItemFindManyMock.mockResolvedValue([
       { id: "i-egg", name: "Egg" },
@@ -142,7 +144,7 @@ describe("importRecipesFromFileAction", () => {
     );
     expect(rows.map((row) => [row.name, row.inventoryItemId])).toEqual([
       ["flour", "i-wheat"],
-      ["eggs", "i-egg"],
+      ["eggs", null],
       // Only fuzzily like "Onions red": with no review step, left unlinked.
       ["onion", null],
     ]);

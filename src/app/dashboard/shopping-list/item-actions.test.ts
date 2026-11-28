@@ -337,7 +337,9 @@ describe("addAdHocItemAction / quickAddShoppingListItemAction (shared createAdHo
     );
   });
 
-  it("links through a learned alias and a plural fold (shared resolver)", async () => {
+  // A8: a fold is a guess (it would also link "cream" to Creamer), so the
+  // "+" dialog links it with "a best guess · Change"; an alias is confident.
+  it("links through a learned alias, and a plural fold as a guess (shared resolver)", async () => {
     shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
     inventoryItemFindManyMock.mockResolvedValue([
       { id: "inv-egg", name: "Egg", unit: "pcs" },
@@ -353,9 +355,8 @@ describe("addAdHocItemAction / quickAddShoppingListItemAction (shared createAdHo
       "inv-flour",
       "inv-egg",
     ]);
-    // Confident links: no "Change" on the toast.
     expect(aliased).toEqual({ autoLinkedName: "Vetemjöl", needsMapping: false });
-    expect(folded).toEqual({ autoLinkedName: "Egg", needsMapping: false });
+    expect(folded).toEqual({ autoLinkedName: "Egg", needsMapping: false, guessedRowId: "item-1" });
   });
 
   it("stores the session user as addedByUserId and ignores any id the client sends (GAP-65)", async () => {
@@ -425,7 +426,7 @@ describe("addAdHocItemAction / quickAddShoppingListItemAction (shared createAdHo
     expect(data.estimatedPrice).toBeUndefined();
   });
 
-  it("links a size variant of an item confidently", async () => {
+  it("links a size variant of an item as a guess the toast offers to change", async () => {
     shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
     inventoryItemFindManyMock.mockResolvedValue([
       { id: "inv-1", name: "Milk", unit: "l" },
@@ -438,7 +439,7 @@ describe("addAdHocItemAction / quickAddShoppingListItemAction (shared createAdHo
     expect(shoppingListItemCreateMock).toHaveBeenCalledWith({
       data: { shoppingListId: "list-1", addedByUserId: "user-1", inventoryItemId: "inv-1", name: "Milk 1L", quantity: 1, unit: "l" },
     });
-    expect(result).toEqual({ autoLinkedName: "Milk", needsMapping: false });
+    expect(result).toEqual({ autoLinkedName: "Milk", needsMapping: false, guessedRowId: "item-1" });
   });
 
   it("links a lone fuzzy hit as a guess the toast offers to change", async () => {
@@ -615,7 +616,8 @@ describe("importShoppingListItemsAction", () => {
     });
   });
 
-  it("links a plural confidently but leaves a fuzzy-only match unlinked (no UI to show a guess)", async () => {
+  // A8: no UI to show a guess, so neither a plural fold nor a fuzzy hit links.
+  it("leaves a plural fold and a fuzzy-only match unlinked (no UI to show a guess)", async () => {
     shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
     inventoryItemFindManyMock.mockResolvedValue([
       { id: "inv-egg", name: "Egg", unit: "pcs" },
@@ -629,7 +631,7 @@ describe("importShoppingListItemsAction", () => {
     ]);
 
     const data = shoppingListItemCreateManyMock.mock.calls[0][0].data;
-    expect(data.map((row: { inventoryItemId: string | null }) => row.inventoryItemId)).toEqual(["inv-egg", null]);
+    expect(data.map((row: { inventoryItemId: string | null }) => row.inventoryItemId)).toEqual([null, null]);
   });
 
   it("defaults a linked row's estimatedPrice from the matched item's lastKnownPrice (AUTO-4)", async () => {

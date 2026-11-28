@@ -228,8 +228,14 @@ describe("createSmartAddMatcher", () => {
     expect(match("mjölk", [...items, { id: "milk-light", name: "Mjölk 0,5%" }])).toBeNull();
   });
 
-  it("links a plural fold confidently", () => {
-    expect(createSmartAddMatcher(items)("tomatoe")).toEqual({ item: items[3], guessed: false });
+  // A8: a plural fold over-generates ("cream" → Creamer), so it's a visible
+  // guess; a size fold links silently, as smart add always did.
+  it("links a plural fold only as a visible guess, and a size fold silently", () => {
+    expect(createSmartAddMatcher(items)("tomatoe")).toEqual({ item: items[3], guessed: true });
+    const creamer = [{ id: "creamer", name: "Creamer" }];
+    expect(createSmartAddMatcher(creamer)("cream")).toEqual({ item: creamer[0], guessed: true });
+    const milk3 = [{ id: "milk3", name: "Mjölk 3%" }];
+    expect(createSmartAddMatcher(milk3)("mjölk")).toEqual({ item: milk3[0], guessed: false });
   });
 
   it("links a lone fuzzy hit only as a visible guess", () => {

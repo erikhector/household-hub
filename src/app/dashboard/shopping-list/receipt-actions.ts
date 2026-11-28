@@ -23,7 +23,7 @@ import type { UncountedArrival } from "./purchase-actions";
 import { awaitsReceiptPrice, defersToPutAway } from "@/lib/shopping/put-away-calc";
 import type { InventoryItem } from "@/generated/prisma/client";
 import { findExactInventoryItem } from "./inventory-lookup";
-import { createItemResolver, isConfidentResolution } from "@/lib/item-resolve";
+import { createItemResolver, isConfidentResolution, isSizeFold } from "@/lib/item-resolve";
 import type { ItemAliasLike } from "@/lib/item-alias";
 import { LoggedExpense, logGroceriesExpense, formatExpenseLogged } from "./expense-log";
 import { recordStockEvents } from "@/lib/inventory/stock-history";
@@ -461,7 +461,9 @@ export async function registerReceiptAction(
           aliases = loadedAliases;
         }
         const resolution = createItemResolver([...fuzzyCandidates.values()], aliases)(line.name);
-        inventoryItem = resolution && isConfidentResolution(resolution) ? resolution.item : null;
+        // A size fold ("Whole milk 1l" → "Whole milk") too, as before; a
+        // plural fold or a fuzzy hit is the review step's to confirm.
+        inventoryItem = resolution && (isConfidentResolution(resolution) || isSizeFold(resolution)) ? resolution.item : null;
       }
     }
     if (!inventoryItem) unresolvedCount++;

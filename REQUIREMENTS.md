@@ -2268,7 +2268,9 @@ every lookup the old one did.
     learned alias for it (MATCH-5, tracked aliases only), else a size or
     plural fold (words with a digit don't count, so "mjölk" converges on
     "Mjölk 3%" but "milk" never becomes "Milk chocolate"; "eggs" → "Egg"),
-    else a lone fuzzy hit scoring ≥ 0.8. A fuzzy hit is linked as a
+    else a lone fuzzy hit scoring ≥ 0.8. An exact name, an alias and a
+    size fold link silently; a plural fold (which over-generates: "cream"
+    folds onto "Creamer") or a fuzzy hit is linked as a
     visible guess: the action returns it in `guessedLinks` and the bar
     toasts "Linked mjöl to Mjölk, a best guess" with **Change**
     (`smartAdd.guessedLink*`), which unlinks the new row so its "Match
@@ -5366,9 +5368,9 @@ below.
   re-guessing server-side — it only falls back to matching by name when
   neither is sent, kept for backward compatibility rather than as the
   primary path: the exact name, then the shared item resolver, linking
-  only a confident hit (a learned alias, a size or plural fold) and
-  leaving a fuzzy look-alike unlinked, since nobody would see the guess
-  there. That fallback reads the household's inventory and aliases once
+  only a confident hit (a learned alias) or a size fold ("Whole milk 1l"
+  → "Whole milk") and leaving a plural fold or a fuzzy look-alike
+  unlinked, since nobody would see the guess there. That fallback reads the household's inventory and aliases once
   per receipt (PERF-16), on the first line that needs more than the exact
   name, and matches every later line in memory (including items the same
   receipt just created). A registered receipt is
@@ -5727,10 +5729,15 @@ place-a-pick sheet.
     before any score because bigram overlap ranks "Mjöl" above "Mjölk 3%"
     for "mjölk"; then a plural/singular fold, "eggs" → "Egg"), then
     `fuzzy` (one fuzzy bar for every path, `RESOLVE_FUZZY_MIN_SCORE` =
-    0.8). Exact, alias and fold are confident (`isConfidentResolution`)
-    and link silently. A fuzzy hit is only ever a suggestion
-    (`isSuggestedResolution`): similarity can't tell "mjöl" (flour) from
-    "Mjölk" (milk, 0.86), and a wrong link moves stock on the wrong item.
+    0.8). Exact and alias are confident (`isConfidentResolution`) and
+    link silently. A fold or a fuzzy hit is only ever a suggestion
+    (`isSuggestedResolution`): the plural fold over-generates ("cream" →
+    "Creamer", "butt" → "Butter", "rices" → "Rice"), similarity can't tell
+    "mjöl" (flour) from "Mjölk" (milk, 0.86), and a wrong link moves stock
+    on the wrong item. A size fold (`isSizeFold`, `fold: "size"`) doesn't
+    over-generate, so the two paths that linked it silently before this
+    resolver (the smart add line and the receipt register fallback) still
+    do.
     Exact twins ("Milk" and "milk.") aren't a tie: they are the same
     name, so the oldest (smallest cuid, which starts with its creation
     time) is picked, confidently, every time; treating them as a tie made
@@ -5739,8 +5746,8 @@ place-a-pick sheet.
     (`alternatives`: two size variants, two fold or fuzzy hits) is a tie,
     neither confident nor a suggestion. Each entry point keeps its own
     create/no-create rule; only the matching is shared:
-    - smart add line: confident links; a suggestion links with a "Linked
-      mjöl to Mjölk, a best guess · Change" toast; a tie or nothing
+    - smart add line: confident links and size folds; a suggestion links
+      with a "Linked mjöl to Mjölk, a best guess · Change" toast; a tie or nothing
       creates (see "Smart add");
     - "+" dialog and Home's "Add to list" (`addAdHocItemAction` →
       `resolveInventoryItem`, `inventory-lookup.ts`, one items + aliases
@@ -5757,14 +5764,18 @@ place-a-pick sheet.
       ingredient or custom-meal line (`missing-for-range.ts`,
       `cook-inventory.ts`, one items + aliases read per request, only when
       something is unlinked; a trailing "(…)" prep note is ignored): no UI
-      to show a guess, so confident hits only. "eggs" on an older recipe
-      now counts against the pantry's "Egg". Mark as cooked then lists
-      what's left as "Not counted", with a fuzzy guess only pre-picked in
-      its "Same as…" picker (see "Mark meal as cooked");
+      to show a guess, so confident hits only: a fold stays unlinked like
+      a fuzzy hit, so "cream" never silently counts against "Creamer" (a
+      recipe file import would save that link for good). "eggs" counts
+      against the pantry's "Egg" once the household has linked it anywhere
+      (the alias). Mark as cooked then lists what's left as "Not counted",
+      with a fold or fuzzy guess only pre-picked in its "Same as…" picker
+      (see "Mark meal as cooked");
     - recipe save: the review step (see "Matcher" above).
     - the receipt register path's server fallback (a line sent with
       neither a picked item nor "Create new"): exact name, then the
-      resolver over one items + aliases read, confident hits only. Its old
+      resolver over one items + aliases read, confident hits and size
+      folds only. Its old
       silent 0.6 fuzzy link is gone; a guess belongs in the review step,
       which shows one.
     The receipt matcher keeps its AUTO-11 thresholds.
@@ -6652,7 +6663,8 @@ opens `RecipeFileImportDialog`
   resolver" under "Ingredient → inventory linking") against the
   household's items and learned aliases, read once per file. An import has
   no review step, so a row links only on a confident hit (exact name,
-  alias, size/plural fold: "eggs" → Egg); a fuzzy guess or a tie stays
+  alias); a size/plural fold (which would also link "cream" to Creamer), a
+  fuzzy guess or a tie stays
   unlinked. There is no per-recipe "needs review" flag to set: every
   recipe with ingredients already offers "Review ingredient matches" in
   its sheet, which is where an unlinked row is matched. No inventory item
@@ -6774,7 +6786,7 @@ uses — but it can cover any date range up to 31 days (GAP-32):
   (see "One item resolver" under "Ingredient → inventory linking") against
   one query each of the household's current inventory and learned
   aliases (only when something is unlinked), and counts against an item
-  only on a confident hit (exact name, alias, size/plural fold); a fuzzy
+  only on a confident hit (exact name or alias); a fold or a fuzzy
   look-alike stays a name.
 - **Aggregation/diff**: the pure "sum required quantity per resolved item
   across every recipe/day, subtract what's on hand once (not per

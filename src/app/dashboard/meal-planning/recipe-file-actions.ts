@@ -146,8 +146,9 @@ export async function importRecipesFromFileAction(
   // Each ingredient goes through the resolver every entry point shares
   // (src/lib/item-resolve.ts, the same matching the recipe form's review
   // starts from), but an import has no review step, so it links only what
-  // the resolver is confident about: an exact name, a learned alias, or a
-  // size/plural fold ("eggs" → Egg). A fuzzy guess or a tie stays unlinked,
+  // the resolver is confident about: an exact name or a learned alias. A
+  // size/plural fold (which would also link "cream" to Creamer), a fuzzy
+  // guess or a tie stays unlinked,
   // to be matched from the recipe's "Review ingredient matches" (or by
   // name when it's cooked or shopped for); nothing creates items from an
   // import. One read of the household's items and aliases for the whole

@@ -9,10 +9,11 @@ import { createItemResolver, isConfidentResolution } from "@/lib/item-resolve";
  * list bridge) and so shouldn't run a query per row.
  *
  * It links only what the shared resolver (src/lib/item-resolve.ts) is
- * confident about: the exact name, the household's learned alias (MATCH-5:
- * "eggs" linked to Egg once in a recipe links the next pasted "eggs" too),
- * or a size/plural fold ("Milk" → "Milk 1L", "eggs" → "Egg"). A fuzzy-only
- * hit, a tie between two items, or nothing at all leaves the row unlinked
+ * confident about: the exact name or the household's learned alias
+ * (MATCH-5: "eggs" linked to Egg once in a recipe links the next pasted
+ * "eggs" too). A size/plural fold (which would also link "cream" to
+ * Creamer), a fuzzy-only hit, a tie between two items, or nothing at all
+ * leaves the row unlinked
  * ("needs mapping"): with no UI to say "linked to Mjölk", a guess here
  * would move stock on the wrong item without anyone seeing it. Never
  * creates.

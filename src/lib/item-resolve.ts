@@ -30,13 +30,19 @@
 //   4. `fuzzy`: the one item scoring at least RESOLVE_FUZZY_MIN_SCORE on
 //      bigram similarity (typos: "tomatoe" → "Tomatoes").
 //
-// Steps 1–3 are confident: a caller links on them without asking. A fuzzy
-// hit is only ever a suggestion, because a wrong link is worse than no
-// link (stock then moves on the wrong item) and similarity alone can't
-// tell "mjöl" (flour) from "Mjölk" (milk), which scores 0.86. A caller
-// with UI to show it links the suggestion and says so ("Linked to Mjölk ·
-// Change"); one without (import, templates, the planner and cook
-// fallbacks) links only confident hits and leaves the rest unlinked.
+// Steps 1–2 are confident: a caller links on them without asking. A fold
+// or a fuzzy hit is only ever a suggestion, because a wrong link is worse
+// than no link (stock then moves on the wrong item): the plural fold
+// over-generates onto words that merely end that way ("cream" folds onto
+// "Creamer", "butt" onto "Butter", "rices" onto "Rice"), and similarity
+// alone can't tell "mjöl" (flour) from "Mjölk" (milk), which scores 0.86.
+// A caller with UI to show it links the suggestion and says so ("Linked to
+// Mjölk · Change"); one without (paste and file import, templates, the
+// planner and cook fallbacks, a registered receipt) links only confident
+// hits and leaves the rest unlinked. A size fold (`isSizeFold`, "mjölk" →
+// "Mjölk 3%") is the one exception, in the smart add line and a registered
+// receipt's unreviewed lines only: they linked those silently before this
+// resolver existed, so they still do.
 //
 // Exact twins ("Milk" and "milk.") are not a tie: they're the same name,
 // so whichever is picked is right, and treating them as no match made the
@@ -70,6 +76,9 @@ export type ItemResolution<T> = {
   /** Items exactly as plausible as `item` at the same step, so the pick is
    * a coin toss. Empty for a clean hit. */
   alternatives: T[];
+  /** Which fold a `fold` hit was: the same words give or take size tokens,
+   * or a plural/singular fold of the last word. */
+  fold?: "size" | "plural";
 };
 
 // The one fuzzy bar for every entry point. The smart add line used it
@@ -128,15 +137,33 @@ export function isUntrackedStaple(name: string): boolean {
   return UNTRACKED_STAPLES.has(normalizeItemName(name));
 }
 
-/** A confident hit: link it without asking. */
+/** A confident hit (an exact name or a learned alias): link it without
+ * asking. */
 export function isConfidentResolution(resolution: ItemResolution<unknown> | null): boolean {
-  return !!resolution && resolution.confidence !== "fuzzy" && resolution.alternatives.length === 0;
+  return (
+    !!resolution &&
+    (resolution.confidence === "exact" || resolution.confidence === "alias") &&
+    resolution.alternatives.length === 0
+  );
 }
 
-/** A single fuzzy hit: link it only where the UI then says so, with a way
- * to change it. */
+/** A single size fold ("Whole milk 1l" → "Whole milk", "mjölk" → "Mjölk
+ * 3%"): the same words, give or take a size. It doesn't over-generate the
+ * way a plural fold does, so the two callers that linked it silently
+ * before this resolver existed (the smart add line, a registered receipt's
+ * unreviewed lines) still do; everywhere else it's a suggestion. */
+export function isSizeFold(resolution: ItemResolution<unknown> | null): boolean {
+  return !!resolution && resolution.fold === "size" && resolution.alternatives.length === 0;
+}
+
+/** A single fold or fuzzy hit: link it only where the UI then says so, with
+ * a way to change it. */
 export function isSuggestedResolution(resolution: ItemResolution<unknown> | null): boolean {
-  return !!resolution && resolution.confidence === "fuzzy" && resolution.alternatives.length === 0;
+  return (
+    !!resolution &&
+    (resolution.confidence === "fold" || resolution.confidence === "fuzzy") &&
+    resolution.alternatives.length === 0
+  );
 }
 
 /**
@@ -184,11 +211,11 @@ export function createItemResolver<T extends InventoryMatchCandidate>(
         );
       })
       .map((entry) => entry.item);
-    if (bySize.length > 0) return hit(bySize, "fold", similarity);
+    if (bySize.length > 0) return { ...hit(bySize, "fold", similarity), fold: "size" };
 
     const typedForms = foldedForms(normalized);
     const byFold = indexed.filter((entry) => intersects(typedForms, entry.forms)).map((entry) => entry.item);
-    if (byFold.length > 0) return hit(byFold, "fold", similarity);
+    if (byFold.length > 0) return { ...hit(byFold, "fold", similarity), fold: "plural" };
 
     const fuzzy = items
       .map((item) => ({ item, score: similarity(item) }))

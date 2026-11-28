@@ -55,7 +55,9 @@ afterEach(() => {
 });
 
 describe("loadMissingIngredients: unlinked names", () => {
-  it("counts a plural, an alias and a prep-noted name against the pantry, but not a fuzzy look-alike", async () => {
+  // A8: with no UI to confirm it, a plural fold ("eggs" → Egg, but also
+  // "cream" → Creamer) stays a name, like a fuzzy look-alike.
+  it("counts an alias and a prep-noted name against the pantry, but not a plural fold or a fuzzy look-alike", async () => {
     mealPlanEntryFindManyMock.mockResolvedValue([
       { recipeId: "r1", freeformIngredients: null, portions: 4, recipe: { servings: 4 } },
       { recipeId: null, freeformIngredients: "6 eggs\n1 mjöl", portions: 4, recipe: null },
@@ -63,7 +65,7 @@ describe("loadMissingIngredients: unlinked names", () => {
     recipeFindManyMock.mockResolvedValue([
       {
         id: "r1",
-        ingredients: [ingredient("tomater (hackade)", 3, "pcs"), ingredient("Ägg", 2, "pcs")],
+        ingredients: [ingredient("Tomat (hackad)", 3, "pcs"), ingredient("Ägg", 3, "pcs")],
         components: [],
       },
     ]);
@@ -76,8 +78,9 @@ describe("loadMissingIngredients: unlinked names", () => {
 
     const { items } = await loadMissingIngredients("household-1", range);
 
-    // "Ägg" (alias) and "eggs" (plural) both need Egg: 8 needed, 2 on hand.
-    expect(items).toContainEqual(expect.objectContaining({ key: "inv-egg::pcs", name: "Egg", missingQuantity: 6 }));
+    // "Ägg" (alias) needs Egg: 3 needed, 2 on hand. "eggs" stays a name.
+    expect(items).toContainEqual(expect.objectContaining({ key: "inv-egg::pcs", name: "Egg", missingQuantity: 1 }));
+    expect(items).toContainEqual(expect.objectContaining({ key: "name:eggs::pcs", name: "eggs", missingQuantity: 6 }));
     expect(items).toContainEqual(expect.objectContaining({ key: "inv-tomat::pcs", name: "Tomat", missingQuantity: 2 }));
     // "mjöl" (flour) only looks like Mjölk (milk): it stays a name.
     expect(items).toContainEqual(expect.objectContaining({ key: "name:mjöl::pcs", name: "mjöl" }));

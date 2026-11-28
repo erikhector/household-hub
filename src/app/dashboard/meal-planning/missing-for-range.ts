@@ -159,8 +159,8 @@ async function loadMissingForMeals(
   // lines never have a link. Those go through the resolver every entry
   // point shares (src/lib/item-resolve.ts) against the household's current
   // inventory and learned aliases, linking only confident hits (an exact
-  // name, an alias, a size/plural fold: "eggs" counts against the pantry's
-  // "Egg"); with no UI here to show a guess, a fuzzy-only hit stays a name.
+  // name or an alias); with no UI here to show a guess, a fold ("eggs" →
+  // Egg, but also "cream" → Creamer) or a fuzzy-only hit stays a name.
   // Items and aliases are read once for the whole range, and only when
   // something is unlinked.
   const hasLoose = customLines.length > 0 || expanded.some((ingredient) => !ingredient.inventoryItemId);

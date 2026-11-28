@@ -15,12 +15,18 @@ describe("createInventoryLinker", () => {
     expect(link("  MILK ")).toBe(milk);
   });
 
-  it("links a plural or a size variant of an item", () => {
+  // A8: with no UI to show it, a fold is a guess like a fuzzy hit: the
+  // plural fold would link "cream" to Creamer with nobody seeing it.
+  it("leaves a plural or size fold unlinked rather than guessing", () => {
     const egg = { id: "egg", name: "Egg" };
     const milk1l = { id: "milk1l", name: "Milk 1L" };
-    const link = createInventoryLinker([egg, milk1l, bread]);
-    expect(link("eggs")).toBe(egg);
-    expect(link("milk")).toBe(milk1l);
+    const creamer = { id: "creamer", name: "Creamer" };
+    const link = createInventoryLinker([egg, milk1l, bread, creamer]);
+    expect(link("eggs")).toBeNull();
+    expect(link("milk")).toBeNull();
+    expect(link("cream")).toBeNull();
+    // An alias learned once ("eggs" → Egg) is what links it from then on.
+    expect(createInventoryLinker([egg], [{ normalizedName: "eggs", inventoryItemId: "egg" }])("eggs")).toBe(egg);
   });
 
   it("leaves a fuzzy-only match unlinked rather than guessing", () => {
@@ -73,8 +79,9 @@ describe("createInventoryLinker", () => {
     it("doesn't link through an untracked alias, and still tries the other steps", () => {
       const waters = { id: "water", name: "Waters" };
       expect(createInventoryLinker([milk], [{ normalizedName: "water", inventoryItemId: null }])("water")).toBeNull();
-      const link = createInventoryLinker([waters], [{ normalizedName: "water", inventoryItemId: null }]);
-      expect(link("water")?.id).toBe(waters.id);
+      const exactWater = { id: "water", name: "Water" };
+      const link = createInventoryLinker([exactWater, waters], [{ normalizedName: "water", inventoryItemId: null }]);
+      expect(link("water")?.id).toBe(exactWater.id);
     });
 
     it("ignores an alias whose item isn't in the inventory", () => {

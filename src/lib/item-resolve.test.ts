@@ -69,10 +69,26 @@ describe("createItemResolver", () => {
     expect(withAlias("mjöl")).toMatchObject({ item: { id: "flour" }, confidence: "exact" });
   });
 
-  it("treats confident hits as links and a lone fuzzy hit as a suggestion", () => {
-    for (const name of ["Egg", "Ägg", "eggs", "mjölk"]) {
+  // A8: a fold over-generates ("cream" → Creamer), so like a fuzzy hit it's
+  // only a suggestion; exact names and aliases are the confident links.
+  it("treats exact and alias hits as links and a lone fold or fuzzy hit as a suggestion", () => {
+    for (const name of ["Egg", "Ägg"]) {
       expect(isConfidentResolution(resolve(name))).toBe(true);
       expect(isSuggestedResolution(resolve(name))).toBe(false);
+    }
+    for (const name of ["eggs", "mjölk"]) {
+      expect(isConfidentResolution(resolve(name))).toBe(false);
+      expect(isSuggestedResolution(resolve(name))).toBe(true);
+    }
+    expect(resolve("eggs")).toMatchObject({ confidence: "fold", fold: "plural" });
+    expect(resolve("mjölk")).toMatchObject({ confidence: "fold", fold: "size" });
+    const creamer = createItemResolver([
+      { id: "creamer", name: "Creamer" },
+      { id: "butter", name: "Butter" },
+      { id: "rice", name: "Rice" },
+    ]);
+    for (const name of ["cream", "butt", "rices"]) {
+      expect(isConfidentResolution(creamer(name))).toBe(false);
     }
     expect(isConfidentResolution(resolve("Sourdough bred"))).toBe(false);
     expect(isSuggestedResolution(resolve("Sourdough bred"))).toBe(true);

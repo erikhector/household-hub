@@ -9,7 +9,7 @@
 import { parsePastedList, stripListMarker, topLevelCommaIndexes, type ParsedItem } from "@/lib/inventory/parse-pasted-list";
 import type { ItemAliasLike } from "@/lib/item-alias";
 import { normalizeItemName, type InventoryMatchCandidate } from "@/lib/item-matching";
-import { createItemResolver, isConfidentResolution, isSuggestedResolution } from "@/lib/item-resolve";
+import { createItemResolver, isConfidentResolution, isSizeFold, isSuggestedResolution } from "@/lib/item-resolve";
 import type { StockStatus } from "@/lib/stock-status";
 
 export type SmartAddCandidate = {
@@ -177,14 +177,15 @@ export function rowsForSuggestion(input: string, suggestion: SmartAddCandidate):
 /**
  * Builds the smart add line's name → item matcher over the household's
  * items and learned aliases, through the resolver every entry point shares
- * (src/lib/item-resolve.ts): an exact name, a learned alias, a size or
- * plural fold ("mjölk" → "Mjölk 3%", "eggs" → "Egg") or a lone fuzzy hit.
+ * (src/lib/item-resolve.ts): an exact name, a learned alias or a size fold
+ * ("mjölk" → "Mjölk 3%") link silently; a plural fold ("eggs" → "Egg", but
+ * also "cream" → "Creamer") or a lone fuzzy hit links as a guess.
  *
  * The smart add line never leaves a row unlinked, so it differs from the
  * other callers only in what a miss does: null creates a new item, and so
  * does a tie between two plausible items, since guessing between them is
- * worse than a duplicate the catalog's duplicate finder can merge. A fuzzy
- * hit is linked but marked `guessed`, so the bar's toast says "Linked mjöl
+ * worse than a duplicate the catalog's duplicate finder can merge. A guess
+ * is linked but marked `guessed`, so the bar's toast says "Linked mjöl
  * to Mjölk, a best guess" with a Change button rather than linking
  * silently: similarity alone can't tell flour from milk.
  */
@@ -196,7 +197,10 @@ export function createSmartAddMatcher<T extends InventoryMatchCandidate>(
   return (name) => {
     const resolution = resolve(name);
     if (!resolution) return null;
+    // A size fold ("mjölk" → "Mjölk 3%") links silently, as the smart add
+    // line always did; a plural fold or a fuzzy hit is a guess.
     if (isConfidentResolution(resolution)) return { item: resolution.item, guessed: false };
+    if (isSizeFold(resolution)) return { item: resolution.item, guessed: false };
     if (isSuggestedResolution(resolution)) return { item: resolution.item, guessed: true };
     return null;
   };

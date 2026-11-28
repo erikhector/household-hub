@@ -65,7 +65,9 @@ afterEach(() => {
 });
 
 describe("previewCookedIngredientsForRecipe: unlinked ingredients", () => {
-  it("deducts from a plural or aliased item, and drops a fuzzy look-alike", async () => {
+  // A8: a plural fold over-generates ("cream" → Creamer), so with nobody
+  // confirming it, it's not counted; the dialog offers it as the guess.
+  it("deducts from an aliased item, and drops a plural fold and a fuzzy look-alike", async () => {
     recipeFindManyMock.mockResolvedValue([
       {
         id: "r1",
@@ -81,13 +83,7 @@ describe("previewCookedIngredientsForRecipe: unlinked ingredients", () => {
 
     const rows = await previewCookedIngredientsForRecipe("household-1", "r1", 4, 4);
 
-    expect(rows.map((row) => [row.inventoryItemId, row.requiredQuantity])).toEqual(
-      expect.arrayContaining([
-        ["inv-egg", 3],
-        ["inv-flour", 200],
-      ]),
-    );
-    expect(rows.some((row) => row.inventoryItemId === "inv-milk")).toBe(false);
+    expect(rows.map((row) => [row.inventoryItemId, row.requiredQuantity])).toEqual([["inv-flour", 200]]);
     expect(inventoryItemFindManyMock).toHaveBeenCalledTimes(1);
     expect(inventoryItemFindManyMock).toHaveBeenCalledWith(expect.objectContaining({ where: { householdId: "household-1" } }));
     expect(itemAliasFindManyMock).toHaveBeenCalledWith(expect.objectContaining({ where: { householdId: "household-1" } }));
@@ -115,9 +111,11 @@ describe("previewCookForRecipe: Not counted", () => {
 
     const preview = await previewCookForRecipe("household-1", "r1", 4, 4);
 
-    expect(preview.items.map((row) => row.inventoryItemId)).toEqual(["inv-egg"]);
+    expect(preview.items.map((row) => row.inventoryItemId)).toEqual([]);
     expect(preview.notCounted).toEqual([
-      // "mjöl" only looks like Mjölk: offered as the guess, never counted.
+      // "eggs" folds onto Egg and "mjöl" only looks like Mjölk: each offered
+      // as the guess, never counted without the tap.
+      { ingredientId: "ing-eggs", name: "eggs", quantity: 3, unit: "pcs", guessItemId: "inv-egg" },
       { ingredientId: "ing-mjol", name: "mjöl", quantity: 1, unit: "dl", guessItemId: "inv-milk" },
       { ingredientId: "ing-saffron", name: "saffron", quantity: 1, unit: "pinch", guessItemId: null },
       { ingredientId: "ing-tahini", name: "tahini", quantity: 4, unit: "msk", guessItemId: null },
@@ -127,7 +125,7 @@ describe("previewCookForRecipe: Not counted", () => {
 
   it("sends no picker when everything is counted", async () => {
     recipeFindManyMock.mockResolvedValue([
-      { id: "r1", ingredients: [{ ...unlinked("eggs", 3, "pcs"), id: "ing-eggs" }], components: [] },
+      { id: "r1", ingredients: [{ ...unlinked("Egg", 3, "pcs"), id: "ing-eggs" }], components: [] },
     ]);
 
     const preview = await previewCookForRecipe("household-1", "r1", 4, 4);
