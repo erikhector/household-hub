@@ -6366,10 +6366,16 @@ imported recipe" requirement.
     `liten`/`litet`, `små`, `medelstor(a)`) go to the note like a prep word,
     so `1 large onion, diced` is `onion` with note `large, diced` and
     links to the pantry's Onion. `parseIngredientLine` returns no row for a
-    section header: a line ending in `:` with no leading amount (`Sås:`,
-    `Till servering:`, `For the dressing:`) or a short `For (the) …` /
-    `Till …` with no digit (`For the sauce`); every caller flatMaps, so the
-    header just drops out.
+    section header: a line with nothing after its `:` and no leading
+    amount (`Sås:`, `Till servering:`, `For the dressing:`), or a `For` /
+    `Till` with one word (`Till servering`, `For serving`) or `For the`
+    with one or two (`For the sauce`, `For the chocolate glaze`); every
+    caller flatMaps, so the header just drops out. A longer line keeps the
+    ingredient after the purpose, which goes to the note: `Till servering:
+    ris` and `For serving: rice` (up to four words before the colon), or
+    one purpose word then the ingredient (`For frying oil`, `Till stekning
+    smör`, `for garnish parsley`) is `ris`/`oil`/`smör`/`parsley` with note
+    `till servering`/`for frying`/….
   - **Richer ingredient lines (MATCH-4)**: the leading number may also be a
     unicode fraction (`½ ¼ ¾ ⅓ ⅔ …`, `1½`, `1 ½`, and `1⁄2` with a fraction
     slash), a comma decimal (`1,5`), an English thousands separator

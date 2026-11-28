@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ParsedIngredient } from "./types";
 import { parseIngredientLine, parseIngredientString } from "./parse-ingredient";
+import { mapJsonLdToRecipe } from "./parse-jsonld";
 
 describe("parseIngredientString", () => {
   // Every parsed line carries its original text (whitespace collapsed) as
@@ -363,12 +364,42 @@ describe("parseIngredientString — real-world lines", () => {
 });
 
 describe("parseIngredientLine", () => {
-  it.each(["Sås:", "Till servering:", "For the sauce", "For the dressing:", "Topping:", "till garnering"])(
+  it.each(["Sås:", "Till servering:", "For the sauce", "For the dressing:", "Topping:", "till garnering", "For the chocolate glaze"])(
     "drops the section header %s",
     (raw) => {
       expect(parseIngredientLine(raw)).toEqual([]);
     },
   );
+
+  // Review of #1858: the heading rule used to swallow these whole, so the
+  // ingredient after the purpose was lost.
+  it.each([
+    ["Till servering: ris", "ris", "till servering"],
+    ["For serving: rice", "rice", "for serving"],
+    ["For frying oil", "oil", "for frying"],
+    ["Till stekning smör", "smör", "till stekning"],
+    ["for garnish parsley", "parsley", "for garnish"],
+    ["For greasing butter", "butter", "for greasing"],
+    ["Till steking olja eller smör", "olja eller smör", "till steking"],
+  ])("keeps the ingredient after the purpose in %s", (raw, name, note) => {
+    expect(parseIngredientLine(raw)).toEqual([{ name, quantity: 1, unit: "pcs", note, rawText: raw }]);
+  });
+
+  it("parses the amount after a purpose colon and keeps both notes", () => {
+    expect(parseIngredientLine("For the sauce: 2 dl cream, cold")).toEqual([
+      { name: "cream", quantity: 2, unit: "dl", note: "for the sauce, cold", rawText: "For the sauce: 2 dl cream, cold" },
+    ]);
+  });
+
+  it("splits salt and pepper after a purpose", () => {
+    expect(parseIngredientLine("Till servering: salt och peppar").map((i) => i.name)).toEqual(["salt", "peppar"]);
+  });
+
+  it("keeps purpose-prefixed lines inside a joined JSON-LD string", () => {
+    expect(
+      mapJsonLdToRecipe({ recipeIngredient: "Sås:\n2 dl grädde\nTill servering: ris" }).ingredients.map((i) => i.name),
+    ).toEqual(["grädde", "ris"]);
+  });
 
   it("keeps an ingredient that happens to end in a colon", () => {
     expect(parseIngredientLine("2 dl grädde:")).toHaveLength(1);
