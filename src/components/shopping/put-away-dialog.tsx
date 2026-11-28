@@ -35,6 +35,10 @@ export type PutAwayItem = {
   /** The linked item's current location, shown as the field's placeholder
    * so leaving it blank visibly means "stays where it is". */
   location: string | null;
+  /** The linked item's unit when the row's doesn't convert into it, else
+   * null: the row then asks "1 pack of … is how many g?" before it can be
+   * put away (see ShoppingListItemRow.stockUnit). */
+  stockUnit: string | null;
 };
 
 type Choice = "putAway" | "later" | "notBought";
@@ -44,11 +48,16 @@ type RowState = {
   quantity: string;
   expiresAt: string;
   location: string;
+  /** The answer to the unit question, as typed. */
+  perUnit: string;
 };
 
 function initialRows(items: PutAwayItem[]): Record<string, RowState> {
   return Object.fromEntries(
-    items.map((item) => [item.id, { choice: "putAway", quantity: String(item.quantity), expiresAt: "", location: "" }]),
+    items.map((item) => [
+      item.id,
+      { choice: "putAway", quantity: String(item.quantity), expiresAt: "", location: "", perUnit: "" },
+    ]),
   );
 }
 
@@ -67,6 +76,15 @@ function initialRows(items: PutAwayItem[]): Record<string, RowState> {
  * list, and a second button finishes without putting anything away), and a
  * receipt applied in put-away mode. Row state is rebuilt every time it
  * opens, the adjust-state-during-render way the list page already uses.
+ *
+ * A row whose unit doesn't convert into its item's ("1 pack" of mince the
+ * pantry counts in g) shows one question under it, open even while the row
+ * is collapsed, because putting it away needs the answer: "1 pack of minced
+ * beef is how many g?". The answer is saved as the item's conversion, so
+ * it's asked once, ever, and the row is added in the item's unit. "Later"
+ * skips it. If the server finds a row like that the page didn't know about
+ * yet (`uncounted`), the dialog stays open with the rest put away, and the
+ * refreshed rows ask.
  */
 export function PutAwayDialog({
   open,
@@ -159,9 +177,16 @@ export function PutAwayDialog({
         setError(format(t.quantityInvalid, { name: item.name }));
         return;
       }
+      const asksUnit = item.inventoryItemId !== null && item.stockUnit !== null;
+      const perUnit = asksUnit ? parseDecimal(row.perUnit) : undefined;
+      if (perUnit !== undefined && (!Number.isFinite(perUnit) || perUnit <= 0)) {
+        setError(unitQuestion(item, t.unitAnswerInvalid));
+        return;
+      }
       entries.push({
         itemId: item.id,
         quantity,
+        ...(perUnit !== undefined ? { perUnit } : {}),
         ...(row.expiresAt ? { expiresAt: row.expiresAt } : {}),
         ...(row.location.trim() ? { location: row.location.trim() } : {}),
       });
@@ -180,11 +205,22 @@ export function PutAwayDialog({
         if (putAway > 0) toast.success(format(plural(putAway, t.doneToast), { count: putAway }));
         if (notBought > 0) toast.info(format(plural(notBought, t.notBoughtToast), { count: notBought }));
         showAutoAddedToast(result.autoAdded, autoAddDict);
+        // Rows whose unit turned out not to convert were left waiting: stay
+        // open so their questions (on the refreshed rows) can be answered.
+        if (result.uncounted && result.uncounted.length > 0) {
+          setError(t.unitQuestionsLeft);
+          return;
+        }
       }
       onOpenChange(false);
       if (thenFinish) onFinish(carryOver && movingCount > 0);
     });
   }
+
+  // "1 pack of minced beef is how many g?", and the same placeholders for
+  // its error.
+  const unitQuestion = (item: PutAwayItem, template: string) =>
+    format(template, { unit: unitLabel(item.unit, 1), name: item.name, stockUnit: unitLabel(item.stockUnit ?? "") });
 
   const confirmLabel = allPutAway
     ? t.confirmAll
@@ -204,6 +240,7 @@ export function PutAwayDialog({
             const row = rowFor(item);
             const linked = item.inventoryItemId !== null;
             const open = expanded.has(item.id);
+            const asksUnit = linked && item.stockUnit !== null && row.choice === "putAway";
             return (
               <div key={item.id} className="flex flex-col gap-2 rounded-md border p-2">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -299,6 +336,28 @@ export function PutAwayDialog({
                   ) : (
                     <p className="text-xs text-muted-foreground">{t.notLinkedHint}</p>
                   ))}
+
+                {asksUnit && (
+                  <div className="flex flex-col gap-1">
+                    <label htmlFor={`put-away-${item.id}-per-unit`} className="text-sm">
+                      {unitQuestion(item, t.unitQuestion)}
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <DecimalInput
+                        id={`put-away-${item.id}-per-unit`}
+                        className="w-28"
+                        value={row.perUnit}
+                        disabled={pending}
+                        onChange={(e) => update(item, { perUnit: e.target.value })}
+                        aria-describedby={`put-away-${item.id}-per-unit-hint`}
+                      />
+                      <span className="text-sm text-muted-foreground">{unitLabel(item.stockUnit ?? "")}</span>
+                    </div>
+                    <p id={`put-away-${item.id}-per-unit-hint`} className="text-sm text-muted-foreground">
+                      {format(t.unitQuestionHint, { name: item.name })}
+                    </p>
+                  </div>
+                )}
               </div>
             );
           })}

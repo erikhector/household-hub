@@ -12,9 +12,28 @@ import type { ActionState } from "@/lib/actions/auth";
 import { fail, toFriendlyError, v, zodFail } from "@/lib/actions/errors";
 import { recordListClearedTransition, recordPriceSpikes, type RecordedPrice } from "@/lib/notifications";
 import { revalidateAutoAdded, type AutoAddedItem } from "@/lib/shopping/default-list";
-import { applyStockArrival, reverseStockArrival } from "@/lib/shopping/put-away";
+import { applyStockArrival, leaveForPutAway, reverseStockArrival } from "@/lib/shopping/put-away";
 import { defersToPutAway } from "@/lib/shopping/put-away-calc";
 import { invalidateHome } from "@/lib/household-cache";
+import { conversionProblem, isFactorInRange } from "@/lib/inventory/item-units";
+import { canonicalUnit } from "@/lib/units";
+
+/**
+ * A bought row whose stock wasn't counted because its unit doesn't convert
+ * into the linked item's ("2 l" of milk the pantry counts in pcs, with no
+ * saved conversion). It's left waiting for the put-away dialog, which asks
+ * once; the list says so (showUncountedToast) instead of adding a wrong
+ * number.
+ */
+export type UncountedArrival = {
+  itemId: string;
+  name: string;
+  quantity: number;
+  /** The row's unit. */
+  unit: string;
+  /** The inventory item's unit, which `unit` couldn't be converted into. */
+  stockUnit: string;
+};
 
 /**
  * Ticks a row off (or back on). What a tick *means* for inventory depends on
@@ -36,7 +55,7 @@ import { invalidateHome } from "@/lib/household-cache";
  */
 export async function togglePurchasedAction(
   itemId: string,
-): Promise<ActionState & { autoAdded?: AutoAddedItem[] }> {
+): Promise<ActionState & { autoAdded?: AutoAddedItem[]; uncounted?: UncountedArrival[] }> {
   const { household, userId } = await requireHousehold();
 
   const item = await prisma.shoppingListItem.findFirst({
@@ -50,6 +69,7 @@ export async function togglePurchasedAction(
   const reversesArrival = !nextPurchased && item.putAwayAt !== null;
 
   let autoAdded: AutoAddedItem | null = null;
+  let uncounted: UncountedArrival | null = null;
   // GAP-9: the PriceHistory row this toggle wrote, if any — checked for a
   // price spike once the transaction has committed (see recordPriceSpikes).
   const recordedPrices: RecordedPrice[] = [];
@@ -103,6 +123,18 @@ export async function togglePurchasedAction(
         });
         autoAdded = arrival.autoAdded;
         if (arrival.recordedPrice) recordedPrices.push(arrival.recordedPrice);
+        // The row's unit doesn't convert into the item's: nothing was added,
+        // so it mustn't look put away. It waits for the put-away dialog.
+        if (!arrival.counted) {
+          await leaveForPutAway(tx, item.id);
+          uncounted = {
+            itemId: item.id,
+            name: item.name,
+            quantity: item.quantity,
+            unit: item.unit,
+            stockUnit: item.inventoryItem.unit,
+          };
+        }
       } else if (item.inventoryItem && reversesArrival) {
         // Only un-checking can decrease stock here. Un-checking a row on the
         // default list itself is a no-op for AUTO-8: that same row is
@@ -112,6 +144,7 @@ export async function togglePurchasedAction(
           actingUserId: userId,
           inventoryItem: item.inventoryItem,
           quantity: item.quantity,
+          unit: item.unit,
         });
         autoAdded = reversal.autoAdded;
       }
@@ -133,7 +166,7 @@ export async function togglePurchasedAction(
   revalidatePath("/dashboard/inventory");
   revalidatePath("/dashboard");
   revalidateAutoAdded([autoAdded]);
-  return autoAdded ? { autoAdded: [autoAdded] } : {};
+  return { ...(autoAdded ? { autoAdded: [autoAdded] } : {}), ...(uncounted ? { uncounted: [uncounted] } : {}) };
 }
 
 const replayTickSchema = z.object({ itemId: z.string().min(1), purchased: z.boolean() });
@@ -152,7 +185,7 @@ const replayTickSchema = z.object({ itemId: z.string().min(1), purchased: z.bool
 export async function replayTickAction(
   itemId: string,
   purchased: boolean,
-): Promise<ActionState & { autoAdded?: AutoAddedItem[] }> {
+): Promise<ActionState & { autoAdded?: AutoAddedItem[]; uncounted?: UncountedArrival[] }> {
   const { household } = await requireHousehold();
 
   const parsed = replayTickSchema.safeParse({ itemId, purchased });
@@ -177,6 +210,10 @@ export type PutAwayEntry = {
   expiresAt?: string;
   /** Where it was put; blank leaves the item's location as it is. */
   location?: string;
+  /** The answer to "1 pack of minced beef is how many g?": how much of the
+   * item's own unit one of the row's unit is, for a row whose unit doesn't
+   * convert. Saved as an ItemUnitConversion, so it's only ever asked once. */
+  perUnit?: number;
 };
 
 const putAwaySchema = z.object({
@@ -194,6 +231,7 @@ const putAwaySchema = z.object({
           .refine((value) => !value || /^\d{4}-\d{2}-\d{2}$/.test(value), v("invalidDate"))
           .transform((value) => (value ? new Date(value) : null)),
         location: z.string().trim().max(120, v("locationTooLong")).optional(),
+        perUnit: z.number().refine(isFactorInRange, v("unitFactorRange")).optional(),
       }),
     )
     .min(1, v("nothingToPutAway"))
@@ -215,6 +253,14 @@ const putAwaySchema = z.object({
  * stays right. A "not bought" entry un-ticks the row instead (clearing
  * `priceRecordedAt` too), so it goes back to pending rather than counting as
  * bought.
+ *
+ * Units: applyStockArrival converts the row's quantity into the item's unit.
+ * A row whose unit doesn't convert is counted only with the entry's
+ * `perUnit` answer, which is saved as an ItemUnitConversion first (so the
+ * next trip converts on its own). Without one it isn't counted: its claim is
+ * released, it stays waiting, and it comes back in `uncounted`, for the
+ * dialog to ask about. That's also how "All done", which sends no answers,
+ * leaves such rows for the dialog instead of adding a wrong number.
  *
  * Partial on purpose: any subset of the ticked rows can be put away, the
  * rest stay incoming, and the list isn't completed by this. Works on ACTIVE
@@ -243,7 +289,9 @@ const putAwaySchema = z.object({
 export async function putAwayItemsAction(
   listId: string,
   entries: PutAwayEntry[],
-): Promise<ActionState & { putAway?: number; notBought?: number; autoAdded?: AutoAddedItem[] }> {
+): Promise<
+  ActionState & { putAway?: number; notBought?: number; autoAdded?: AutoAddedItem[]; uncounted?: UncountedArrival[] }
+> {
   const { household, userId } = await requireHousehold();
 
   const parsed = putAwaySchema.safeParse({ listId, entries });
@@ -271,6 +319,7 @@ export async function putAwayItemsAction(
   let putAway = 0;
   let notBought = 0;
   const autoAdded: AutoAddedItem[] = [];
+  const uncounted: UncountedArrival[] = [];
   const recordedPrices: RecordedPrice[] = [];
   try {
     await prisma.$transaction(async (tx) => {
@@ -292,7 +341,6 @@ export async function putAwayItemsAction(
           notBought++;
           continue;
         }
-        putAway++;
 
         // Fresh inside the transaction, after the claim: the row's own price
         // state, and the inventory item as it stands after any earlier row
@@ -305,6 +353,52 @@ export async function putAwayItemsAction(
 
         const quantity = entry.quantity ?? row.quantity;
         const recordPrice = row.inventoryItem !== null && row.estimatedPrice != null && row.priceRecordedAt === null;
+
+        if (row.inventoryItem) {
+          // The dialog's answer for a unit that doesn't convert. Saved only
+          // when it's really needed (not the item's own unit, not one the
+          // generic table already converts), keyed like every other
+          // conversion by the canonical unit, replacing an older answer.
+          if (entry.perUnit !== undefined && conversionProblem(row.unit, row.inventoryItem.unit) === null) {
+            const fromUnit = canonicalUnit(row.unit);
+            await tx.itemUnitConversion.upsert({
+              where: { inventoryItemId_fromUnit: { inventoryItemId: row.inventoryItem.id, fromUnit } },
+              create: { inventoryItemId: row.inventoryItem.id, fromUnit, factor: entry.perUnit },
+              update: { factor: entry.perUnit },
+            });
+          }
+          const arrival = await applyStockArrival(tx, {
+            householdId: household.id,
+            actingUserId: userId,
+            inventoryItem: row.inventoryItem,
+            quantity,
+            unit: row.unit,
+            price: recordPrice ? row.estimatedPrice : null,
+            // The price was paid for the listed quantity, so that's what its
+            // unit price is worked out against — a corrected quantity mustn't
+            // look like a price jump (GAP-9).
+            priceQuantity: row.quantity,
+            expiresAt: entry.expiresAt,
+            location: entry.location || null,
+          });
+          if (!arrival.counted) {
+            // Nothing was written: release the claim so the row stays
+            // waiting, untouched, for the dialog's question.
+            await tx.shoppingListItem.update({ where: { id: row.id }, data: { putAwayAt: null } });
+            uncounted.push({
+              itemId: row.id,
+              name: row.name,
+              quantity: row.quantity,
+              unit: row.unit,
+              stockUnit: row.inventoryItem.unit,
+            });
+            continue;
+          }
+          if (arrival.recordedPrice) recordedPrices.push(arrival.recordedPrice);
+          if (arrival.autoAdded) autoAdded.push(arrival.autoAdded);
+        }
+        putAway++;
+
         if (quantity !== row.quantity || recordPrice) {
           await tx.shoppingListItem.update({
             where: { id: row.id },
@@ -314,24 +408,6 @@ export async function putAwayItemsAction(
             },
           });
         }
-
-        if (!row.inventoryItem) continue;
-        const arrival = await applyStockArrival(tx, {
-          householdId: household.id,
-          actingUserId: userId,
-          inventoryItem: row.inventoryItem,
-          quantity,
-          unit: row.unit,
-          price: recordPrice ? row.estimatedPrice : null,
-          // The price was paid for the listed quantity, so that's what its
-          // unit price is worked out against — a corrected quantity mustn't
-          // look like a price jump (GAP-9).
-          priceQuantity: row.quantity,
-          expiresAt: entry.expiresAt,
-          location: entry.location || null,
-        });
-        if (arrival.recordedPrice) recordedPrices.push(arrival.recordedPrice);
-        if (arrival.autoAdded) autoAdded.push(arrival.autoAdded);
       }
 
       // Nothing left to unpack on this list: an outstanding reminder about
@@ -357,5 +433,10 @@ export async function putAwayItemsAction(
   revalidatePath("/dashboard/inventory");
   revalidatePath("/dashboard");
   revalidateAutoAdded(autoAdded);
-  return { putAway, notBought, ...(autoAdded.length > 0 ? { autoAdded } : {}) };
+  return {
+    putAway,
+    notBought,
+    ...(autoAdded.length > 0 ? { autoAdded } : {}),
+    ...(uncounted.length > 0 ? { uncounted } : {}),
+  };
 }

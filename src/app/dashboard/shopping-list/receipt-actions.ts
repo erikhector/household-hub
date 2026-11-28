@@ -18,7 +18,7 @@ import { recordPriceSpikes, type RecordedPrice } from "@/lib/notifications";
 import { createCategoryResolver, scheduleAiCategoryFallback } from "@/lib/inventory/category-resolver";
 import { estimatedExpiryUpdate } from "@/lib/inventory/shelf-life";
 import { frozenResetOnArrival, openedResetOnArrival } from "@/lib/inventory/expiry";
-import { applyStockArrival } from "@/lib/shopping/put-away";
+import { applyStockArrival, leaveForPutAway } from "@/lib/shopping/put-away";
 import { awaitsReceiptPrice, defersToPutAway } from "@/lib/shopping/put-away-calc";
 import type { InventoryItem } from "@/generated/prisma/client";
 import { unitPriceOf } from "@/lib/shopping/unit-price";
@@ -228,6 +228,10 @@ export async function applyReceiptScanAction(
           store: trimmedStore,
         });
         if (arrival.recordedPrice) recordedPrices.push(arrival.recordedPrice);
+        // Its unit doesn't convert into the item's: nothing was written, so
+        // the row waits for the put-away dialog, which asks and then records
+        // this price (now on the row) along with the stock.
+        if (!arrival.counted) await leaveForPutAway(tx, row.id);
       }
     }, INTERACTIVE_TX_OPTIONS);
   } catch (error) {
