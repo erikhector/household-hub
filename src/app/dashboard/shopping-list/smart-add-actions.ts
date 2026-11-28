@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { INTERACTIVE_TX_OPTIONS } from "@/lib/db-transaction";
+import { round2 } from "@/lib/math";
 import { requireHousehold } from "@/lib/session";
 import type { ActionState } from "@/lib/actions/auth";
 import { fail, toFriendlyError, zodFail } from "@/lib/actions/errors";
@@ -66,7 +67,8 @@ const roundQuantity = (quantity: number) => Math.round(quantity * 1000) / 1000;
  *      later row in the same batch with the same case-insensitive name.
  *
  * A row whose item is already pending on this list — or earlier in the same
- * batch — tops that row up instead of adding a duplicate: typing "2 l milk"
+ * batch — tops that row up instead of adding a duplicate (unless its link is
+ * a fuzzy guess, which always gets its own reported row): typing "2 l milk"
  * with "milk × 1 l" pending leaves one "milk × 3 l" row, reported back in
  * `toppedUp` so the toast can say "Milk: 1 l → 3 l". The amounts are summed
  * when the units are the same or convert (`convertForItem`, so a saved
@@ -154,7 +156,7 @@ export async function smartAddShoppingListItemsAction(
     const plannedByKey = new Map<string, PlannedRow>();
     // Top-ups of pending rows, by row id, so two repeats of one item land
     // as one write.
-    const topUps = new Map<string, SmartAddTopUp & { estimatedPrice: number | null }>();
+    const topUps = new Map<string, SmartAddTopUp>();
     // AUTO-2b(a): every new item whose guess misses here is a candidate for
     // the AI fallback, scheduled once (batched) after the transaction below
     // actually creates the rows.
@@ -181,7 +183,12 @@ export async function smartAddShoppingListItemsAction(
             canonicalUnit(unit) === canonicalUnit(existing.unit) ? existing.unitConversions : [],
           );
 
-        const pendingRow = pendingByItem.get(existing.id);
+        // A guess is never merged into a row that's already there (pending,
+        // or planned earlier in this batch): a top-up says nothing about
+        // the guess, so "mjöl" would silently raise the pending "Mjölk". It
+        // gets its own row, reported in guessedLinks with Change, and isn't
+        // a row a later repeat merges into either.
+        const pendingRow = linkGuessed ? undefined : pendingByItem.get(existing.id);
         if (pendingRow) {
           const added = addedIn(pendingRow.unit);
           if (added === null) {
@@ -194,14 +201,13 @@ export async function smartAddShoppingListItemsAction(
             from: pendingRow.quantity,
             to: pendingRow.quantity,
             unit: pendingRow.unit,
-            estimatedPrice: pendingRow.estimatedPrice,
           };
           topUp.to = roundQuantity(topUp.to + added);
           topUps.set(pendingRow.id, topUp);
           continue;
         }
 
-        const planned = plannedByKey.get(existing.id);
+        const planned = linkGuessed ? undefined : plannedByKey.get(existing.id);
         if (planned) {
           const added = addedIn(planned.unit);
           if (added === null) alreadyOnList.push(existing.name);
@@ -216,7 +222,7 @@ export async function smartAddShoppingListItemsAction(
           priceItem: existing,
           guessedName: linkGuessed ? existing.name : undefined,
         };
-        plannedByKey.set(existing.id, next);
+        if (!linkGuessed) plannedByKey.set(existing.id, next);
         rows.push(next);
         continue;
       }
@@ -288,23 +294,30 @@ export async function smartAddShoppingListItemsAction(
           if (row.guessedName) guessedLinks.push({ id: created.id, typed: row.name, name: row.guessedName });
         }
         for (const topUp of topUps.values()) {
-          // Scoped to this (household-checked) list and still pending, so a
-          // row ticked off in the meantime isn't bumped after the fact, and
-          // an increment rather than the total read above, so another
-          // member's edit in between isn't overwritten. An estimate already
-          // on the row scales with the amount (multiplying a null leaves
-          // it null).
-          const { count } = await tx.shoppingListItem.updateMany({
+          // Re-read inside the transaction, scoped to this
+          // (household-checked) list and still pending, so a row ticked off
+          // in the meantime isn't bumped after the fact, and another
+          // member's edit since the read above is what's added to (the
+          // amount added, not the total read above). An estimate already
+          // on the row scales with the amount, from this same read, so it
+          // stays in step with the quantity it's for; a null stays null.
+          const current = await tx.shoppingListItem.findFirst({
             where: { id: topUp.id, shoppingListId: list.id, purchased: false },
+            select: { quantity: true, estimatedPrice: true },
+          });
+          if (!current) continue;
+          const to = roundQuantity(current.quantity + (topUp.to - topUp.from));
+          const { count } = await tx.shoppingListItem.updateMany({
+            where: { id: topUp.id, shoppingListId: list.id, purchased: false, quantity: current.quantity },
             data: {
-              quantity: { increment: roundQuantity(topUp.to - topUp.from) },
-              ...(topUp.estimatedPrice !== null && topUp.from > 0
-                ? { estimatedPrice: { multiply: topUp.to / topUp.from } }
+              quantity: to,
+              ...(current.estimatedPrice !== null && current.quantity > 0
+                ? { estimatedPrice: round2((current.estimatedPrice * to) / current.quantity) }
                 : {}),
             },
           });
           if (count > 0) {
-            toppedUp.push({ id: topUp.id, name: topUp.name, from: topUp.from, to: topUp.to, unit: topUp.unit });
+            toppedUp.push({ id: topUp.id, name: topUp.name, from: current.quantity, to, unit: topUp.unit });
           }
         }
       }, INTERACTIVE_TX_OPTIONS);

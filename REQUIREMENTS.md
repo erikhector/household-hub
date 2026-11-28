@@ -2299,9 +2299,13 @@ every lookup the old one did.
     summed when the units are the same or convert (`convertForItem`, so
     the item's saved conversions count when the row is in the item's own
     unit), and an estimate already on the row scales with the amount. The
-    write is scoped to the list and to still-pending rows, so a row ticked
-    off meanwhile isn't bumped. A repeat earlier in the same batch is added
-    to the row being created the same way. Only when the units don't
+    row is re-read inside the transaction and written only while it's still
+    pending at that amount, so a row ticked off meanwhile isn't bumped and
+    the estimate scales from the same amount the quantity is added to. A
+    repeat earlier in the same batch is added to the row being created the
+    same way. A fuzzy *guess* never tops anything up (a top-up toast says
+    nothing about the guess): it gets its own row, reported with "a best
+    guess · Change", and later repeats don't merge into it. Only when the units don't
     convert ("2 pcs" against a row in litres) is the row skipped and named
     in an "already on the list" toast, as before. Smart add is an explicit
     add, so it sums; "Add missing" raises instead (see "Meal-plan →

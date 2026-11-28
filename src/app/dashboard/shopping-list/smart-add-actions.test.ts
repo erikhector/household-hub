@@ -48,6 +48,7 @@ const {
   notificationUpdateManyMock,
   txShoppingListItemUpdateManyMock,
   txShoppingListItemFindUniqueMock,
+  txShoppingListItemFindFirstMock,
   itemAliasFindManyMock,
   itemAliasUpsertMock,
 } = vi.hoisted(() => ({
@@ -103,6 +104,7 @@ const {
         // freshRowFromFixtures below).
         updateMany: txShoppingListItemUpdateManyMock,
         findUnique: txShoppingListItemFindUniqueMock,
+        findFirst: txShoppingListItemFindFirstMock,
       },
       shoppingList: {
         create: shoppingListCreateMock,
@@ -142,6 +144,7 @@ const {
   // Every claim succeeds unless a test says otherwise.
   txShoppingListItemUpdateManyMock: vi.fn(async () => ({ count: 1 })),
   txShoppingListItemFindUniqueMock: vi.fn(),
+  txShoppingListItemFindFirstMock: vi.fn(),
 }));
 
 // The in-transaction re-read of a row returns whatever fixture the test set
@@ -161,6 +164,7 @@ async function freshRowFromFixtures({ where }: { where: { id: string } }) {
   return null;
 }
 txShoppingListItemFindUniqueMock.mockImplementation(freshRowFromFixtures);
+txShoppingListItemFindFirstMock.mockImplementation(freshRowFromFixtures);
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
@@ -427,16 +431,17 @@ describe("smartAddShoppingListItemsAction", () => {
       orderBy: { createdAt: "asc" },
     });
     expect(shoppingListItemCreateMock).not.toHaveBeenCalled();
-    // Scoped to the list and still-pending rows, as an increment (never the
-    // total read before, which another member may have changed); an
-    // estimate scales with the amount, a missing one stays missing.
+    // Re-read inside the transaction and written only while the row is
+    // still pending at the amount read there, so another member's edit in
+    // between isn't overwritten; an estimate scales with the amount from
+    // that same read, a missing one stays missing.
     expect(txShoppingListItemUpdateManyMock).toHaveBeenCalledWith({
-      where: { id: "row-milk", shoppingListId: "list-1", purchased: false },
-      data: { quantity: { increment: 2 }, estimatedPrice: { multiply: 3 } },
+      where: { id: "row-milk", shoppingListId: "list-1", purchased: false, quantity: 1 },
+      data: { quantity: 3, estimatedPrice: 45 },
     });
     expect(txShoppingListItemUpdateManyMock).toHaveBeenCalledWith({
-      where: { id: "row-cream", shoppingListId: "list-1", purchased: false },
-      data: { quantity: { increment: 2 } },
+      where: { id: "row-cream", shoppingListId: "list-1", purchased: false, quantity: 2 },
+      data: { quantity: 4 },
     });
     expect(result).toEqual({
       addedIds: [],
@@ -447,6 +452,53 @@ describe("smartAddShoppingListItemsAction", () => {
       ],
     });
     expect(revalidatePathMock).toHaveBeenCalledWith("/dashboard/shopping-list/list-1");
+  });
+
+  // A4: the estimate is scaled from the row as it is inside the
+  // transaction, so it stays in step with the amount it's for even when
+  // another member changed the row since the first read.
+  it("scales a topped-up row's estimate from the row read inside the transaction", async () => {
+    shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
+    inventoryItemFindManyMock.mockResolvedValue([
+      { id: "inv-milk", name: "Milk", unit: "l", category: "Dairy", unitConversions: [] },
+    ]);
+    shoppingListItemFindManyMock.mockResolvedValue([
+      { id: "row-milk", inventoryItemId: "inv-milk", quantity: 1, unit: "l", estimatedPrice: 15 },
+    ]);
+    // Meanwhile someone made it 2 l for 30.
+    txShoppingListItemFindFirstMock.mockResolvedValueOnce({ quantity: 2, estimatedPrice: 30 });
+
+    const result = await smartAddShoppingListItemsAction("list-1", [{ name: "milk", quantity: 1 }]);
+
+    expect(txShoppingListItemUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: "row-milk", shoppingListId: "list-1", purchased: false, quantity: 2 },
+      data: { quantity: 3, estimatedPrice: 45 },
+    });
+    expect(result.toppedUp).toEqual([{ id: "row-milk", name: "Milk", from: 2, to: 3, unit: "l" }]);
+  });
+
+  // A3: a fuzzy guess used to top up the pending row silently, with no
+  // "a best guess · Change" anywhere.
+  it("adds a guessed link as its own reported row instead of topping up the pending one", async () => {
+    shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
+    inventoryItemFindManyMock.mockResolvedValue([
+      { id: "inv-milk", name: "Mjölk", unit: "l", category: "Dairy", unitConversions: [] },
+    ]);
+    shoppingListItemFindManyMock.mockResolvedValue([
+      { id: "row-milk", inventoryItemId: "inv-milk", quantity: 2, unit: "l", estimatedPrice: null },
+    ]);
+    mockCreates();
+
+    const result = await smartAddShoppingListItemsAction("list-1", [{ name: "mjöl", quantity: 3 }]);
+
+    expect(txShoppingListItemUpdateManyMock).not.toHaveBeenCalled();
+    expect(shoppingListItemCreateMock.mock.calls[0][0].data).toMatchObject({
+      name: "mjöl",
+      quantity: 3,
+      inventoryItemId: "inv-milk",
+    });
+    expect(result.toppedUp).toEqual([]);
+    expect(result.guessedLinks).toEqual([{ id: expect.any(String), typed: "mjöl", name: "Mjölk" }]);
   });
 
   it("tops up through the item's saved conversion, and folds two repeats into one write", async () => {
@@ -466,7 +518,7 @@ describe("smartAddShoppingListItemsAction", () => {
 
     expect(txShoppingListItemUpdateManyMock).toHaveBeenCalledTimes(1);
     expect(txShoppingListItemUpdateManyMock).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { quantity: { increment: 2 } } }),
+      expect.objectContaining({ data: { quantity: 3 } }),
     );
     expect(result.toppedUp).toEqual([{ id: "row-flour", name: "Flour", from: 1, to: 3, unit: "pcs" }]);
   });
