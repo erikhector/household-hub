@@ -27,7 +27,11 @@ import { Input } from "@/components/ui/input";
 import { suggestLeftoversDayAction } from "@/app/dashboard/meal-planning/planner-actions";
 import { toDateKey } from "@/app/dashboard/meal-planning/date-utils";
 import { format, plural } from "@/lib/i18n/format";
-import type { MealPlanEntryData } from "@/components/meal-planning/types";
+import type {
+  CookPickerItemData,
+  MealPlanEntryData,
+  NotCountedIngredientData,
+} from "@/components/meal-planning/types";
 import type { ActionState } from "@/lib/actions/auth";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import {
@@ -35,6 +39,7 @@ import {
   toReviewItems,
   type ReviewItem,
 } from "@/components/meal-planning/cooked-ingredients-checklist";
+import { NotCountedIngredients } from "@/components/meal-planning/not-counted-ingredients";
 import { PendingLabel } from "@/components/ui/pending-label";
 import { normalizeDecimal } from "@/lib/decimal-input";
 
@@ -100,6 +105,13 @@ export function MarkCookedDialog({
   const [slot, setSlot] = useState<{ date: string; mealType: MealType } | null>(null);
   const [isPreviewPending, startPreviewTransition] = useTransition();
   const [items, setItems] = useState<ReviewItem[] | null>(null);
+  // The ingredients the preview couldn't count, and what "Same as…" picks
+  // from. Keyed per preview so their choices reset with it.
+  const [notCounted, setNotCounted] = useState<{
+    id: number;
+    rows: NotCountedIngredientData[];
+    pickerItems: CookPickerItemData[];
+  }>({ id: 0, rows: [], pickerItems: [] });
   const [previewError, setPreviewError] = useState<string | null>(null);
   // Controlled (like the quantity inputs) so a rejected submit doesn't wipe
   // what was typed — React resets an uncontrolled form after its action runs.
@@ -257,6 +269,7 @@ export function MarkCookedDialog({
         setPreviewError(result.error);
       } else {
         setItems(toReviewItems(result.items));
+        setNotCounted({ id: requestId, rows: result.notCounted, pickerItems: result.pickerItems });
       }
     });
   }
@@ -277,6 +290,12 @@ export function MarkCookedDialog({
   function updateQuantity(key: string, quantity: string) {
     setItems((prev) =>
       prev ? prev.map((item) => (item.key === key ? { ...item, quantity } : item)) : prev,
+    );
+  }
+
+  function updateRemember(key: string, remember: boolean) {
+    setItems((prev) =>
+      prev ? prev.map((item) => (item.key === key ? { ...item, remember } : item)) : prev,
     );
   }
 
@@ -344,10 +363,27 @@ export function MarkCookedDialog({
               )
             )}
 
-            {items.length === 0 ? (
+            {items.length === 0 && notCounted.rows.length === 0 ? (
               <p className="text-sm text-muted-foreground">{dict.noCookedIngredientsLinked}</p>
             ) : (
-              <CookedIngredientsChecklist dict={dict} items={items} onToggle={toggleItem} onQuantityChange={updateQuantity} />
+              items.length > 0 && (
+                <CookedIngredientsChecklist
+                  dict={dict}
+                  items={items}
+                  onToggle={toggleItem}
+                  onQuantityChange={updateQuantity}
+                  onRememberChange={updateRemember}
+                />
+              )
+            )}
+
+            {notCounted.rows.length > 0 && (
+              <NotCountedIngredients
+                key={notCounted.id}
+                dict={dict}
+                rows={notCounted.rows}
+                pickerItems={notCounted.pickerItems}
+              />
             )}
 
             {/* GAP-8: blank by default — leftovers are only ever recorded

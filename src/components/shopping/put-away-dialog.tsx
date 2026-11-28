@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +15,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ComboField } from "@/components/inventory/combo-field";
+import { ItemCombobox } from "@/components/inventory/item-combobox";
+import type { InventoryItemOption } from "@/components/shopping/shopping-list-types";
+import type { ItemAliasLike } from "@/lib/item-alias";
+import { createItemResolver } from "@/lib/item-resolve";
 import { putAwayItemsAction, type PutAwayEntry } from "@/app/dashboard/shopping-list/purchase-actions";
 import { showAutoAddedToast } from "@/components/shopping/auto-added-toast";
 import { format, plural } from "@/lib/i18n/format";
@@ -28,8 +32,9 @@ export type PutAwayItem = {
   name: string;
   quantity: number;
   unit: string;
-  /** null = not linked to inventory: put away still marks it done, but
-   * there's no stock to add, so the stock fields are hidden. */
+  /** null = not linked to inventory: the row shows "Not counted" with
+   * "Add to pantry" and "Same as…"; left alone, put away still marks it
+   * done with no stock to add. */
   inventoryItemId: string | null;
   estimatedPrice: number | null;
   /** The linked item's current location, shown as the field's placeholder
@@ -43,6 +48,10 @@ export type PutAwayItem = {
 
 type Choice = "putAway" | "later" | "notBought";
 
+/** An unlinked row's answer: leave it uncounted, create the item ("Add to
+ * pantry") or link it to one the household has ("Same as…"). */
+type LinkChoice = "none" | "new" | "existing";
+
 type RowState = {
   choice: Choice;
   quantity: string;
@@ -50,13 +59,24 @@ type RowState = {
   location: string;
   /** The answer to the unit question, as typed. */
   perUnit: string;
+  link: LinkChoice;
+  /** "Same as…"'s pick. */
+  linkItemId: string;
 };
 
 function initialRows(items: PutAwayItem[]): Record<string, RowState> {
   return Object.fromEntries(
     items.map((item) => [
       item.id,
-      { choice: "putAway", quantity: String(item.quantity), expiresAt: "", location: "", perUnit: "" },
+      {
+        choice: "putAway",
+        quantity: String(item.quantity),
+        expiresAt: "",
+        location: "",
+        perUnit: "",
+        link: "none",
+        linkItemId: "",
+      },
     ]),
   );
 }
@@ -85,6 +105,17 @@ function initialRows(items: PutAwayItem[]): Record<string, RowState> {
  * skips it. If the server finds a row like that the page didn't know about
  * yet (`uncounted`), the dialog stays open with the rest put away, and the
  * refreshed rows ask.
+ *
+ * An unlinked row says it won't be counted, right under it, and offers the
+ * fix in place: "Add to pantry" creates the item, "Same as…" links it to an
+ * existing one (the shared resolver's guess pre-picked, never applied on
+ * its own), and the stock arrives with this same confirm. Both are the
+ * user's choice per row; left alone, the row is put away uncounted as
+ * before.
+ *
+ * "Set for all" fills the best-before date and location of every row that
+ * has none yet, or still has the previous "for all" value, so a date typed
+ * for one row is never overwritten.
  */
 export function PutAwayDialog({
   open,
@@ -97,6 +128,8 @@ export function PutAwayDialog({
   onFinish,
   numberFormat,
   locations,
+  inventoryItems,
+  aliases,
   dict,
   autoAddDict,
 }: {
@@ -116,6 +149,10 @@ export function PutAwayDialog({
   onFinish: (carryOver: boolean) => void;
   numberFormat: Intl.NumberFormat;
   locations: string[];
+  /** The "Same as…" picker's options. */
+  inventoryItems: InventoryItemOption[];
+  /** MATCH-5: the household's learned names, for the picker's guess. */
+  aliases: ItemAliasLike[];
   dict: Dictionary["shoppingList"];
   autoAddDict: Dictionary["inventory"]["autoAdd"];
 }) {
@@ -128,16 +165,35 @@ export function PutAwayDialog({
   // UX-81: rows open collapsed to one line, since the defaults are right for
   // most of a trip; "Edit" reveals the choice and the stock fields.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [forAll, setForAll] = useState({ open: false, expiresAt: "", location: "" });
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
       setRows(initialRows(items));
       setExpanded(new Set());
+      setForAll({ open: false, expiresAt: "", location: "" });
       setError(null);
       setCarryOver(true);
     }
   }
+
+  // "Same as…"'s pre-pick: the resolver's one clear hit for the row's name
+  // (in practice a fuzzy guess or a learned alias, since a confident match
+  // would have linked the row when it was added). Ties pick nothing.
+  const resolve = useMemo(() => createItemResolver(inventoryItems, aliases), [inventoryItems, aliases]);
+  const guessFor = (item: PutAwayItem) => {
+    const resolution = resolve(item.name);
+    return resolution && resolution.alternatives.length === 0 ? resolution.item.id : "";
+  };
+  const pickerItems = (guessId: string) => {
+    const sorted = [...inventoryItems].sort((a, b) => a.name.localeCompare(b.name));
+    const guess = sorted.find((option) => option.id === guessId);
+    return (guess ? [guess, ...sorted.filter((option) => option !== guess)] : sorted).map((option) => ({
+      id: option.id,
+      label: `${option.name} · ${option.category}`,
+    }));
+  };
 
   // Items that arrived while the dialog was open (someone else ticked more)
   // get a default row rather than being silently left out.
@@ -145,6 +201,21 @@ export function PutAwayDialog({
 
   function update(item: PutAwayItem, patch: Partial<RowState>) {
     setRows((prev) => ({ ...prev, [item.id]: { ...(prev[item.id] ?? initialRows([item])[item.id]), ...patch } }));
+  }
+
+  // Rows with no value of their own (or still the old "for all" value)
+  // follow the new one; anything typed per row stays.
+  function setAll(field: "expiresAt" | "location", value: string) {
+    const previous = forAll[field];
+    setForAll((prev) => ({ ...prev, [field]: value }));
+    setRows((prev) => {
+      const next = { ...prev };
+      for (const item of items) {
+        const row = next[item.id] ?? initialRows([item])[item.id];
+        if (row[field] === "" || row[field] === previous) next[item.id] = { ...row, [field]: value };
+      }
+      return next;
+    });
   }
 
   function toggleExpanded(id: string) {
@@ -177,6 +248,10 @@ export function PutAwayDialog({
         setError(format(t.quantityInvalid, { name: item.name }));
         return;
       }
+      if (item.inventoryItemId === null && row.link === "existing" && !row.linkItemId) {
+        setError(format(t.notCounted.pickRequired, { name: item.name }));
+        return;
+      }
       const asksUnit = item.inventoryItemId !== null && item.stockUnit !== null;
       const perUnit = asksUnit ? parseDecimal(row.perUnit) : undefined;
       if (perUnit !== undefined && (!Number.isFinite(perUnit) || perUnit <= 0)) {
@@ -187,6 +262,10 @@ export function PutAwayDialog({
         itemId: item.id,
         quantity,
         ...(perUnit !== undefined ? { perUnit } : {}),
+        ...(item.inventoryItemId === null && row.link === "new" ? { link: { kind: "new" as const } } : {}),
+        ...(item.inventoryItemId === null && row.link === "existing"
+          ? { link: { kind: "existing" as const, inventoryItemId: row.linkItemId } }
+          : {}),
         ...(row.expiresAt ? { expiresAt: row.expiresAt } : {}),
         ...(row.location.trim() ? { location: row.location.trim() } : {}),
       });
@@ -235,10 +314,57 @@ export function PutAwayDialog({
           <DialogTitle>{finishing ? t.finishTitle : t.title}</DialogTitle>
           <DialogDescription>{finishing ? t.finishDescription : t.description}</DialogDescription>
         </DialogHeader>
+        {items.length > 1 && (
+          <div className="flex flex-col gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="w-fit"
+              aria-expanded={forAll.open}
+              disabled={pending}
+              onClick={() => setForAll((prev) => ({ ...prev, open: !prev.open }))}
+            >
+              {t.setForAll.toggle}
+            </Button>
+            {forAll.open && (
+              <div className="grid gap-2 rounded-md border p-2 sm:grid-cols-2">
+                <p className="text-xs text-muted-foreground sm:col-span-2">{t.setForAll.hint}</p>
+                <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                  {t.expiresLabel}
+                  <Input
+                    type="date"
+                    value={forAll.expiresAt}
+                    disabled={pending}
+                    onChange={(e) => setAll("expiresAt", e.target.value)}
+                    aria-label={t.setForAll.expiresAriaLabel}
+                  />
+                </label>
+                <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+                  <label htmlFor="put-away-all-location">{t.locationLabel}</label>
+                  <ComboField
+                    id="put-away-all-location"
+                    items={locations}
+                    value={forAll.location}
+                    onValueChange={(value) => setAll("location", value)}
+                    placeholder={t.locationPlaceholder}
+                    maxLength={120}
+                    ariaLabel={t.setForAll.locationAriaLabel}
+                    label={t.locationLabel}
+                    dict={dict}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        )}
         <div className="flex flex-col gap-2">
           {items.map((item) => {
             const row = rowFor(item);
-            const linked = item.inventoryItemId !== null;
+            const unlinked = item.inventoryItemId === null;
+            // A row "Add to pantry" or "Same as…" will link counts like a
+            // linked one, so its stock fields apply too.
+            const linked = !unlinked || row.link !== "none";
             const open = expanded.has(item.id);
             const asksUnit = linked && item.stockUnit !== null && row.choice === "putAway";
             return (
@@ -276,7 +402,7 @@ export function PutAwayDialog({
                     <div
                       role="radiogroup"
                       aria-label={format(t.optionAriaLabel, { name: item.name })}
-                      className="flex w-fit shrink-0 gap-1 rounded-lg bg-muted p-1"
+                      className="flex w-fit shrink-0 gap-2 rounded-lg bg-muted p-1"
                     >
                       {(["putAway", "later", "notBought"] as const).map((choice) => (
                         <Button
@@ -296,46 +422,85 @@ export function PutAwayDialog({
                   )}
                 </div>
 
-                {open && row.choice === "putAway" &&
-                  (linked ? (
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-[6rem_1fr_1fr]">
-                      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                        {format(t.quantityLabel, { unit: unitLabel(item.unit) })}
-                        <DecimalInput
-                          value={row.quantity}
-                          disabled={pending}
-                          onChange={(e) => update(item, { quantity: e.target.value })}
-                          aria-label={format(t.quantityAriaLabel, { name: item.name })}
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                        {t.expiresLabel}
-                        <Input
-                          type="date"
-                          value={row.expiresAt}
-                          disabled={pending}
-                          onChange={(e) => update(item, { expiresAt: e.target.value })}
-                          aria-label={format(t.expiresAriaLabel, { name: item.name })}
-                        />
-                      </label>
-                      <div className="col-span-2 flex flex-col gap-1 text-xs text-muted-foreground sm:col-span-1">
-                        <label htmlFor={`put-away-${item.id}-location`}>{t.locationLabel}</label>
-                        <ComboField
-                          id={`put-away-${item.id}-location`}
-                          name="location"
-                          items={locations}
-                          value={row.location}
-                          onValueChange={(value) => update(item, { location: value })}
-                          placeholder={item.location ?? t.locationPlaceholder}
-                          maxLength={120}
-                          label={t.locationLabel}
-                          dict={dict}
-                        />
-                      </div>
+                {unlinked && row.choice === "putAway" && (
+                  <div className="flex flex-col gap-2">
+                    <p className="text-sm text-muted-foreground">{t.notCounted.hint}</p>
+                    <div
+                      role="radiogroup"
+                      aria-label={format(t.notCounted.ariaLabel, { name: item.name })}
+                      className="flex flex-wrap gap-2"
+                    >
+                      {(["none", "new", "existing"] as const)
+                        .filter((choice) => choice !== "existing" || inventoryItems.length > 0)
+                        .map((choice) => (
+                          <Button
+                            key={choice}
+                            type="button"
+                            role="radio"
+                            aria-checked={row.link === choice}
+                            variant={row.link === choice ? "secondary" : "outline"}
+                            size="sm"
+                            disabled={pending}
+                            onClick={() =>
+                              update(item, {
+                                link: choice,
+                                ...(choice === "existing" && !row.linkItemId ? { linkItemId: guessFor(item) } : {}),
+                              })
+                            }
+                          >
+                            {t.notCounted.options[choice]}
+                          </Button>
+                        ))}
                     </div>
-                  ) : (
-                    <p className="text-xs text-muted-foreground">{t.notLinkedHint}</p>
-                  ))}
+                    {row.link === "existing" && (
+                      <ItemCombobox
+                        items={pickerItems(guessFor(item))}
+                        value={row.linkItemId}
+                        onValueChange={(value) => update(item, { linkItemId: value })}
+                        ariaLabel={format(t.notCounted.pickerAriaLabel, { name: item.name })}
+                        emptyMessage={t.notCounted.pickerEmpty}
+                      />
+                    )}
+                  </div>
+                )}
+
+                {open && row.choice === "putAway" && linked && (
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-[6rem_1fr_1fr]">
+                    <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                      {format(t.quantityLabel, { unit: unitLabel(item.unit) })}
+                      <DecimalInput
+                        value={row.quantity}
+                        disabled={pending}
+                        onChange={(e) => update(item, { quantity: e.target.value })}
+                        aria-label={format(t.quantityAriaLabel, { name: item.name })}
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                      {t.expiresLabel}
+                      <Input
+                        type="date"
+                        value={row.expiresAt}
+                        disabled={pending}
+                        onChange={(e) => update(item, { expiresAt: e.target.value })}
+                        aria-label={format(t.expiresAriaLabel, { name: item.name })}
+                      />
+                    </label>
+                    <div className="col-span-2 flex flex-col gap-1 text-xs text-muted-foreground sm:col-span-1">
+                      <label htmlFor={`put-away-${item.id}-location`}>{t.locationLabel}</label>
+                      <ComboField
+                        id={`put-away-${item.id}-location`}
+                        name="location"
+                        items={locations}
+                        value={row.location}
+                        onValueChange={(value) => update(item, { location: value })}
+                        placeholder={item.location ?? t.locationPlaceholder}
+                        maxLength={120}
+                        label={t.locationLabel}
+                        dict={dict}
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {asksUnit && (
                   <div className="flex flex-col gap-1">

@@ -18,13 +18,16 @@ import {
   loadMissingIngredients,
   type MissingIngredientsScope,
 } from "@/app/dashboard/meal-planning/missing-for-range";
-import type { MissingIngredientData, CookedIngredientData } from "@/components/meal-planning/types";
+import type { MissingIngredientData } from "@/components/meal-planning/types";
 import {
   MAX_INGREDIENT_QUANTITY,
+  applyCookFixes,
   creditCookedIngredients,
   deductCookedIngredients,
+  parseCookFixes,
   parseCookedRows,
-  previewCookedIngredientsForRecipe,
+  previewCookForRecipe,
+  type CookPreview,
 } from "@/app/dashboard/meal-planning/cook-inventory";
 import { revalidateAutoAdded, type AutoAddedItem } from "@/lib/shopping/default-list";
 import { createInventoryLinker } from "@/lib/shopping/inventory-link";
@@ -438,21 +441,19 @@ async function loadCookableEntry(entryId: string, householdId: string) {
 
 // Read-only preview — no rows are written until markMealEntryCookedAction
 // below is called. Reuses the exact same expansion/scaling/loose-match logic
-// as previewMissingIngredientsAction, but (unlike that action) drops any
-// ingredient that doesn't resolve to an existing InventoryItem, since there's
-// nothing to decrement for it.
+// as previewMissingIngredientsAction, but (unlike that action) lists an
+// ingredient that doesn't resolve to an existing InventoryItem apart, as
+// "Not counted", for the dialog to fix in place (see previewCookForRecipe).
 export async function previewCookedIngredientsAction(
   entryId: string,
-): Promise<{ items: CookedIngredientData[] } | { error: string }> {
+): Promise<CookPreview | { error: string }> {
   const { household } = await requireHousehold();
 
   const entry = await loadCookableEntry(entryId, household.id);
   if (!entry) return await fail("mealNotFound");
   if (!entry.recipeId) return await fail("noRecipeLinked");
 
-  return {
-    items: await previewCookedIngredientsForRecipe(household.id, entry.recipeId, entry.portions, entry.recipe?.servings),
-  };
+  return await previewCookForRecipe(household.id, entry.recipeId, entry.portions, entry.recipe?.servings);
 }
 
 // Kitchen loop: the same preview for "I cooked this" on the recipe sheet,
@@ -460,15 +461,13 @@ export async function previewCookedIngredientsAction(
 // meal only when the household confirms.
 export async function previewCookedRecipeAction(
   input: RecipeAtPortions,
-): Promise<{ items: CookedIngredientData[] } | { error: string }> {
+): Promise<CookPreview | { error: string }> {
   const { household } = await requireHousehold();
 
   const recipe = await loadRecipeAtPortions(household.id, input);
   if ("error" in recipe) return recipe;
 
-  return {
-    items: await previewCookedIngredientsForRecipe(household.id, recipe.recipeId, recipe.portions, recipe.servings),
-  };
+  return await previewCookForRecipe(household.id, recipe.recipeId, recipe.portions, recipe.servings);
 }
 
 export async function markMealEntryCookedAction(
@@ -502,6 +501,9 @@ export async function markMealEntryCookedAction(
   const leftoverServings = !fromBatch && parsedLeftovers.success ? parsedLeftovers.data : 0;
 
   const rows = fromBatch ? [] : parseCookedRows(formData);
+  // The dialog's in-place fixes ("Same as…", "Don't track", "Remember"),
+  // saved with the cook so the next one needs none of them.
+  const fixes = fromBatch ? null : parseCookFixes(formData);
 
   // Returned so MarkCookedDialog's existing Undo can take these rows back
   // off "Next shop" along with crediting inventory — one Undo for the whole
@@ -512,6 +514,7 @@ export async function markMealEntryCookedAction(
   let leftovers: LeftoversChange | undefined;
   try {
     await prisma.$transaction(async (tx) => {
+      if (fixes) await applyCookFixes(tx, household.id, fixes);
       autoAdded.push(...(await deductCookedIngredients(tx, household.id, userId, rows)));
 
       // GAP-8: leftovers, in the same transaction as the cook so the two

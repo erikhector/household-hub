@@ -74,7 +74,14 @@ const {
   addToDefaultListOnLowStockMock: vi.fn(),
 }));
 
+// The cook dialog's in-place fixes (applyCookFixes in cook-inventory.ts).
+const recipeIngredientFindManyMock = vi.fn(async () => [] as unknown[]);
+const recipeIngredientUpdateMock = vi.fn();
+const txItemAliasUpsertMock = vi.fn();
+
 const txClient = {
+  recipeIngredient: { findMany: recipeIngredientFindManyMock, update: recipeIngredientUpdateMock },
+  itemAlias: { upsert: txItemAliasUpsertMock },
   inventoryItem: {
     findMany: inventoryItemFindManyMock,
     update: inventoryItemUpdateMock,
@@ -1022,6 +1029,45 @@ describe("markMealEntryCookedAction → low-stock auto-add (AUTO-8)", () => {
   });
 });
 
+describe("markMealEntryCookedAction → Not counted fixes", () => {
+  it("links a Not counted ingredient for next time and takes it off in the same cook", async () => {
+    mealPlanEntryFindFirstMock.mockResolvedValue({
+      id: "entry-1",
+      recipeId: "recipe-1",
+      portions: 2,
+      consumedAt: null,
+      recipe: { servings: 2 },
+    });
+    recipeIngredientFindManyMock.mockResolvedValueOnce([{ id: "ing-garlic", name: "vitlök" }]);
+    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-garlic", name: "Garlic", unit: "pcs", quantity: 5 }]);
+
+    const fd = new FormData();
+    fd.set("entryId", "entry-1");
+    fd.append("linkIngredientId", "ing-garlic");
+    fd.append("linkItemId", "inv-garlic");
+    fd.append("itemId", "inv-garlic");
+    fd.append("itemQuantity", "2");
+    const result = await markMealEntryCookedAction({}, fd);
+
+    expect(result).toEqual({});
+    expect(recipeIngredientFindManyMock).toHaveBeenCalledWith({
+      where: { id: { in: ["ing-garlic"] }, recipe: { householdId: "household-1" } },
+      select: { id: true, name: true },
+    });
+    expect(recipeIngredientUpdateMock).toHaveBeenCalledWith({
+      where: { id: "ing-garlic" },
+      data: { inventoryItemId: "inv-garlic", untracked: false },
+    });
+    expect(txItemAliasUpsertMock).toHaveBeenCalledWith(
+      expect.objectContaining({ create: { householdId: "household-1", normalizedName: "vitlök", inventoryItemId: "inv-garlic" } }),
+    );
+    expect(inventoryItemUpdateMock).toHaveBeenCalledWith({
+      where: { id: "inv-garlic" },
+      data: { quantity: 3, updatedByUserId: "user-1" },
+    });
+  });
+});
+
 describe("markMealEntryCookedAction → Cook soon shelf (GAP-51)", () => {
   it("takes the cooked recipe off the shelf inside the cook's transaction", async () => {
     mealPlanEntryFindFirstMock.mockResolvedValue({
@@ -1322,6 +1368,8 @@ describe("previewCookedRecipeAction (kitchen loop)", () => {
 
     expect(result).toEqual({
       items: [expect.objectContaining({ inventoryItemId: "inv-carrot", requiredQuantity: 4, requiredUnit: "kg" })],
+      notCounted: [],
+      pickerItems: [],
     });
   });
 });

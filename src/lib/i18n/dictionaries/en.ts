@@ -1229,7 +1229,27 @@ export const en = {
       expiresAriaLabel: "Best-before date for {name}",
       locationLabel: "Location",
       locationPlaceholder: "Unchanged",
-      notLinkedHint: "Not linked to your inventory, so there's no stock to add.",
+      // An unlinked row: counted only once the person adds it to the pantry
+      // or says which item it is, right here.
+      notCounted: {
+        hint: "Not counted: it isn't in your pantry yet.",
+        ariaLabel: "How to count {name}",
+        options: {
+          none: "Don't count",
+          new: "Add to pantry",
+          existing: "Same as…",
+        },
+        pickerAriaLabel: "Which item {name} is",
+        pickerEmpty: "No matching items",
+        pickRequired: "Pick the item {name} is the same as, or choose Don't count.",
+      },
+      // Fills every row's date and location that's still blank.
+      setForAll: {
+        toggle: "Set for all…",
+        hint: "Fills the rows you haven't set yourself.",
+        expiresAriaLabel: "Best-before date for all",
+        locationAriaLabel: "Location for all",
+      },
       // A row whose unit doesn't convert into the item's ("1 pack" onto an
       // item counted in g): asked once, saved as the item's conversion.
       unitQuestion: "1 {unit} of {name} is how many {stockUnit}?",
@@ -2915,6 +2935,23 @@ export const en = {
     cookedIngredientUnitMismatchNote: "Recipe needs {quantity} {unit} — enter the amount manually",
     onHandQuantityLabel: "{quantity} {unit} on hand",
     cookedQuantityAriaLabel: "Quantity to use for {name}",
+    // An amount typed for a row whose units don't convert, saved as the
+    // item's conversion so the next cook converts on its own.
+    cookedRememberConversion: "Remember: 1 {unit} = {amount} {stockUnit}",
+    // Ingredients a cook can't count (no item linked, no sure match by
+    // name), each fixed in place.
+    cookNotCounted: {
+      title: "Not counted",
+      hint: "Not linked to anything in your pantry, so nothing comes off for them.",
+      ariaLabel: "How to count {name}",
+      options: {
+        none: "Skip",
+        existing: "Same as…",
+        untracked: "Don't track",
+      },
+      pickerAriaLabel: "Which item {name} is",
+      pickerEmpty: "No matching items",
+    },
     markCookedSubmit: "Mark as cooked",
     markingCooked: "Marking…",
     mealMarkedCookedToast: "Marked as cooked — inventory updated",
