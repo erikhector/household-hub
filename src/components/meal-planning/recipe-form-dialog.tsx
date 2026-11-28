@@ -598,6 +598,13 @@ export function RecipeFormDialog({
     if (next) document.getElementById(`ingredient-name-${next.uid}`)?.focus();
     else addRow();
   };
+  // Tapping `Use "X"` in a row's unit only accepts it: on to the next row's
+  // name if there is one, but never a new blank row, which is Enter's job.
+  const nextRowOrStay = (uid: string) => {
+    const index = ingredients.findIndex((row) => row.uid === uid);
+    const next = ingredients[index + 1];
+    document.getElementById(next ? `ingredient-name-${next.uid}` : `ingredient-unit-${uid}`)?.focus();
+  };
   useEffect(() => {
     if (pasteOpen) pasteRef.current?.focus();
   }, [pasteOpen]);
@@ -954,6 +961,7 @@ export function RecipeFormDialog({
                         maxLength={20}
                         dict={dict}
                         onEnter={() => nextRowOrAdd(row.uid)}
+                        onUse={() => nextRowOrStay(row.uid)}
                       />
                     </div>
                     <Button

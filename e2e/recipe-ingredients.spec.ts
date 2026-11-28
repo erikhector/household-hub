@@ -427,6 +427,22 @@ test("tapping the Use row accepts the typed ingredient and closes the suggestion
   await expect(page.getByRole("dialog", { name: "New recipe" })).toBeVisible();
 });
 
+// A12: tapping Use in the last row's unit only accepts it; adding a blank
+// row after the last one is Enter's job, not a tap's.
+test("tapping the Use row in the last unit field accepts it without adding a row", async ({ page }) => {
+  const dialog = await openNewRecipe(page, unique("Blinis"));
+  await dialog.getByPlaceholder("Ingredient").pressSequentially(unique("Zzyzx"));
+  const unit = dialog.getByRole("combobox", { name: "Unit" });
+  await unit.pressSequentially("qqx");
+  const use = page.getByRole("button", { name: 'Use "qqx"' });
+  await use.click();
+
+  await expect(use).toHaveCount(0);
+  await expect(unit).toHaveValue("qqx");
+  await expect(dialog.getByPlaceholder("Ingredient")).toHaveCount(1);
+  await expect(page.getByRole("dialog", { name: "New recipe" })).toBeVisible();
+});
+
 // "Paste ingredients": a copied list becomes rows in one go, through the
 // same parser the importers use, then saves through the normal match step.
 // Both lines name a seeded pantry item exactly, so nothing needs review.
