@@ -234,14 +234,24 @@ test("Escape closes the year in review", async ({ page }) => {
 
 /** Opens the year in review the way a person does once a page is up: a
  * client-side link (the desktop sidebar's footer, or the phone's More menu),
- * not a fresh page load, so the router keeps the pages left behind. */
+ * not a fresh page load, so the router keeps the pages left behind.
+ *
+ * It waits for one of the two to show before picking: the dashboard shell
+ * streams in behind a Suspense boundary with no fallback, and goto() can
+ * return while it still waits in a hidden `S:` div. A bare isVisible() then
+ * read "no sidebar" on desktop and waited 20 s for the phone's More button,
+ * which the desktop layout never shows (MAINT-127). Only one of them is ever
+ * shown at a size, and getByRole skips the hidden one. */
 async function openFromNav(page: Page) {
   const sidebarLink = page.getByRole("complementary").getByRole("link", { name: "Year in review" });
+  const more = page.getByRole("navigation").getByRole("button", { name: "More" });
+  // As long as expectHydrated (MAINT-86): the shell's reveal on a loaded
+  // runner can outlast the default 5 s.
+  await expect(sidebarLink.or(more)).toBeVisible({ timeout: 20_000 });
   if (await sidebarLink.isVisible()) {
     await expectHydrated(sidebarLink);
     await sidebarLink.click();
   } else {
-    const more = page.getByRole("navigation").getByRole("button", { name: "More" });
     await expectHydrated(more);
     await more.click();
     await page.getByRole("menuitem", { name: "Year in review" }).click();
