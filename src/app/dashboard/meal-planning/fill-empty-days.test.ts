@@ -234,6 +234,23 @@ describe("weekday themes", () => {
     expect(new Set(result.map((p) => p.recipeId)).size).toBe(result.length);
   });
 
+  it("doesn't let a themed day that falls back take another themed day's only match", () => {
+    // Monday is Vegetarian with no vegetarian recipe left; Tuesday is Quick
+    // and its only quick recipe comes first in the normal order. Monday must
+    // fall back to something else so Tuesday still gets its quick dinner.
+    const monVegTueQuick = ["vegetarian", "quick", null, null, null, null, null] as const;
+    const result = proposeDinners({
+      emptyDays: days.slice(0, 2),
+      recipes: [recipe("a-quick", { isFavorite: true, tags: ["quick"] }), recipe("b")],
+      plannedRecipeIds: new Set(),
+      weekdayTags: monVegTueQuick,
+    });
+    expect(result).toEqual([
+      { dateKey: "2026-01-05", recipeId: "b" },
+      { dateKey: "2026-01-06", recipeId: "a-quick" },
+    ]);
+  });
+
   it("leaves the last plain day out, not the themed one, when recipes run short", () => {
     const result = proposeDinners({
       emptyDays: days,

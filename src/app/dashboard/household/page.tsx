@@ -263,7 +263,7 @@ export default async function HouseholdPage() {
               dict={dict.household.requiredDiet}
               tagLabels={dict.mealPlanning.recipeTags}
             />
-            {/* Not owner-gated (see setWeekdayTagsAction). */}
+            {/* Not owner-gated (see setWeekdayTagAction). */}
             <WeekdayThemesSetting
               tags={parseWeekdayTags(household.weekdayTags)}
               dict={dict.household.weekdayThemes}

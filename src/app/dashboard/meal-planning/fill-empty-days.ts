@@ -85,11 +85,16 @@ function sortedCandidates(
 // not to do.
 //
 // GAP-95: a day with a weekday theme takes the first unused recipe carrying
-// that tag, and falls back to the normal order once none is left. Themed days
-// pick before the others, so a plain Sunday can't take the only vegetarian
-// recipe a later "Meatless Monday"-style day was waiting for; the result is
-// still in the days' own order. Without themes this is exactly the old rule:
-// the first days, in order, get the first unused recipes.
+// that tag, and falls back to the normal order once none is left. The pick
+// runs in two passes: first every themed day takes a recipe carrying its tag
+// if one is left, and only then do the themed days without a match and the
+// plain days fill from the normal order. So no day, plain or themed-but-run-
+// out, can take the only recipe another themed day needs: a plain Sunday
+// can't take the only vegetarian recipe a "Meatless Monday" was waiting for,
+// and a Vegetarian Monday with no vegetarian recipe left can't take a Quick
+// Tuesday's only quick one. The result is still in the days' own order.
+// Without themes this is exactly the old rule: the first days, in order, get
+// the first unused recipes.
 export function proposeDinners({
   emptyDays,
   recipes,
@@ -105,16 +110,28 @@ export function proposeDinners({
 }): DinnerProposal[] {
   const used = new Set(plannedRecipeIds);
   const picks = new Map<string, string>();
+  const take = (dateKey: string, recipeId: string) => {
+    used.add(recipeId);
+    picks.set(dateKey, recipeId);
+  };
   const themed = emptyDays.filter((d) => themeForDay(d, weekdayTags) !== null);
   const plain = emptyDays.filter((d) => themeForDay(d, weekdayTags) === null);
+  // First pass: themed days take only a recipe carrying their tag. The tagged
+  // recipes sort first, so the first unused one either follows the theme or
+  // none is left for this day.
+  for (const dateKey of themed) {
+    const theme = themeForDay(dateKey, weekdayTags);
+    const pick = sortedCandidates(recipes, requiredTags, theme).find((r) => !used.has(r.id));
+    if (pick && followsTheme(pick, theme)) take(dateKey, pick.id);
+  }
+  // Second pass: the themed days left without a match, then the plain days,
+  // take the first unused recipe in the normal order.
   for (const dateKey of [...themed, ...plain]) {
-    const pick = sortedCandidates(recipes, requiredTags, themeForDay(dateKey, weekdayTags)).find(
-      (r) => !used.has(r.id),
-    );
+    if (picks.has(dateKey)) continue;
+    const pick = sortedCandidates(recipes, requiredTags).find((r) => !used.has(r.id));
     // Nothing unused at all: every later day would find nothing either.
     if (!pick) break;
-    used.add(pick.id);
-    picks.set(dateKey, pick.id);
+    take(dateKey, pick.id);
   }
   return emptyDays.flatMap((dateKey) => {
     const recipeId = picks.get(dateKey);

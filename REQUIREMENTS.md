@@ -6112,9 +6112,13 @@ place-a-pick sheet.
   recipe carrying the tag (`recipeMatchesTag`, so a vegan recipe counts for a
   vegetarian day), ahead of favorites, the diet ranking and name order, which
   then apply within that group and to the fallback: once no unused recipe
-  with the tag is left the day gets the normal order. Themed days pick before
-  plain ones, so a plain earlier day can't take the only vegetarian recipe;
-  with too few recipes the days left out are the last plain ones. A themed
+  with the tag is left the day gets the normal order. The pick runs in two
+  passes: first every themed day takes a recipe carrying its tag if one is
+  left, and only then do the themed days without a match and the plain days
+  fill from the normal order. So a plain earlier day can't take the only
+  vegetarian recipe, and a Vegetarian Monday that has run out can't take a
+  Quick Tuesday's only quick recipe; with too few recipes the days left out
+  are the last plain ones. A themed
   row swaps through the tagged recipes first (`nextSwap`'s `theme`), and the
   no-repeat rule holds across all of it. A row whose recipe follows its
   day's theme says so under the name ("Theme: Vegetarian" / "Tema:
