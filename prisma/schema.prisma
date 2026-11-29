@@ -185,6 +185,12 @@ model Household {
   // only: nothing is blocked or hidden. Empty = no requirement, no badges.
   requiredTags          String[] @default([])
 
+  // GAP-95: weekday themes for "Fill empty days" ("Meatless Monday"). Seven
+  // entries, Monday first, each a RECIPE_TAGS key or "" for no theme; always
+  // read through parseWeekdayTags, so an empty array (the default), a short
+  // one or a since-removed key all read as "no theme" for that day.
+  weekdayTags           String[] @default([])
+
   // GAP-3: secret for the read-only iCalendar feed at
   // /api/calendar/[token] (meal plan + recurring bill due dates). Null means
   // the feed is off, which is the default: calendar apps can't send cookies,

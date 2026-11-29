@@ -21,7 +21,7 @@ import { computeRecipeCost, type RecipeCost, type RecipeCostPurchase } from "@/a
 import { getExpiryStatus } from "@/lib/inventory/expiry";
 import { getStockStatus } from "@/lib/stock-status";
 import { parseMealTypes } from "@/app/dashboard/meal-planning/meal-types";
-import { parseRecipeTags, type RecipeTag } from "@/lib/recipe-tags";
+import { parseRecipeTags, parseWeekdayTags, type RecipeTag } from "@/lib/recipe-tags";
 import { computeUseItUpSuggestions, type FlaggedInventoryItem } from "@/lib/inventory/use-it-up-calc";
 import { RECIPE_CATALOG } from "@/lib/recipe-catalog/data";
 import { toDiscoverContext } from "@/lib/recipe-catalog/pantry";
@@ -261,6 +261,7 @@ async function PlannerTabSection({
   householdId,
   userId,
   requiredTags,
+  weekdayTags,
   dict,
   weekStartKey,
 }: {
@@ -268,6 +269,8 @@ async function PlannerTabSection({
   userId: string;
   // GAP-71: Household.requiredTags, already parsed.
   requiredTags: RecipeTag[];
+  // GAP-95: Household.weekdayTags, already parsed (seven, Monday first).
+  weekdayTags: (RecipeTag | null)[];
   dict: MealPlanningDict;
   weekStartKey: string;
 }) {
@@ -332,6 +335,7 @@ async function PlannerTabSection({
         batches={batches}
         missingCount={missingCount}
         requiredTags={requiredTags}
+        weekdayTags={weekdayTags}
         planTemplates={planTemplates.map((t) => ({ id: t.id, name: t.name, entryCount: t._count.entries }))}
       />
       <MealVarietyRecapSection householdId={householdId} dict={dict} />
@@ -677,6 +681,7 @@ export default async function MealPlanningPage(props: PageProps<"/dashboard/meal
               householdId={household.id}
               userId={userId}
               requiredTags={parseRecipeTags(household.requiredTags)}
+              weekdayTags={parseWeekdayTags(household.weekdayTags)}
               dict={dict.mealPlanning}
               weekStartKey={weekStartKey}
             />

@@ -14,7 +14,7 @@ import { isEmailConfigured, sendHouseholdInviteEmail, sendVerificationEmail } fr
 import type { ActionState, SignupState } from "@/lib/actions/auth";
 import { errorText, fail, toFriendlyError, v, zodFail } from "@/lib/actions/errors";
 import { hashToken } from "@/lib/token-hash";
-import { parseRecipeTags } from "@/lib/recipe-tags";
+import { WEEKDAY_COUNT, parseRecipeTags, parseWeekdayTags } from "@/lib/recipe-tags";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getLocale } from "@/lib/i18n/get-dictionary";
 import { settleDepartingMemberSplits } from "@/lib/settle-departing-member";
@@ -760,6 +760,48 @@ export async function setRequiredTagsAction(tags: string[]): Promise<ActionState
   revalidatePath("/dashboard/household");
   revalidatePath("/dashboard/meal-planning");
   return {};
+}
+
+// GAP-95: one day of the household's weekday themes for "Fill empty days"
+// (Household.weekdayTags: seven entries, Monday first, "" for no theme). Open
+// to every member like the diet above, and a click action the same way, but
+// it changes only the day tapped (0 = Monday) and leaves the rest as the
+// database holds them, so two members setting different days at once don't
+// undo each other. The write is conditional on the array still being the one
+// just read (updateMany on `equals`), retried a few times if another member's
+// write landed in between. The tag comes from the client: null clears the
+// day, and anything else must be a key parseRecipeTags accepts.
+const WEEKDAY_TAG_WRITE_ATTEMPTS = 3;
+
+export async function setWeekdayTagAction(day: number, tag: string | null): Promise<ActionState> {
+  const { household } = await requireHousehold();
+
+  if (!Number.isInteger(day) || day < 0 || day >= WEEKDAY_COUNT) return await fail("invalidInput");
+  const theme = tag === null ? null : (parseRecipeTags([tag])[0] ?? undefined);
+  if (theme === undefined) return await fail("invalidInput");
+
+  try {
+    for (let attempt = 0; attempt < WEEKDAY_TAG_WRITE_ATTEMPTS; attempt++) {
+      const current = await prisma.household.findUnique({
+        where: { id: household.id },
+        select: { weekdayTags: true },
+      });
+      if (!current) return await fail("generic");
+      const next = parseWeekdayTags(current.weekdayTags).map((t, i) => (i === day ? theme : t) ?? "");
+      const { count } = await prisma.household.updateMany({
+        where: { id: household.id, weekdayTags: { equals: current.weekdayTags } },
+        data: { weekdayTags: next },
+      });
+      if (count === 1) {
+        revalidatePath("/dashboard/household");
+        revalidatePath("/dashboard/meal-planning");
+        return {};
+      }
+    }
+  } catch (error) {
+    return toFriendlyError(error);
+  }
+  return await fail("generic");
 }
 
 // Which expense category completed shopping lists and registered receipts
