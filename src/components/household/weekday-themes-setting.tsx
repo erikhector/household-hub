@@ -3,7 +3,7 @@
 import { useOptimistic, useTransition } from "react";
 import { ChevronDown } from "lucide-react";
 import { toast } from "sonner";
-import { setWeekdayTagsAction } from "@/lib/actions/household";
+import { setWeekdayTagAction } from "@/lib/actions/household";
 import { RECIPE_TAGS, type RecipeTag } from "@/lib/recipe-tags";
 import { format } from "@/lib/i18n/format";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
@@ -17,8 +17,10 @@ const WEEKDAY_KEYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "s
 // Fridays) that Fill empty days draws from first. The Household diet card's
 // toggle chips (RECIPE_TAGS order, aria-pressed), but a single choice per
 // day: tapping another chip moves the theme, tapping the chosen one clears
-// it. A click action like RequiredDietSetting: every tap saves the whole
-// week, flips at once via useOptimistic and snaps back if the save fails.
+// it. A click action like RequiredDietSetting: a tap saves that one day
+// (setWeekdayTagAction leaves the other days as stored, so two members
+// editing different days don't undo each other), flips at once via
+// useOptimistic and snaps back if the save fails.
 // Any member may edit it. Seven rows of seven chips would bury the rest of
 // Settings on a phone (M6), so each day is a native <details> row showing
 // its current theme, with the chips one tap away; the summary is a full-width
@@ -37,10 +39,11 @@ export function WeekdayThemesSetting({
   const [optimisticTags, setOptimisticTags] = useOptimistic(tags);
 
   function choose(dayIndex: number, tag: RecipeTag) {
-    const next = optimisticTags.map((current, i) => (i === dayIndex ? (current === tag ? null : tag) : current));
+    const dayTag = optimisticTags[dayIndex] === tag ? null : tag;
+    const next = optimisticTags.map((current, i) => (i === dayIndex ? dayTag : current));
     startTransition(async () => {
       setOptimisticTags(next);
-      const result = await setWeekdayTagsAction(next);
+      const result = await setWeekdayTagAction(dayIndex, dayTag);
       if (result.error) toast.error(result.error);
       else toast.success(dict.savedToast);
     });

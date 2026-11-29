@@ -67,8 +67,13 @@ for (const [locale, storageState, dict, week] of [
       await expect(page.getByText(themes.savedToast)).toBeVisible();
       await expect(chip).toHaveAttribute("aria-pressed", "true");
       await expectNoHorizontalOverflow(page);
-      // It saved: after a reload Monday's row names the theme.
+      // It saved: after a reload Monday's row, closed again, names the theme,
+      // and opening it shows the chip pressed.
       await page.reload();
+      const reloadedMonday = page.getByText(themes.monday, { exact: true });
+      await expect(reloadedMonday.locator("xpath=..")).toContainText(vegetarian);
+      await expectHydrated(reloadedMonday);
+      await reloadedMonday.click();
       await expect(
         page.getByRole("group", { name: mondayGroup }).getByRole("button", { name: vegetarian, exact: true }),
       ).toHaveAttribute("aria-pressed", "true");

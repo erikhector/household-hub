@@ -6101,12 +6101,14 @@ place-a-pick sheet.
   theme ("No theme"), so seven days don't bury the rest of Settings on a
   phone (M6), and inside it the diet card's toggle chips (`aria-pressed`) as
   a single choice: tapping another chip moves the theme, tapping the chosen
-  one clears it. Each tap saves the whole week through
-  `setWeekdayTagsAction`, open to every member, household from
-  `requireHousehold()`, every entry run through `parseRecipeTags` (unknown
-  keys become no theme), stored as seven entries; a non-array or more than
-  seven is rejected. The chips flip at once (`useOptimistic`) and snap back
-  if the save fails. In `proposeDinners`, a themed day takes the first unused
+  one clears it. Each tap saves that one day through
+  `setWeekdayTagAction(day, tag)`, open to every member, household from
+  `requireHousehold()`: the tag must pass `parseRecipeTags` (null clears; an
+  unknown key or a day outside 0-6 is rejected), and the other days are kept
+  as the database holds them, written with an `updateMany` conditional on
+  the array just read and retried if another member's write landed in
+  between, so two members setting different days don't undo each other. The
+  chips flip at once (`useOptimistic`) and snap back if the save fails. In `proposeDinners`, a themed day takes the first unused
   recipe carrying the tag (`recipeMatchesTag`, so a vegan recipe counts for a
   vegetarian day), ahead of favorites, the diet ranking and name order, which
   then apply within that group and to the fallback: once no unused recipe

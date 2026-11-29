@@ -18,6 +18,7 @@ const {
   householdDeleteMock,
   householdUpdateMock,
   householdUpdateManyMock,
+  householdFindUniqueMock,
   userFindUniqueMock,
   invitationFindUniqueMock,
   invitationCreateMock,
@@ -51,6 +52,7 @@ const {
   householdDeleteMock: vi.fn(),
   householdUpdateMock: vi.fn(),
   householdUpdateManyMock: vi.fn(),
+  householdFindUniqueMock: vi.fn(),
   userFindUniqueMock: vi.fn(),
   invitationFindUniqueMock: vi.fn(),
   invitationCreateMock: vi.fn(async () => ({ token: "t" })),
@@ -116,6 +118,7 @@ vi.mock("@/lib/prisma", () => ({
       delete: householdDeleteMock,
       update: householdUpdateMock,
       updateMany: householdUpdateManyMock,
+      findUnique: householdFindUniqueMock,
     },
     user: { findUnique: userFindUniqueMock },
     invitation: {
@@ -190,7 +193,7 @@ const {
   setAutoAddLowStockToListAction,
   setAcornStashEnabledAction,
   setRequiredTagsAction,
-  setWeekdayTagsAction,
+  setWeekdayTagAction,
   enableCalendarFeedAction,
   regenerateCalendarFeedAction,
   disableCalendarFeedAction,
@@ -1367,40 +1370,65 @@ describe("setRequiredTagsAction (GAP-71)", () => {
   });
 });
 
-describe("setWeekdayTagsAction (GAP-95)", () => {
-  it("saves seven entries, Monday first, on the session's household, for any member", async () => {
-    requireHouseholdMock.mockResolvedValue({ household: { id: "household-1" }, role: "CONTRIBUTOR" });
-    householdUpdateMock.mockResolvedValue({});
+describe("setWeekdayTagAction (GAP-95)", () => {
+  const stored = ["", "quick", "", "", "", "", ""];
 
-    const result = await setWeekdayTagsAction(["vegetarian", null, null, null, "quick"]);
+  it("sets one day on the session's household and keeps the others as stored, for any member", async () => {
+    requireHouseholdMock.mockResolvedValue({ household: { id: "household-1" }, role: "CONTRIBUTOR" });
+    householdFindUniqueMock.mockResolvedValue({ weekdayTags: stored });
+    householdUpdateManyMock.mockResolvedValue({ count: 1 });
+
+    const result = await setWeekdayTagAction(0, "vegetarian");
 
     expect(result).toEqual({});
     expect(requireHouseholdMock).toHaveBeenCalled();
-    expect(householdUpdateMock).toHaveBeenCalledWith({
-      where: { id: "household-1" },
-      data: { weekdayTags: ["vegetarian", "", "", "", "quick", "", ""] },
+    expect(householdFindUniqueMock).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "household-1" } }));
+    expect(householdUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: "household-1", weekdayTags: { equals: stored } },
+      data: { weekdayTags: ["vegetarian", "quick", "", "", "", "", ""] },
     });
     expect(revalidatePathMock).toHaveBeenCalledWith("/dashboard/meal-planning");
     expect(revalidatePathMock).toHaveBeenCalledWith("/dashboard/household");
   });
 
-  it("turns unknown keys into no theme", async () => {
+  it("clears a day with null and pads the empty default to seven", async () => {
     requireHouseholdMock.mockResolvedValue({ household: { id: "household-1" }, role: "OWNER" });
-    householdUpdateMock.mockResolvedValue({});
+    householdFindUniqueMock.mockResolvedValue({ weekdayTags: [] });
+    householdUpdateManyMock.mockResolvedValue({ count: 1 });
 
-    await setWeekdayTagsAction(["paleo", "__proto__", "vegan"]);
+    await setWeekdayTagAction(4, null);
 
-    expect(householdUpdateMock).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { weekdayTags: ["", "", "vegan", "", "", "", ""] } }),
+    expect(householdUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { weekdayTags: ["", "", "", "", "", "", ""] } }),
     );
   });
 
-  it("rejects a non-array or more than seven days", async () => {
+  it("re-reads and retries when another member changed the week in between", async () => {
+    requireHouseholdMock.mockResolvedValue({ household: { id: "household-1" }, role: "OWNER" });
+    householdFindUniqueMock
+      .mockResolvedValueOnce({ weekdayTags: [] })
+      .mockResolvedValueOnce({ weekdayTags: stored });
+    householdUpdateManyMock.mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 1 });
+
+    const result = await setWeekdayTagAction(6, "vegan");
+
+    expect(result).toEqual({});
+    expect(householdUpdateManyMock).toHaveBeenLastCalledWith({
+      where: { id: "household-1", weekdayTags: { equals: stored } },
+      data: { weekdayTags: ["", "quick", "", "", "", "", "vegan"] },
+    });
+  });
+
+  it("rejects an unknown tag or a day outside the week", async () => {
     requireHouseholdMock.mockResolvedValue({ household: { id: "household-1" }, role: "OWNER" });
 
-    expect((await setWeekdayTagsAction("vegan" as unknown as string[])).error).toBeDefined();
-    expect((await setWeekdayTagsAction(Array.from({ length: 8 }, () => "quick"))).error).toBeDefined();
-    expect(householdUpdateMock).not.toHaveBeenCalled();
+    expect((await setWeekdayTagAction(0, "paleo")).error).toBeDefined();
+    expect((await setWeekdayTagAction(0, "__proto__")).error).toBeDefined();
+    expect((await setWeekdayTagAction(7, "vegan")).error).toBeDefined();
+    expect((await setWeekdayTagAction(-1, "vegan")).error).toBeDefined();
+    expect((await setWeekdayTagAction(1.5, "vegan")).error).toBeDefined();
+    expect(householdFindUniqueMock).not.toHaveBeenCalled();
+    expect(householdUpdateManyMock).not.toHaveBeenCalled();
   });
 });
 
