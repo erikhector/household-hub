@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.169.1",
+    "date": "2026-11-29",
+    "pr": 1874,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "\"Fill empty days\" no longer suggests breakfast-only recipes for dinner, and if your household has a required diet, recipes that fit it are suggested first.",
+      "sv": "\"Fyll tomma dagar\" föreslår inte längre recept som bara är frukost till middag, och om hushållet har en obligatorisk kost föreslås recept som passar den först."
+    }
+  },
+  {
     "version": "0.169.0",
     "date": "2026-11-29",
     "pr": 1864,
