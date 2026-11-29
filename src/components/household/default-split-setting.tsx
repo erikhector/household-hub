@@ -8,7 +8,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PendingLabel } from "@/components/ui/pending-label";
 import { evenSplitAmounts } from "@/components/budget/split-amounts";
-import { clearDefaultSplitAction, setDefaultSplitAction } from "@/lib/actions/default-split";
+import {
+  clearDefaultSplitAction,
+  restoreDefaultSplitAction,
+  setDefaultSplitAction,
+} from "@/lib/actions/default-split";
 import { format, plural } from "@/lib/i18n/format";
 import type { ActionState } from "@/lib/actions/auth";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
@@ -65,8 +69,20 @@ export function DefaultSplitSetting({
   // Someone who joined after the default was saved: their share is 0 %
   // until the owner gives them one, never guessed.
   const unset = hasDefault ? members.filter((m) => m.defaultSplitWeight == null) : [];
+  // The saved shares add up to less than 100 only when a member who had a
+  // share has left (every save sums to 100). weightedSplitAmounts still
+  // splits new bills by the remaining shares relative to each other, but
+  // the card says why it shows a gap and won't save until it's closed.
+  const savedTotal = members.reduce((sum, m) => sum + (m.defaultSplitWeight ?? 0), 0);
+  const memberLeft = hasDefault && savedTotal < 100 && remainder !== 0;
 
+  // One tap wipes every member's percentage, so it's undoable (DESIGN.md,
+  // User control: prefer undo for low-stakes actions; the same toast-with-
+  // Undo as archiving a shopping list). The snapshot is what was saved, not
+  // what's typed, and goes back through restoreDefaultSplitAction, which
+  // keeps unset members unset rather than forcing a 100 % sum.
   function handleClear() {
+    const snapshot = members.map((m) => ({ memberId: m.id, weight: m.defaultSplitWeight }));
     startClearing(async () => {
       const result = await clearDefaultSplitAction();
       if (result.error) {
@@ -74,7 +90,20 @@ export function DefaultSplitSetting({
         return;
       }
       setWeights(evenWeights(members));
-      toast.success(dict.clearedToast);
+      toast.success(dict.clearedToast, {
+        action: {
+          label: dict.undo,
+          onClick: () => {
+            void restoreDefaultSplitAction(snapshot).then((undone) => {
+              if (undone.error) {
+                toast.error(undone.error);
+                return;
+              }
+              setWeights(savedWeights(members));
+            });
+          },
+        },
+      });
     });
   }
 
@@ -130,6 +159,12 @@ export function DefaultSplitSetting({
             {remainder > 0 && format(dict.leftHint, { percent: remainder })}
             {remainder < 0 && format(dict.overWarning, { percent: -remainder })}
           </p>
+          {memberLeft && (
+            <p className="flex items-start gap-1.5 text-sm text-warning">
+              <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+              {dict.memberLeftNote}
+            </p>
+          )}
           {unset.length > 0 && (
             <p className="flex items-start gap-1.5 text-sm text-warning">
               <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
@@ -161,7 +196,7 @@ export function DefaultSplitSetting({
               onClick={handleClear}
               className="w-full sm:w-auto"
             >
-              {dict.clear}
+              <PendingLabel pending={clearing} busy={dict.clearing} idle={dict.clear} />
             </Button>
           )}
         </div>

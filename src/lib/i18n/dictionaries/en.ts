@@ -612,7 +612,6 @@ export const en = {
       ownerOnlyHint: "Only the household owner can change this.",
       savedToast: "Currency updated",
     },
-    // UX-134: the day the household budget's month starts on.
     // GAP-93: the saved default split (DefaultSplitSetting), beside the
     // budget month: whole percentages per member that seed every new split.
     defaultSplit: {
@@ -626,15 +625,19 @@ export const en = {
         one: "{names} has no share yet, so new splits give them 0%.",
         other: "{names} have no share yet, so new splits give them 0%.",
       },
+      memberLeftNote: "A member has left, so the shares no longer add up to 100%.",
       evenNote: "No default saved, so new expenses are split evenly.",
       hint: "Applies to new expenses, recurring bills and planned bills. Splits you've already saved don't change, and “Split evenly” stays one tap away in each dialog.",
       save: "Save default split",
       saving: "Saving…",
       savedToast: "Default split saved",
       clear: "Split evenly instead",
+      clearing: "Switching…",
       clearedToast: "New expenses will be split evenly",
+      undo: "Undo",
       ownerOnlyHint: "Only the household owner can change this.",
     },
+    // UX-134: the day the household budget's month starts on.
     budgetMonth: {
       title: "Budget month",
       label: "Budget month starts on day",

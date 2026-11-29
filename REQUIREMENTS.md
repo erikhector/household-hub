@@ -3667,17 +3667,28 @@ One numeric field per member; before anything is saved they start as
 the even whole-percent split (50/50, 34/33/33). As the owner types, the
 card says what's left to assign or, in red, how far over 100 % the
 shares are, and Save stays disabled until they add up to exactly 100.
-"Split evenly instead" clears the default. Contributors see the saved
+"Split evenly instead" clears the default; since that wipes every
+member's percentage in one tap, its toast offers **Undo** (DESIGN.md,
+User control), which puts back exactly the saved weights through
+`restoreDefaultSplitAction`. Contributors see the saved
 split read-only with an owner-only hint. A member still at null once a
 default exists (someone who joined after it was saved) counts as 0 %,
 and the card flags them by name with a warning, so nobody's share is
-guessed. `setDefaultSplitAction` and `clearDefaultSplitAction`
+guessed. When a member who had a share leaves, the saved shares add up
+to less than 100: new splits divide by the remaining shares relative to
+each other (50/30/20 minus the 50 becomes 60/40), and the card says a
+member has left until the owner tops the shares back up to 100.
+`setDefaultSplitAction` and `clearDefaultSplitAction`
 (`src/lib/actions/default-split.ts`) get the household from
 `requireHousehold()`, are owner-only, accept only whole percentages
 0–100 that sum to 100, and require the submitted member ids to be exactly
 the household's current members (re-checked in the database, so another
 household's member id or a stale form missing a new joiner is refused),
 writing with `updateMany` scoped by `householdId`.
+`restoreDefaultSplitAction` (the Undo) is owner-only too and writes each
+snapshotted weight scoped by `householdId`; it accepts unset (null)
+members and a total under 100, since the snapshot can hold both, but
+never over 100.
 
 Every new split starts from the default: `seedShares` in
 `split-amounts.ts` uses `weightedSplitAmounts(total, weights)` when any

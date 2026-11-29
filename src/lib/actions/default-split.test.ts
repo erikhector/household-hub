@@ -25,7 +25,7 @@ vi.mock("next/cache", () => ({ revalidatePath: revalidatePathMock }));
 // errors.ts resolves messages through getDictionary(); `{}` falls back to English.
 vi.mock("@/lib/i18n/get-dictionary", () => ({ getDictionary: vi.fn(async () => ({})) }));
 
-import { clearDefaultSplitAction, setDefaultSplitAction } from "./default-split";
+import { clearDefaultSplitAction, restoreDefaultSplitAction, setDefaultSplitAction } from "./default-split";
 
 function form(rows: [string, string][]) {
   const fd = new FormData();
@@ -133,6 +133,59 @@ describe("clearDefaultSplitAction", () => {
     requireHouseholdMock.mockResolvedValue({ household: { id: "hh-1" }, role: "CONTRIBUTOR" });
 
     const result = await clearDefaultSplitAction();
+
+    expect(result.error).toBeTruthy();
+    expect(updateManyMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("restoreDefaultSplitAction", () => {
+  it("puts back each saved weight, unset members included, scoped to the session's household", async () => {
+    const result = await restoreDefaultSplitAction([
+      { memberId: "m-1", weight: 60 },
+      { memberId: "m-2", weight: 40 },
+      { memberId: "m-3", weight: null },
+    ]);
+
+    expect(result).toEqual({});
+    expect(updateManyMock).toHaveBeenCalledWith({
+      where: { id: "m-1", householdId: "hh-1" },
+      data: { defaultSplitWeight: 60 },
+    });
+    expect(updateManyMock).toHaveBeenCalledWith({
+      where: { id: "m-3", householdId: "hh-1" },
+      data: { defaultSplitWeight: null },
+    });
+    expect(revalidatePathMock).toHaveBeenCalledWith("/dashboard", "layout");
+  });
+
+  it("restores weights that add up to less than 100 after a member left", async () => {
+    const result = await restoreDefaultSplitAction([
+      { memberId: "m-1", weight: 30 },
+      { memberId: "m-2", weight: 20 },
+    ]);
+
+    expect(result).toEqual({});
+    expect(updateManyMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["more than 100 in total", [{ memberId: "m-1", weight: 70 }, { memberId: "m-2", weight: 40 }]],
+    ["no weight at all", [{ memberId: "m-1", weight: null }]],
+    ["a member listed twice", [{ memberId: "m-1", weight: 60 }, { memberId: "m-1", weight: 40 }]],
+    ["a fractional weight", [{ memberId: "m-1", weight: 60.5 }, { memberId: "m-2", weight: 39.5 }]],
+    ["an empty list", []],
+  ])("refuses %s", async (_label, rows) => {
+    const result = await restoreDefaultSplitAction(rows);
+
+    expect(result.error).toBeTruthy();
+    expect(updateManyMock).not.toHaveBeenCalled();
+  });
+
+  it("is owner-only", async () => {
+    requireHouseholdMock.mockResolvedValue({ household: { id: "hh-1" }, role: "CONTRIBUTOR" });
+
+    const result = await restoreDefaultSplitAction([{ memberId: "m-1", weight: 100 }]);
 
     expect(result.error).toBeTruthy();
     expect(updateManyMock).not.toHaveBeenCalled();

@@ -7,7 +7,8 @@ import { dismissCookieNotice, expectHydrated, expectNoHorizontalOverflow, expect
 // Default split card, and every new split starts from it: the household
 // budget's Add transaction with "Split this expense", and Personal Budget's
 // Add transaction with "Split with household". "Split evenly" stays one tap
-// away. A fresh two-member household and accounts keep it away from the
+// away, and the card's "Split evenly instead" can be undone from its toast.
+// A fresh two-member household and accounts keep it away from the
 // seeded worker household, whose other specs expect even splits.
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -120,7 +121,33 @@ test("a saved 60/40 default split seeds new splits on both budgets", async ({ pa
     await page.reload();
     await expect(main.getByRole("textbox", { name: `${OWNER}'s share in percent` })).toHaveValue("60");
     await expect(main.getByRole("textbox", { name: `${PARTNER}'s share in percent` })).toHaveValue("40");
-    await expect(main.getByRole("button", { name: "Split evenly instead" })).toBeVisible();
+    const clear = main.getByRole("button", { name: "Split evenly instead" });
+    await expectHydrated(clear);
+
+    // (d) "Split evenly instead" wipes every share in one tap, so its toast
+    // offers Undo, which puts the saved 60/40 back (and it stays after a
+    // reload).
+    await clear.click();
+    await expect(page.getByText("New expenses will be split evenly")).toBeVisible();
+    await expect(main.getByRole("textbox", { name: `${OWNER}'s share in percent` })).toHaveValue("50");
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    // The fields go back only once the restore has saved.
+    await expect(main.getByRole("textbox", { name: `${OWNER}'s share in percent` })).toHaveValue("60");
+    await expect(main.getByRole("textbox", { name: `${PARTNER}'s share in percent` })).toHaveValue("40");
+    await page.reload();
+    await expect(main.getByRole("textbox", { name: `${OWNER}'s share in percent` })).toHaveValue("60");
+    await expect(main.getByRole("textbox", { name: `${PARTNER}'s share in percent` })).toHaveValue("40");
+
+    // (e) Without Undo the clear sticks: after a reload the card is back to
+    // the even split.
+    await expectHydrated(clear);
+    await clear.click();
+    await expect(page.getByText("New expenses will be split evenly")).toBeVisible();
+    await expect(main.getByText("No default saved, so new expenses are split evenly.")).toBeVisible();
+    await page.reload();
+    await expect(main.getByText("No default saved, so new expenses are split evenly.")).toBeVisible();
+    await expect(main.getByRole("textbox", { name: `${OWNER}'s share in percent` })).toHaveValue("50");
+    await expect(clear).toHaveCount(0);
   } finally {
     await withDb(async (client) => {
       await client.query(`DELETE FROM "Household" WHERE id = $1`, [householdId]);
