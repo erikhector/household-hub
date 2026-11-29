@@ -514,60 +514,9 @@ filed: itemized receipt splitting (GAP-41), percentage-free absolute
 shares with partial payments, simplified debts and Swish settle-up
 (GAP-7), a running shopping-list total (`sumEstimatedPendingTotal`),
 pantry lists, barcode scanning, voice assistants (GAP-10), the notes
-board (GAP-16), the calendar (GAP-35) and the shared budget. One gap
-left, in expense splitting:
-
-- [ ] **GAP-93. A saved default split for the household's shared expenses** (impact: med,
-      effort: M) — couples who split by income (60/40, 70/30) are the
-      core of a two-person household's money setup, and Splitwise lets a
-      group save a default unequal split in its settings. In Squirrel
-      every new split starts even: five places seed the shares from
-      `evenSplitAmounts` (`src/components/budget/split-amounts.ts:16`),
-      so a 60/40 couple retypes every share on every bill, and a slip
-      silently skews who owes whom. They are the household budget's
-      `TransactionDialog` (`src/components/budget/transaction-dialog.tsx:95`
-      and its "Split evenly" reset at `:411`); Personal Budget's "Split
-      with household" switch in Add transaction (UX-178,
-      `src/components/budget/shared-split-section.tsx:36`, the most-used
-      personal entry point); `LogSharedExpenseDialog`
-      (`src/components/personal-budget/log-shared-expense-dialog.tsx:106`,
-      now only the "Log payment" dialog on a shared bill's due row, used
-      when it has no bill to prefill from); `PlannedExpenseDialog`
-      (`src/components/budget/planned-expense-dialog.tsx:70`, reset at
-      `:167`); and `RecurringTemplateDialog`
-      (`src/components/budget/recurring-template-dialog.tsx:81`, reset at
-      `:170`). Add a per-member default weight
-      (`HouseholdMember.defaultSplitWeight Int?`, null = even; migration)
-      edited by the owner in a "Default split" card on the Household page
-      (`src/app/dashboard/household/page.tsx`), beside the budget month
-      setting (`BudgetMonthSetting`, the household budget's one existing
-      setting), as whole percentages that must sum to 100 (the form
-      shows what's left, like `ShareRemainderNote`). A pure,
-      unit-tested `weightedSplitAmounts(total, weights)` beside
-      `evenSplitAmounts` (whole cents, last share takes the remainder so
-      the shares always sum to the total) seeds every new split in all
-      five places, and each "Split evenly" reset becomes "Use default
-      split" when one is set, with "Split evenly" still one tap away.
-      New planned bills and new recurring templates start from the
-      default too, since a template's split is what every expense logged
-      from it inherits. Saved splits (editing a transaction, a saved
-      template or planned bill, a payment prefilled from its bill by
-      `prefillSplitAmounts`) are never re-seeded (UX-111). Members
-      without a weight when one exists (a new joiner) get 0 % and the
-      card flags the sum is off, so nobody's share is guessed. The
-      action uses `requireHousehold()`, owner-only, and re-checks every
-      member id belongs to the household. Money and schema: ⚠️ needs
-      careful review. Acceptance: unit tests for
-      `weightedSplitAmounts` (60/40 of 99.99, three members, a 0 %
-      member) and the settings action (tenancy, owner-only, sum ≠ 100
-      rejected); `e2e/budget-default-split.spec.ts` (`mobile` and
-      `desktop`) sets 60/40 in the Household page's Default split card,
-      then (a) on the household budget opens Add expense, ticks Split
-      this expense on 500 and sees shares 300.00 and 200.00, (b) on
-      Personal Budget opens Add transaction, turns on Split with
-      household on 500, taps Change and sees the same 300.00 and 200.00,
-      and (c) after a reload of the Household page the card still shows
-      60 and 40.
+board (GAP-16), the calendar (GAP-35) and the shared budget. The one gap
+left, a saved default split for shared expenses (GAP-93), has since been
+built (see REQUIREMENTS.md, "Household expense splitting").
 
 ## Needs a decision before building
 

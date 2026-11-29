@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { checkSplitForm, evenSplitAmounts, shareRemainder } from "./split-amounts";
+import {
+  checkSplitForm,
+  evenSplitAmounts,
+  hasDefaultSplit,
+  seedShares,
+  shareRemainder,
+  weightedSplitAmounts,
+} from "./split-amounts";
 
 describe("evenSplitAmounts", () => {
   it("returns an empty array for zero or negative member counts", () => {
@@ -23,6 +30,70 @@ describe("evenSplitAmounts", () => {
 
   it("handles a zero total", () => {
     expect(evenSplitAmounts(0, 4)).toEqual([0, 0, 0, 0]);
+  });
+});
+
+const sumCents = (amounts: number[]) => amounts.reduce((sum, a) => sum + Math.round(a * 100), 0);
+
+describe("weightedSplitAmounts (GAP-93)", () => {
+  it("splits 99.99 60/40 to the cent, the last share taking the remainder", () => {
+    const amounts = weightedSplitAmounts(99.99, [60, 40]);
+    expect(amounts).toEqual([59.99, 40]);
+    expect(sumCents(amounts)).toBe(9999);
+  });
+
+  it("splits three ways and still sums exactly to the total", () => {
+    const amounts = weightedSplitAmounts(100, [50, 30, 20]);
+    expect(amounts).toEqual([50, 30, 20]);
+    const odd = weightedSplitAmounts(10, [34, 33, 33]);
+    expect(odd).toEqual([3.4, 3.3, 3.3]);
+    const uneven = weightedSplitAmounts(0.1, [33, 33, 34]);
+    expect(sumCents(uneven)).toBe(10);
+  });
+
+  it("gives a 0 % member nothing, not even a remainder cent", () => {
+    expect(weightedSplitAmounts(99.99, [60, 40, 0])).toEqual([59.99, 40, 0]);
+    expect(weightedSplitAmounts(0.01, [50, 50, 0])).toEqual([0, 0.01, 0]);
+  });
+
+  it("reads weights relative to their sum", () => {
+    expect(weightedSplitAmounts(500, [3, 2])).toEqual([300, 200]);
+  });
+
+  it("falls back to an even split when no weight is positive", () => {
+    expect(weightedSplitAmounts(10, [0, 0])).toEqual([5, 5]);
+  });
+
+  it("returns an empty array with no members or a non-finite total", () => {
+    expect(weightedSplitAmounts(10, [])).toEqual([]);
+    expect(weightedSplitAmounts(Number.NaN, [60, 40])).toEqual([]);
+  });
+});
+
+describe("seedShares (GAP-93)", () => {
+  const even = [{ id: "a" }, { id: "b", defaultSplitWeight: null }];
+  const sixtyForty = [
+    { id: "a", defaultSplitWeight: 60 },
+    { id: "b", defaultSplitWeight: 40 },
+  ];
+
+  it("splits evenly when the household has no default", () => {
+    expect(hasDefaultSplit(even)).toBe(false);
+    expect(seedShares(500, even)).toEqual({ a: "250.00", b: "250.00" });
+  });
+
+  it("uses the saved default split when there is one", () => {
+    expect(hasDefaultSplit(sixtyForty)).toBe(true);
+    expect(seedShares(500, sixtyForty)).toEqual({ a: "300.00", b: "200.00" });
+  });
+
+  it("splits evenly when asked to, default or not", () => {
+    expect(seedShares(500, sixtyForty, "even")).toEqual({ a: "250.00", b: "250.00" });
+  });
+
+  it("gives a member who joined after the default was saved 0 %", () => {
+    const joined = [...sixtyForty, { id: "c", defaultSplitWeight: null }];
+    expect(seedShares(500, joined)).toEqual({ a: "300.00", b: "200.00", c: "0.00" });
   });
 });
 

@@ -19,6 +19,7 @@ import { CalendarFeedSetting } from "@/components/household/calendar-feed-settin
 import { RenameHousehold } from "@/components/household/rename-household";
 import { BudgetMonthSetting } from "@/components/budget/budget-month-setting";
 import { setBudgetMonthStartDayAction } from "@/lib/actions/household";
+import { DefaultSplitSetting } from "@/components/household/default-split-setting";
 import { CurrencySetting } from "@/components/household/currency-setting";
 import { InventorySyncSetting } from "@/components/household/inventory-sync-setting";
 import { ShoppingExpenseSetting } from "@/components/household/shopping-expense-setting";
@@ -44,8 +45,31 @@ const getHouseholdMembers = cache(async (householdId: string) => {
     role: m.role,
     displayName: m.user.displayName,
     email: m.user.email,
+    defaultSplitWeight: m.defaultSplitWeight,
   }));
 });
+
+// GAP-93: the saved default split, only with someone to split with. Reads
+// the same cached member query as the member list.
+async function DefaultSplitSection({
+  householdId,
+  isOwner,
+  dict,
+}: {
+  householdId: string;
+  isOwner: boolean;
+  dict: Dictionary["household"]["defaultSplit"];
+}) {
+  const members = await getHouseholdMembers(householdId);
+  if (members.length < 2) return null;
+  return (
+    <DefaultSplitSetting
+      canEdit={isOwner}
+      dict={dict}
+      members={members.map((m) => ({ id: m.id, displayName: m.displayName, defaultSplitWeight: m.defaultSplitWeight }))}
+    />
+  );
+}
 
 async function SharedWithNote({
   householdId,
@@ -269,6 +293,8 @@ export default async function HouseholdPage() {
               action={setBudgetMonthStartDayAction}
               dict={dict.household.budgetMonth}
             />
+            {/* GAP-93. Owner-gated inside (see setDefaultSplitAction). */}
+            <DefaultSplitSection householdId={household.id} isOwner={isOwner} dict={dict.household.defaultSplit} />
             <CalendarFeedSetting
               feedUrl={feedUrl}
               isOwner={isOwner}

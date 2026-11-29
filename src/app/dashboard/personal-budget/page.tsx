@@ -235,7 +235,7 @@ async function PersonalBudgetTabsSection({
       currentMemberId: m.id,
       members: allHouseholdMembers
         .filter((hm) => hm.householdId === m.household.id)
-        .map((hm) => ({ id: hm.id, displayName: hm.user.displayName })),
+        .map((hm) => ({ id: hm.id, displayName: hm.user.displayName, defaultSplitWeight: hm.defaultSplitWeight })),
       categories: allHouseholdCategories
         .filter((c) => c.householdId === m.household.id)
         .map((c) => ({ id: c.id, name: c.name, type: c.type })),

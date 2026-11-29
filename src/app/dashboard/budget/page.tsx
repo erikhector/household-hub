@@ -389,7 +389,12 @@ async function BudgetTabsSection({
     goalDate: c.goalDate,
   }));
 
-  const memberOptions = householdMembers.map((m) => ({ id: m.id, displayName: m.user.displayName }));
+  // defaultSplitWeight: GAP-93, seeds every new split in the dialogs below.
+  const memberOptions = householdMembers.map((m) => ({
+    id: m.id,
+    displayName: m.user.displayName,
+    defaultSplitWeight: m.defaultSplitWeight,
+  }));
   const currentMemberId = householdMembers.find((m) => m.userId === userId)?.id ?? "";
 
   // monthTransactions is already scoped to [monthStart, monthEnd) by the
