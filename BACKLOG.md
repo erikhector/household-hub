@@ -513,6 +513,42 @@ board (GAP-16), the calendar (GAP-35) and the shared budget. The one gap
 left, a saved default split for shared expenses (GAP-93), has since been
 built (see REQUIREMENTS.md, "Household expense splitting").
 
+### 2026-11-29 scan
+
+Checked Mealie, KitchenOwl, Grocy, AnyList's 2026 meal-plan update and
+NoWaste. Most of it is already here: learned store order (AUTO-9),
+recipe-to-list, meal notes (GAP-81), leftovers, planner search (GAP-59),
+the Cook soon queue (GAP-51), expense splitting, best-before and freezer
+tracking, the waste recap, and recurring chores (which cover Grocy's
+battery reminders). Mealie's meal-planner rules showed two gaps in
+"Fill empty days", and Grocy's equipment register one question:
+
+- [ ] **GAP-95. Weekday themes for "Fill empty days" ("Meatless Monday", quick weeknights)**
+      (impact: low, effort: M) — Mealie's planner rules let a household
+      say "Mondays draw a vegetarian recipe" or "Fridays draw something
+      quick", and Fill empty days then respects that. Squirrel has the
+      vocabulary already (the closed `RECIPE_TAGS` set: `vegetarian`,
+      `quick`, …) but no way to tie one to a weekday, so the proposal
+      ignores a household's routine and every swap is by hand. Add one
+      optional tag per weekday under Household > Settings, next to the
+      "Household diet" card (same toggle-chip pattern, open to every
+      member, saved through an action that runs the keys through
+      `parseRecipeTags` and takes the household from
+      `requireHousehold()`); `proposeDinners` then fills a themed day
+      with a recipe carrying that tag first, falling back to the normal
+      order when none is left, and the preview row says which theme it
+      followed. Small migration (e.g. `Household.weekdayTags String[]`
+      of seven entries, empty string for none). GAP-94 already ranks by
+      the household diet in the same helper (REQUIREMENTS.md, "Fill
+      empty days"). Acceptance: unit tests cover a
+      themed day, the fallback and the no-repeat rule together; an e2e
+      test (`mobile`) sets Monday to Vegetarian, opens Fill empty days
+      on a week with Monday empty and sees a vegetarian recipe proposed
+      for Monday with its theme label, in `en` and `sv`.
+
+- GAP-96 (an equipment and warranty register) needs a product call, so
+  it is under "Needs a decision before building".
+
 ## Needs a decision before building
 
 - [ ] **AUTO-13. Receipts that arrive by themselves** `[!]` needs a product
@@ -602,6 +638,24 @@ built (see REQUIREMENTS.md, "Household expense splitting").
       half. An e2e test on `mobile` adds a refund and sees the
       category's spent amount drop and the row shown as a refund (a "+"
       amount, labelled "Refund").
+
+- [ ] **GAP-96. An equipment and warranty register** `[!]` —
+      Found in the 2026-11-29 competitors scan. Grocy keeps a list of
+      household equipment (the dishwasher, the drill) with its manual,
+      purchase date and warranty end, and a household app is where
+      people look when the dishwasher breaks in month 23. Squirrel
+      tracks consumables only: nothing in REQUIREMENTS.md mentions a
+      warranty or an appliance, though receipt scanning already has the
+      purchase date and store. It's a new area, and a manual or a
+      receipt photo needs blob storage (INFRA-1), so it needs the
+      owner's call on scope. Recommended: not now (PRODUCT.md's
+      direction is the everyday shopping → pantry → meals → budget
+      loop); if ever, a text-only first version (name, bought on,
+      warranty until, store, a link) with a recurring task for upkeep,
+      and no file upload. Acceptance (if approved): an item with a
+      warranty date shows "Warranty ends in N months" and, a month
+      before it ends, one entry in the notification center; e2e on
+      `mobile` adds one and sees it after reload.
 
 ### Infrastructure (moved from REQUIREMENTS.md's "Deferred" list)
 

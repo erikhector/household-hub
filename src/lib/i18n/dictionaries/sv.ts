@@ -2187,7 +2187,7 @@ export const sv = {
     addFirstDinner: "Lägg till middag",
     fillEmptyDaysDescription: "Middagar för dagarna utan något planerat, först dina favoriter och sedan dina övriga recept. Inget sparas förrän du lägger till dem.",
     fillEmptyDaysNoRecipes: "Inga recept att välja från än. Lägg till några under fliken Recept så dyker de upp här.",
-    fillEmptyDaysNoneLeft: "Alla recept är redan planerade den här veckan, så det finns inget nytt att föreslå.",
+    fillEmptyDaysNoneLeft: "Alla recept som kan bli middag är redan planerade den här veckan, så det finns inget nytt att föreslå.",
     fillEmptyDaysShort: "Du har färre oplanerade recept än tomma dagar, så de övriga dagarna förblir tomma.",
     fillEmptyDaysSwapAriaLabel: "Byt middagen på {day}",
     fillEmptyDaysSubmit: "Lägg till middagar",
