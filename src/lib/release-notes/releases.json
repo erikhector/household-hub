@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.170.0",
+    "date": "2026-11-29",
+    "pr": 1880,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "You can now give each weekday a theme, like Vegetarian on Mondays or Quick on Fridays, under Household > Settings. \"Fill empty days\" then picks a recipe with that tag for the day first and shows which theme it followed.",
+      "sv": "Nu kan du ge varje veckodag ett tema, till exempel Vegetariskt på måndagar eller Snabbt på fredagar, under Hushåll > Inställningar. \"Fyll tomma dagar\" väljer då först ett recept med den taggen för dagen och visar vilket tema det följde."
+    }
+  },
+  {
     "version": "0.169.1",
     "date": "2026-11-29",
     "pr": 1874,
