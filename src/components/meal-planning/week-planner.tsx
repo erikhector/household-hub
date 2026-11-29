@@ -315,6 +315,7 @@ export function WeekPlanner({
               emptyDays={emptyDays}
               recipes={recipes}
               plannedRecipeIds={plannedRecipeIds}
+              requiredTags={requiredTags}
               onClose={() => setFillOpen(false)}
             />
           )

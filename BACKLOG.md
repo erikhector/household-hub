@@ -523,30 +523,6 @@ tracking, the waste recap, and recurring chores (which cover Grocy's
 battery reminders). Mealie's meal-planner rules showed two gaps in
 "Fill empty days", and Grocy's equipment register one question:
 
-- [ ] **GAP-94. "Fill empty days" honours the recipe's course and the household diet**
-      (impact: med, effort: S) — Mealie's random-meal rules only ever
-      draw a recipe that fits the slot. Squirrel's `proposeDinners`
-      (`src/app/dashboard/meal-planning/fill-empty-days.ts:25`) sees
-      only `id`, `name` and `isFavorite`, so it proposes a recipe whose
-      course (GAP-72, `Recipe.mealTypes`) is Breakfast only as a dinner,
-      and in a household whose diet (GAP-71, `Household.requiredTags`)
-      is vegetarian it happily fills the week with recipes that the
-      planner then badges "Not vegetarian". `nextSwap` has the same
-      blind spot. Fix in the pure helper: skip recipes whose
-      `mealTypes` is non-empty and lacks `DINNER`, and rank recipes that
-      meet every required tag (`missingRequiredTags(...)` empty) ahead
-      of those that don't, within the existing favorites-first order.
-      Untagged and course-less recipes stay eligible, so nothing
-      changes for a household that never set either. Don't hide the
-      non-matching ones entirely: required diet is a warning, never a
-      block (REQUIREMENTS.md, "Household required diet"). No schema
-      change. Acceptance: unit tests on `proposeDinners`/`nextSwap`
-      show a breakfast-only recipe is never proposed and diet-matching
-      recipes come first; an e2e test (`mobile` and `desktop`) with a
-      vegetarian household diet, one breakfast-only and one vegetarian
-      recipe opens Fill empty days and sees the vegetarian dinner
-      proposed and the breakfast recipe absent.
-
 - [ ] **GAP-95. Weekday themes for "Fill empty days" ("Meatless Monday", quick weeknights)**
       (impact: low, effort: M) — Mealie's planner rules let a household
       say "Mondays draw a vegetarian recipe" or "Fridays draw something
@@ -562,8 +538,9 @@ battery reminders). Mealie's meal-planner rules showed two gaps in
       with a recipe carrying that tag first, falling back to the normal
       order when none is left, and the preview row says which theme it
       followed. Small migration (e.g. `Household.weekdayTags String[]`
-      of seven entries, empty string for none). Build after GAP-94,
-      which touches the same helper. Acceptance: unit tests cover a
+      of seven entries, empty string for none). GAP-94 already ranks by
+      the household diet in the same helper (REQUIREMENTS.md, "Fill
+      empty days"). Acceptance: unit tests cover a
       themed day, the fallback and the no-repeat rule together; an e2e
       test (`mobile`) sets Monday to Vegetarian, opens Fill empty days
       on a week with Monday empty and sees a vegetarian recipe proposed

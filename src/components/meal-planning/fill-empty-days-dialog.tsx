@@ -19,6 +19,7 @@ import { fillEmptyDaysAction, undoCopyWeekAction } from "@/app/dashboard/meal-pl
 import { type DinnerProposal, nextSwap, proposeDinners } from "@/app/dashboard/meal-planning/fill-empty-days";
 import { format, plural } from "@/lib/i18n/format";
 import type { RecipeData } from "@/components/meal-planning/types";
+import type { RecipeTag } from "@/lib/recipe-tags";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 
 type MealPlanningDict = Dictionary["mealPlanning"];
@@ -26,7 +27,9 @@ type MealPlanningDict = Dictionary["mealPlanning"];
 export type EmptyDay = { dateKey: string; label: string };
 
 // GAP-45: proposes a dinner for each day with nothing planned, as a preview,
-// from the household's favorites first and then its other recipes (UX-97). The
+// from the household's favorites first and then its other recipes (UX-97),
+// never a recipe whose course rules out dinner and with recipes that fit the
+// household's diet leading each group (GAP-94). The
 // proposal is computed here from data the page already loaded and lives only
 // in this component's state, so nothing is written until "Add dinners".
 // Swapping a row walks to the next unused recipe (nextSwap), so the no-repeat
@@ -40,6 +43,7 @@ export function FillEmptyDaysDialog({
   emptyDays,
   recipes,
   plannedRecipeIds,
+  requiredTags,
   onClose,
 }: {
   dict: MealPlanningDict;
@@ -47,6 +51,9 @@ export function FillEmptyDaysDialog({
   emptyDays: EmptyDay[];
   recipes: RecipeData[];
   plannedRecipeIds: string[];
+  // GAP-94: Household.requiredTags, so recipes that fit the diet lead the
+  // proposal and the swap order.
+  requiredTags: RecipeTag[];
   onClose: () => void;
 }) {
   const [pending, startTransition] = useTransition();
@@ -58,7 +65,7 @@ export function FillEmptyDaysDialog({
   // proposal is made fresh from the week as it is now on every open and a
   // cancelled preview never lingers.
   const [proposal, setProposal] = useState<DinnerProposal[]>(() =>
-    proposeDinners({ emptyDays: emptyDays.map((d) => d.dateKey), recipes, plannedRecipeIds: planned }),
+    proposeDinners({ emptyDays: emptyDays.map((d) => d.dateKey), recipes, plannedRecipeIds: planned, requiredTags }),
   );
 
   function swap(dateKey: string) {
@@ -66,7 +73,7 @@ export function FillEmptyDaysDialog({
       const used = new Set([...planned, ...rows.map((r) => r.recipeId)]);
       return rows.map((row) => {
         if (row.dateKey !== dateKey) return row;
-        const replacement = nextSwap({ currentId: row.recipeId, recipes, usedRecipeIds: used });
+        const replacement = nextSwap({ currentId: row.recipeId, recipes, usedRecipeIds: used, requiredTags });
         return replacement ? { ...row, recipeId: replacement } : row;
       });
     });
@@ -140,7 +147,7 @@ export function FillEmptyDaysDialog({
             {proposal.map((row) => {
               const label = dayLabel.get(row.dateKey) ?? row.dateKey;
               const used = new Set([...planned, ...proposal.map((r) => r.recipeId)]);
-              const canSwap = nextSwap({ currentId: row.recipeId, recipes, usedRecipeIds: used }) !== null;
+              const canSwap = nextSwap({ currentId: row.recipeId, recipes, usedRecipeIds: used, requiredTags }) !== null;
               return (
                 <li key={row.dateKey} className="flex items-center gap-2">
                   <span className="w-24 shrink-0 text-sm text-muted-foreground">{label}</span>
