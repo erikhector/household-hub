@@ -6082,13 +6082,21 @@ place-a-pick sheet.
   (`Recipe.isFavorite`) and then the household's other recipes once
   favorites run out (UX-97), skipping recipes already on the week's plan and
   never the same recipe twice (`proposeDinners` in `fill-empty-days.ts`,
-  each group in name order). With fewer unplanned recipes than empty days
+  each group in name order). GAP-94: a recipe whose course
+  (`Recipe.mealTypes`, GAP-72) is set and lacks Dinner is never proposed or
+  swapped to, and within favorites and within the rest the recipes that meet
+  every one of the household's required diet tags (`Household.requiredTags`,
+  GAP-71; `missingRequiredTags` empty) come before those that don't. The
+  others stay in the pool, since the required diet is a warning, never a
+  block; untagged and course-less recipes stay eligible, so nothing changes
+  for a household that set neither (`e2e/meal-planner-fill-diet.spec.ts`).
+  With fewer unplanned recipes than empty days
   the later days are simply left out, and the dialog says so; with no
   recipes at all it says to add some.
   The proposal is computed on the client from data the page already has and
   **nothing is written** until "Add dinners"; Cancel or closing discards it,
   and reopening re-proposes. Each row has a swap button that moves to the
-  next unused recipe (`nextSwap`, favorites first), so the no-repeat rule holds without a
+  next unused recipe (`nextSwap`, in the same order), so the no-repeat rule holds without a
   free picker. Accepting calls `fillEmptyDaysAction(weekStart, picks)` in
   `planner-actions.ts`: the week must be a Monday, picks are at most seven
   with unique in-week dates and unique recipes, the recipes are re-checked
