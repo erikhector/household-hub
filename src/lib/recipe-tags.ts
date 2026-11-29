@@ -129,3 +129,19 @@ export function missingRequiredTags(
     (tag) => required.includes(tag) && !recipeMatchesTag(tags, tag),
   );
 }
+
+// GAP-95: how many weekday themes a household has, one per day, Monday first
+// (the planner's week order).
+export const WEEKDAY_COUNT = 7;
+
+/**
+ * GAP-95: normalizes `Household.weekdayTags` (or a client's posted list) to
+ * exactly seven entries, Monday first, each one RecipeTag or null for "no
+ * theme". Each entry goes through parseRecipeTags, so an unknown or
+ * since-removed key, "" and anything that isn't a string read as null; a
+ * short list (the column's empty default) pads with null and anything past
+ * Sunday is ignored. One tag per day: the setting is a single choice.
+ */
+export function parseWeekdayTags(values: readonly unknown[]): (RecipeTag | null)[] {
+  return Array.from({ length: WEEKDAY_COUNT }, (_, i) => parseRecipeTags([values[i]])[0] ?? null);
+}

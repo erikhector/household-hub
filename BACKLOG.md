@@ -521,30 +521,8 @@ recipe-to-list, meal notes (GAP-81), leftovers, planner search (GAP-59),
 the Cook soon queue (GAP-51), expense splitting, best-before and freezer
 tracking, the waste recap, and recurring chores (which cover Grocy's
 battery reminders). Mealie's meal-planner rules showed two gaps in
-"Fill empty days", and Grocy's equipment register one question:
-
-- [ ] **GAP-95. Weekday themes for "Fill empty days" ("Meatless Monday", quick weeknights)**
-      (impact: low, effort: M) — Mealie's planner rules let a household
-      say "Mondays draw a vegetarian recipe" or "Fridays draw something
-      quick", and Fill empty days then respects that. Squirrel has the
-      vocabulary already (the closed `RECIPE_TAGS` set: `vegetarian`,
-      `quick`, …) but no way to tie one to a weekday, so the proposal
-      ignores a household's routine and every swap is by hand. Add one
-      optional tag per weekday under Household > Settings, next to the
-      "Household diet" card (same toggle-chip pattern, open to every
-      member, saved through an action that runs the keys through
-      `parseRecipeTags` and takes the household from
-      `requireHousehold()`); `proposeDinners` then fills a themed day
-      with a recipe carrying that tag first, falling back to the normal
-      order when none is left, and the preview row says which theme it
-      followed. Small migration (e.g. `Household.weekdayTags String[]`
-      of seven entries, empty string for none). GAP-94 already ranks by
-      the household diet in the same helper (REQUIREMENTS.md, "Fill
-      empty days"). Acceptance: unit tests cover a
-      themed day, the fallback and the no-repeat rule together; an e2e
-      test (`mobile`) sets Monday to Vegetarian, opens Fill empty days
-      on a week with Monday empty and sees a vegetarian recipe proposed
-      for Monday with its theme label, in `en` and `sv`.
+"Fill empty days", since built (GAP-94 and GAP-95, see REQUIREMENTS.md,
+"Fill empty days"), and Grocy's equipment register one question:
 
 - GAP-96 (an equipment and warranty register) needs a product call, so
   it is under "Needs a decision before building".

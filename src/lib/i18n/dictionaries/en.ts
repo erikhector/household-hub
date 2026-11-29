@@ -569,6 +569,23 @@ export const en = {
       groupLabel: "Required tags",
       savedToast: "Household diet saved",
     },
+    // GAP-95: one optional recipe tag per weekday, which "Fill empty days"
+    // draws from first. Each day is a disclosure row (M6) holding the chips.
+    weekdayThemes: {
+      title: "Weekday themes",
+      description:
+        "Give a day a theme, like Vegetarian on Mondays or Quick on Fridays, and Fill empty days picks a recipe with that tag for it first. It applies to everyone in the household.",
+      noTheme: "No theme",
+      groupLabel: "Theme for {day}",
+      savedToast: "Weekday themes saved",
+      monday: "Monday",
+      tuesday: "Tuesday",
+      wednesday: "Wednesday",
+      thursday: "Thursday",
+      friday: "Friday",
+      saturday: "Saturday",
+      sunday: "Sunday",
+    },
     inventorySync: {
       title: "Updating inventory",
       label: "Update inventory",
@@ -2346,6 +2363,8 @@ export const en = {
     fillEmptyDaysNoneLeft: "Every recipe that can be a dinner is already planned this week, so there is nothing new to propose.",
     fillEmptyDaysShort: "You have fewer unplanned recipes than empty days, so the other days stay empty.",
     fillEmptyDaysSwapAriaLabel: "Swap the dinner on {day}",
+    // GAP-95: under a proposed dinner that follows its day's weekday theme.
+    fillEmptyDaysTheme: "Theme: {tag}",
     fillEmptyDaysSubmit: "Add dinners",
     fillEmptyDaysAdding: "Adding dinners…",
     fillEmptyDaysCancel: "Cancel",
