@@ -2343,7 +2343,7 @@ export const en = {
     addFirstDinner: "Add first dinner",
     fillEmptyDaysDescription: "Dinners picked for the days with nothing planned, favorites first and then your other recipes. Nothing is saved until you add them.",
     fillEmptyDaysNoRecipes: "No recipes to pick from yet. Add a few in the Recipes tab and they will show up here.",
-    fillEmptyDaysNoneLeft: "Every recipe is already planned this week, so there is nothing new to propose.",
+    fillEmptyDaysNoneLeft: "Every recipe that can be a dinner is already planned this week, so there is nothing new to propose.",
     fillEmptyDaysShort: "You have fewer unplanned recipes than empty days, so the other days stay empty.",
     fillEmptyDaysSwapAriaLabel: "Swap the dinner on {day}",
     fillEmptyDaysSubmit: "Add dinners",

@@ -27,7 +27,9 @@ type MealPlanningDict = Dictionary["mealPlanning"];
 export type EmptyDay = { dateKey: string; label: string };
 
 // GAP-45: proposes a dinner for each day with nothing planned, as a preview,
-// from the household's favorites first and then its other recipes (UX-97). The
+// from the household's favorites first and then its other recipes (UX-97),
+// never a recipe whose course rules out dinner and with recipes that fit the
+// household's diet leading each group (GAP-94). The
 // proposal is computed here from data the page already loaded and lives only
 // in this component's state, so nothing is written until "Add dinners".
 // Swapping a row walks to the next unused recipe (nextSwap), so the no-repeat

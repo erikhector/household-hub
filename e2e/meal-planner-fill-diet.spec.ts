@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { uniqueId, uniqueTag, withDb } from "./db";
 import { E2E_HOUSEHOLD } from "./seed";
-import { dismissCookieNotice, expectHydrated, expectNoHorizontalOverflow } from "./ui";
+import { dismissCookieNotice, expectHydrated, expectNoHorizontalOverflow, expectRouterPatched } from "./ui";
 
 // GAP-94: "Fill empty days" only proposes recipes that can be a dinner and
 // puts the ones that fit the household's required diet first. The household
@@ -53,6 +53,7 @@ test("a vegetarian household gets the vegetarian dinner first and never the brea
   await page.goto(`/dashboard/meal-planning?week=${weekFor(testInfo.project.name)}`);
   const more = page.getByRole("button", { name: "More planner actions" });
   await expectHydrated(more);
+  await expectRouterPatched(page);
   await more.click();
   await page.getByRole("menuitem", { name: "Fill empty days" }).click();
 
