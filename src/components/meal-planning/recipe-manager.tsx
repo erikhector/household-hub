@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTr
 import Link from "next/link";
 import { SHARE_URL_PARAM } from "@/lib/share-target";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Bookmark, CalendarPlus, ChevronRight, Compass, CookingPot, Copy, CopyPlus, Layers, ListChecks, Pencil, Plus, Star, Upload } from "lucide-react";
+import { Bookmark, CalendarPlus, ChefHat, ChevronRight, Compass, CookingPot, Copy, CopyPlus, Layers, ListChecks, ListPlus, Pencil, Plus, Star, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/search-input";
@@ -32,6 +32,8 @@ import {
   loadAddToPlanDialog,
   loadCookModeDialog,
   loadDiscoverSheet,
+  loadMarkCookedDialog,
+  loadMissingIngredientsDialog,
   loadRecipeFileImportDialog,
   loadRecipeFormDialog,
 } from "@/components/meal-planning/lazy-dialogs";
@@ -44,7 +46,7 @@ import {
 } from "@/app/dashboard/meal-planning/recipe-actions";
 import { cn } from "@/lib/utils";
 import { format, plural } from "@/lib/i18n/format";
-import type { RecipeData, UseItUpSuggestionData } from "@/components/meal-planning/types";
+import type { ActiveShoppingListOption, RecipeData, UseItUpSuggestionData } from "@/components/meal-planning/types";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import type { Locale } from "@/lib/i18n/locales";
 import type { RecipeCost } from "@/app/dashboard/meal-planning/recipe-cost";
@@ -112,6 +114,7 @@ export function RecipeManager({
   requiredTags,
   photoImportConfigured,
   discoverInitial,
+  activeShoppingLists,
 }: {
   dict: MealPlanningDict;
   locale: Locale;
@@ -140,6 +143,8 @@ export function RecipeManager({
   // Recipe discovery: the catalog ranked by this household's pantry with no
   // search or filter, so the Discover sheet opens with its list in place.
   discoverInitial: CatalogResult[];
+  // Kitchen loop: the target-list picker of a recipe's "Add missing to list".
+  activeShoppingLists: ActiveShoppingListOption[];
 }) {
   // MATCH-6: the item page links a recipe as `?tab=recipes&recipe=<id>`,
   // which opens the list searched down to that recipe.
@@ -210,6 +215,7 @@ export function RecipeManager({
       plannerWeekStartKey={plannerWeekStartKey}
       requiredTags={requiredTags}
       photoImportConfigured={photoImportConfigured}
+      activeShoppingLists={activeShoppingLists}
       openEditOnMount={editNewId === recipe.id}
       onEditOpened={() => setEditNewId(null)}
       openCookOnMount={cookLinkedId === recipe.id}
@@ -510,6 +516,7 @@ function RecipeRow({
   plannerWeekStartKey,
   requiredTags,
   photoImportConfigured,
+  activeShoppingLists,
   openEditOnMount,
   onEditOpened,
   openCookOnMount,
@@ -534,6 +541,7 @@ function RecipeRow({
   openCookOnMount: boolean;
   onCookOpened: () => void;
   onDuplicated: (recipeId: string) => void;
+  activeShoppingLists: ActiveShoppingListOption[];
 }) {
   const [isPending, startTransition] = useTransition();
   const componentSummary = recipe.components.map((component) => component.componentRecipeName).join(", ");
@@ -718,7 +726,13 @@ function RecipeRow({
     cook: createDialogHandle(),
     edit: createDialogHandle(),
     review: createDialogHandle(),
+    cooked: createDialogHandle(),
   }));
+  // Kitchen loop: "Add missing to list" mounts its review dialog only while
+  // open, the same way the planner does (it loads its preview on mount).
+  const [missingOpen, setMissingOpen] = useState(false);
+  // Shopping for a recipe needs ingredients, its own or a sub-recipe's.
+  const canShop = recipe.ingredients.length > 0 || recipe.components.length > 0;
   // Same hand-off as the planner's meal sheet: the sheet closes as the
   // chosen action's dialog opens, so closing that lands back on the list.
   useEffect(() => {
@@ -941,6 +955,38 @@ function RecipeRow({
               <CalendarPlus className="size-4" />
               {dict.addToPlanButton}
             </Button>
+            {/* Kitchen loop: shop for it and record cooking it without
+                planning it first. Outline like the rest of this list (Cook
+                stays the sheet's one primary), and right under Add to plan
+                because they're the same journey in the order it happens:
+                plan, shop, cook. */}
+            {canShop && (
+              <Button
+                type="button"
+                variant="outline"
+                className="justify-start"
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setSheetOpen(false);
+                  setMissingOpen(true);
+                }}
+                {...preloadOnIntent(loadMissingIngredientsDialog)}
+              >
+                <ListPlus className="size-4" />
+                {dict.addMissingFromRecipe}
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              className="justify-start"
+              aria-haspopup="dialog"
+              onClick={() => openFromSheet(dialogs.cooked)}
+              {...preloadOnIntent(loadMarkCookedDialog)}
+            >
+              <ChefHat className="size-4" />
+              {dict.cookedThisButton}
+            </Button>
             <Button
               type="button"
               variant="outline"
@@ -1017,9 +1063,39 @@ function RecipeRow({
       </LazyDialog>
       {recipe.instructions?.trim() && (
         <LazyDialog loader={loadCookModeDialog} handle={dialogs.cook}>
-          {(CookMode) => <CookMode dict={dict} locale={locale} recipe={recipe} handle={dialogs.cook} />}
+          {(CookMode) => (
+            <CookMode
+              dict={dict}
+              locale={locale}
+              recipe={recipe}
+              handle={dialogs.cook}
+              // Kitchen loop: finishing the steps ends in "I cooked this".
+              onDone={() => openLazyDialog(dialogs.cooked)}
+            />
+          )}
         </LazyDialog>
       )}
+      <LazyDialog loader={loadMarkCookedDialog} handle={dialogs.cooked}>
+        {(MarkCooked) => (
+          <MarkCooked
+            dict={dict}
+            recipe={{ id: recipe.id, name: recipe.name, servings: recipe.servings, mealTypes: recipe.mealTypes }}
+            handle={dialogs.cooked}
+          />
+        )}
+      </LazyDialog>
+      <LazyDialog loader={loadMissingIngredientsDialog} open={missingOpen} onLoadError={() => setMissingOpen(false)}>
+        {(MissingIngredients) =>
+          missingOpen && (
+            <MissingIngredients
+              dict={dict}
+              recipe={{ id: recipe.id, name: recipe.name, servings: recipe.servings }}
+              activeShoppingLists={activeShoppingLists}
+              onClose={() => setMissingOpen(false)}
+            />
+          )
+        }
+      </LazyDialog>
       <LazyDialog loader={loadRecipeFormDialog} handle={dialogs.edit}>
         {(RecipeForm) => (
           <RecipeForm

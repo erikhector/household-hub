@@ -30,8 +30,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { evenSplitAmounts, shareRemainder } from "@/components/budget/split-amounts";
-import { ShareRemainderNote } from "@/components/budget/split-editor";
+import { seedShares, shareRemainder, type SplitSeed } from "@/components/budget/split-amounts";
+import { ShareRemainderNote, SplitResetButtons } from "@/components/budget/split-editor";
 import { format } from "@/lib/i18n/format";
 import type { ActionState } from "@/lib/actions/auth";
 import type { BudgetDict } from "@/components/budget/budget-dict";
@@ -78,8 +78,7 @@ function buildInitialSplitAmounts(
     const byMember = new Map(template.splits.map((s) => [s.householdMemberId, s.amountOwed]));
     return Object.fromEntries(members.map((m) => [m.id, (byMember.get(m.id) ?? 0).toFixed(2)]));
   }
-  const even = evenSplitAmounts(template?.amount ?? 0, members.length);
-  return Object.fromEntries(members.map((m, i) => [m.id, (even[i] ?? 0).toFixed(2)]));
+  return seedShares(template?.amount ?? 0, members);
 }
 
 export function RecurringTemplateDialog({
@@ -136,6 +135,13 @@ export function RecurringTemplateDialog({
   const [splitAmounts, setSplitAmounts] = useState<Record<string, string>>(() =>
     buildInitialSplitAmounts(template, memberOptions),
   );
+  // GAP-93 (UX-111's pattern, as in PlannedExpenseDialog): until a share is
+  // edited, a new template's shares follow the amount, from the household's
+  // default split (or an even one after "Split evenly"), since the
+  // template's split is what every expense logged from it inherits. A saved
+  // template's split is its own numbers, so it starts touched.
+  const [sharesTouched, setSharesTouched] = useState(() => !!template && template.splits.length > 0);
+  const [splitSeed, setSplitSeed] = useState<SplitSeed>("default");
   // UX-207 (UX-13's pattern): name and due day are the uncontrolled native
   // inputs, so they're the ones a save the server turns down would
   // otherwise wipe. Amount and the splits are controlled, and the category
@@ -166,9 +172,13 @@ export function RecurringTemplateDialog({
     return result;
   }, initialState);
 
-  function resetToEvenSplit(total: string) {
-    const even = evenSplitAmounts(parseMoney(total) || 0, memberOptions.length);
-    setSplitAmounts(Object.fromEntries(memberOptions.map((m, i) => [m.id, (even[i] ?? 0).toFixed(2)])));
+  function reseedShares(total: string, seed: SplitSeed = splitSeed) {
+    setSplitAmounts(seedShares(parseMoney(total) || 0, memberOptions, seed));
+  }
+
+  function handleAmountChange(next: string) {
+    setAmount(next);
+    if (!sharesTouched) reseedShares(next);
   }
 
   // Reruns on every open, not just mount — the "Add recurring item" trigger
@@ -180,6 +190,8 @@ export function RecurringTemplateDialog({
     setAmount(template ? String(template.amount) : "");
     setSplitEnabled(canSplit && !!template && template.splits.length > 0);
     setSplitAmounts(buildInitialSplitAmounts(template, memberOptions));
+    setSharesTouched(!!template && template.splits.length > 0);
+    setSplitSeed("default");
     kept.reset();
     req.clear();
   }
@@ -257,7 +269,7 @@ export function RecurringTemplateDialog({
                 name="amount"
                 enterKeyHint="next"
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
+                onChange={(e) => handleAmountChange(e.target.value)}
                 aria-invalid={req.messageFor("amount") ? true : undefined}
                 aria-describedby={req.messageFor("amount") ? fieldErrorId("rt-amount") : undefined}
               />
@@ -314,17 +326,22 @@ export function RecurringTemplateDialog({
               </label>
               {splitEnabled && (
                 <div className="flex flex-col gap-3">
-                  <div className="flex items-center justify-between">
-                    <Label>{dict.recurring.split?.sharesLabel}</Label>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      onClick={() => resetToEvenSplit(amount)}
-                    >
-                      {dict.recurring.split?.splitEvenlyButton}
-                    </Button>
-                  </div>
+                  <SplitResetButtons
+                    label={dict.recurring.split?.sharesLabel}
+                    members={memberOptions}
+                    onSplitEvenly={() => {
+                      setSplitSeed("even");
+                      reseedShares(amount, "even");
+                      setSharesTouched(false);
+                    }}
+                    onUseDefault={() => {
+                      setSplitSeed("default");
+                      reseedShares(amount, "default");
+                      setSharesTouched(false);
+                    }}
+                    splitEvenlyLabel={dict.recurring.split?.splitEvenlyButton}
+                    useDefaultLabel={dict.recurring.split?.useDefaultSplitButton}
+                  />
                   <div className="flex flex-col gap-2">
                     {memberOptions.map((m, i) => (
                       <div key={m.id} className="flex items-center gap-2">
@@ -335,9 +352,10 @@ export function RecurringTemplateDialog({
                           enterKeyHint={i === memberOptions.length - 1 ? "done" : "next"}
                           className="w-24 shrink-0"
                           value={splitAmounts[m.id] ?? "0"}
-                          onChange={(e) =>
-                            setSplitAmounts((prev) => ({ ...prev, [m.id]: e.target.value }))
-                          }
+                          onChange={(e) => {
+                            setSplitAmounts((prev) => ({ ...prev, [m.id]: e.target.value }));
+                            setSharesTouched(true);
+                          }}
                           aria-label={format(dict.recurring.split?.amountAriaLabel ?? "", { name: m.displayName })}
                         />
                       </div>

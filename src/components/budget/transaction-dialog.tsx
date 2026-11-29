@@ -23,7 +23,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { checkSplitForm, evenSplitAmounts } from "@/components/budget/split-amounts";
+import {
+  checkSplitForm,
+  seedShares,
+  type SplitSeed,
+  type SplitSeedMember,
+} from "@/components/budget/split-amounts";
 import { SplitEditor } from "@/components/budget/split-editor";
 import { SharedSplitFields, useSharedSplit } from "@/components/budget/shared-split-section";
 import type { ShareableHousehold } from "@/components/personal-budget/log-shared-expense-dialog";
@@ -55,7 +60,10 @@ export type TransactionFormAction = (
   formData: FormData,
 ) => Promise<ActionState>;
 
-export type MemberOption = { id: string; displayName: string };
+/** `defaultSplitWeight`: HouseholdMember.defaultSplitWeight (GAP-93), what
+ * a new split's shares start from. Optional so callers that never split
+ * (the personal budget's empty member list) needn't pass it. */
+export type MemberOption = SplitSeedMember & { displayName: string };
 
 type TransactionSplitRow = {
   householdMemberId: string;
@@ -86,14 +94,14 @@ function buildInitialSplitAmounts(
 ): Record<string, string> {
   // Editing an existing transaction's own split wins; otherwise fall back to
   // the recurring template's saved split (F2 — carrying it forward instead
-  // of silently dropping it), then an even split of whatever amount is known.
+  // of silently dropping it), then the household's default split (GAP-93;
+  // even when none is saved) of whatever amount is known.
   const splits = transaction && transaction.splits.length > 0 ? transaction.splits : prefillFromTemplate?.splits;
   if (splits && splits.length > 0) {
     const byMember = new Map(splits.map((s) => [s.householdMemberId, s.amountOwed]));
     return Object.fromEntries(members.map((m) => [m.id, (byMember.get(m.id) ?? 0).toFixed(2)]));
   }
-  const even = evenSplitAmounts(transaction?.amount ?? prefillFromTemplate?.amount ?? 0, members.length);
-  return Object.fromEntries(members.map((m, i) => [m.id, (even[i] ?? 0).toFixed(2)]));
+  return seedShares(transaction?.amount ?? prefillFromTemplate?.amount ?? 0, members);
 }
 
 /** Who has paid what so far. Editing keeps the saved payments; a new split
@@ -313,12 +321,17 @@ export function TransactionDialog({
   // amount field (see buildInitialPaidAmounts), so typing the amount after
   // ticking "Split this expense" doesn't leave a stale 0 behind.
   const [paidTouched, setPaidTouched] = useState(false);
-  // UX-111: likewise the shares follow the amount (an even split of it)
+  // UX-111: likewise the shares follow the amount (the household's default
+  // split of it, GAP-93, or an even one)
   // until one is edited, so ticking "Split this expense" after typing the
   // amount, or typing it afterwards, never shows 0.00 shares and a
   // mismatch error. A saved split (editing, or a template's) is the user's
   // own numbers, so it starts touched.
   const [sharesTouched, setSharesTouched] = useState(() => hasSplit(transaction, prefillFromTemplate));
+  // GAP-93: what the untouched shares follow — the household's default
+  // split, or an even one after "Split evenly" (so changing the amount
+  // afterwards keeps it even rather than snapping back to the default).
+  const [splitSeed, setSplitSeed] = useState<SplitSeed>("default");
   // UX-13: the description is the dialog's only uncontrolled text field,
   // so it's the one a failed save would otherwise wipe.
   const kept = useKeptFormValues(["description"]);
@@ -391,6 +404,7 @@ export function TransactionDialog({
     );
     setSplitEnabled(canSplit && hasSplit(transaction, prefillFromTemplate));
     setSplitAmounts(buildInitialSplitAmounts(transaction, prefillFromTemplate, members));
+    setSplitSeed("default");
     setPaidAmounts(
       buildInitialPaidAmounts(
         transaction,
@@ -407,9 +421,8 @@ export function TransactionDialog({
     setDate(toLocalDateKey(transaction?.date ?? newTransactionDate(monthKey, startDay, prefillFromTemplate)));
   }
 
-  function resetToEvenSplit(total: string) {
-    const even = evenSplitAmounts(parseMoney(total) || 0, members.length);
-    setSplitAmounts(Object.fromEntries(members.map((m, i) => [m.id, (even[i] ?? 0).toFixed(2)])));
+  function reseedShares(total: string, seed: SplitSeed = splitSeed) {
+    setSplitAmounts(seedShares(parseMoney(total) || 0, members, seed));
   }
 
   // The category chips: the household's while "Split with household" is on.
@@ -430,7 +443,7 @@ export function TransactionDialog({
   function handleAmountChange(next: string) {
     setAmount(next);
     shared.onAmountChange(next);
-    if (!sharesTouched) resetToEvenSplit(next);
+    if (!sharesTouched) reseedShares(next);
     if (!isEdit && !paidTouched) {
       setPaidAmounts(buildInitialPaidAmounts(undefined, next, members, currentMemberId));
     }
@@ -640,7 +653,13 @@ export function TransactionDialog({
                     setPaidTouched(true);
                   }}
                   onSplitEvenly={() => {
-                    resetToEvenSplit(amount);
+                    setSplitSeed("even");
+                    reseedShares(amount, "even");
+                    setSharesTouched(false);
+                  }}
+                  onUseDefault={() => {
+                    setSplitSeed("default");
+                    reseedShares(amount, "default");
                     setSharesTouched(false);
                   }}
                   numberFormat={numberFormat}

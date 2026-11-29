@@ -25,6 +25,8 @@ const {
   transactionMock,
   mealPlanEntryUpdateManyMock,
   fetchRecipeHtmlMock,
+  captureMessageMock,
+  loggerWarnMock,
   parseRecipeFromHtmlMock,
   revalidatePathMock,
   checkRateLimitMock,
@@ -52,6 +54,8 @@ const {
   mealPlanEntryUpdateManyMock: vi.fn(),
   fetchRecipeHtmlMock: vi.fn(),
   parseRecipeFromHtmlMock: vi.fn(),
+  captureMessageMock: vi.fn(),
+  loggerWarnMock: vi.fn(),
   revalidatePathMock: vi.fn(),
   // Defaults to "allowed" so every existing test (which doesn't care about
   // the SEC-2 rate limit) keeps working unmodified; the rate-limit tests
@@ -97,6 +101,7 @@ vi.mock("@/lib/i18n/get-dictionary", async () => {
       mealPlanning: {
         importErrorInvalidUrl: "Enter a valid URL",
         importErrorBlockedHost: "That host can't be fetched",
+        importErrorSiteBlocked: "This site blocks imports",
         importErrorFetchFailed: "Couldn't fetch that page",
         importErrorNoRecipeFound: "No recipe found on that page",
         importErrorRateLimited: "Too many recipe imports, slow down",
@@ -117,10 +122,14 @@ vi.mock("@/lib/i18n/get-dictionary", async () => {
     })),
   };
 });
-vi.mock("@/lib/recipe-import", () => ({
+vi.mock("@/lib/recipe-import", async (importOriginal) => ({
+  // The real extractJsonLdBlocks: it's pure, and only feeds the failure log.
+  extractJsonLdBlocks: (await importOriginal<typeof import("@/lib/recipe-import")>()).extractJsonLdBlocks,
   fetchRecipeHtml: fetchRecipeHtmlMock,
   parseRecipeFromHtml: parseRecipeFromHtmlMock,
 }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn(), captureMessage: captureMessageMock }));
+vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: loggerWarnMock, error: vi.fn() } }));
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: checkRateLimitMock }));
 vi.mock("next/cache", () => ({ revalidatePath: revalidatePathMock }));
 
@@ -1894,6 +1903,96 @@ describe("importRecipeFromUrlAction", () => {
     await importRecipeFromUrlAction({}, formData({ url: "https://example.com/recipe" }));
 
     expect(checkRateLimitMock).toHaveBeenCalledWith(`recipe-import:${household.id}`, 20, 60 * 60 * 1000);
+  });
+
+  it("shows the site-blocked message when the site refuses automated requests", async () => {
+    fetchRecipeHtmlMock.mockResolvedValue({ ok: false, error: "siteBlocked", status: 403 });
+
+    const result = await importRecipeFromUrlAction({}, formData({ url: "https://example.com/recipe" }));
+
+    expect(result.error).toBe("This site blocks imports");
+  });
+
+  // Failed imports used to leave no trace, so a site that started blocking
+  // us or changed its markup went unnoticed. The report carries the
+  // hostname and the reason only — never the path, query or anything about
+  // the household, since a pasted link can carry a share token.
+  it("reports a failed fetch to Sentry and the log with the hostname only", async () => {
+    fetchRecipeHtmlMock.mockResolvedValue({ ok: false, error: "siteBlocked", status: 403 });
+
+    await importRecipeFromUrlAction(
+      {},
+      formData({ url: "https://www.example.com/recept/kanelbullar?share=secret-token" }),
+    );
+
+    expect(captureMessageMock).toHaveBeenCalledWith("Recipe import failed", {
+      level: "warning",
+      tags: { recipeImportHost: "www.example.com", recipeImportReason: "siteBlocked" },
+      extra: { status: 403, code: undefined },
+    });
+    expect(loggerWarnMock).toHaveBeenCalledWith("Recipe import failed", {
+      host: "www.example.com",
+      reason: "siteBlocked",
+      status: 403,
+      code: undefined,
+    });
+    const reported = JSON.stringify([captureMessageMock.mock.calls, loggerWarnMock.mock.calls]);
+    expect(reported).not.toContain("kanelbullar");
+    expect(reported).not.toContain("secret-token");
+    expect(reported).not.toContain(household.id);
+  });
+
+  it("reports a page with no recipe, with which tiers ran and what the page held", async () => {
+    const html = '<html><script type="application/ld+json">{"@type":"WebPage"}</script></html>';
+    fetchRecipeHtmlMock.mockResolvedValue({ ok: true, html });
+    parseRecipeFromHtmlMock.mockReturnValue(null);
+
+    const result = await importRecipeFromUrlAction({}, formData({ url: "https://blog.example.org/p/123" }));
+
+    expect(result.error).toBe("No recipe found on that page");
+    expect(captureMessageMock).toHaveBeenCalledWith("Recipe import failed", {
+      level: "warning",
+      tags: { recipeImportHost: "blog.example.org", recipeImportReason: "noRecipeFound" },
+      extra: { tiers: "jsonld,microdata,heuristic", htmlLength: html.length, jsonLdBlocks: 1 },
+    });
+  });
+
+  // Review of #1858: a parser exception (a stack overflow on a hostile
+  // page) used to escape the action.
+  it("turns a parser exception into 'no recipe found' and reports it under its own reason", async () => {
+    const html = "<html>deep</html>";
+    fetchRecipeHtmlMock.mockResolvedValue({ ok: true, html });
+    parseRecipeFromHtmlMock.mockImplementationOnce(() => {
+      throw new RangeError("Maximum call stack size exceeded");
+    });
+
+    const result = await importRecipeFromUrlAction({}, formData({ url: "https://blog.example.org/p/123" }));
+
+    expect(result.error).toBe("No recipe found on that page");
+    expect(captureMessageMock).toHaveBeenCalledWith("Recipe import failed", {
+      level: "warning",
+      tags: { recipeImportHost: "blog.example.org", recipeImportReason: "parseError" },
+      extra: { errorName: "RangeError", htmlLength: html.length },
+    });
+  });
+
+  it("doesn't report a pasted address that isn't a URL", async () => {
+    fetchRecipeHtmlMock.mockResolvedValue({ ok: false, error: "invalidUrl" });
+
+    const result = await importRecipeFromUrlAction({}, formData({ url: "kanelbullar" }));
+
+    expect(result.error).toBe("Enter a valid URL");
+    expect(captureMessageMock).not.toHaveBeenCalled();
+    expect(loggerWarnMock).not.toHaveBeenCalled();
+  });
+
+  it("doesn't report a successful import", async () => {
+    fetchRecipeHtmlMock.mockResolvedValue({ ok: true, html: "<html/>" });
+    parseRecipeFromHtmlMock.mockReturnValue({ name: "Soup", instructions: "", ingredients: [], source: "jsonld", tags: [] });
+
+    await importRecipeFromUrlAction({}, formData({ url: "https://example.com/recipe" }));
+
+    expect(captureMessageMock).not.toHaveBeenCalled();
   });
 });
 

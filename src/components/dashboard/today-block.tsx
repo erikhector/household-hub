@@ -31,6 +31,7 @@ import { TaskOverdueBadge } from "@/components/tasks/overdue-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { AddMissingButton, type MissingRow } from "@/components/dashboard/home-add-buttons";
+import type { AddMissingToastDict } from "@/components/meal-planning/add-missing-toast";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toggleTaskCompletedAction } from "@/app/dashboard/tasks/actions";
 import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
@@ -95,7 +96,7 @@ export function TodayBlock({
   /** Prep batches with portions left, soonest eat-by first. */
   leftovers: TodayLeftover[];
   dict: Dictionary["dashboard"]["today"];
-  missingDict: { addedToast: Dictionary["mealPlanning"]["missingIngredientsAddedToast"]; alreadyOnListToast: string; openList: string };
+  missingDict: AddMissingToastDict & { openList: string };
   /** GAP-87: the decimal mark of the "Used …" toast line. */
   locale: string;
   taskDict: Pick<Dictionary["tasks"], "toggleCompleteAriaLabel" | "toggleIncompleteAriaLabel" | "doneToast" | "usedToast"> & {

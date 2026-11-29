@@ -182,6 +182,33 @@ export type CookedIngredientData = {
   requiredQuantity: number;
   requiredUnit: string;
   unitMismatch: boolean;
+  // See CookedIngredientData.rememberUnit in cooked-ingredients.ts.
+  rememberUnit?: string;
+};
+
+// A recipe ingredient "Mark as cooked" can't count: not linked to an item
+// and no confident match by name (previewCookForRecipe). The dialog lists it
+// as "Not counted" with "Same as…" and "Don't track". Grouped by the
+// RecipeIngredient, so a sub-recipe used twice sums into one row.
+export type NotCountedIngredientData = {
+  ingredientId: string;
+  name: string;
+  quantity: number;
+  unit: string;
+  // The shared resolver's one clear guess by name (a fuzzy hit, with no
+  // equally good second), pre-picked in "Same as…" and never applied on
+  // its own. Null when there's none.
+  guessItemId: string | null;
+};
+
+// An option in the cook dialog's "Same as…" picker, with what the dialog
+// needs to suggest the amount once picked (computeCookedIngredients).
+export type CookPickerItemData = {
+  id: string;
+  name: string;
+  quantity: number;
+  unit: string;
+  conversions: { fromUnit: string; factor: number }[];
 };
 
 // GAP-49: one active PreparedBatch on the Prep tab — see getActiveBatches

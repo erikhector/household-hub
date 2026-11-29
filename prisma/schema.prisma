@@ -281,6 +281,16 @@ model HouseholdMember {
   userId      String
   role        HouseholdRole @default(CONTRIBUTOR)
   createdAt   DateTime      @default(now())
+  // GAP-93: this member's whole-percent weight in the household's saved
+  // default split (60/40 for a couple who split by income), which seeds
+  // every new split in the budget dialogs (seedShares in
+  // src/components/budget/split-amounts.ts). Null on every member means no
+  // default (an even split, as before). Once the owner has saved one, a
+  // member still at null (someone who joined later) counts as 0 % rather
+  // than having a share guessed for them; the Household page's Default
+  // split card flags it. Only ever written by setDefaultSplitAction, which
+  // keeps the household's weights summing to 100.
+  defaultSplitWeight Int?
 
   household               Household                @relation(fields: [householdId], references: [id], onDelete: Cascade)
   user                    User                     @relation(fields: [userId], references: [id], onDelete: Cascade)

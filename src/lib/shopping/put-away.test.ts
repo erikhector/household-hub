@@ -43,7 +43,7 @@ vi.mock("@/lib/inventory/stock-history", async (importOriginal) => ({
 vi.mock("@/lib/notifications", () => ({ recordOutOfStockTransition: recordOutOfStockTransitionMock }));
 vi.mock("@/lib/shopping/default-list", () => ({ addToDefaultListOnLowStock: addToDefaultListOnLowStockMock }));
 
-const { applyStockArrival, reverseStockArrival } = await import("@/lib/shopping/put-away");
+const { applyStockArrival, leaveForPutAway, reverseStockArrival } = await import("@/lib/shopping/put-away");
 
 function fakeItem(overrides: Partial<InventoryItem> = {}): InventoryItem {
   return {
@@ -68,9 +68,12 @@ function fakeItem(overrides: Partial<InventoryItem> = {}): InventoryItem {
   } as InventoryItem;
 }
 
-function fakeTx() {
+function fakeTx(conversions: { fromUnit: string; factor: number }[] = []) {
   return {
     inventoryItem: { update: vi.fn(async () => undefined) },
+    // MATCH-3: the item's saved conversions, read only when the generic
+    // table can't convert the row's unit.
+    itemUnitConversion: { findMany: vi.fn(async () => conversions) },
     priceHistory: { create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({ id: "price-1", ...data })) },
   } as unknown as Prisma.TransactionClient;
 }
@@ -214,7 +217,7 @@ describe("applyStockArrival", () => {
 
     await applyStockArrival(tx, {
       householdId: "household-1",
-      inventoryItem: fakeItem({ quantity: 0 }),
+      inventoryItem: fakeItem({ quantity: 0, unit: "l" }),
       quantity: 1,
       unit: "l",
       price: 45,
@@ -237,7 +240,7 @@ describe("applyStockArrival", () => {
 
     const result = await applyStockArrival(tx, {
       householdId: "household-1",
-      inventoryItem: fakeItem({ quantity: 0 }),
+      inventoryItem: fakeItem({ quantity: 0, unit: "l" }),
       quantity: 4,
       unit: "L",
       price: 19.9,
@@ -268,7 +271,7 @@ describe("applyStockArrival", () => {
     // price ÷ 3, not price ÷ 4, or a short delivery looks like a discount.
     await applyStockArrival(tx, {
       householdId: "household-1",
-      inventoryItem: fakeItem({ quantity: 0 }),
+      inventoryItem: fakeItem({ quantity: 0, unit: "l" }),
       quantity: 4,
       priceQuantity: 3,
       unit: "L",
@@ -379,7 +382,162 @@ describe("applyStockArrival", () => {
   });
 });
 
+describe("applyStockArrival — units", () => {
+  function quiet() {
+    openedResetOnArrivalMock.mockReturnValue(null);
+    estimatedExpiryUpdateMock.mockReturnValue(null);
+    addToDefaultListOnLowStockMock.mockResolvedValue(null);
+  }
+
+  it("converts the row's unit into the item's before adding: 500 g onto kg adds 0.5", async () => {
+    const tx = fakeTx();
+    quiet();
+
+    const result = await applyStockArrival(tx, {
+      householdId: "household-1",
+      inventoryItem: fakeItem({ quantity: 1, unit: "kg" }),
+      quantity: 500,
+      unit: "g",
+      price: null,
+    });
+
+    expect(result.counted).toBe(true);
+    expect(result.nextQuantity).toBe(1.5);
+    expect(tx.inventoryItem.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ quantity: 1.5 }) }),
+    );
+    // The generic table was enough: no need to read saved conversions.
+    expect(tx.itemUnitConversion.findMany).not.toHaveBeenCalled();
+  });
+
+  it("adds a same-unit (or synonym) row unchanged", async () => {
+    const tx = fakeTx();
+    quiet();
+
+    const result = await applyStockArrival(tx, {
+      householdId: "household-1",
+      inventoryItem: fakeItem({ quantity: 2, unit: "pcs" }),
+      quantity: 3,
+      unit: "st",
+      price: null,
+    });
+
+    expect(result.nextQuantity).toBe(5);
+    expect(tx.itemUnitConversion.findMany).not.toHaveBeenCalled();
+  });
+
+  it("uses the item's saved conversion for a unit the generic table can't convert", async () => {
+    // 1 pack of mince is 500 g on this item.
+    const tx = fakeTx([{ fromUnit: "förp", factor: 500 }]);
+    quiet();
+
+    const result = await applyStockArrival(tx, {
+      householdId: "household-1",
+      inventoryItem: fakeItem({ quantity: 100, unit: "g" }),
+      quantity: 2,
+      unit: "förp",
+      price: null,
+    });
+
+    expect(result.counted).toBe(true);
+    expect(result.nextQuantity).toBe(1100);
+    expect(tx.itemUnitConversion.findMany).toHaveBeenCalledWith({
+      where: { inventoryItemId: "item-1" },
+      select: { fromUnit: true, factor: true },
+    });
+  });
+
+  it("writes nothing at all for a unit that doesn't convert, and says so", async () => {
+    const tx = fakeTx();
+    quiet();
+
+    const result = await applyStockArrival(tx, {
+      householdId: "household-1",
+      inventoryItem: fakeItem({ quantity: 3, unit: "pcs" }),
+      quantity: 2,
+      unit: "l",
+      price: 30,
+    });
+
+    expect(result).toMatchObject({ counted: false, nextQuantity: 3, recordedPrice: null, autoAdded: null });
+    expect(tx.inventoryItem.update).not.toHaveBeenCalled();
+    expect(tx.priceHistory.create).not.toHaveBeenCalled();
+    expect(recordStockEventMock).not.toHaveBeenCalled();
+    expect(recordOutOfStockTransitionMock).not.toHaveBeenCalled();
+  });
+
+  it("stores lastKnownPrice per unit of the item's unit, and PriceHistory in the row's own (BUG-3)", async () => {
+    const tx = fakeTx();
+    quiet();
+
+    // 30 kr for 500 g of an item counted in kg: 60 kr per kg, not 0.06.
+    await applyStockArrival(tx, {
+      householdId: "household-1",
+      inventoryItem: fakeItem({ quantity: 0, unit: "kg" }),
+      quantity: 500,
+      unit: "g",
+      price: 30,
+    });
+
+    expect(tx.inventoryItem.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ quantity: 0.5, lastKnownPrice: 60 }) }),
+    );
+    expect(tx.priceHistory.create).toHaveBeenCalledWith({
+      data: { inventoryItemId: "item-1", price: 30, quantity: 500, unit: "g" },
+    });
+  });
+
+  it("converts priceQuantity through a saved conversion too", async () => {
+    // 1 pack is 400 g; 2 packs were paid 50 kr, 3 arrived.
+    const tx = fakeTx([{ fromUnit: "förp", factor: 400 }]);
+    quiet();
+
+    await applyStockArrival(tx, {
+      householdId: "household-1",
+      inventoryItem: fakeItem({ quantity: 0, unit: "g" }),
+      quantity: 3,
+      priceQuantity: 2,
+      unit: "förp",
+      price: 50,
+    });
+
+    expect(tx.inventoryItem.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ quantity: 1200, lastKnownPrice: 50 / 800 }) }),
+    );
+  });
+});
+
 describe("reverseStockArrival", () => {
+  it("takes back the converted amount: un-ticking 500 g removes 0.5 kg", async () => {
+    const tx = fakeTx();
+    addToDefaultListOnLowStockMock.mockResolvedValue(null);
+
+    const result = await reverseStockArrival(tx, {
+      householdId: "household-1",
+      inventoryItem: fakeItem({ quantity: 2, unit: "kg" }),
+      quantity: 500,
+      unit: "g",
+    });
+
+    expect(result.nextQuantity).toBe(1.5);
+    expect(tx.inventoryItem.update).toHaveBeenCalledWith({ where: { id: "item-1" }, data: { quantity: 1.5 } });
+  });
+
+  it("leaves the stock alone when the unit no longer converts", async () => {
+    const tx = fakeTx();
+    addToDefaultListOnLowStockMock.mockResolvedValue(null);
+
+    const result = await reverseStockArrival(tx, {
+      householdId: "household-1",
+      inventoryItem: fakeItem({ quantity: 2, unit: "pcs" }),
+      quantity: 1,
+      unit: "l",
+    });
+
+    expect(result).toEqual({ nextQuantity: 2, autoAdded: null });
+    expect(tx.inventoryItem.update).not.toHaveBeenCalled();
+  });
+
   it("subtracts the quantity and floors at zero", async () => {
     const tx = fakeTx();
     addToDefaultListOnLowStockMock.mockResolvedValue(null);
@@ -388,6 +546,7 @@ describe("reverseStockArrival", () => {
       householdId: "household-1",
       inventoryItem: fakeItem({ quantity: 3 }),
       quantity: 10,
+      unit: "pcs",
     });
 
     expect(result.nextQuantity).toBe(0);
@@ -403,6 +562,7 @@ describe("reverseStockArrival", () => {
       actingUserId: "user-9",
       inventoryItem: fakeItem({ quantity: 5 }),
       quantity: 2,
+      unit: "pcs",
     });
 
     expect(recordStockEventMock).toHaveBeenCalledWith(tx, {
@@ -423,6 +583,7 @@ describe("reverseStockArrival", () => {
       householdId: "household-1",
       inventoryItem: fakeItem({ quantity: 5 }),
       quantity: 2,
+      unit: "pcs",
     });
 
     expect(tx.inventoryItem.update).toHaveBeenCalledWith({ where: { id: "item-1" }, data: { quantity: 3 } });
@@ -437,6 +598,7 @@ describe("reverseStockArrival", () => {
       actingUserId: "user-9",
       inventoryItem: fakeItem({ quantity: 3 }),
       quantity: 3,
+      unit: "pcs",
     });
 
     expect(recordOutOfStockTransitionMock).toHaveBeenCalledWith(tx, "household-1", "item-1", 3, 0, "user-9");
@@ -452,8 +614,20 @@ describe("reverseStockArrival", () => {
       householdId: "household-1",
       inventoryItem: fakeItem({ quantity: 3 }),
       quantity: 1,
+      unit: "pcs",
     });
 
     expect(result.autoAdded).toBe(autoAdded);
+  });
+});
+
+describe("leaveForPutAway", () => {
+  it("takes back the row's put-away and price stamps", async () => {
+    const update = vi.fn(async () => undefined);
+    const tx = { shoppingListItem: { update } } as unknown as Prisma.TransactionClient;
+
+    await leaveForPutAway(tx, "sli-1");
+
+    expect(update).toHaveBeenCalledWith({ where: { id: "sli-1" }, data: { putAwayAt: null, priceRecordedAt: null } });
   });
 });

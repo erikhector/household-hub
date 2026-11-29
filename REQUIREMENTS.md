@@ -1719,6 +1719,41 @@ every lookup the old one did.
   template is a standing list, not today's. The public share page shows
   the badge read-only (`getShoppingListByShareToken` returns `urgent`). No
   notification: the bell is for real problems.
+- **Changing a row's amount in place** — an unbought row on an ACTIVE
+  list changes its quantity without the edit dialog (which was ⋯ → Edit
+  → field → Save). The amount moves out of the name onto its own control
+  (`RowQuantityStepper`, `src/components/shopping/row-quantity-stepper.tsx`):
+  "Milk  × 2 l", with the default 1 pcs shown as a muted "× 1" (the label
+  itself still leaves it out, UX-86). The checkbox's accessible name keeps
+  the whole "Milk × 2 l" (the amount stays in the label as `sr-only`
+  text). On a desktop the amount sits between − and +; on a phone only
+  the amount shows, as a 44 px target, because a shopping-mode row has
+  room for the name, one more control and the ⋯ on its 56 px line
+  (UX-79). Tapping the amount (any width) opens a small sheet with −/+ at
+  full size, the current amount (read out as it changes) and chips for
+  the unit's usual amounts (the inventory sheet's presets: 100/200/500 g,
+  0.25/0.5/1 l, 1/2/5 pcs). Every tap saves at once, with no Save
+  button. The step suits the unit like the inventory stepper's (UX-119:
+  50 g, 0.25 kg/l, otherwise 1), rounded to 2 decimals
+  (`applyRowQuantityChange`, `src/lib/shopping/row-quantity-step.ts`,
+  shared by the optimistic update and the action). − stops at the last
+  step above zero instead of offering to remove the row, so one tap too
+  many in a shop can't delete an item; removing stays the row's delete
+  with Undo. The change is optimistic in the row's own transition (other
+  rows stay usable), and a refused save snaps back with a toast.
+  `changeShoppingListItemQuantityAction`
+  (`src/app/dashboard/shopping-list/quantity-actions.ts`) takes a step
+  (`{ by }`) or a chip's amount (`{ to }`), Zod-checked. A step is added
+  to the amount the server holds, so it adds to another member's change
+  rather than overwriting it: the write is an `updateMany` conditional on
+  the amount it read and on `purchased: false`, retried up to three times
+  if the row moved in between. It's household-scoped through the row's
+  list, only on an ACTIVE list, and refuses a result at or below 0 or
+  above 100 000, and a ticked row ("A ticked-off item's amount can't be
+  changed"). The unit and the estimated price are left as they are, as in
+  the edit dialog. Ticked rows and read-only lists keep the amount in the
+  label with no control.
+  `e2e/quick-edits.spec.ts`.
 - **Always-on default list (AUTO-8)** — every household has one
   `ACTIVE` list flagged `ShoppingList.isDefault`, named "Next shop" /
   "Att handla" in the locale of whoever caused it to exist, and restocking
@@ -1844,6 +1879,26 @@ every lookup the old one did.
     it's measured). The count ("2 varor markerade") wraps instead of
     truncating. At 412 px in Chromium the bar is still two rows.
     `e2e/ux-198.mobile.spec.ts`.
+  - **Bulk expiry date, and the bulk unit guard.** The bar's fields
+    (`src/lib/inventory/bulk-editable-fields.ts`) are category, location,
+    unit, quantity, running-low threshold and "Expires on". Expiry takes a
+    native date input: a date sets it on every selected item, and an empty
+    one clears it, with Apply then reading "Clear date" so a bare Apply
+    can't wipe dates by surprise. Either way `expiresAtEstimated` becomes
+    false (a typed date is real, AUTO-7), and setting a date on an item
+    marked "Doesn't expire" (`shelfLifeDays` -1) lifts that opt-out, so
+    its edit form doesn't open with the box ticked and drop the date on
+    the next save. `bulkUpdateFieldAction` checks the value is blank or a
+    real `YYYY-MM-DD` ("Invalid date"). A bulk unit change follows the
+    item form's MATCH-6 rule: an item holding stock or saved unit
+    conversions keeps its unit (a bare rename would rescale its amounts),
+    unless the new unit is the same one spelled differently ("gram" →
+    "g"). The check is part of the write's own `where` (no stock, no
+    conversions), so stock put away between reading the selection and
+    writing it still blocks the rename. The rest of the selection still
+    changes, the action returns `skipped`, and the bar shows a warning toast: "2 items kept their unit
+    because they have stock or unit conversions. Use “Change unit…” on
+    their details pages." `e2e/quick-edits.spec.ts`.
   - **Add to shopping list keeps the stock (UX-122).** The inventory row
     (a cart button on desktop, a menu entry on phones) and the bulk bar
     offer "Add to shopping list" (`addInventoryItemsToShoppingListAction`):
@@ -1922,10 +1977,39 @@ every lookup the old one did.
     hooks with the caller's `tx`. Before this, the dashboard and share-link
     toggles each carried their own copy; the share-link one never applied
     AUTO-7/GAP-28, and now does in `ON_CHECK` mode like every other path.
+  - *Units at arrival*: a row can be in any unit, so the arrival converts
+    its quantity into the item's own unit with `convertForItem` (the same
+    unit or a synonym, then the generic table, then the item's saved
+    `ItemUnitConversion`s, which are only read when the table can't
+    convert) before adding it: "500 g" onto an item counted in kg adds 0.5.
+    `lastKnownPrice` is per one of the *item's* unit (30 kr for 500 g is
+    60 per kg), since a new row's estimate and the recipe cost scale it by
+    an amount in that unit; the `PriceHistory` row keeps the row's own
+    quantity and unit, which GAP-9's spike check converts itself.
+    `reverseStockArrival` takes back the converted amount the same way.
+    When nothing converts it ("1 pack" onto grams, "2 l" onto pcs, no saved
+    conversion), the arrival writes nothing at all (no stock, no price) and
+    returns `counted: false`, because adding the row's number as-is would
+    put a wrong amount in the pantry without anyone noticing. Every caller
+    then leaves the row awaiting put-away: an `ON_CHECK` tick, a share-link
+    tick and an `ON_CHECK` receipt line take back the `putAwayAt` and
+    `priceRecordedAt` they had just stamped (`leaveForPutAway`; a receipt's
+    price stays on the row for the put-away to record), and a put-away
+    releases its claim. The signed-in tick returns the row in `uncounted`,
+    and the list shows "Milk wasn't counted · The list said 2 l, your
+    inventory counts pcs" (`showUncountedToast`) with a "Put away" action
+    that opens the sheet through `?putAway=1`. A toast rather than a
+    dialog, so a tick in the store is never blocked; ignoring it is fine,
+    because the row keeps its place under "Put away (N)" like any row still
+    waiting.
   - *Putting away* (`putAwayItemsAction(listId, entries)`, a click action):
     each entry is an item id plus the quantity that actually came home
     (default: the row's), an optional best-before date (`YYYY-MM-DD`), an
-    optional location, or `notBought`. Validated with Zod (at most 300
+    optional location, an optional `perUnit` (the answer to the unit
+    question below, how much of the item's unit one of the row's unit is,
+    in the same range as the item page's conversions), an optional `link`
+    for an unlinked row (`{ kind: "new" }` or `{ kind: "existing",
+    inventoryItemId }`, see "Not counted" below), or `notBought`. Validated with Zod (at most 300
     entries). The list must be this household's and `ACTIVE` or
     `COMPLETED`, and every entry must be a row on that list — one foreign
     id fails the whole call. That pre-read is for tenancy only. In one
@@ -1937,8 +2021,31 @@ every lookup the old one did.
     runs on the re-read item, recording the price only if `priceRecordedAt`
     is still null — against the row's *listed* quantity, the one the price
     was paid for, so correcting the quantity can't distort the unit price
-    or raise a false price jump. "Not bought" is the same claim writing an
-    un-tick instead (it goes back on the list, `priceRecordedAt` cleared).
+    or raise a false price jump. A `perUnit` answer is first saved as the
+    item's `ItemUnitConversion` for the row's canonical unit (an upsert, so
+    a newer answer replaces an older one), only when the unit really needs
+    one (not the item's own, not one the generic table converts). A row
+    whose unit still doesn't convert is left waiting, untouched apart from
+    the released claim, and returned in `uncounted`. "Not bought" is the
+    same claim writing an un-tick instead (it goes back on the list,
+    `priceRecordedAt` cleared). The answer is saved through
+    `rememberItemUnitConversion` (`src/lib/inventory/item-units.ts`), the
+    helper the cook dialog's "Remember" uses too.
+    **Not counted** (an unlinked row): with no `link` it's put away with
+    nothing to count, as before. With one it's linked first, in the same
+    transaction, and its stock then arrives through the same
+    `applyStockArrival` conversion path as any linked row: `existing`
+    links it to that item (every target is checked against the household
+    before the transaction, one foreign id fails the call, and the row's
+    name is learned as an alias with `learnItemAlias`, so the next trip
+    links it on its own); `new` creates the item with the list-created
+    defaults (`listCreatedItemFields`: capitalised name, the row's unit, a
+    non-zero threshold; category guessed by AUTO-2 before the transaction,
+    a miss scheduled for the AI fallback after it). Two unlinked rows of
+    the same name added in one call make one item and add up. A "Same as…"
+    item counted in a unit the row's doesn't convert to comes back in
+    `uncounted` already linked, so the refreshed sheet asks the unit
+    question.
     **What's guaranteed**: a row's stock is counted at most once, however
     many members put away at once, and a row un-ticked meanwhile is
     skipped; the claim holds the row's lock until commit and receipt apply
@@ -1963,7 +2070,32 @@ every lookup the old one did.
     it). Rows open collapsed to one line (name, quantity, price) with an
     "Edit" button that reveals the choice and the stock fields (UX-81), so
     a 15-item trip is a short list to confirm rather than 15 forms; a row
-    set to Later or Didn't get it says so on its collapsed line. "Put away
+    set to Later or Didn't get it says so on its collapsed line. A row
+    whose unit doesn't convert into its item's (the list page works this
+    out from the household's conversions as `stockUnit`) shows one question
+    under it even while collapsed, because it can't be put away without the
+    answer: "1 pack of minced beef is how many g?", a decimal field with
+    the item's unit beside it, and "Asked once. It's saved for minced
+    beef." Confirming without an answer says what's missing; Later skips
+    the row. If the server still finds such a row the page didn't know
+    about, the rest are put away and the sheet stays open with the
+    refreshed rows asking. An unlinked row says "Not counted: it isn't in
+    your pantry yet." under it, collapsed or not, with a radio group: Don't
+    count (the default) / Add to pantry / Same as… (hidden when the
+    household has no items). Same as… opens an item picker with the shared
+    resolver's one clear guess for the row's name pre-picked (a learned
+    alias or a fuzzy hit, never applied without the tap) and listed first;
+    confirming with Same as… but nothing picked says so. Either choice
+    makes the row's stock fields apply, and its stock arrives with the same
+    confirm. "Set for all…" (shown with two or more rows) reveals one
+    best-before date and one location that fill every row with no value of
+    its own, or still the previous "for all" value, so a date typed for one
+    row always wins. A blank location means "keep the item's own", so the
+    location only fills rows whose item has none: a "Pantry" for the rest
+    never silently moves an item that lives in the freezer. A row with a
+    location says so even collapsed ("· to Pantry"). "Put everything away" (UX-81) sends no answers,
+    so it leaves those rows waiting, still finishes the list, and shows the
+    same "wasn't counted" toast, whose action opens the sheet. "Put away
     all" confirms. `?putAway=1` on the list URL opens it
     straight away (the reminder links there). The client watches the
     parameter rather than reading it once on mount, so tapping the bell
@@ -2052,8 +2184,9 @@ every lookup the old one did.
     nested write, then opens it. `resolveTemplateRows` keeps a saved
     inventory link while that item still exists in the household. Any other
     row is re-linked by name through `createInventoryLinker`
-    (`src/lib/shopping/inventory-link.ts`), the same exact, then learned
-    alias (MATCH-5), then single-fuzzy resolver
+    (`src/lib/shopping/inventory-link.ts`), the same confident-only link
+    through the shared item resolver (exact, learned alias, size/plural
+    fold; see "One item resolver" under "Ingredient → inventory linking")
     `importShoppingListItemsAction` uses, so a template behaves
     like re-pasting the list and needs no linking logic of its own. Like
     import, it never creates inventory items: an unmatched row stays
@@ -2077,7 +2210,27 @@ every lookup the old one did.
   so rows scrolled under it never show through, UX-82). Typing `2 l mjölk, bröd, 6 ägg` and pressing
   Enter adds three rows; the text goes through the shared
   `parsePastedList` (via `parseSmartAddInput`), and a row with no typed
-  unit takes its inventory item's usual unit rather than "pcs". A comma
+  unit takes its inventory item's usual unit rather than "pcs". The amount
+  is read by the tokenizer recipe import uses too
+  (`src/lib/quantity-parse.ts`), so the list understands the same inputs:
+  a unit glued to the number (`500g minced beef`, `1,5dl grädde`), unicode
+  fractions (`½ l cream`), Swedish and English units (`2 msk olja`,
+  `2 tärningar buljong`), ranges (`2-3 lemons` → 3), an amount at the end
+  (`milk 2l`, `mjölk 2 l`), `1 x 400g tin chopped tomatoes` (1 tin) and
+  `a bag of apples` (1 bag). The list has no note field, so a pack size or
+  a second `+ 1 tsk` measure is dropped rather than left in the name, where
+  it would become part of a new pantry item's name. A number glued to a
+  word that isn't a unit (`7up`) stays the name. The list reads the
+  tokenizer's "shopping" vocabulary: unit words that also start a product
+  (`port`, `pound(s)`, `cup(s)`, `tin(s)`, `stick(s)`, `head(s)`,
+  `dash(es)`, `cube(s)`, `slice(s)`, `pinch(es)`) stay in the name, so `2
+  cup noodles`, `1 pound cake`, `1 tin foil` and `2 port wine` are those
+  products, not an amount of noodles or wine; only after a pack size (`2 x
+  400g tins tomatoes`) is such a word the unit. Voice add's unit check uses
+  the same vocabulary. One thousands group before a large metric unit
+  (`kg`, `hg`, `l`, `dl`, `cl` and their spelled-out forms) is a Swedish
+  decimal comma: `1,500 kg potatis` is 1.5 kg, while `1,000 g flour`,
+  `1,500 ml` and `1,000,000 kg` keep the thousands reading. A comma
   inside brackets doesn't split (UX-88): `dishwasher tablets (lemon-free,
   120 st), paper towels` is two rows with the brackets intact (an unclosed
   bracket doesn't count, so a stray `(` can't swallow the line). Nor does
@@ -2124,26 +2277,56 @@ every lookup the old one did.
     (`src/app/dashboard/shopping-list/smart-add-actions.ts`), up to 50 rows,
     `ACTIVE` list only. Unlike the paste import, every row ends up linked:
     a picked suggestion's id (ignored unless it's this household's), else
-    `matchSmartAddInventoryItem`: an exact normalized name, else the
-    household's learned alias for it (MATCH-5, tracked aliases only), else
-    the one
-    item that is the typed words plus only size/strength tokens (words
-    with a digit, so "mjölk" converges on "Mjölk 3%" but "milk" never
-    becomes "Milk chocolate"), else a single `findInventoryMatches` hit
-    scoring ≥ 0.8. A tie at either fuzzy step creates rather than guesses.
+    the shared item resolver's pick (`createSmartAddMatcher` over
+    `createItemResolver`, see "One item resolver" under "Ingredient →
+    inventory linking"): an exact normalized name, else the household's
+    learned alias for it (MATCH-5, tracked aliases only), else a size or
+    plural fold (words with a digit don't count, so "mjölk" converges on
+    "Mjölk 3%" but "milk" never becomes "Milk chocolate"; "eggs" → "Egg"),
+    else a lone fuzzy hit scoring ≥ 0.8. An exact name, an alias and a
+    size fold link silently; a plural fold (which over-generates: "cream"
+    folds onto "Creamer") or a fuzzy hit is linked as a
+    visible guess: the action returns it in `guessedLinks` and the bar
+    toasts "Linked mjöl to Mjölk, a best guess" with **Change**
+    (`smartAdd.guessedLink*`), which unlinks the new row so its "Match
+    item" chip asks. A tie at any step creates rather than guesses.
     Otherwise a new `InventoryItem` is created (quantity 0, category from
     AUTO-2's `createCategoryResolver`), shared by any repeat of the same
-    name in the batch. The whole-word step runs before the bigram score
+    name in the batch. It starts whole (`listCreatedItemFields`,
+    `src/lib/shopping/list-created-item.ts`, unit-tested): the row's unit,
+    the name with its first letter capitalised and the rest as typed
+    ("bananas" → "Bananas"; the list row keeps what was typed), and a
+    non-zero `lowStockThreshold` so it can read low and come back onto the
+    list: 1 for a count, half the row's amount for a weight or volume
+    ("500 g" warns at 250 g, so the purchase itself reads in stock), 1 for
+    an unknown unit. "Resolve mappings"' "create new" and the edit dialog's
+    "Create new" (`createInventoryItemFromShoppingListItemAction`) use the
+    same fields; before, all three wrote threshold 0 and the last two
+    dropped the unit to "pcs". The whole-word step runs before the bigram score
     because bigrams can't tell a size suffix from a different word: "Mjöl"
     (flour) scores higher against "mjölk" than "Mjölk 3%" does. Known gap:
     with *only* "Mjölk" in the pantry, "mjöl" still links to it by score.
     The autocomplete (which shows "Mjölk" while typing) and the row's edit
     dialog ("Change" link) are the ways out.
-  - **Dedupe** is the same as "Add low-stock items": a row whose item is
-    already pending on the list, or earlier in the same batch, is skipped,
-    not added again or merged into the existing row's quantity, and named
-    in an "already on the list" toast (`shoppingList.smartAdd` in both
-    dictionaries).
+  - **Top up, not duplicate**: a row whose item is already pending on the
+    list (the oldest such row) adds its amount to that row: "2 l milk" with
+    "milk × 1 l" pending leaves one "milk × 3 l" row and a toast "Topped up
+    Milk: 1 l → 3 l" (`smartAdd.toppedUp`/`toppedUpItem`). A row with no
+    typed unit is in the pending row's unit; otherwise the amounts are
+    summed when the units are the same or convert (`convertForItem`, so
+    the item's saved conversions count when the row is in the item's own
+    unit), and an estimate already on the row scales with the amount. The
+    row is re-read inside the transaction and written only while it's still
+    pending at that amount, so a row ticked off meanwhile isn't bumped and
+    the estimate scales from the same amount the quantity is added to. A
+    repeat earlier in the same batch is added to the row being created the
+    same way. A fuzzy *guess* never tops anything up (a top-up toast says
+    nothing about the guess): it gets its own row, reported with "a best
+    guess · Change", and later repeats don't merge into it. Only when the units don't
+    convert ("2 pcs" against a row in litres) is the row skipped and named
+    in an "already on the list" toast, as before. Smart add is an explicit
+    add, so it sums; "Add missing" raises instead (see "Meal-plan →
+    shopping-list bridge").
   - **Voice add (AUTO-12)** — a mic button beside the scan button, using
     the browser's Web Speech API (`useSpeechRecognition`,
     `src/components/shopping/use-speech-recognition.ts`). No schema
@@ -2745,9 +2928,9 @@ item is marked purchased with an estimated price
     judged better than dropping emptied items, which would make throwing
     something out erase it from the recap.
   - **Value.** One `lastKnownPrice` per item, never `lastKnownPrice ×
-    quantity`: `lastKnownPrice` is the price of one unit of a shopping
-    line's quantity (BUG-3), not a price per inventory unit, so
-    multiplying it by a quantity in grams or millilitres would be nonsense.
+    quantity`: `lastKnownPrice` is the price of one of the item's unit
+    (BUG-3), but older rows still hold a line price, so multiplying it by
+    a quantity in grams or millilitres could be nonsense.
     The figure is shown with "≈". Items with no known price are listed and
     counted ("N of them have no known price yet") but add nothing to the
     sum.
@@ -2778,8 +2961,7 @@ item is marked purchased with an estimated price
     are counted — they're physically there, and whether they were wasted
     is GAP-17's question.
   - **Value.** Same rule as GAP-17: one `lastKnownPrice` per item, never
-    `lastKnownPrice × quantity` (it's a price per unit of a shopping
-    line's quantity, not per inventory unit), so a half-used bag counts at its full last price and the
+    `lastKnownPrice × quantity` (older rows still hold a line price), so a half-used bag counts at its full last price and the
     figure is shown with "≈". Items with no known price (null or 0) add
     nothing but are counted, and the card always says what the figure is
     built from: "Based on N of M items with a known price."
@@ -2849,16 +3031,29 @@ low-stock items" (`generateFromLowStockAction`), pasted/CSV import
 (`importShoppingListItemsAction`), and the smart add line
 (`smartAddShoppingListItemsAction`, for a row that resolves to an *existing*
 inventory item — a brand-new one has no price yet). `lastKnownPrice` is the
-price of **one unit of a line's quantity** and a row's `estimatedPrice` is the
+price of **one of the item's own unit** (one carton for an item counted in
+pcs, one kg for an item counted in kg) and a row's `estimatedPrice` is the
 whole line (`completeShoppingListAction` sums it as is, so a row priced "24"
-books as 24 whatever its quantity), so every writer divides and every create
-path multiplies (`src/lib/shopping/unit-price.ts`: `unitPriceOf`,
-`defaultLineEstimate`): after 3 cartons for 45 the item's `lastKnownPrice` is
-15, and the next "Milk ×1" starts at 15 and a "Milk ×2" at 30 (BUG-3). The
-writers are `applyStockArrival` (tick, share-link tick, put-away: the price
-over `priceQuantity`, the quantity it was paid for), the put-away-mode branch
-of `applyReceiptScanAction` and `registerReceiptAction`. Older rows hold the
-line price, which is the same number for a ×1 line; there was no backfill.
+books as 24 whatever its quantity), so every writer divides by the quantity
+it was paid for *converted into the item's unit*, and every create path
+multiplies by the new row's quantity converted the same way
+(`src/lib/shopping/unit-price.ts`: `unitPriceOf`, `defaultLineEstimate`,
+`itemLineEstimate`; `convertForItem`: the same unit, the generic table,
+then the item's saved conversions where the path has them loaded): after 3
+cartons for 45 the item's `lastKnownPrice` is 15, and the next "Milk ×1"
+starts at 15 and a "Milk ×2" at 30 (BUG-3); 30 for "500 g" of mince
+counted in kg is 60, and the next "500 g" row starts at 30. A row whose
+unit doesn't convert into the item's ("1 pack" of an item counted in g, no
+saved conversion) gets no estimate rather than a wrong one. The writers are
+`applyStockArrival` (tick, share-link tick, put-away: the price over
+`priceQuantity`, the quantity it was paid for), the put-away-mode branch of
+`applyReceiptScanAction` (`itemUnitPrice`) and `registerReceiptAction`
+(which leaves the old price when the line's unit doesn't convert). The
+readers are every create path above plus templates, "Buy again", the
+cook's "Add missing", and GAP-15's recipe cost. Older rows hold the line
+price, or (before arrivals converted units) the price per one of the
+line's own unit; both are the same number for a line in the item's unit,
+there was no backfill, and the recipe cost reads all three forms.
 This only ever runs once, at creation: a receipt-driven create
 (`registerReceiptAction`) keeps setting `estimatedPrice` from the receipt's
 own (real) price instead, and once a user corrects a row's price nothing
@@ -3167,7 +3362,9 @@ and confirms with a toast.
   "Bananas × 1 pcs") in list rows, the shopping-mode dock, the print view, the
   public share page and the copied text (`isDefaultAmount` /
   `formatShoppingItemLabel`, same file). Any other amount ("Milk × 2 l",
-  "Eggs × 2 pcs", "1 l") still shows.
+  "Eggs × 2 pcs", "1 l") still shows. An unbought row on an active list
+  shows its amount on its stepper instead, a muted "× 1" for the default
+  (see "Changing a row's amount in place").
 - **Clipboard and share**: the success toast waits for `clipboard.writeText`;
   a rejection shows an error toast. On a coarse pointer with
   `navigator.share` (`canNativeShare`, as the invite link) a **"Share as
@@ -3616,7 +3813,8 @@ household has more than one member (`members.length > 1`, fetched by
 "Share" and a "Paid" input. "Paid" defaults to the signed-in member paying
 the whole amount (following the amount field until the user edits a
 payment), and the editor shows how much is still left to pay. Shares
-start as an even split of the amount and follow it (typing or changing
+start as an even split of the amount (or the household's default split,
+GAP-93, below) and follow it (typing or changing
 the amount, or ticking the box afterwards, never shows 0.00 shares and a
 mismatch error) until one share is edited; a saved split (editing, a
 template's) is never overwritten (UX-111). "Split evenly" re-arms the
@@ -3652,6 +3850,66 @@ recipe-ingredient editing already uses. `TransactionList`
 category badge, plus an "{amount} left due" badge while part of it is
 unpaid. Personal Budget's shared rows say who paid and what's left due the
 same way.
+
+**Default split (GAP-93).** A couple who split by income (60/40, 70/30)
+saves it once instead of retyping every share. Each member has a
+`HouseholdMember.defaultSplitWeight Int?` (migration
+`20261128205203_household_member_default_split_weight`), a whole
+percentage; null on every member means no default, so splits start even
+as before. The owner edits it in the **Default split** card on the
+Household page's Settings tab (`DefaultSplitSetting`,
+`src/components/household/default-split-setting.tsx`), right after the
+budget month, shown only when the household has more than one member.
+One numeric field per member; before anything is saved they start as
+the even whole-percent split (50/50, 34/33/33). As the owner types, the
+card says what's left to assign or, in red, how far over 100 % the
+shares are, and Save stays disabled until they add up to exactly 100.
+"Split evenly instead" clears the default; since that wipes every
+member's percentage in one tap, its toast offers **Undo** (DESIGN.md,
+User control), which puts back exactly the saved weights through
+`restoreDefaultSplitAction`. Contributors see the saved
+split read-only with an owner-only hint. A member still at null once a
+default exists (someone who joined after it was saved) counts as 0 %,
+and the card flags them by name with a warning, so nobody's share is
+guessed. When a member who had a share leaves, the saved shares add up
+to less than 100: new splits divide by the remaining shares relative to
+each other (50/30/20 minus the 50 becomes 60/40), and the card says a
+member has left until the owner tops the shares back up to 100.
+`setDefaultSplitAction` and `clearDefaultSplitAction`
+(`src/lib/actions/default-split.ts`) get the household from
+`requireHousehold()`, are owner-only, accept only whole percentages
+0–100 that sum to 100, and require the submitted member ids to be exactly
+the household's current members (re-checked in the database, so another
+household's member id or a stale form missing a new joiner is refused),
+writing with `updateMany` scoped by `householdId`.
+`restoreDefaultSplitAction` (the Undo) is owner-only too and writes each
+snapshotted weight scoped by `householdId`; it accepts unset (null)
+members and a total under 100, since the snapshot can hold both, but
+never over 100.
+
+Every new split starts from the default: `seedShares` in
+`split-amounts.ts` uses `weightedSplitAmounts(total, weights)` when any
+member has a weight and `evenSplitAmounts` otherwise.
+`weightedSplitAmounts` is pure and unit-tested. It works in whole cents,
+truncating each share, and the last member with a non-zero weight takes
+the leftover cents, so the shares always sum to the total (60/40 of
+99.99 is 59.99 + 40.00) and a 0 % member never owes a stray cent. All
+five places that start a split seed from it: `TransactionDialog`,
+Personal Budget's "Split with household" (`useSharedSplit`),
+`LogSharedExpenseDialog` without a bill to prefill from,
+`PlannedExpenseDialog` and `RecurringTemplateDialog`. The member options
+the budget pages pass down carry the weight. Untouched shares follow the
+amount from the default (UX-111). `RecurringTemplateDialog` now follows
+the amount too, so a new template, whose split every expense logged
+from it inherits, starts from the default as well. With a default
+saved, the share grid's heading shows **Use default split** beside
+**Split evenly** (`SplitResetButtons` in `split-editor.tsx`). After
+"Split evenly" the shares keep following the amount evenly, until "Use
+default split" switches back. Saved splits are never re-seeded: editing
+a transaction, a saved template or planned bill, a recurring template's
+split carried into a logged payment, and a payment prefilled from its
+bill (`prefillSplitAmounts`). Covered by `split-amounts.test.ts`,
+`default-split.test.ts` and `e2e/budget-default-split.spec.ts`.
 
 **"Who owes whom"** (`HouseholdBalances`,
 `src/components/budget/household-balances.tsx`) — on the Budget page's
@@ -5062,7 +5320,7 @@ below.
   quantity, which is what a receipt line's price already means, so typed
   rows go through `applyReceiptScanAction` / `registerReceiptAction`
   exactly like scanned ones: `estimatedPrice`, PriceHistory (with the
-  quantity), `lastKnownPrice` (the price per unit of that quantity, 45 for
+  quantity), `lastKnownPrice` (the price per one of the item's unit, 45 for
   3 is 15; see AUTO-4 and `recipe-cost.ts`) and `priceRecordedAt`. The hand-typed subtitle
   shows only when every row was typed, not when "Add line" joins a scanned
   receipt. Covered by `e2e/manual-receipt-prices.spec.ts`, with the vision
@@ -5122,8 +5380,21 @@ below.
   `ON_PUT_AWAY` mode the receipt only proves what was paid: `PriceHistory`
   (with the store) and `lastKnownPrice` are written now and the row is
   stamped `priceRecordedAt`, but the stock waits for the put-away step,
-  which then doesn't record the price a second time; the list page opens
-  the put-away dialog straight after. An unlinked row has no stock to wait
+  which then doesn't record the price a second time. `lastKnownPrice` is
+  per one of the *item's* unit, converted exactly as `applyStockArrival`
+  does (`itemUnitPrice` in `put-away.ts`: 30 kr for "500 g" of an item
+  counted in kg is 60); the list page opens the put-away dialog straight
+  after. A linked row whose unit doesn't convert ("1 pack" of an item
+  counted in g), in either mode, still gets its `PriceHistory` row now
+  (it's in the row's own unit, with the receipt's store and quantity) and
+  `priceRecordedAt`, so applying the same receipt again can't claim it a
+  second time; only `lastKnownPrice` waits. The put-away dialog asks how
+  many of the item's unit one of the row's is, and once that answer is
+  saved the put-away sets `lastKnownPrice` from that `PriceHistory` row
+  (`refreshLastKnownPrice`, `put-away.ts`). In `ON_CHECK` mode no stock was
+  counted for it either, so the row is left not put away and returned in
+  `uncounted`, and the list shows the same "wasn't counted · Put away"
+  toast a tick does. An unlinked row has no stock to wait
   for and no `PriceHistory` to write, so it's put away on the spot instead
   (otherwise it would stay matchable forever). Lines are applied one at a
   time, each claiming its row with a conditional `updateMany` (still
@@ -5154,7 +5425,8 @@ below.
   "3 × 15.00" (quantity × unit price, from the editable price) under the
   name when the quantity isn't 1, so a misread count or price is visible
   before applying. `registerReceiptAction` stores `lastKnownPrice` the
-  same way. Covered by `e2e/manual-receipt-prices.spec.ts` (a ×3 line, then
+  same way, per one of the item's unit (a line unit that doesn't convert
+  leaves the item's old price). Covered by `e2e/manual-receipt-prices.spec.ts` (a ×3 line, then
   the next ×2 row estimating 30).
 - **`RegisterReceiptDialog`'s own inventory match/create-new review**: since
   this flow has no existing shopping list to match against, each reviewed
@@ -5169,12 +5441,15 @@ below.
   editable category, rather than silently leaving the line unlinked. The
   user's choice is sent explicitly to `registerReceiptAction`
   (`inventoryItemId` or `newItemCategory` per line) instead of the action
-  re-guessing server-side — it only falls back to the old silent
-  exact-name-then-fuzzy auto-match when neither is sent, kept for backward
-  compatibility rather than as the primary path. That fallback reads the
-  household's inventory once per receipt (PERF-16), on the first line that
-  needs a fuzzy match, and matches every later line in memory (including
-  items the same receipt just created). A registered receipt is
+  re-guessing server-side — it only falls back to matching by name when
+  neither is sent, kept for backward compatibility rather than as the
+  primary path: the exact name, then the shared item resolver, linking
+  only a confident hit (a learned alias) or a size fold ("Whole milk 1l"
+  → "Whole milk") and leaving a plural fold or a fuzzy look-alike
+  unlinked, since nobody would see the guess there. That fallback reads the household's inventory and aliases once
+  per receipt (PERF-16), on the first line that needs more than the exact
+  name, and matches every later line in memory (including items the same
+  receipt just created). A registered receipt is
   after the shop by definition, so it updates inventory immediately in
   either `inventorySyncMode` and stamps every row `putAwayAt` (and
   `priceRecordedAt` when linked) — there's nothing left to put away.
@@ -5365,18 +5640,19 @@ place-a-pick sheet.
   `docs/archive/RECIPE_INGREDIENT_MATCHING.md` §3.
   - **Matcher** (`src/lib/recipes/ingredient-match.ts`, pure): per row, in
     order: the row's existing link or Don't-track state (edit only, name
-    unchanged), an exact `normalizeItemName` match, a learned alias
+    unchanged), then the shared item resolver (see "One item resolver"
+    below) mapped onto the review's statuses: an exact `normalizeItemName`
+    match (two items with that name: suggested), a learned alias
     (confident; see "Don't track and learned aliases" below), the
     built-in staples (only `water`/`vatten`/`ice`/`is` as the whole
     normalized name: Don't track pre-selected, but the row stays open), a
-    plural/singular fold of the last word
-    (English -s/-es, Swedish -ar/-or/-er/-na, both sides; only ever a
-    suggestion, since "creamer" also folds to "cream"), then
-    `findInventoryMatches`
-    with the AUTO-11 thresholds (`MATCH_*` constants in
-    `src/lib/item-matching.ts`, shared with the receipt matcher):
-    confident at ≥ 0.9 with a ≥ 0.15 lead, a pre-selected suggestion at
-    ≥ 0.35 (offered, not pre-selected: see "Dialog"), otherwise none. A trailing parenthesized part of the name
+    size or plural/singular fold (English -s/-es, Swedish
+    -ar/-or/-er/-na on the last word, both sides; in the review only ever
+    a suggestion, since "creamer" also folds to "cream"), then a fuzzy
+    match, which is never confident however high it scores: the resolver's
+    ≥ 0.8 hit, or else the best `findInventoryMatches` candidate at
+    ≥ 0.35 (`MATCH_PRESELECT_MIN_SCORE`), is a suggestion (offered, not
+    pre-selected: see "Dialog"), otherwise none. A trailing parenthesized part of the name
     ("gul lök (finhackad)") is ignored for matching and for the default
     "Create new" name. Each match also carries a unit class from
     `classifyUnits` (`src/lib/units.ts`): `same` after `canonicalUnit`
@@ -5394,6 +5670,33 @@ place-a-pick sheet.
     it). The popup's `Use "X"` row is a real button: tapping it keeps the
     typed value, closes the popup and moves on the same way. Inventory
     dialogs don't pass `onEnter`, so their Enter behaviour is unchanged.
+  - **Fast ingredient entry**: typing a recipe's ingredients never needs
+    the mouse or a scroll back up, in create and edit alike.
+    - **Paste ingredients**: a button in the Ingredients header opens an
+      inline box (not another dialog) for a copied list. On "Add to
+      recipe", `rowsFromPastedText()`
+      (`src/components/meal-planning/recipe-ingredient-rows.ts`, pure)
+      strips list bullets (`-`, `•`, `*`, …) from each non-empty line and
+      runs it through the importers' `parseIngredientLine` ("salt och
+      peppar" is two rows). Rows get the name, the quantity rounded to two
+      decimals (as the importers' `toFormRow`), the unit, the prep note
+      and the original line, clamped to the save's caps.
+      `appendIngredientRows()` appends them after the rows already there
+      and drops empty placeholder rows (no name), so the blank row a new
+      recipe starts with is replaced. Nothing is saved: the rows go
+      through the normal Save → match/review flow, and focus lands on the
+      first pasted row.
+    - **Unit field**: the shared unit `ComboField` with `browseOnTap`
+      (UX-127). Its suggestions are `withCommonUnits()` over the units of
+      the household's items (from the dialog's `ingredientUnits`). On a
+      phone the quantity is 6rem and the unit takes the rest of its line
+      (M1; `e2e/form-field-room.mobile.spec.ts`).
+    - **Adding rows**: "Add ingredient" sits under the last row, and a
+      new row's name is focused. Enter walks name → quantity → unit;
+      Enter in a unit moves to the next row's name, or adds a row after
+      the last one. Enter inside an ingredient row never submits the
+      form. `e2e/recipe-ingredients.spec.ts` covers paste → rows → save
+      and the keyboard walk.
   - **Recipe form order and wording (UX-98)**: the form runs in the order
     a recipe is written: Name and Portions, Ingredients, Sub-recipes,
     Instructions, Tags, then optional nutrition. The Instructions field
@@ -5491,24 +5794,86 @@ place-a-pick sheet.
     row in the dialog and after the name in the recipe's sheet, and the
     original line is dropped once the row is edited. A name typed by hand
     keeps its "(…)", which matching still ignores.
+  - **One item resolver (kitchen loop)**: which `InventoryItem` a typed
+    or imported name means is decided in one place,
+    `createItemResolver(items, aliases)` (`src/lib/item-resolve.ts`, pure,
+    table-tested in `item-resolve.test.ts`), built from the recipe
+    matcher's steps. It returns `{ item, confidence, score, alternatives }`
+    or null, surest first: `exact` (normalized name), `alias` (tracked
+    learned alias), `fold` (the same words give or take size/strength
+    tokens on one side, "mjölk" → "Mjölk 3%", "Milk 1L" → "Milk"; checked
+    before any score because bigram overlap ranks "Mjöl" above "Mjölk 3%"
+    for "mjölk"; then a plural/singular fold, "eggs" → "Egg"), then
+    `fuzzy` (one fuzzy bar for every path, `RESOLVE_FUZZY_MIN_SCORE` =
+    0.8). Exact and alias are confident (`isConfidentResolution`) and
+    link silently. A fold or a fuzzy hit is only ever a suggestion
+    (`isSuggestedResolution`): the plural fold over-generates ("cream" →
+    "Creamer", "butt" → "Butter", "rices" → "Rice"), similarity can't tell
+    "mjöl" (flour) from "Mjölk" (milk, 0.86), and a wrong link moves stock
+    on the wrong item. A size fold (`isSizeFold`, `fold: "size"`) doesn't
+    over-generate, so the two paths that linked it silently before this
+    resolver (the smart add line and the receipt register fallback) still
+    do.
+    Exact twins ("Milk" and "milk.") aren't a tie: they are the same
+    name, so the oldest (smallest cuid, which starts with its creation
+    time) is picked, confidently, every time; treating them as a tie made
+    smart add create yet another duplicate on every add and left pasted
+    rows unlinked. Two equally plausible items at any later step
+    (`alternatives`: two size variants, two fold or fuzzy hits) is a tie,
+    neither confident nor a suggestion. Each entry point keeps its own
+    create/no-create rule; only the matching is shared:
+    - smart add line: confident links and size folds; a suggestion links
+      with a "Linked mjöl to Mjölk, a best guess · Change" toast; a tie or nothing
+      creates (see "Smart add");
+    - "+" dialog and Home's "Add to list" (`addAdHocItemAction` →
+      `resolveInventoryItem`, `inventory-lookup.ts`, one items + aliases
+      read): confident links with the "Linked to X" toast; a suggestion
+      links and the toast adds "A best guess for {name}" with **Change**
+      (`autoLinkedGuess`/`autoLinkedChange`), which unlinks the row
+      (`unlinkShoppingListItemAction`) and shows the needs-mapping toast;
+      a tie or nothing leaves it unlinked. The receipt dialog's
+      `quickAddShoppingListItemAction` links confident hits only (with
+      `newItemDetails`, the exact name only, as before);
+    - paste/CSV import, templates and the recipe → list bridge
+      (`createInventoryLinker`), recipe file import, and the planner's
+      "Add missing" and "Mark as cooked" fallbacks for an unlinked
+      ingredient or custom-meal line (`missing-for-range.ts`,
+      `cook-inventory.ts`, one items + aliases read per request, only when
+      something is unlinked; a trailing "(…)" prep note is ignored): no UI
+      to show a guess, so confident hits only: a fold stays unlinked like
+      a fuzzy hit, so "cream" never silently counts against "Creamer" (a
+      recipe file import would save that link for good). "eggs" counts
+      against the pantry's "Egg" once the household has linked it anywhere
+      (the alias). Mark as cooked then lists what's left as "Not counted",
+      with a fold or fuzzy guess only pre-picked in its "Same as…" picker
+      (see "Mark meal as cooked");
+    - recipe save: the review step (see "Matcher" above).
+    - the receipt register path's server fallback (a line sent with
+      neither a picked item nor "Create new"): exact name, then the
+      resolver over one items + aliases read, confident hits and size
+      folds only. Its old
+      silent 0.6 fuzzy link is gone; a guess belongs in the review step,
+      which shows one.
+    The receipt matcher keeps its AUTO-11 thresholds.
   - **Aliases outside recipes (MATCH-5)**: the same `ItemAlias` rows link
     shopping lists and receipts, so fixing "eggs → Egg" once fixes it
     everywhere. `src/lib/item-alias.ts` holds the pure lookup
     (`createAliasLookup`, keyed by `normalizeItemName` of the whole name,
     tracked aliases only) and `learnItemAlias`. Every caller loads the
     household's aliases once per request next to the inventory query it
-    already runs and passes them in as data: `createInventoryLinker`
-    (pasted/CSV import, templates, the meal-plan bridge) resolves exact
-    name → alias → single confident fuzzy match; the smart add line checks
-    the alias right after its exact name; the receipt matcher treats an
+    already runs and passes them in as data: every path through the shared
+    resolver above (smart add, the "+" dialog, `createInventoryLinker`,
+    file import and the planner fallbacks) checks the alias right after
+    the exact name; the receipt matcher treats an
     alias as an exact match (see "Receipt scanning"); and
     `ResolveMappingsDialog` pre-selects the alias's item and lists it first
     (`mappingSuggestions`, `src/lib/shopping/mapping-suggestions.ts`),
     else the best fuzzy match as before. An **untracked** alias (Don't
     track) is a recipe answer, not a shopping link: it links nothing, the
     row stays unlinked for "Resolve mappings", and it doesn't block the
-    fuzzy step either, so a row gets exactly what it got before aliases.
-    An alias whose item isn't in the household's inventory is skipped.
+    resolver's later steps either, so a row gets exactly what it got
+    before aliases. An alias whose item isn't in the household's inventory
+    is skipped.
     Learning also runs the other way: linking an **unlinked** shopping-list
     row to an existing item whose normalized name differs, through
     `resolveShoppingListMappingsAction` (the batch dialog) or
@@ -5516,7 +5881,11 @@ place-a-pick sheet.
     in the same transaction with `learnItemAlias` (household-scoped, the
     item already checked against the household, INSERT … ON CONFLICT so
     concurrent teaches don't collide; the latest answer wins). Re-pointing
-    an already linked row and "Create new" teach nothing.
+    an already linked row to a different item through the edit dialog's
+    "Change" teaches one too (kitchen loop): the old link was a guess or
+    an earlier answer, and the correction replaces it, so "mjöl" fixed
+    once from Mjölk to Vetemjöl links right next time. "Create new"
+    teaches nothing.
   - **Review ingredient matches (MATCH-5)**: a button in each recipe's sheet
     (hidden for a recipe with no ingredients) opens `RecipeFormDialog`
     (`startAtReview`) straight at the "Match ingredients" step for that
@@ -5950,10 +6319,12 @@ by AUTO-4, above) and the purchased shopping-list line that set it — through
 the same unit table (`src/lib/units.ts`) the
 meal-plan → shopping-list bridge uses.
 
-- **Per-unit price** (BUG-3: lines saved since then store `lastKnownPrice`
-  per unit of the line's quantity, so the line that set it has `price =
-  lastKnownPrice × quantity`, and `unitPriceFromLastPurchase` reads both
-  that and the older form below): `lastKnownPrice` was the price of one purchased
+- **Per-unit price** (BUG-3: `lastKnownPrice` is now per one of the item's
+  own unit, so the line that set it has `price = lastKnownPrice × (its
+  quantity in the item's unit)` and the price is used as is; lines saved
+  before arrivals converted units have `price = lastKnownPrice × quantity`
+  in the line's own unit, and `unitPriceFromLastPurchase` reads both
+  of those and the oldest form below): `lastKnownPrice` was the price of one purchased
   shopping-list *line*, whatever quantity that line was for (a 500 g pack
   of flour for 24 records 24), not the price of one of the item's unit. So
   `unitPriceFromLastPurchase` recovers the line that set it — the newest
@@ -6068,8 +6439,12 @@ imported recipe" requirement.
   type="application/ld+json">` block's contents (`extractJsonLdBlocks`);
   each is `JSON.parse`d (retrying after a light HTML-entity decode for sites
   that escape their own JSON-LD) and scanned for an object whose `@type`
-  includes `"Recipe"`, including one nested inside an `@graph` array
-  (`findRecipeNode`). No DOM parser (`cheerio`/`jsdom`) was added — neither
+  includes `"Recipe"` (also `schema:Recipe` / `http://schema.org/Recipe`),
+  at the top level, in an array, in an `@graph`, or nested deeper such as
+  a WebPage's `mainEntity` (`findRecipeNode`, walking at most 8 levels).
+  When a page has several Recipe nodes (its recipe plus "more recipes"
+  teasers with only a name and image, which often come first), the first
+  one with ingredients wins, else the first one found. No DOM parser (`cheerio`/`jsdom`) was added — neither
   was already installed (checked `package.json` per the ground rules) and
   the regex approach worked against real recipe sites tried during
   development.
@@ -6077,22 +6452,58 @@ imported recipe" requirement.
     strings, or an array of `HowToStep`/`HowToSection` objects) is flattened
     to plain text, one step per line (`flattenInstructions`).
   - `recipeIngredient` (or the older `ingredients` field some sites still
-    emit) is a flat array of strings like `"2 cups flour"`;
-    `parseIngredientString` best-effort-splits each via a leading-number
-    regex (handling plain integers/decimals, simple fractions, and mixed
-    numbers like `"1 1/2"`) plus a fixed list of common unit words. When
-    there's no leading number, or a recognized unit word isn't the very next
-    word, the whole string goes into `name` with quantity `1` rather than
-    guessing wrong, per the task's explicit instruction — e.g. `"2 cups
-    flour"` → `{quantity: 2, unit: "cups", name: "flour"}`, `"2 eggs"` →
-    `{quantity: 2, unit: "pcs", name: "eggs"}` (no recognized unit word, but
-    a confident leading number), `"a pinch of salt"` → `{quantity: 1, unit:
-    "pcs", name: "a pinch of salt"}` (no leading number at all).
+    emit, used when `recipeIngredient` yields no lines, both when choosing
+    among several Recipe nodes and when mapping the chosen one) is normally a flat
+    array of strings like `"2 cups flour"`. Sites also send one newline- or
+    `<br>`-joined string (split into one line each), groups as
+    `HowToSection`s with the lines in `itemListElement` (the group heading
+    is dropped), or objects with the line in `name`/`text`. Each line, and
+    the recipe `name`, has markup stripped and HTML entities decoded
+    (`htmlToText`), since some sites leave `&amp;` or `<b>` in their JSON-LD;
+    `parseIngredientString` best-effort-splits each with the quantity/unit
+    tokenizer it shares with the shopping list's smart add and paste
+    dialogs (`src/lib/quantity-parse.ts`, one English + Swedish unit
+    vocabulary), so a line reads the same in both places, except that
+    recipe lines also read the recipe-only unit words the shopping list
+    keeps in the name (`2 cups flour`, `a pinch of salt`, `1 tin tomatoes`). It handles plain
+    integers/decimals, simple fractions and mixed numbers like `"1 1/2"`,
+    and an amount at the end when none leads (`milk 2l`, `mjölk 2 l`). When
+    no amount can be read confidently the whole string goes into `name`
+    with quantity `1` rather than guessing wrong — e.g. `"2 cups flour"` →
+    `{quantity: 2, unit: "cups", name: "flour"}`, `"2 eggs"` → `{quantity:
+    2, unit: "pcs", name: "eggs"}` (no recognized unit word, but a
+    confident leading number), `"7up"` stays whole (a number glued to a
+    word that isn't a unit is part of the name).
+  - **Garbled lines (shop → cook → stock review)**: the vocabulary covers
+    `tärning(ar)`, `paket`, `nypa`/`nypor`, `knippe`, `kruka`, `kvist`,
+    `stick`, `tin(s)`, `sprig(s)`, `handful` and the rest of both earlier
+    lists. `1 x 400g tin chopped tomatoes` is 1 tin with `400g` in the
+    note; `1 msk + 1 tsk socker` keeps the first measure and puts `+ 1 tsk`
+    in the note; an article before a unit word is 1 (`a pinch of salt`,
+    `en nypa salt`, with the `of` dropped, as in `2 cups of flour`);
+    `Juice of 1 lemon` / `saften av 1 citron` / `rivet skal av ½ apelsin`
+    is the fruit, with the part used (`juice`) in the note. Size words in
+    front of the name (`large`, `small`, `medium`, `big`, `stor(a)`,
+    `liten`/`litet`, `små`, `medelstor(a)`) go to the note like a prep word,
+    so `1 large onion, diced` is `onion` with note `large, diced` and
+    links to the pantry's Onion. `parseIngredientLine` returns no row for a
+    section header: a line with nothing after its `:` and no leading
+    amount (`Sås:`, `Till servering:`, `For the dressing:`), or a `For` /
+    `Till` with one word (`Till servering`, `For serving`) or `For the`
+    with one or two (`For the sauce`, `For the chocolate glaze`); every
+    caller flatMaps, so the header just drops out. A longer line keeps the
+    ingredient after the purpose, which goes to the note: `Till servering:
+    ris` and `For serving: rice` (up to four words before the colon), or
+    one purpose word then the ingredient (`For frying oil`, `Till stekning
+    smör`, `for garnish parsley`) is `ris`/`oil`/`smör`/`parsley` with note
+    `till servering`/`for frying`/….
   - **Richer ingredient lines (MATCH-4)**: the leading number may also be a
     unicode fraction (`½ ¼ ¾ ⅓ ⅔ …`, `1½`, `1 ½`, and `1⁄2` with a fraction
     slash), a comma decimal (`1,5`), an English thousands separator
     (`1,000`, read as 1000; only a non-zero lead of 1–3 digits followed by
-    groups of exactly three, so `0,125` and `1,25` stay decimals), or a range (`2-3`, `2–3`, `½-1`),
+    groups of exactly three, so `0,125` and `1,25` stay decimals, and a
+    single group before `kg`/`hg`/`l`/`dl`/`cl` is a decimal comma, so
+    `1,500 kg potatis` is 1.5 kg; `quantityForUnit`), or a range (`2-3`, `2–3`, `½-1`),
     which takes the upper bound and keeps `2–3` in the note. A leading
     `ca`/`ca.`/`c:a`/`cirka`/`ungefär`/`about`/`approx.`/`approximately` is
     dropped. A unit glued to the number (`500g`, `2dl`) is read like a
@@ -6133,7 +6544,7 @@ imported recipe" requirement.
     mistaken for content, and both stay regex/string-based (a small
     same-tag depth counter, `sliceElement`, finds an element's matching
     close tag, with a 200k-char scan cap so malformed markup can't make it
-    quadratic on a 3MB page).
+    quadratic on a multi-megabyte page).
     1. **schema.org Microdata** (`parseMicrodataRecipe`): the first element
        with `itemscope` and an `itemtype` of `http(s)://schema.org/Recipe`.
        Only the Recipe's *own* `itemprop`s count — one inside a nested
@@ -6188,17 +6599,46 @@ imported recipe" requirement.
   `assertResolvesToPublicAddress` check and `fetch`'s own resolution).
   Redirects are followed manually specifically so each hop gets its own
   fresh, pinned resolution before being followed, rather than trusting
-  automatic redirect handling. The response body is read via a capped
-  streaming reader (3MB) rather than buffered in full, and the whole fetch
-  (connect through body read) has an 8s timeout via `AbortController` that
-  stays armed until the body finishes reading, not just until headers
-  arrive. One consequence of not using `fetch`: no `Accept-Encoding` is
-  sent, so responses arrive uncompressed rather than via `fetch`'s automatic
-  gzip/br negotiation — heavier over the wire, but still capped at 3MB and
-  this only ever fetches one page per import. `recipe-import/fetch.test.ts`
+  automatic redirect handling. The whole import (every redirect hop,
+  connect, headers and the full body read) shares one 12s deadline via a
+  single `AbortController`, armed until the body finishes reading, not just
+  until headers arrive.
+  - **Looking like a browser**: bot protection on big recipe publishers
+    answered the old `HouseholdHubRecipeImporter/1.0` agent with a 403, so
+    each request sends a current desktop Chrome `User-Agent`, a browser
+    `Accept` (`text/html,application/xhtml+xml,…`) and `Accept-Language:
+    sv-SE,sv;q=0.9,en;q=0.8`.
+  - **Compression**: not using `fetch` means negotiating it by hand.
+    `Accept-Encoding: gzip, deflate, br` is sent and the body is
+    decompressed with `node:zlib` streams (gzip/x-gzip, br, and deflate
+    whether zlib-wrapped or raw; a stream the server cut short yields what
+    it has). An encoding it can't read (`zstd`, or a multi-value `gzip,
+    br`) fails as `fetchFailed` with code `EUNSUPPORTEDENCODING` rather
+    than handing compressed bytes to the parser. The size cap (5MB, up from 3MB:
+    some real recipe pages are 3–4MB of HTML once unzipped) counts both the
+    bytes on the wire and the decompressed bytes while streaming, and tears
+    both streams down the moment either passes it, so a zip bomb stops at
+    5MB of output.
+  - **Charset**: the body is decoded by its byte-order mark, then the
+    `Content-Type` charset, then a `<meta charset>` or `<meta http-equiv=
+    "Content-Type">` in the first 4KB (a `<meta>` claiming UTF-16 reads as
+    UTF-8, as the HTML spec says), then UTF-8 (`TextDecoder`, so
+    ISO-8859-1/windows-1252 pages keep their å/ä/ö; an unknown label falls
+    back to UTF-8).
+  - **Errors**: HTTP 401/403/429 come back as `siteBlocked` (shown as
+    `importErrorSiteBlocked`, which points to "Import from a photo" or
+    typing the recipe in), any other non-2xx as `fetchFailed`. A failed
+    result also carries the HTTP `status` or the connection's error `code`
+    (`"timeout"` when the deadline hit) for the log below; neither is shown
+    to the user. A body that isn't read (a redirect's, a non-2xx's, or one
+    whose `Content-Length` is over the cap) is destroyed, not drained, so
+    nothing keeps downloading after the deadline is cleared.
+  `recipe-import/fetch.test.ts`
   exercises this network-dependent path by mocking `node:dns`/`node:http`/
-  `node:https` (never a real connection) — covering the DNS-rebinding guard
-  and the abort timer staying armed through the body read — while the pure
+  `node:https` (never a real connection) — covering the DNS-rebinding guard,
+  the deadline staying armed through the body read and spanning every hop,
+  the request headers, each encoding, the zip-bomb cap, charset decoding
+  and the status mapping — while the pure
   parsing and pure URL-scheme/IP-literal validation stay unit-tested as
   before. A faked `node:http`/`node:https` can only prove
   `createPinnedPublicLookup` satisfies whatever contract the fake itself
@@ -6215,7 +6655,8 @@ imported recipe" requirement.
   `_setPrivateAddressCheckForTests` seam — loopback is genuinely private,
   so that override is what lets the "succeeds end-to-end" case connect at
   all; the "refuses and never connects" case in the same file uses the
-  real, unmodified guard. `importRecipeFromUrlAction` (`recipe-actions.ts`)
+  real, unmodified guard; a third case there proves a real gzip,
+  ISO-8859-1 response is decompressed and decoded. `importRecipeFromUrlAction` (`recipe-actions.ts`)
   also rate-limits this per household
   (`checkRateLimit("recipe-import:<householdId>", 20/hour)`,
   `dict.mealPlanning.importErrorRateLimited` on refusal) — this action
@@ -6233,6 +6674,20 @@ imported recipe" requirement.
   warning-styled "Review before saving" notice (`importLowConfidence`, in
   both dictionaries) instead, saying the fields were guessed from the
   page's layout and may be incomplete or wrong.
+- **Failure reporting**: every failed import except an address that isn't
+  a URL (`invalidUrl`) writes one `logger.warn("Recipe import failed")`
+  line and a warning-level `Sentry.captureMessage` with the same message,
+  tagged `recipeImportHost` (the hostname only, never the path or query,
+  which can carry a share token, and nothing about the household or user)
+  and `recipeImportReason` (the fetch error, `noRecipeFound`, or
+  `parseError`). Fetch failures add the HTTP `status` / error `code`;
+  `noRecipeFound` adds the tiers that ran, the page's length and its
+  JSON-LD block count, which tell a bot wall or consent page apart from
+  markup the parsers misread. A parser that throws (it shouldn't: the
+  JSON-LD walks, ingredient lines included, stop eight levels deep) is
+  caught and shown as "no recipe found", reported as `parseError` with the
+  error's name and the page's length. A spike for one host means that
+  site's protection or markup changed.
 - **Import from a photo (GAP-54)**: an "Import from a photo" button in the
   same box as the URL input (create and edit) reads a cookbook page, recipe
   card or screenshot. The client resizes the image (`fileToResizedDataUrl`)
@@ -6299,9 +6754,17 @@ opens `RecipeFileImportDialog`
   back. Out-of-range, non-numeric and repeated indexes are ignored; none
   selected is an error.
 - **Ingredients**: saved with their quantity, unit, prep note and original
-  line. A row links to a pantry item only when exactly one item has its
-  normalized name; no inventory item is created by an import (the rest is
-  matched by name when cooking or shopping, as for any unlinked row).
+  line. Each row goes through the shared item resolver (see "One item
+  resolver" under "Ingredient → inventory linking") against the
+  household's items and learned aliases, read once per file. An import has
+  no review step, so a row links only on a confident hit (exact name,
+  alias); a size/plural fold (which would also link "cream" to Creamer), a
+  fuzzy guess or a tie stays
+  unlinked. There is no per-recipe "needs review" flag to set: every
+  recipe with ingredients already offers "Review ingredient matches" in
+  its sheet, which is where an unlinked row is matched. No inventory item
+  is created by an import (an unlinked row is otherwise matched by name
+  when cooking or shopping, as for any unlinked row).
 - No schema change, no new browser storage.
 - **Tests**: `recipe-import/parse-file.test.ts` (gzipped and deflated
   entries, ingredient lines, steps, a corrupt entry skipped with a count,
@@ -6321,10 +6784,33 @@ diff the dialog previews). It is a `PrimaryAction` button at the bottom of
 the planner, floating above the bottom bar on phones (M2), and it is hidden
 on an empty week or when nothing is missing. It opens the review dialog
 below; the ⋯ menu keeps "Add missing ingredients to shopping list" for
-other date ranges. After adding, the toast says how many items landed ("Added
-2 items to "Weekly shop"", or "Everything was already on …" when all were
-duplicates) and has an "Open list" action that goes to that list
-(`addMissingIngredientsToShoppingListAction` returns `{ listId, addedCount }`).
+other date ranges. After adding, the toast says how many items landed and
+how many pending rows were topped up ("Added 2 items to "Weekly shop"",
+"Topped up 1 item on …", "Added 2, topped up 1 on …", or "Everything was
+already on …" when the list already covered everything) and has an "Open
+list" action that goes to that list
+(`addMissingIngredientsToShoppingListAction` returns `{ listId, addedCount,
+toppedUpCount }`). Home's one-tap "add missing" button and the recipe
+sheet's say it the same way: the wording lives in one helper,
+`addMissingToastText` (`src/components/meal-planning/add-missing-toast.ts`).
+
+**From one recipe (kitchen loop).** A household that cooks without
+planning gets the same bridge from the recipe's sheet: "Add missing to list"
+(see "Recipe sheet" below) opens this review dialog scoped to that one
+recipe instead of a date range. The "Plan period" picker becomes a
+"Portions" −/+ stepper (`PortionStepper`, 1–99, starting at the recipe's
+servings), and each change re-previews. The title names the recipe ("Add
+missing for Lentil soup"), and nothing missing reads "You already have
+everything this recipe needs." Everything else is the planner's: the same
+target-list picker, editable amounts, top-up rule and toast with "Open
+list". The preview is not a second computation: `previewMissingIngredientsAction`
+takes a date range **or** `{ recipeId, portions }` (Zod-validated, portions
+1–1,000 like a planned meal's), looks the recipe up in the caller's
+household for its servings ("Recipe not found" otherwise), and
+`loadMissingIngredients` (`missing-for-range.ts`) takes the matching scope.
+A recipe scope reads as one unplanned meal of that recipe and goes through
+the same expansion, unlinked-name fallback and diff as the planned meals of
+a range; week picks and the plan are not read.
 The review dialog (`MissingIngredientsDialog`,
 `src/components/meal-planning/missing-ingredients-dialog.tsx`) opens from
 that button or the ⋯ menu in the weekly planner (`WeekPlanner`). By default it's scoped to the whole visible week — the
@@ -6391,9 +6877,12 @@ uses — but it can cover any date range up to 31 days (GAP-32):
   linked `InventoryItem`. `RecipeIngredient.inventoryItemId` can be null —
   a row saved without a match (see "Ingredient → inventory linking"
   above), or one whose item was since deleted (`onDelete: SetNull`); that
-  case falls back to the same case-insensitive name match the
-  find-or-create paths elsewhere in this app use, against a fresh query of
-  the household's current inventory.
+  case, and every custom-meal line, goes through the shared item resolver
+  (see "One item resolver" under "Ingredient → inventory linking") against
+  one query each of the household's current inventory and learned
+  aliases (only when something is unlinked), and counts against an item
+  only on a confident hit (exact name or alias); a fold or a fuzzy
+  look-alike stays a name.
 - **Aggregation/diff**: the pure "sum required quantity per resolved item
   across every recipe/day, subtract what's on hand once (not per
   occurrence), keep only the positive shortfall" step is
@@ -6406,7 +6895,7 @@ uses — but it can cover any date range up to 31 days (GAP-32):
   enough of is never suggested. A recipe ingredient's unit and its linked
   inventory item's unit are reconciled via a small fixed conversion table
   (`src/lib/units.ts`, covering the metric/US volume and weight units
-  KNOWN_UNITS already recognizes when parsing imported recipes) — e.g. 1
+  the shared unit vocabulary in `src/lib/quantity-parse.ts` recognizes) — e.g. 1
   liter of olive oil on hand correctly covers a recipe that calls for 3
   tablespoons. **Known simplification**: this table only converts within
   the same dimension (volume↔volume, weight↔weight); it can't cross
@@ -6428,8 +6917,25 @@ uses — but it can cover any date range up to 31 days (GAP-32):
   name-match fallback's inventory query), never a query per recipe
   (PERF-1); the Cook tab uses the same path.
 - **Review before committing**: the dialog lists each proposed ingredient
-  (name + suggested quantity/unit) behind a checkbox (all checked by
-  default, individually deselectable), a target-list `<Select>` (any
+  (name, an editable amount starting at the shortfall, and the unit) behind
+  a checkbox (all checked by default, individually deselectable). The
+  amount is a `DecimalInput` (decimal keypad, a decimal comma accepted,
+  named "Amount of <name>"), outside the checkbox's label so tapping it
+  never toggles the row, and disabled with an unchecked row. The server
+  reads it with `normalizeDecimal` and Zod (above 0, at most
+  `MAX_INGREDIENT_QUANTITY`) and fails naming the row
+  ("Check the amount for …") rather than dropping it; a name or unit out
+  of bounds (they come from recipes) is still dropped. Home's one-tap
+  "add missing" button posts the plan's own amounts, which can't be
+  edited there, so it sends `quantitiesSuggested`: a too-large amount is
+  capped at `MAX_INGREDIENT_QUANTITY` and an unusable one dropped, rather
+  than failing the whole batch with an error nobody could fix. A linked row the
+  picked list already has pending shows "On the list: 1 l → 2 l" (what
+  adding raises it to) or "Already on the list: 2 l", following the
+  amount as it's edited: the preview returns each linked row's pending
+  rows on every `ACTIVE` list (`onLists`, one household-scoped query) so
+  switching lists needs no round trip. Generic unit conversions only in
+  the hint; an unlinked row gets none. There is also a target-list `<Select>` (any
   `ACTIVE` shopping list, or a "New shopping list…" sentinel — same sentinel
   pattern as `CUSTOM_RECIPE_SENTINEL`, here `NEW_SHOPPING_LIST_SENTINEL` in
   `meal-types.ts`) with an optional name field when creating new, and a
@@ -6438,17 +6944,26 @@ uses — but it can cover any date range up to 31 days (GAP-32):
 - **Committing**: `addMissingIngredientsToShoppingListAction` (same file)
   creates the new list if requested (defaulting its name the same way
   `createShoppingListAction` does), then links every checked ingredient
-  with `createInventoryLinker` (exact name, else the household's learned
-  alias (MATCH-5), else one clear fuzzy match — the same rule as a pasted
-  list or template) over one inventory and one alias fetch,
+  with `createInventoryLinker` (the shared resolver's confident hits only:
+  exact name, the household's learned alias (MATCH-5), or a size/plural
+  fold — the same rule as a pasted list or template) over one inventory
+  and one alias fetch,
   and writes every row in a single `shoppingListItem.createMany`. A row
   with no match is added **unlinked** for "Resolve mappings" on the list;
-  it never creates an inventory item (MATCH-1). Items (or unlinked names)
-  already pending (unpurchased) on the target list are skipped rather than
-  duplicated, mirroring `generateFromLowStockAction`'s
-  existing dedupe in `src/app/dashboard/shopping-list/list-actions.ts`. On
-  success the dialog closes and a `sonner` toast confirms which list the
-  items were added to.
+  it never creates an inventory item (MATCH-1). An item (or unlinked name)
+  already pending (unpurchased) on the target list never gets a second
+  row: its oldest pending row is **raised** to the amount asked for,
+  converted into the row's unit (`convertForItem`, with the item's saved
+  conversions when the row is in its own unit), when that's more, and left
+  alone when it already covers it or the units don't convert. Raised, not
+  summed: the preview diffs the plan against the pantry, not the list, so
+  a second "Add missing" for the same week (after planning one more meal)
+  asks again for everything the first one added, and summing would double
+  it. Wanting more than the plan needs is one edit of the amount. New rows
+  and raises are written in one transaction; a raise is scoped to the
+  list and to still-pending rows, and an estimate already on the row
+  scales with the amount. On success the dialog closes and a `sonner`
+  toast confirms which list the items were added to.
 - **Substitution hints (GAP-25)**: a missing ingredient with a common,
   reliable swap gets a muted "Try instead: …" line under it in the review
   list ("no buttermilk? milk with 1 tbsp lemon juice per cup…"), the next
@@ -6511,12 +7026,47 @@ actually used, once they've cooked it.
 - **Preview**: opening the dialog calls `previewCookedIngredientsAction`
   (`src/app/dashboard/meal-planning/actions.ts`), which reuses the exact
   same `expandRecipeIngredients` call and `portionsMultiplier` scaling
-  as the shopping-list bridge above, plus its same loose name-match
-  fallback for an ingredient whose linked `InventoryItem` was since
-  deleted. Unlike that bridge, an ingredient that still doesn't resolve to
-  an existing `InventoryItem` is simply dropped from the list — there's
-  nothing to decrement for it, and (unlike the shopping-list case) nothing
-  useful to propose creating either.
+  as the shopping-list bridge above, plus its same fallback for an
+  unlinked ingredient (the shared item resolver, confident hits only, so
+  "eggs" deducts from "Egg" but "mjöl" never from "Mjölk";
+  `cook-inventory.test.ts`). An ingredient that still doesn't resolve to
+  an existing `InventoryItem` comes back in `notCounted`
+  (`previewCookForRecipe` in `cook-inventory.ts`; one row per
+  `RecipeIngredient`, a sub-recipe used twice summed), with the resolver's
+  one clear guess (`guessItemId`: a fuzzy hit with no equal second) and,
+  only then, the household's items as `pickerItems`. Record prep reads
+  just the counted rows (`previewCookedIngredientsForRecipe`).
+- **Not counted, fixed in place**: the dialog lists those ingredients
+  under "Not counted" (`NotCountedIngredients`,
+  `src/components/meal-planning/not-counted-ingredients.tsx`), each with
+  Skip (the default: nothing comes off, as before) / Same as… / Don't
+  track. Same as… opens an item picker with the guess pre-picked (never
+  applied without the tap) and, once an item is picked, the same amount
+  line as a checklist row (suggested by `computeCookedIngredients`, so it
+  converts the same way and can offer "Remember"). There's no "Add to
+  pantry": a new item has nothing to take off. On submit the fixes post
+  next to the rows (`linkIngredientId`/`linkItemId`,
+  `untrackIngredientId`) and `applyCookFixes` saves them in the cook's
+  transaction, every id checked against the household: Same as… sets the
+  `RecipeIngredient`'s item (and learns the ingredient's base name as an
+  alias, as the recipe review does), Don't track sets
+  `RecipeIngredient.untracked` and remembers the name as untracked, so
+  neither comes up again. A linked ingredient posts the same
+  `itemId`/`itemQuantity` pair as a checklist row, so it comes off in this
+  cook and Undo credits it back like any other. Undo reverses every fix
+  the cook saved too: `applyCookFixes` returns what it changed with the
+  values from before (`CookFixesUndo`: each ingredient's earlier
+  `untracked`/item, each alias's earlier target or that there was none,
+  each conversion's earlier factor or that there was none), the cook
+  returns it in `undo.fixes`, and the toast's Undo posts it back to
+  `revertCookFixes`, which checks every id against the household again. So
+  a "Don't track" tapped by mistake and undone doesn't keep the ingredient
+  out of every later missing list, auto-add and cook, and an alias it
+  overwrote gets its old target back.
+  Two rows for the same item (an ingredient linked to an item the checklist
+  already had) take off one after the other. The "No inventory items are
+  linked" line shows only when there is neither a counted nor a not-counted
+  row.
 - **Aggregation**: `computeCookedIngredients`
   (`src/app/dashboard/meal-planning/cooked-ingredients.ts`, colocated
   `cooked-ingredients.test.ts`) sums each resolved `InventoryItem`'s
@@ -6530,7 +7080,14 @@ actually used, once they've cooked it.
   unit, or a different dimension with no saved conversion) is flagged
   (`unitMismatch`) and suggests `0` rather than a guessed conversion —
   the household sees the recipe's own required quantity/unit alongside it
-  and enters the equivalent themselves.
+  and enters the equivalent themselves. When none of the row's recipe
+  amounts converted and they share one unit a conversion can be saved for
+  (`rememberUnit`), typing an amount offers a "Remember: 1 clove = 2 pcs"
+  checkbox (the factor is the typed amount over the recipe's amount,
+  `rememberedFactor`, within the conversion bounds). Ticked, the cook saves
+  it as the item's `ItemUnitConversion` (`rememberItemUnitConversion`, the
+  helper put away's unit question uses), so the next cook suggests the
+  converted amount. Record prep doesn't offer it.
 - **Review before committing**: every row is checked by default with an
   **editable** quantity input (unlike the shopping-list bridge's read-only
   suggested quantity — this is a real mutation, so the default must be
@@ -6548,8 +7105,11 @@ actually used, once they've cooked it.
   "Undo" action on the confirmation toast (`MarkCookedDialog`) that's visible
   for a few seconds after submitting — it targets the fat-finger case (an
   accidental tap on the wrong entry), not a considered correction made later.
-  It reverses the exact rows just submitted (re-verified against the
-  household, same as the commit path) and clears `consumedAt`, inside its own
+  It credits back what the cook actually took off each item (`undo.taken`:
+  the decrement stops at 0, so with 1 in stock two rows of 1 take off 1
+  and Undo credits 1, not the 2 posted), re-verified against the
+  household, same as the commit path, puts back the cook's fixes (above),
+  and clears `consumedAt`, inside its own
   `$transaction`; it's idempotent like the commit action (a no-op once
   `consumedAt` is already null, so a stale/double-clicked toast can't credit
   inventory back twice). Once that window closes there's no further undo — a
@@ -6561,6 +7121,47 @@ actually used, once they've cooked it.
   it caused.
   Deleting the meal-plan entry afterward doesn't reverse the decrement
   either, for the same reason.
+- **"I cooked this" without a plan (kitchen loop)**: the recipe sheet's "I
+  cooked this", and Cook mode's "Done — mark as cooked" when Cook mode was
+  opened from the Recipes tab, open the same `MarkCookedDialog` for a recipe
+  instead of an entry (title "I cooked Lentil soup"). It adds a "Portions"
+  −/+ stepper (1–99, starting at the recipe's servings) above the checklist;
+  each change re-previews through `previewCookedRecipeAction`, which is
+  `previewCookedIngredientsForRecipe` with the recipe looked up in the
+  caller's household. The hint says where the meal goes ("Will be saved
+  on today's plan as dinner", the meal in lower case mid-sentence in both
+  languages): today on the browser's own calendar (`toLocalDateKey`) in the
+  recipe's own meal type when it's tagged with exactly one (`mealTypeForCook`:
+  a breakfast porridge cooked at 17:00 is still breakfast), else the slot
+  for the time of day (`mealTypeForHour`, `meal-types.ts`: breakfast before
+  11, lunch before 16, dinner after, never a snack). The meal is created only on confirm, never when the dialog
+  opens, so closing it leaves nothing behind. `markRecipeCookedTodayAction`
+  validates the recipe, portions, date and slot (Zod). When the same
+  recipe is already planned for that day and not cooked yet (and not eaten
+  from a prep batch), that's the meal being cooked, so it's the one marked;
+  otherwise it upserts that week's `MealPlan` and creates the
+  `MealPlanEntry`. A second entry would leave the planned one to be cooked
+  again later, taking the ingredients off twice and counting the cook
+  twice. It then hands the same form to `markMealEntryCookedAction` with
+  that entry's id, so the decrement,
+  idempotency, leftovers, low-stock auto-add and Cook soon clearing are the
+  planner's own code, not a copy. If that rejects the cook (a bad leftovers
+  count, a failed write), a new entry is deleted again (a planned one
+  stays planned). The dialog cooks at most once per opening, so a double
+  tap or a second Enter queued behind the first doesn't create a second
+  meal. The meal stays on
+  today's plan as cooked, so it counts toward the recipe's "Cooked N
+  times". The toast is the planner's, with one difference: when the cook
+  created the meal (`entryCreated`), its Undo calls
+  `undoMarkRecipeCookedTodayAction`, which runs
+  `undoMarkMealEntryCookedAction` and then deletes the entry it created
+  (only while uncooked, household-scoped), so an undone "I cooked this"
+  leaves nothing on the plan or in the cooked count; when it cooked a meal
+  that was already planned, Undo is the planner's own and the meal goes
+  back to planned, uncooked. A second tap on a
+  stale toast finds no entry and does nothing. There is no "Plan
+  leftovers" button here, since the Recipes tab has no planner to host it;
+  recorded leftovers still land in Meal prep.
 - **One word for portions (UX-95)**: English says "portions" everywhere a
   recipe's yield shows (recipe list and form, per-portion nutrition and
   cost, planner, Mark as cooked, Meal prep); the Prisma column stays
@@ -7414,6 +8015,23 @@ answers "what's for dinner?" without opening Cook or Edit.
   row. The Planner tab's week is passed in as `plannerWeekStartKey`, so a
   date in another week gets the "View that week" toast. Covered by
   `e2e/recipe-sheet-plan.spec.ts`.
+- **Add missing to list and I cooked this (kitchen loop)**: the next two
+  buttons, so a household that cooks without planning still gets the
+  shop → cook → stock loop. "Add missing to list" (only when the recipe has
+  ingredients or sub-recipes) closes the sheet and opens the bridge's review
+  dialog for this recipe (see "Meal-plan → shopping-list bridge", "From one
+  recipe"); "I cooked this" opens the recipe mode of `MarkCookedDialog` (see
+  "Mark meal as cooked", "I cooked this without a plan"). Placement
+  (DESIGN.md Hierarchy, M2, M6): the sheet has no ⋯ menu; its hierarchy is
+  one primary in the sticky footer (Cook, with Edit beside it) and a list of
+  outline actions above it. Both new actions are outline buttons in that
+  list, not primaries, so Cook stays the sheet's one primary and the footer
+  doesn't grow a third button on a 412 px phone. They sit right under Add
+  to plan because the three are one journey in the order it happens (plan,
+  shop, cook), above the occasional actions (Cook soon, Review matches,
+  Copy, Duplicate). They aren't behind a menu either: they're what the
+  sheet is opened for as often as Add to plan, and a menu would hide the
+  loop the finding was about. Covered by `e2e/recipe-sheet-loop.spec.ts`.
 - **Linked ingredients (UX-203)**: an ingredient linked to a pantry item
   is a link to its item page (MATCH-6). A one-per-line list of links isn't
   running text, so on touch (`max-sm`, `pointer-coarse`) a linked row is a
@@ -7434,7 +8052,12 @@ is a full-screen read view for cooking from a phone.
   action, beside "Edit recipe" in the footer that sticks to the sheet's
   bottom on phones, so a long ingredient list never scrolls it out of
   reach, M2) and in a planned meal's sheet (`MealEntryRow`). Both only exist
-  when the recipe has non-blank instructions.
+  when the recipe has non-blank instructions. From either, ticking the last
+  step offers "Done — mark as cooked": from a planned, uncooked meal it
+  opens that meal's Mark as cooked review; from the Recipes tab (kitchen
+  loop) it opens "I cooked this", which records today's meal on confirm
+  (see "Mark meal as cooked"), so cooking from the Recipes tab also ends in
+  the inventory review.
 - **Content**: the title and portion count, the ingredients, then the
   steps in large type. Steps are `instructions` split one per line
   (`splitSteps`, `src/lib/cook-mode-calc.ts`). Sub-recipe components aren't
@@ -7482,8 +8105,8 @@ is a full-screen read view for cooking from a phone.
   reduced motion). Once every step is ticked, a view opened from a planned,
   not yet cooked meal swaps it for a primary "Done — mark as cooked" that
   closes cook mode without the prompt and opens that meal's mark-as-cooked
-  review; opened from the recipe list there is no meal, so only Close
-  remains. Ingredients are tickable rows (44 px, `aria-pressed`, check and
+  review; opened from the recipe list the same button opens "I cooked
+  this" (kitchen loop; before, only Close remained there). Ingredients are tickable rows (44 px, `aria-pressed`, check and
   strike-through) for gathering during prep. All still component state.
 - **Tests**: `cook-mode-calc.test.ts` (splitting, scaling, formatting,
   duration parsing); `e2e/cook-mode.spec.ts` opens the view, ticks and
@@ -11978,7 +12601,14 @@ UX-14's rapid ticks and the rollback toast.
   `router.replace()`, which also writes the URL only once that server
   render arrives, so the palette's "Add to shopping list" test waits for
   the add box's focus, then for the replace's RSC request, then for the
-  stripped URL with the same 20 s (MAINT-124), and the palette's "Add
+  stripped URL with the same 20 s (MAINT-124). Confirmed on GitHub:
+  `[iphone] › e2e/command-palette.spec.ts`'s "Add to shopping list" test
+  (`:288`, now `:315`) passed on the first attempt (not flaky or
+  retried) in every scheduled **Nightly e2e** run on `next` since #1645
+  landed, eight in a row from 2026-11-21 to 2026-11-28 (runs
+  44891404368, 45009178585, 45158993253, 45394009629, 45603136238,
+  45805517462, 45985571767 and 46135239385), so the strip was only
+  slow on a cold WebKit, never lost. The palette's "Add
   task" test under a held history entry waits the same way for the tasks
   page's dialog, its strip request and then the stripped URL (MAINT-125).
   A CSS

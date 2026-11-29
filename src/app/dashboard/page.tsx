@@ -326,8 +326,10 @@ export default async function DashboardOverviewPage(props: PageProps<"/dashboard
               leftovers={leftovers}
               dict={dict.dashboard.today}
               missingDict={{
-                addedToast: dict.mealPlanning.missingIngredientsAddedToast,
-                alreadyOnListToast: dict.mealPlanning.missingIngredientsAlreadyOnListToast,
+                missingIngredientsAddedToast: dict.mealPlanning.missingIngredientsAddedToast,
+                missingIngredientsToppedUpToast: dict.mealPlanning.missingIngredientsToppedUpToast,
+                missingIngredientsAddedAndToppedUpToast: dict.mealPlanning.missingIngredientsAddedAndToppedUpToast,
+                missingIngredientsAlreadyOnListToast: dict.mealPlanning.missingIngredientsAlreadyOnListToast,
                 openList: dict.mealPlanning.openShoppingList,
               }}
               locale={locale}
@@ -386,6 +388,8 @@ export default async function DashboardOverviewPage(props: PageProps<"/dashboard
                       addItemUnitPlaceholder: sl.addItemUnitPlaceholder,
                       adding: sl.adding,
                       autoLinkedName: sl.autoLinkedName,
+                      autoLinkedGuess: sl.autoLinkedGuess,
+                      autoLinkedChange: sl.autoLinkedChange,
                       needsMappingToast: sl.needsMappingToast,
                       editItem: sl.editItem,
                       comboboxNoMatches: sl.comboboxNoMatches,

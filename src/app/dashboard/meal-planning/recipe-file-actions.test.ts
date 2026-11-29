@@ -8,6 +8,7 @@ const {
   recipeFindManyMock,
   recipeCreateMock,
   inventoryItemFindManyMock,
+  itemAliasFindManyMock,
   transactionMock,
   revalidatePathMock,
   checkRateLimitMock,
@@ -16,6 +17,7 @@ const {
   recipeFindManyMock: vi.fn(),
   recipeCreateMock: vi.fn((args: unknown) => ({ __create: args })),
   inventoryItemFindManyMock: vi.fn(),
+  itemAliasFindManyMock: vi.fn(),
   transactionMock: vi.fn(),
   revalidatePathMock: vi.fn(),
   checkRateLimitMock: vi.fn(async () => true),
@@ -25,6 +27,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     recipe: { findMany: recipeFindManyMock, create: recipeCreateMock },
     inventoryItem: { findMany: inventoryItemFindManyMock },
+    itemAlias: { findMany: itemAliasFindManyMock },
     $transaction: transactionMock,
   },
 }));
@@ -59,6 +62,7 @@ function setup() {
   requireHouseholdMock.mockResolvedValue({ household: { id: "h1" } });
   recipeFindManyMock.mockResolvedValue([]);
   inventoryItemFindManyMock.mockResolvedValue([]);
+  itemAliasFindManyMock.mockResolvedValue([]);
   transactionMock.mockResolvedValue([]);
 }
 
@@ -122,12 +126,37 @@ describe("importRecipesFromFileAction", () => {
     expect(revalidatePathMock).toHaveBeenCalledWith("/dashboard/meal-planning");
   });
 
-  it("links an ingredient only to a pantry item with exactly one matching name", async () => {
+  // A8: an import saves its links with no review, so a plural fold (which
+  // would also link "cream" to Creamer) stays unlinked like a fuzzy guess.
+  it("links through the shared resolver: a learned alias, but no plural fold or fuzzy guess", async () => {
+    setup();
+    inventoryItemFindManyMock.mockResolvedValue([
+      { id: "i-egg", name: "Egg" },
+      { id: "i-wheat", name: "Vetemjöl" },
+      { id: "i-onion", name: "Onions red" },
+    ]);
+    itemAliasFindManyMock.mockResolvedValue([{ normalizedName: "flour", inventoryItemId: "i-wheat" }]);
+    await importRecipesFromFileAction({}, upload(archive, [0, 1]));
+    const rows = recipeCreateMock.mock.calls.flatMap(
+      ([call]) =>
+        (call as { data: { ingredients: { create: { name: string; inventoryItemId: string | null }[] } } }).data
+          .ingredients.create,
+    );
+    expect(rows.map((row) => [row.name, row.inventoryItemId])).toEqual([
+      ["flour", "i-wheat"],
+      ["eggs", null],
+      // Only fuzzily like "Onions red": with no review step, left unlinked.
+      ["onion", null],
+    ]);
+    expect(itemAliasFindManyMock).toHaveBeenCalledWith(expect.objectContaining({ where: { householdId: "h1" } }));
+  });
+
+  it("links the oldest of two pantry items with its name (A2)", async () => {
     setup();
     inventoryItemFindManyMock.mockResolvedValue([
       { id: "i-flour", name: "Flour" },
-      { id: "i-egg-1", name: "Eggs" },
       { id: "i-egg-2", name: "eggs" },
+      { id: "i-egg-1", name: "Eggs" },
     ]);
     await importRecipesFromFileAction({}, upload(archive, [0]));
     const call = recipeCreateMock.mock.calls[0][0] as {
@@ -135,7 +164,7 @@ describe("importRecipesFromFileAction", () => {
     };
     expect(call.data.ingredients.create.map((row) => [row.name, row.inventoryItemId])).toEqual([
       ["flour", "i-flour"],
-      ["eggs", null],
+      ["eggs", "i-egg-1"],
     ]);
     expect(inventoryItemFindManyMock).toHaveBeenCalledWith(expect.objectContaining({ where: { householdId: "h1" } }));
   });

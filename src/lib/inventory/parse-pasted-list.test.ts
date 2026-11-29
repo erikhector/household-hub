@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parsePastedList } from "@/lib/inventory/parse-pasted-list";
+import { isUnitWord, parsePastedList } from "@/lib/inventory/parse-pasted-list";
 
 describe("parsePastedList", () => {
   it("doesn't split on commas inside brackets (UX-88)", () => {
@@ -19,9 +19,9 @@ describe("parsePastedList", () => {
       { name: "bröd", quantity: 1, unit: "pcs" },
     ]);
     expect(parsePastedList("mjölk 1,5 l")).toEqual([{ name: "mjölk", quantity: 1.5, unit: "l" }]);
-    expect(parsePastedList("havredryck 1,5 liter")).toEqual([
-      { name: "havredryck 1,5 liter", quantity: 1, unit: "pcs" },
-    ]);
+    // "liter" is a unit word in the shared vocabulary (recipe import knew
+    // it before smart add did).
+    expect(parsePastedList("havredryck 1,5 liter")).toEqual([{ name: "havredryck", quantity: 1.5, unit: "liter" }]);
     // Only a comma with a digit directly on both sides is a decimal: a space
     // on either side still separates items.
     expect(parsePastedList("ägg 6, 2 l mjölk")).toEqual([
@@ -82,6 +82,74 @@ describe("parsePastedList", () => {
       { name: "Cheese", quantity: 1, unit: "pcs" },
       { name: "Yogurt", quantity: 1, unit: "pcs" },
     ]);
+  });
+
+  // What people type into smart add or paste, in both languages. These go
+  // through the same tokenizer as recipe import, so each line reads the
+  // same in both places (before, "500g minced beef" became a pantry item
+  // with that name).
+  it.each<[string, { name: string; quantity: number; unit: string }]>([
+    // English
+    ["500g minced beef", { name: "minced beef", quantity: 500, unit: "g" }],
+    ["½ l cream", { name: "cream", quantity: 0.5, unit: "l" }],
+    ["milk 2l", { name: "milk", quantity: 2, unit: "l" }],
+    ["1 x 400g tin chopped tomatoes", { name: "chopped tomatoes", quantity: 1, unit: "tin" }],
+    ["2x milk", { name: "milk", quantity: 2, unit: "pcs" }],
+    ["2-3 lemons", { name: "lemons", quantity: 3, unit: "pcs" }],
+    ["a bag of apples", { name: "apples", quantity: 1, unit: "bag" }],
+    ["1,000 g flour", { name: "flour", quantity: 1000, unit: "g" }],
+    ["7up", { name: "7up", quantity: 1, unit: "pcs" }],
+    // Swedish
+    ["2 msk olja", { name: "olja", quantity: 2, unit: "msk" }],
+    ["1,5dl grädde", { name: "grädde", quantity: 1.5, unit: "dl" }],
+    ["mjölk 2 l", { name: "mjölk", quantity: 2, unit: "l" }],
+    ["1½ kg potatis", { name: "potatis", quantity: 1.5, unit: "kg" }],
+    ["1 msk + 1 tsk socker", { name: "socker", quantity: 1, unit: "msk" }],
+    ["ca 500 g köttfärs", { name: "köttfärs", quantity: 500, unit: "g" }],
+    ["en påse äpplen", { name: "äpplen", quantity: 1, unit: "påse" }],
+    ["2 tärningar buljong", { name: "buljong", quantity: 2, unit: "tärningar" }],
+  ])("reads %s", (raw, expected) => {
+    expect(parsePastedList(raw)).toEqual([expected]);
+  });
+
+  // Review of #1858: unit words that also start a product name stay in the
+  // name on the shopping list (recipe import still reads them as units).
+  it.each<[string, { name: string; quantity: number; unit: string }]>([
+    ["2 port wine", { name: "port wine", quantity: 2, unit: "pcs" }],
+    ["1 pound cake", { name: "pound cake", quantity: 1, unit: "pcs" }],
+    ["2 cup noodles", { name: "cup noodles", quantity: 2, unit: "pcs" }],
+    ["1 tin foil", { name: "tin foil", quantity: 1, unit: "pcs" }],
+    ["1 stick blender", { name: "stick blender", quantity: 1, unit: "pcs" }],
+    ["1 head torch", { name: "head torch", quantity: 1, unit: "pcs" }],
+    ["1 dash cam", { name: "dash cam", quantity: 1, unit: "pcs" }],
+    ["2 cube steaks", { name: "cube steaks", quantity: 2, unit: "pcs" }],
+    ["1 slice toaster", { name: "slice toaster", quantity: 1, unit: "pcs" }],
+    ["cup noodles 2 cups", { name: "cup noodles 2 cups", quantity: 1, unit: "pcs" }],
+    // Unambiguous after a pack size, and the shared units still read.
+    ["2 x 400g tins tomatoes", { name: "tomatoes", quantity: 2, unit: "tins" }],
+    ["2 cans tomatoes", { name: "tomatoes", quantity: 2, unit: "cans" }],
+  ])("keeps the product word in %s", (raw, expected) => {
+    expect(parsePastedList(raw)).toEqual([expected]);
+  });
+
+  it("tells voice add the shopping vocabulary", () => {
+    expect(isUnitWord("dl")).toBe(true);
+    expect(isUnitWord("cup")).toBe(false);
+  });
+
+  // Review of #1858: a single thousands group before a large metric unit is
+  // a Swedish decimal comma; grams, millilitres and counts stay thousands.
+  it.each<[string, { name: string; quantity: number; unit: string }]>([
+    ["1,500 kg potatis", { name: "potatis", quantity: 1.5, unit: "kg" }],
+    ["1,500kg potatis", { name: "potatis", quantity: 1.5, unit: "kg" }],
+    ["potatis 1,500 kg", { name: "potatis", quantity: 1.5, unit: "kg" }],
+    ["1,250 l mjölk", { name: "mjölk", quantity: 1.25, unit: "l" }],
+    ["1,000 g flour", { name: "flour", quantity: 1000, unit: "g" }],
+    ["1,500 ml water", { name: "water", quantity: 1500, unit: "ml" }],
+    ["1,000,000 kg sand", { name: "sand", quantity: 1_000_000, unit: "kg" }],
+    ["1,200 batteries", { name: "batteries", quantity: 1200, unit: "pcs" }],
+  ])("reads the comma in %s by its unit", (raw, expected) => {
+    expect(parsePastedList(raw)).toEqual([expected]);
   });
 
   it("ignores blank lines and blank comma segments", () => {

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@/generated/prisma/client";
 import { INTERACTIVE_TX_OPTIONS } from "@/lib/db-transaction";
 import { requireHousehold } from "@/lib/session";
 import { getDictionary } from "@/lib/i18n/get-dictionary";
@@ -1082,12 +1083,27 @@ export async function undoFreezeItemAction(
 // pantry while still bounding the `IN (…)` list a single request can build.
 const MAX_BULK_FIELD_ITEM_IDS = 1_000;
 
+function isRealIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
 const bulkFieldSchemas = {
   category: itemSchema.shape.category,
   location: itemSchema.shape.location,
   unit: itemSchema.shape.unit,
   quantity: itemSchema.shape.quantity,
   lowStockThreshold: itemSchema.shape.lowStockThreshold,
+  // A native date input's "YYYY-MM-DD", or blank to clear the date. Checked
+  // here, unlike the item form's field, because a bulk write that stored an
+  // Invalid Date would do it across the whole selection. Round-tripped, not
+  // just parsed: Date.parse rolls "2026-02-31" over to 3 March.
+  expiresAt: z
+    .string()
+    .trim()
+    .refine((value) => value === "" || isRealIsoDate(value), v("invalidDate"))
+    .transform((value) => (value ? new Date(value) : null)),
 } satisfies Record<BulkEditableField, z.ZodTypeAny>;
 
 // Sets one field to one value across many items at once — e.g. selecting
@@ -1096,11 +1112,16 @@ const bulkFieldSchemas = {
 // editing each item individually. `updateMany` is scoped to the household
 // and the given ids together, so ids for another household's items (or
 // already-deleted ids) are silently dropped rather than erroring.
+//
+// A unit change follows the single-item form's MATCH-6 rule: an item that
+// holds stock or has saved unit conversions keeps its unit (a bare rename
+// would rescale its amounts), and `skipped` counts those so the bar can say
+// why they didn't change. The rest of the selection still updates.
 export async function bulkUpdateFieldAction(
   itemIds: string[],
   field: BulkEditableField,
   rawValue: string,
-): Promise<ActionState & { updated?: number; autoAdded?: AutoAddedItem[] }> {
+): Promise<ActionState & { updated?: number; skipped?: number; autoAdded?: AutoAddedItem[] }> {
   const { household, userId } = await requireHousehold();
 
   const ids = [...new Set(itemIds)].filter(Boolean);
@@ -1141,11 +1162,40 @@ export async function bulkUpdateFieldAction(
     case "lowStockThreshold":
       data = { lowStockThreshold: parsed.data as number };
       break;
+    case "expiresAt":
+      // A date typed by a person is real, never AUTO-7's estimate, whether
+      // it sets a date or clears one (the item form's rule too).
+      data = { expiresAt: parsed.data as Date | null, expiresAtEstimated: false };
+      break;
   }
 
   let updated = 0;
+  let skipped = 0;
   const autoAdded: AutoAddedItem[] = [];
   try {
+    let targetIds = ids;
+    // For a unit change, the MATCH-6 guard (no stock, no saved conversions)
+    // lives in the write's own `where`, so a put-away or saved conversion
+    // landing between our read and this write can't slip past it.
+    let unitGuard: Prisma.InventoryItemWhereInput | null = null;
+    if (field === "unit") {
+      const nextUnit = canonicalUnit(parsed.data as string);
+      const items = await prisma.inventoryItem.findMany({
+        where: { id: { in: ids }, householdId: household.id },
+        select: { id: true, unit: true },
+      });
+      targetIds = items.map((item) => item.id);
+      // "gram" → "g" is the same unit and always allowed, as in the form.
+      const sameUnitIds = items.filter((item) => canonicalUnit(item.unit) === nextUnit).map((item) => item.id);
+      const changingIds = items.filter((item) => canonicalUnit(item.unit) !== nextUnit).map((item) => item.id);
+      unitGuard = {
+        OR: [
+          { id: { in: sameUnitIds } },
+          { id: { in: changingIds }, quantity: { lte: 0 }, unitConversions: { none: {} } },
+        ],
+      };
+    }
+
     // Only needed to detect an out-of-stock/low-stock transition below — skipped for
     // every other field.
     const previousQuantities =
@@ -1156,11 +1206,25 @@ export async function bulkUpdateFieldAction(
           })
         : [];
 
-    const result = await prisma.inventoryItem.updateMany({
-      where: { id: { in: ids }, householdId: household.id },
-      data: { ...data, updatedByUserId: userId },
-    });
-    updated = result.count;
+    if (targetIds.length > 0) {
+      const result = await prisma.inventoryItem.updateMany({
+        where: { id: { in: targetIds }, householdId: household.id, ...(unitGuard ?? {}) },
+        data: { ...data, updatedByUserId: userId },
+      });
+      updated = result.count;
+      // Own items the guard refused: they hold stock or saved conversions.
+      if (unitGuard) skipped = targetIds.length - result.count;
+    }
+
+    // A date set on an item marked "Doesn't expire" (shelfLifeDays -1)
+    // lifts that opt-out, so its edit form doesn't open with the box ticked
+    // and wipe the new date on the next save.
+    if (field === "expiresAt" && parsed.data !== null) {
+      await prisma.inventoryItem.updateMany({
+        where: { id: { in: ids }, householdId: household.id, shelfLifeDays: -1 },
+        data: { shelfLifeDays: null },
+      });
+    }
 
     if (field === "quantity") {
       const nextQuantity = parsed.data as number;
@@ -1196,7 +1260,7 @@ export async function bulkUpdateFieldAction(
   revalidatePath("/dashboard/inventory");
   revalidatePath("/dashboard");
   revalidateAutoAdded(autoAdded);
-  return { updated, autoAdded };
+  return { updated, skipped, autoAdded };
 }
 
 export async function deleteInventoryItemAction(itemId: string): Promise<ActionState> {

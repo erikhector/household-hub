@@ -18,6 +18,83 @@ import { recordOutOfStockTransition, type RecordedPrice } from "@/lib/notificati
 import { recordStockEvent } from "@/lib/inventory/stock-history";
 import { addToDefaultListOnLowStock, type AutoAddedItem } from "@/lib/shopping/default-list";
 import { unitPriceOf } from "@/lib/shopping/unit-price";
+import { convertForItem, convertQuantity, type ItemUnitConversionLike } from "@/lib/units";
+
+/**
+ * The item's saved conversions, but only when they could matter: a
+ * same-unit or generically convertible arrival (the common case: "2 pcs"
+ * onto pcs, "500 g" onto kg) never needs them, so it costs no query.
+ */
+async function conversionsFor(
+  tx: Prisma.TransactionClient,
+  item: Pick<InventoryItem, "id" | "unit">,
+  unit: string,
+): Promise<ItemUnitConversionLike[]> {
+  if (convertQuantity(1, unit, item.unit) !== null) return [];
+  return tx.itemUnitConversion.findMany({
+    where: { inventoryItemId: item.id },
+    select: { fromUnit: true, factor: true },
+  });
+}
+
+/**
+ * How much of `item`'s own unit `quantity` of `unit` is (convertForItem: the
+ * same unit, the generic table, then the item's saved conversions), or null
+ * when nothing converts it. A shopping row can be in any unit ("500 g" of
+ * mince the pantry counts in kg, "1 pack" of it the pantry counts in g), so
+ * every arrival and take-back goes through this before it touches the
+ * item's quantity.
+ */
+async function stockQuantityFor(
+  tx: Prisma.TransactionClient,
+  item: Pick<InventoryItem, "id" | "unit">,
+  quantity: number,
+  unit: string,
+): Promise<number | null> {
+  return convertForItem(quantity, unit, item, await conversionsFor(tx, item, unit));
+}
+
+/**
+ * `price` paid for `quantity` of `unit`, per one of the item's own unit:
+ * what lastKnownPrice holds (BUG-3), worked out exactly as
+ * applyStockArrival does, for a path that records a price without the stock
+ * (a receipt applied in put-away mode). Null when the row's unit doesn't
+ * convert into the item's, so no per-unit price can be said yet.
+ */
+export async function itemUnitPrice(
+  tx: Prisma.TransactionClient,
+  item: Pick<InventoryItem, "id" | "unit">,
+  price: number,
+  quantity: number,
+  unit: string,
+): Promise<number | null> {
+  const converted = await stockQuantityFor(tx, item, quantity, unit);
+  return converted === null ? null : unitPriceOf(price, converted);
+}
+
+/**
+ * Sets the item's lastKnownPrice from its newest PriceHistory row, per one of
+ * the item's unit (itemUnitPrice). For a line whose price was recorded
+ * before its unit converted (a receipt matched to "1 pack" of an item
+ * counted in g): once the put-away has saved how many of the item's unit
+ * one pack is, the price can be said per unit. For any other priced line
+ * the newest row is the one that already set lastKnownPrice, so this
+ * writes the same number. Leaves it alone when nothing converts yet.
+ */
+export async function refreshLastKnownPrice(
+  tx: Prisma.TransactionClient,
+  item: Pick<InventoryItem, "id" | "unit">,
+): Promise<void> {
+  const latest = await tx.priceHistory.findFirst({
+    where: { inventoryItemId: item.id, quantity: { not: null }, unit: { not: null } },
+    orderBy: { date: "desc" },
+    select: { price: true, quantity: true, unit: true },
+  });
+  if (!latest || latest.quantity === null || latest.unit === null) return;
+  const unitPrice = await itemUnitPrice(tx, item, latest.price, latest.quantity, latest.unit);
+  if (unitPrice === null) return;
+  await tx.inventoryItem.update({ where: { id: item.id }, data: { lastKnownPrice: unitPrice } });
+}
 
 export type StockArrivalOptions = {
   householdId: string;
@@ -27,6 +104,8 @@ export type StockArrivalOptions = {
    * the result of an earlier arrival in the same batch — see
    * putAwayItemsAction). */
   inventoryItem: InventoryItem;
+  /** What arrived, in the shopping row's `unit`: converted into the item's
+   * own unit here (stockQuantityFor) before it's added. */
   quantity: number;
   unit: string;
   /** Per-line price to record as PriceHistory + lastKnownPrice (AUTO-4,
@@ -47,6 +126,12 @@ export type StockArrivalOptions = {
 };
 
 export type StockArrivalResult = {
+  /** False when the row's unit can't be converted into the item's ("1 pack"
+   * onto an item counted in g, with no saved conversion). Then nothing was
+   * written at all, no stock and no price, because adding the row's number
+   * as-is would silently put a wrong amount in the pantry. The caller leaves
+   * the row waiting for the put-away dialog, which asks once. */
+  counted: boolean;
   nextQuantity: number;
   /** The updated inventory row, for chaining several arrivals of the same
    * item inside one batch. */
@@ -71,9 +156,16 @@ export async function applyStockArrival(
   tx: Prisma.TransactionClient,
   options: StockArrivalOptions,
 ): Promise<StockArrivalResult> {
-  const { householdId, inventoryItem: current, quantity, price } = options;
-  const priceQuantity = options.priceQuantity ?? quantity;
+  const { householdId, inventoryItem: current, price } = options;
   const previousQuantity = current.quantity;
+  const conversions = await conversionsFor(tx, current, options.unit);
+  const quantity = convertForItem(options.quantity, options.unit, current, conversions);
+  if (quantity === null) {
+    return { counted: false, nextQuantity: previousQuantity, inventoryItem: current, recordedPrice: null, autoAdded: null };
+  }
+  // Still in the row's unit, like `options.quantity`: PriceHistory records
+  // what was paid for as it was listed.
+  const priceQuantity = options.priceQuantity ?? options.quantity;
   const nextQuantity = Math.max(0, previousQuantity + quantity);
 
   const openedReset = openedResetOnArrival(current, previousQuantity, nextQuantity);
@@ -87,7 +179,13 @@ export async function applyStockArrival(
     ...(nextQuantity > 0 ? { everStocked: true } : {}),
     // BUG-3: lastKnownPrice is per unit of the quantity the price was paid
     // for, so a later row of any quantity can scale it (see unit-price.ts).
-    ...(price != null ? { lastKnownPrice: unitPriceOf(price, priceQuantity) } : {}),
+    // That unit is the *item's*, like the stock: a new row's estimate and the
+    // recipe cost both scale it by an amount in the item's unit, so 30 kr for
+    // "500 g" of an item counted in kg is 30 ÷ 0.5 = 60 per kg, not 0.06. The
+    // same conversions converted the arrival, so this one can't be null.
+    ...(price != null
+      ? { lastKnownPrice: unitPriceOf(price, convertForItem(priceQuantity, options.unit, current, conversions) ?? priceQuantity) }
+      : {}),
     ...(options.location ? { location: options.location } : {}),
     ...openedReset,
     ...frozenReset,
@@ -109,7 +207,9 @@ export async function applyStockArrival(
   let recordedPrice: RecordedPrice | null = null;
   if (price != null) {
     // GAP-9: the line's quantity/unit too, so the price can be compared per
-    // unit later (see detectPriceSpike).
+    // unit later (see detectPriceSpike). In the row's own unit, not the
+    // item's: the row records exactly what was paid for, and detectPriceSpike
+    // converts between units itself.
     const row = await tx.priceHistory.create({
       data: {
         inventoryItemId: current.id,
@@ -129,6 +229,7 @@ export async function applyStockArrival(
   }
 
   return {
+    counted: true,
     nextQuantity,
     inventoryItem: { ...current, ...data } as InventoryItem,
     recordedPrice,
@@ -141,14 +242,20 @@ export async function applyStockArrival(
  * (putAwayAt set). Takes the quantity back out, floored at zero, and runs
  * the out-of-stock and AUTO-8 hooks — this is the one direction where they
  * can actually fire. Prices, expiry and the opened state are left alone:
- * none of them is wrong just because a tick was a mistake.
+ * none of them is wrong just because a tick was a mistake. The row's
+ * quantity is converted into the item's unit the same way the arrival was,
+ * so un-ticking "500 g" takes 0.5 back off an item counted in kg; if it no
+ * longer converts (its saved conversion was deleted since), the stock is
+ * left alone rather than reduced by a wrong number.
  */
 export async function reverseStockArrival(
   tx: Prisma.TransactionClient,
-  options: { householdId: string; actingUserId?: string; inventoryItem: InventoryItem; quantity: number },
+  options: { householdId: string; actingUserId?: string; inventoryItem: InventoryItem; quantity: number; unit: string },
 ): Promise<{ nextQuantity: number; autoAdded: AutoAddedItem | null }> {
   const { householdId, inventoryItem: current } = options;
-  const nextQuantity = Math.max(0, current.quantity - options.quantity);
+  const quantity = await stockQuantityFor(tx, current, options.quantity, options.unit);
+  if (quantity === null) return { nextQuantity: current.quantity, autoAdded: null };
+  const nextQuantity = Math.max(0, current.quantity - quantity);
   await tx.inventoryItem.update({ where: { id: current.id }, data: { quantity: nextQuantity } });
   await recordOutOfStockTransition(tx, householdId, current.id, current.quantity, nextQuantity, options.actingUserId);
   // An un-tick takes back a trip's stock; "adjusted", not another "trip".
@@ -162,4 +269,19 @@ export async function reverseStockArrival(
   });
   const autoAdded = await addToDefaultListOnLowStock(tx, householdId, current.id, current.quantity, nextQuantity);
   return { nextQuantity, autoAdded };
+}
+
+/**
+ * An ON_CHECK tick (or an ON_CHECK receipt line) whose unit didn't convert
+ * (`counted: false` above): the row was stamped put away and possibly
+ * priced in the same write as the tick, so take both back. It then reads as
+ * bought-but-not-put-away, the "Put away" button offers it, and the dialog
+ * asks how many of the item's unit one of the row's is. Un-ticking it later
+ * has nothing to reverse, which is right: nothing was added.
+ */
+export async function leaveForPutAway(tx: Prisma.TransactionClient, shoppingListItemId: string): Promise<void> {
+  await tx.shoppingListItem.update({
+    where: { id: shoppingListItemId },
+    data: { putAwayAt: null, priceRecordedAt: null },
+  });
 }

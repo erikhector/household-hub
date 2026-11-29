@@ -137,11 +137,6 @@ Parallel-safe except where noted.
       Further sighting (2026-11-13, MAINT-92 builder run on 3b2fb5b, PR #1390): `mobile` project, failed once in the full local `ci:local` run (`Add inventory item` dialog not visible within 5 s) and passed on a second full run of the same commit.
       Further sighting (2026-11-13, release PR #1399 on ccaa00e): `mobile` project, failed once in the reviewer's full local `ci:local` run at line 95 (`Add inventory item` dialog not visible within 5 s) and passed on a focused re-run of the spec on the same commit; the GitHub e2e job was green.
       Further sighting (2026-11-14, MAINT-97 builder run on a5fc3e8, PR #1418): `mobile` project, failed once in the second full local `ci:local` run (`Add inventory item` dialog not visible within 5 s) and passed on a locked `--project=mobile --repeat-each=10` rerun of the spec on the same commit (32 passed).
-- [ ] **MAINT-124. Flaky: the URL still has `?add=1` 5 s after the palette's "Add to shopping list" on iphone** (low, S) —
-      `e2e/command-palette.spec.ts:288` ("Add to shopping list focuses the add box of the list in use"), `iphone` project (WebKit). First sighting: **Nightly e2e** run 44715652293 (job 136218234858) on `next` at 08ea77d, 2026-11-20: failed its first attempt and passed on retry #1. Desktop and mobile passed first time there, in the release PR #1642 shards on d6e6db7 and in a local `ci:local` on the same commit. Failing step: `:295`, `expect(page).toHaveURL(/\/dashboard\/shopping-list\/[^/?]+$/)` received `…/dashboard/shopping-list/<id>?add=1` after the 5000 ms timeout, so on WebKit the page reached the list but the `?add=1` hand-off query wasn't stripped (yet). Start by checking how the shopping-list page consumes `add=1` (focus, then `router.replace` without the query): whether WebKit's replace is slow on a cold route or the strip never runs when the box is focused before hydration. If the strip can legitimately land late, wait on the add box being focused first and then on the URL with a timeout that fits; if it never runs, fix it in the app.
-      Fix merged (#1645, built without WebKit: the proxy blocks Playwright's WebKit download): it waits for the add box's focus, then for the `router.replace()` strip's own RSC request, then for the stripped URL with 20 s. The strip is in the same effect as the focus and the router writes the URL only once the list's server render arrives, so a cold WebKit can legitimately take over 5 s. Don't build this a second time. The item is done when the fallback acceptance below holds on a `master` that has it; if `[iphone] › e2e/command-palette.spec.ts:288` still fails there at the new request wait, the strip never went out: look at SmartAddBar's effect and the palette dialog's history hand-off in the app.
-      The fix is in the app or the test's waiting, never a loosened assertion, a skip or a retry.
-      Acceptance: `E2E_WEBKIT=1 npx playwright test e2e/command-palette.spec.ts --project=iphone --repeat-each=30` passes 30/30 (where WebKit can't be installed, the next two **Nightly e2e** runs list `[iphone] › e2e/command-palette.spec.ts:288` passed on the first attempt, not `flaky`).
 
 ---
 
@@ -514,60 +509,9 @@ filed: itemized receipt splitting (GAP-41), percentage-free absolute
 shares with partial payments, simplified debts and Swish settle-up
 (GAP-7), a running shopping-list total (`sumEstimatedPendingTotal`),
 pantry lists, barcode scanning, voice assistants (GAP-10), the notes
-board (GAP-16), the calendar (GAP-35) and the shared budget. One gap
-left, in expense splitting:
-
-- [ ] **GAP-93. A saved default split for the household's shared expenses** (impact: med,
-      effort: M) — couples who split by income (60/40, 70/30) are the
-      core of a two-person household's money setup, and Splitwise lets a
-      group save a default unequal split in its settings. In Squirrel
-      every new split starts even: five places seed the shares from
-      `evenSplitAmounts` (`src/components/budget/split-amounts.ts:16`),
-      so a 60/40 couple retypes every share on every bill, and a slip
-      silently skews who owes whom. They are the household budget's
-      `TransactionDialog` (`src/components/budget/transaction-dialog.tsx:95`
-      and its "Split evenly" reset at `:411`); Personal Budget's "Split
-      with household" switch in Add transaction (UX-178,
-      `src/components/budget/shared-split-section.tsx:36`, the most-used
-      personal entry point); `LogSharedExpenseDialog`
-      (`src/components/personal-budget/log-shared-expense-dialog.tsx:106`,
-      now only the "Log payment" dialog on a shared bill's due row, used
-      when it has no bill to prefill from); `PlannedExpenseDialog`
-      (`src/components/budget/planned-expense-dialog.tsx:70`, reset at
-      `:167`); and `RecurringTemplateDialog`
-      (`src/components/budget/recurring-template-dialog.tsx:81`, reset at
-      `:170`). Add a per-member default weight
-      (`HouseholdMember.defaultSplitWeight Int?`, null = even; migration)
-      edited by the owner in a "Default split" card on the Household page
-      (`src/app/dashboard/household/page.tsx`), beside the budget month
-      setting (`BudgetMonthSetting`, the household budget's one existing
-      setting), as whole percentages that must sum to 100 (the form
-      shows what's left, like `ShareRemainderNote`). A pure,
-      unit-tested `weightedSplitAmounts(total, weights)` beside
-      `evenSplitAmounts` (whole cents, last share takes the remainder so
-      the shares always sum to the total) seeds every new split in all
-      five places, and each "Split evenly" reset becomes "Use default
-      split" when one is set, with "Split evenly" still one tap away.
-      New planned bills and new recurring templates start from the
-      default too, since a template's split is what every expense logged
-      from it inherits. Saved splits (editing a transaction, a saved
-      template or planned bill, a payment prefilled from its bill by
-      `prefillSplitAmounts`) are never re-seeded (UX-111). Members
-      without a weight when one exists (a new joiner) get 0 % and the
-      card flags the sum is off, so nobody's share is guessed. The
-      action uses `requireHousehold()`, owner-only, and re-checks every
-      member id belongs to the household. Money and schema: ⚠️ needs
-      careful review. Acceptance: unit tests for
-      `weightedSplitAmounts` (60/40 of 99.99, three members, a 0 %
-      member) and the settings action (tenancy, owner-only, sum ≠ 100
-      rejected); `e2e/budget-default-split.spec.ts` (`mobile` and
-      `desktop`) sets 60/40 in the Household page's Default split card,
-      then (a) on the household budget opens Add expense, ticks Split
-      this expense on 500 and sees shares 300.00 and 200.00, (b) on
-      Personal Budget opens Add transaction, turns on Split with
-      household on 500, taps Change and sees the same 300.00 and 200.00,
-      and (c) after a reload of the Household page the card still shows
-      60 and 40.
+board (GAP-16), the calendar (GAP-35) and the shared budget. The one gap
+left, a saved default split for shared expenses (GAP-93), has since been
+built (see REQUIREMENTS.md, "Household expense splitting").
 
 ## Needs a decision before building
 
