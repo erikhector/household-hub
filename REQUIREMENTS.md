@@ -6090,6 +6090,35 @@ place-a-pick sheet.
   others stay in the pool, since the required diet is a warning, never a
   block; untagged and course-less recipes stay eligible, so nothing changes
   for a household that set neither (`e2e/meal-planner-fill-diet.spec.ts`).
+  GAP-95, weekday themes ("Meatless Monday", quick Fridays, after Mealie's
+  planner rules): `Household.weekdayTags String[] @default([])` (migration
+  `household_weekday_tags`) holds seven entries, Monday first, each a key
+  from the closed `RECIPE_TAGS` set or `""` for no theme, always read through
+  `parseWeekdayTags` (`recipe-tags.ts`), so the empty default, a short list or
+  a since-removed key reads as no theme. Household > Settings has a "Weekday
+  themes" card under "Household diet" (`WeekdayThemesSetting`): one
+  disclosure row per day, a full-width 44 px summary showing the day and its
+  theme ("No theme"), so seven days don't bury the rest of Settings on a
+  phone (M6), and inside it the diet card's toggle chips (`aria-pressed`) as
+  a single choice: tapping another chip moves the theme, tapping the chosen
+  one clears it. Each tap saves the whole week through
+  `setWeekdayTagsAction`, open to every member, household from
+  `requireHousehold()`, every entry run through `parseRecipeTags` (unknown
+  keys become no theme), stored as seven entries; a non-array or more than
+  seven is rejected. The chips flip at once (`useOptimistic`) and snap back
+  if the save fails. In `proposeDinners`, a themed day takes the first unused
+  recipe carrying the tag (`recipeMatchesTag`, so a vegan recipe counts for a
+  vegetarian day), ahead of favorites, the diet ranking and name order, which
+  then apply within that group and to the fallback: once no unused recipe
+  with the tag is left the day gets the normal order. Themed days pick before
+  plain ones, so a plain earlier day can't take the only vegetarian recipe;
+  with too few recipes the days left out are the last plain ones. A themed
+  row swaps through the tagged recipes first (`nextSwap`'s `theme`), and the
+  no-repeat rule holds across all of it. A row whose recipe follows its
+  day's theme says so under the name ("Theme: Vegetarian" / "Tema:
+  Vegetariskt"); a fallback pick doesn't. Without themes nothing changes
+  (`fill-empty-days.test.ts`, "weekday themes";
+  `e2e/weekday-themes.mobile.spec.ts`, en and sv).
   With fewer unplanned recipes than empty days
   the later days are simply left out, and the dialog says so; with no
   recipes at all it says to add some.
@@ -6104,7 +6133,7 @@ place-a-pick sheet.
   the preview opened is skipped, and the DINNER rows get the recipe's own
   `servings` as portions. The `MealPlan` is upserted lazily and only if
   there's a row to write. The toast ("Planned N dinners") has an Undo that
-  reuses `undoCopyWeekAction` with the written ids. No schema change.
+  reuses `undoCopyWeekAction` with the written ids. The fill itself writes no new columns.
   `e2e/meal-planner-fill-empty-days.spec.ts` covers cancel, swap, accept
   (entries present after reload) and undo.
 - **Meal-plan templates** (BACKLOG GAP-52): a week of meals saved under a

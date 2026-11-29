@@ -13,7 +13,8 @@ import { DeleteHouseholdDialog } from "@/components/household/delete-household-d
 import { AutoAddSetting } from "@/components/household/auto-add-setting";
 import { AcornStashSetting } from "@/components/household/acorn-stash-setting";
 import { RequiredDietSetting } from "@/components/household/required-diet-setting";
-import { parseRecipeTags } from "@/lib/recipe-tags";
+import { WeekdayThemesSetting } from "@/components/household/weekday-themes-setting";
+import { parseRecipeTags, parseWeekdayTags } from "@/lib/recipe-tags";
 import { HouseholdNotes } from "@/components/household/household-notes";
 import { CalendarFeedSetting } from "@/components/household/calendar-feed-setting";
 import { RenameHousehold } from "@/components/household/rename-household";
@@ -260,6 +261,12 @@ export default async function HouseholdPage() {
             <RequiredDietSetting
               tags={parseRecipeTags(household.requiredTags)}
               dict={dict.household.requiredDiet}
+              tagLabels={dict.mealPlanning.recipeTags}
+            />
+            {/* Not owner-gated (see setWeekdayTagsAction). */}
+            <WeekdayThemesSetting
+              tags={parseWeekdayTags(household.weekdayTags)}
+              dict={dict.household.weekdayThemes}
               tagLabels={dict.mealPlanning.recipeTags}
             />
             {/* Not owner-gated (see setAcornStashEnabledAction). */}

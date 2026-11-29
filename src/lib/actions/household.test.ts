@@ -190,6 +190,7 @@ const {
   setAutoAddLowStockToListAction,
   setAcornStashEnabledAction,
   setRequiredTagsAction,
+  setWeekdayTagsAction,
   enableCalendarFeedAction,
   regenerateCalendarFeedAction,
   disableCalendarFeedAction,
@@ -1362,6 +1363,43 @@ describe("setRequiredTagsAction (GAP-71)", () => {
     const result = await setRequiredTagsAction("vegan" as unknown as string[]);
 
     expect(result.error).toBeDefined();
+    expect(householdUpdateMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("setWeekdayTagsAction (GAP-95)", () => {
+  it("saves seven entries, Monday first, on the session's household, for any member", async () => {
+    requireHouseholdMock.mockResolvedValue({ household: { id: "household-1" }, role: "CONTRIBUTOR" });
+    householdUpdateMock.mockResolvedValue({});
+
+    const result = await setWeekdayTagsAction(["vegetarian", null, null, null, "quick"]);
+
+    expect(result).toEqual({});
+    expect(requireHouseholdMock).toHaveBeenCalled();
+    expect(householdUpdateMock).toHaveBeenCalledWith({
+      where: { id: "household-1" },
+      data: { weekdayTags: ["vegetarian", "", "", "", "quick", "", ""] },
+    });
+    expect(revalidatePathMock).toHaveBeenCalledWith("/dashboard/meal-planning");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/dashboard/household");
+  });
+
+  it("turns unknown keys into no theme", async () => {
+    requireHouseholdMock.mockResolvedValue({ household: { id: "household-1" }, role: "OWNER" });
+    householdUpdateMock.mockResolvedValue({});
+
+    await setWeekdayTagsAction(["paleo", "__proto__", "vegan"]);
+
+    expect(householdUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { weekdayTags: ["", "", "vegan", "", "", "", ""] } }),
+    );
+  });
+
+  it("rejects a non-array or more than seven days", async () => {
+    requireHouseholdMock.mockResolvedValue({ household: { id: "household-1" }, role: "OWNER" });
+
+    expect((await setWeekdayTagsAction("vegan" as unknown as string[])).error).toBeDefined();
+    expect((await setWeekdayTagsAction(Array.from({ length: 8 }, () => "quick"))).error).toBeDefined();
     expect(householdUpdateMock).not.toHaveBeenCalled();
   });
 });

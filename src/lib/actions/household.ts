@@ -14,7 +14,7 @@ import { isEmailConfigured, sendHouseholdInviteEmail, sendVerificationEmail } fr
 import type { ActionState, SignupState } from "@/lib/actions/auth";
 import { errorText, fail, toFriendlyError, v, zodFail } from "@/lib/actions/errors";
 import { hashToken } from "@/lib/token-hash";
-import { parseRecipeTags } from "@/lib/recipe-tags";
+import { WEEKDAY_COUNT, parseRecipeTags, parseWeekdayTags } from "@/lib/recipe-tags";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getLocale } from "@/lib/i18n/get-dictionary";
 import { settleDepartingMemberSplits } from "@/lib/settle-departing-member";
@@ -752,6 +752,33 @@ export async function setRequiredTagsAction(tags: string[]): Promise<ActionState
     await prisma.household.update({
       where: { id: household.id },
       data: { requiredTags: parseRecipeTags(tags) },
+    });
+  } catch (error) {
+    return toFriendlyError(error);
+  }
+
+  revalidatePath("/dashboard/household");
+  revalidatePath("/dashboard/meal-planning");
+  return {};
+}
+
+// GAP-95: the household's weekday themes for "Fill empty days"
+// (Household.weekdayTags). Open to every member like the diet above, and a
+// click action the same way: each chip saves the whole week, Monday first,
+// one tag or null per day. The keys come from the client, so every entry goes
+// through parseRecipeTags (inside parseWeekdayTags) and anything outside the
+// closed RECIPE_TAGS set becomes "no theme"; stored as "" so the column always
+// holds seven entries in week order. A non-array or a list longer than a week
+// is rejected outright: no screen sends one.
+export async function setWeekdayTagsAction(tags: (string | null)[]): Promise<ActionState> {
+  const { household } = await requireHousehold();
+
+  if (!Array.isArray(tags) || tags.length > WEEKDAY_COUNT) return await fail("invalidInput");
+
+  try {
+    await prisma.household.update({
+      where: { id: household.id },
+      data: { weekdayTags: parseWeekdayTags(tags).map((tag) => tag ?? "") },
     });
   } catch (error) {
     return toFriendlyError(error);
