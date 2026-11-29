@@ -50,6 +50,11 @@ Stop at the first real problem in a hunk, note it, move on.
       46-51 each fixed one that didn't. A click that opens a dialog or
       switches a URL-driven tab also needs `expectRouterPatched` after
       `expectHydrated`: MAINT-61, 67-69 and 72 were that one alone.
+      A new wait you write yourself passes `timeout: 20_000` like
+      `expectHydrated`, never Playwright's 5 s default (#1851).
+- [ ] A spec that signs up through the UI gives each run its own email
+      (`uniqueId`) and deletes the household it created, not only the user
+      (#1727 collided on one email; #1738 left a household behind per run).
 - [ ] Layout/CSS change ⇒ ran the full `npm run test:e2e` (or at least the
       specs near the area, e.g. `form-control-sizes`) once, not only
       `test:e2e:quick`: the landscape and tablet reruns have broken the
@@ -86,7 +91,10 @@ Stop at the first real problem in a hunk, note it, move on.
       the touched component in this PR; an exception needs a reason in the
       PR Summary.
 - [ ] Every user-facing string is in `en.ts` **and** `sv.ts`, none hardcoded
-      in JSX. Plurals use `{ one, other }`.
+      in JSX. Plurals use `{ one, other }`. Read each new `sv.ts` string
+      in context: weekdays and months are lower case mid-sentence ("sparad
+      på lördag", #1833), and the `one` form keeps the object the `other`
+      form has ("ger hen 0 %", #1859).
 - [ ] Base UI composition uses `render`, never `asChild`. `SelectValue` with
       non-readable values has a `children` mapper.
 - [ ] New cookie/localStorage key is in `src/lib/cookie-inventory.ts`.
