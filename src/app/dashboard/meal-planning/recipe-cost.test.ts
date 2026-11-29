@@ -80,6 +80,18 @@ describe("unitPriceFromLastPurchase", () => {
     ).toBeCloseTo(0.048);
   });
 
+  // A1: lastKnownPrice is per one of the *item's* unit, as an arrival
+  // records it: 30 for "500 g" of an item counted in kg is 60 per kg.
+  it("reads a lastKnownPrice per one of the item's unit when the line is in another unit", () => {
+    const item = { unit: "kg", lastKnownPrice: 60, purchases: [{ quantity: 500, unit: "g", price: 30 }] };
+    expect(unitPriceFromLastPurchase(item)).toBeCloseTo(60);
+    // 250 g of it in a recipe is 15.
+    expect(computeRecipeCost([{ quantity: 250, unit: "g", inventoryItem: item }], 1)?.total).toBe(15);
+    expect(
+      unitPriceFromLastPurchase({ unit: "g", lastKnownPrice: 0.048, purchases: [{ quantity: 0.5, unit: "kg", price: 24 }] }),
+    ).toBeCloseTo(0.048);
+  });
+
   it("returns null when the purchase can't be recovered or converted", () => {
     // Never priced.
     expect(unitPriceFromLastPurchase({ unit: "g", lastKnownPrice: null, purchases: [] })).toBeNull();

@@ -34,8 +34,10 @@ test("a filled recipe form keeps its submit in view on a phone", async ({ page, 
   expect(count).toBeGreaterThan(1);
   for (let i = 0; i < count; i++) await names.nth(i).fill(`sheet staple ${i}`);
   // A thumb typing in the last row: focus it, the way opening the keyboard
-  // would, so the sheet scrolls the field into view.
-  await dialog.getByPlaceholder("Unit").last().click();
+  // would, so the sheet scrolls the field into view. The quantity, not the
+  // unit beside it: tapping the unit combobox opens its unit list (UX-127),
+  // a popup meant to sit over the footer until a unit is picked.
+  await dialog.getByPlaceholder("Qty").last().click();
 
   // No scrollIntoView anywhere above: the sticky footer must already hold
   // the submit in the viewport.

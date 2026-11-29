@@ -48,6 +48,7 @@ export const sv = {
     moveUndoStale: "Listan har ändrats, så flytten kan inte ångras",
     // GAP-86
     urgentItemPurchased: "En avbockad vara kan inte markeras som brådskande",
+    quantityItemPurchased: "Mängden på en avbockad vara kan inte ändras",
     shareLinkNotFound: "Delningslänken hittades inte",
     shareLinkInvalid: "Delningslänken är ogiltig eller har återkallats",
     linkItemToPantryFirst: "Koppla varan till ditt lager först",
@@ -74,6 +75,7 @@ export const sv = {
     ingredientNameTooLong: "Ingrediensnamn får vara högst {max} tecken",
     ingredientUnitTooLong: "Ingrediensenheter får vara högst {max} tecken",
     ingredientQuantityPositive: "Ingrediensmängder måste vara större än 0",
+    missingIngredientQuantityInvalid: "Kolla mängden för {name}: skriv ett tal större än 0",
     taskNotFound: "Uppgiften hittades inte",
     skipNeedsRepeat: "Bara återkommande uppgifter kan hoppas över",
     memberNotFound: "Medlemmen hittades inte",
@@ -90,6 +92,7 @@ export const sv = {
     unitTooLong: "Enheten får vara högst 20 tecken",
     locationTooLong: "Platsen får vara högst 120 tecken",
     quantityPositive: "Mängden måste vara större än 0",
+    unitFactorRange: "Den mängden är orimlig. Kolla efter ett skrivfel.",
     quantityNegative: "Mängden kan inte vara negativ",
     thresholdNegative: "Gränsen kan inte vara negativ",
     useWithinDaysInvalid: "Antal dagar måste vara ett heltal över 0",
@@ -995,6 +998,17 @@ export const sv = {
     markUrgent: "Markera som brådskande",
     unmarkUrgent: "Inte brådskande",
     urgentBadge: "Brådskande",
+    // Radens mängdstegare (−/+ på en dator, mängden på en mobil) och arket
+    // ett tryck på mängden öppnar. Varje tryck sparas direkt.
+    rowQuantity: {
+      openAriaLabel: "Ändra mängden för {name} ({amount})",
+      decreaseAriaLabel: "Minska {name}",
+      increaseAriaLabel: "Öka {name}",
+      sheetDescription: "Varje tryck sparas direkt.",
+      presetsLabel: "Vanliga mängder",
+      done: "Klar",
+      saveFailed: "Kunde inte spara mängden. Försök igen.",
+    },
     // AUTO-4: sidhuvudets löpande uppskattning och varje rads tryckbara "≈
     // pris" / inline-korrigeringsfält.
     estimatedTotal: "≈ {amount} kvar att köpa ({priced} av {total} med pris)",
@@ -1020,6 +1034,11 @@ export const sv = {
         one: "{names} finns redan på listan",
         other: "{names} finns redan på listan",
       },
+      toppedUp: "Fyllde på {items}",
+      toppedUpItem: "{name}: {from} → {to}",
+      guessedLink: "Kopplade {typed} till {name}, en gissning",
+      guessedLinkChange: "Ändra",
+      guessedLinkUndone: "{name} är inte kopplad nu. Välj rätt vara med Koppla vara på raden.",
       addedAnnouncement: {
         one: "La till {count} vara",
         other: "La till {count} varor",
@@ -1101,6 +1120,7 @@ export const sv = {
       editRow: "Ändra",
       editRowAriaLabel: "Ändra {name}",
       rowQuantity: "× {quantity} {unit}",
+      rowLocation: "till {location}",
       title: "Ställ in varorna",
       description:
         "Kolla vad som faktiskt kom hem. Varorna läggs till i lagret när du bekräftar, och det du sparar till senare ligger kvar här.",
@@ -1120,7 +1140,34 @@ export const sv = {
       expiresAriaLabel: "Bäst före-datum för {name}",
       locationLabel: "Plats",
       locationPlaceholder: "Oförändrad",
-      notLinkedHint: "Inte kopplad till lagret, så det finns inget att lägga till.",
+      notCounted: {
+        hint: "Räknas inte: den finns inte i skafferiet än.",
+        ariaLabel: "Hur {name} ska räknas",
+        options: {
+          none: "Räkna inte",
+          new: "Lägg i skafferiet",
+          existing: "Samma som…",
+        },
+        pickerAriaLabel: "Vilken vara {name} är",
+        pickerEmpty: "Inga matchande varor",
+        pickRequired: "Välj vilken vara {name} är samma som, eller välj Räkna inte.",
+      },
+      setForAll: {
+        toggle: "Ange för alla…",
+        hint: "Fyller i raderna du inte har ändrat själv.",
+        expiresAriaLabel: "Bäst före-datum för alla",
+        locationAriaLabel: "Plats för alla",
+      },
+      unitQuestion: "1 {unit} {name} är hur många {stockUnit}?",
+      unitQuestionHint: "Frågas bara en gång. Det sparas för {name}.",
+      unitAnswerInvalid: "Ange hur många {stockUnit} 1 {unit} {name} är, eller välj Senare.",
+      unitQuestionsLeft: "Några enheter stämmer inte med lagret. Svara på frågan under varje och ställ sedan in.",
+      uncountedToast: {
+        one: "{name} räknades inte in",
+        other: "{count} varor räknades inte in",
+      },
+      uncountedDescription: "Listan sa {quantity} {unit}, lagret räknar i {stockUnit}.",
+      uncountedManyDescription: "Enheterna stämmer inte med lagret.",
       confirmAll: "Ställ in allt",
       confirm: {
         one: "Ställ in {count} vara",
@@ -1208,6 +1255,8 @@ export const sv = {
     needsMappingToast: "{name} är ny i ditt skafferi — koppla den eller lägg till den som en ny vara för att hålla lagret synkat.",
     matchItemButton: "Koppla vara",
     autoLinkedName: "Kopplad till {name}",
+    autoLinkedGuess: "En gissning för {name}",
+    autoLinkedChange: "Ändra",
     unresolvedNotice: {
       one: "Klarmarkerad — {count} vara kopplades inte till lagret och uppdaterade därför inte ditt lager.",
       other: "Klarmarkerad — {count} varor kopplades inte till lagret och uppdaterade därför inte ditt lager.",
@@ -1817,6 +1866,11 @@ export const sv = {
       applying: "Tillämpar…",
       selectAll: "Markera alla",
       clearSelection: "Avmarkera alla",
+      clearDate: "Rensa datum",
+      unitSkippedToast: {
+        one: "{count} vara behöll sin enhet eftersom den har lager eller enhetsomvandlingar. Använd ”Byt enhet…” på dess detaljsida.",
+        other: "{count} varor behöll sin enhet eftersom de har lager eller enhetsomvandlingar. Använd ”Byt enhet…” på deras detaljsidor.",
+      },
       updatedToast: {
         one: "Uppdaterade {field} för {count} vara",
         other: "Uppdaterade {field} för {count} varor",
@@ -2357,6 +2411,8 @@ export const sv = {
     importErrorInvalidUrl: "Ange en giltig webbadress (som börjar med http:// eller https://).",
     importErrorBlockedHost: "Den adressen kan inte hämtas.",
     importErrorFetchFailed: "Kunde inte läsa in sidan. Kontrollera länken och försök igen.",
+    importErrorSiteBlocked:
+      "Den här sajten tillåter inte import. Prova ”Importera från ett foto” med en skärmbild av receptet, eller fyll i det nedan.",
     importErrorNoRecipeFound: "Kunde inte läsa ett recept från den sidan.",
     importErrorRateLimited: "För många receptimporter på kort tid — vänta lite och försök igen.",
     importPhotoButton: "Importera från ett foto",
@@ -2444,6 +2500,12 @@ export const sv = {
     ingredientQuantityLabel: "Mängd",
     ingredientUnitLabel: "Enhet",
     addIngredient: "Lägg till ingrediens",
+    pasteIngredients: "Klistra in ingredienser",
+    pasteIngredientsLabel: "Ingredienslista",
+    pasteIngredientsPlaceholder: "2 dl mjölk\n3 ägg\n1 gul lök, hackad",
+    pasteIngredientsHint: "En ingrediens per rad. Varje rad blir en rad du kan kolla innan du sparar.",
+    pasteIngredientsAdd: "Lägg till i receptet",
+    pasteIngredientsCancel: "Avbryt",
     removeIngredientAriaLabel: "Ta bort ingrediens",
     componentsLabel: "Delrecept",
     componentsHint:
@@ -2516,6 +2578,10 @@ export const sv = {
     deleteRecipeInUseError: 'Kan inte tas bort — används som delrecept i "{recipeName}".',
     editAriaLabel: "Redigera recept",
     reviewMatchesAriaLabel: "Granska ingredienskopplingar",
+    // Köksloopen: receptbladets handla- och laga-knappar, för den som lagar
+    // utan att planera.
+    addMissingFromRecipe: "Lägg till saknade i inköpslistan",
+    cookedThisButton: "Jag lagade det här",
     // GAP-42: helskärmsvyn för matlagning.
     cookModeButton: "Laga",
     cookModeTitle: "Lagar {name}",
@@ -2612,6 +2678,9 @@ export const sv = {
     missingIngredientsDialogTitle: "Lägg till saknade ingredienser",
     loadingMissingIngredients: "Kontrollerar vad du redan har…",
     noMissingIngredients: "Du har redan allt du behöver för veckans planerade måltider.",
+    // Köksloopen: samma dialog, öppnad från ett recepts blad.
+    missingIngredientsForRecipeTitle: "Lägg till saknade för {name}",
+    noMissingIngredientsForRecipe: "Du har redan allt receptet behöver.",
     noMissingIngredientsInRange: "Du har redan allt du behöver för de planerade måltiderna under perioden.",
     missingIngredientsRangeLabel: "Period",
     missingIngredientsRangeThisWeek: "Den här veckan",
@@ -2628,6 +2697,10 @@ export const sv = {
     missingIngredientUnitMismatchNote:
       "Du kanske redan har lite — enheten går inte att jämföra, så den räknas som helt saknad",
     missingIngredientSubstitutionHint: "Prova i stället: {substitute}",
+    missingIngredientQuantityLabel: "Mängd {name}",
+    missingIngredientAmount: "{quantity} {unit}",
+    missingIngredientOnListRaise: "På listan: {from} → {to}",
+    missingIngredientOnListCovered: "Finns redan på listan: {amount}",
     substitutions: {
       buttermilk: "filmjölk, eller mjölk med 1 msk citronsaft eller ättika per 2½ dl som fått stå i 5 minuter",
       sourCream: "turkisk yoghurt",
@@ -2664,6 +2737,11 @@ export const sv = {
       other: '{count} varor tillagda i "{list}"',
     },
     missingIngredientsAlreadyOnListToast: 'Allt fanns redan i "{list}"',
+    missingIngredientsToppedUpToast: {
+      one: 'Fyllde på {count} vara i "{list}"',
+      other: 'Fyllde på {count} varor i "{list}"',
+    },
+    missingIngredientsAddedAndToppedUpToast: 'La till {added}, fyllde på {toppedUp} i "{list}"',
     openShoppingList: "Öppna listan",
     addMissingToShoppingList: "Lägg till {count} saknade i inköpslista",
     markCookedAriaLabel: "Markera som lagad",
@@ -2673,12 +2751,29 @@ export const sv = {
     mealEatenBadgeLabel: "Äten",
     markCookedDialogTitle: "Markera som lagad",
     markCookedDialogHint: "Granska och justera lagret detta använde, bekräfta sedan.",
+    // Köksloopen: "Jag lagade det här" från receptbladet eller laga-vyn,
+    // som sparar måltiden i dagens plan. {meal} är måltidens namn.
+    cookedTodayDialogTitle: "Jag lagade {name}",
+    cookedTodayDialogHint: "Läggs i dagens plan som {meal}. Granska och justera lagret detta använde, bekräfta sedan.",
     loadingCookedIngredients: "Kontrollerar kopplat lager…",
     noCookedIngredientsLinked:
       "Inga lagervaror är kopplade till receptets ingredienser — att markera det som lagat ändrar inte ditt lager.",
     cookedIngredientUnitMismatchNote: "Receptet behöver {quantity} {unit} — ange mängden manuellt",
     onHandQuantityLabel: "{quantity} {unit} i lager",
     cookedQuantityAriaLabel: "Mängd att använda för {name}",
+    cookedRememberConversion: "Kom ihåg: 1 {unit} = {amount} {stockUnit}",
+    cookNotCounted: {
+      title: "Räknas inte",
+      hint: "Inte kopplade till något i skafferiet, så inget dras av för dem.",
+      ariaLabel: "Hur {name} ska räknas",
+      options: {
+        none: "Hoppa över",
+        existing: "Samma som…",
+        untracked: "Följ inte",
+      },
+      pickerAriaLabel: "Vilken vara {name} är",
+      pickerEmpty: "Inga matchande varor",
+    },
     markCookedSubmit: "Markera som lagad",
     markingCooked: "Markerar…",
     mealMarkedCookedToast: "Markerad som lagad — lagret uppdaterat",

@@ -119,6 +119,8 @@ const {
       },
       priceHistory: { create: priceHistoryCreateMock },
       itemAlias: { upsert: itemAliasUpsertMock },
+      // MATCH-3: no saved unit conversions in these fixtures.
+      itemUnitConversion: { findMany: vi.fn(async () => []) },
       notification: {
         findFirst: notificationFindFirstMock,
         create: notificationCreateMock,
@@ -275,8 +277,8 @@ describe("applyReceiptScanAction", () => {
   const baseList = {
     id: "list-1",
     items: [
-      { id: "sli-1", purchased: false, quantity: 2, unit: "pcs", inventoryItem: { id: "inv-1", quantity: 1 } },
-      { id: "sli-2", purchased: true, quantity: 1, unit: "pcs", inventoryItem: { id: "inv-2", quantity: 5 } },
+      { id: "sli-1", purchased: false, quantity: 2, unit: "pcs", inventoryItem: { id: "inv-1", unit: "pcs", quantity: 1 } },
+      { id: "sli-2", purchased: true, quantity: 1, unit: "pcs", inventoryItem: { id: "inv-2", unit: "pcs", quantity: 5 } },
     ],
   };
 
@@ -285,7 +287,7 @@ describe("applyReceiptScanAction", () => {
   it("divides a receipt line's price by the line's own quantity for PriceHistory and lastKnownPrice (BUG-3)", async () => {
     shoppingListFindFirstMock.mockResolvedValue({
       id: "list-1",
-      items: [{ id: "sli-1", purchased: false, quantity: 1, unit: "l", inventoryItem: { id: "inv-1", quantity: 1 } }],
+      items: [{ id: "sli-1", purchased: false, quantity: 1, unit: "l", inventoryItem: { id: "inv-1", unit: "l", quantity: 1 } }],
     });
 
     const result = await applyReceiptScanAction("list-1", "SEK", [
@@ -361,8 +363,8 @@ describe("applyReceiptScanAction", () => {
     shoppingListFindFirstMock.mockResolvedValue({
       id: "list-1",
       items: [
-        { id: "sli-1", purchased: false, quantity: 2, unit: "pcs", inventoryItem: { id: "inv-1", quantity: 1 } },
-        { id: "sli-2", purchased: false, quantity: 1, unit: "kg", inventoryItem: { id: "inv-2", quantity: 5 } },
+        { id: "sli-1", purchased: false, quantity: 2, unit: "pcs", inventoryItem: { id: "inv-1", unit: "pcs", quantity: 1 } },
+        { id: "sli-2", purchased: false, quantity: 1, unit: "kg", inventoryItem: { id: "inv-2", unit: "kg", quantity: 5 } },
         { id: "sli-3", purchased: false, quantity: 3, unit: "pcs", inventoryItem: null },
       ],
     });
@@ -482,8 +484,10 @@ describe("applyReceiptScanAction", () => {
           id: "sli-1",
           purchased: false,
           quantity: 1,
+          unit: "pcs",
           inventoryItem: {
             id: "inv-1",
+            unit: "pcs",
             quantity: 0,
             category: "Meat & fish",
             expiresAt: null,
@@ -714,6 +718,35 @@ describe("registerReceiptAction", () => {
     expect(result.unresolvedNotice).toBeUndefined();
   });
 
+  it("links a line by the household's learned alias but leaves a fuzzy look-alike unlinked", async () => {
+    shoppingListCreateMock.mockResolvedValue({ id: "list-1", name: "My receipt" });
+    inventoryItemFindFirstMock.mockResolvedValue(null);
+    inventoryItemFindManyMock.mockResolvedValue([
+      { id: "inv-milk", name: "Mjölk", category: "Dairy & eggs", quantity: 1, unit: "l" },
+      { id: "inv-egg", name: "Egg", category: "Dairy & eggs", quantity: 6, unit: "pcs" },
+    ]);
+    itemAliasFindManyMock.mockResolvedValueOnce([{ normalizedName: "ägg eko", inventoryItemId: "inv-egg" }]);
+    shoppingListItemCreateMock.mockResolvedValue({ id: "item-1" });
+
+    const result = await registerReceiptAction("My receipt", "SEK", [
+      { name: "Ägg eko", quantity: 1, price: 40 },
+      // "mjöl" (flour) only looks like Mjölk (milk): the old 0.6 bar linked it.
+      { name: "mjöl", quantity: 1, price: 20 },
+    ]);
+
+    expect(itemAliasFindManyMock).toHaveBeenCalledWith({
+      where: { householdId: "household-1" },
+      select: { normalizedName: true, inventoryItemId: true },
+    });
+    expect(shoppingListItemCreateMock).toHaveBeenCalledWith({
+      data: expect.objectContaining({ name: "Ägg eko", inventoryItemId: "inv-egg" }),
+    });
+    expect(shoppingListItemCreateMock).toHaveBeenCalledWith({
+      data: expect.objectContaining({ name: "mjöl", inventoryItemId: null }),
+    });
+    expect(result.unresolvedNotice).toBe("1 item wasn't linked");
+  });
+
   it("stores lastKnownPrice per unit, not the line total, for a multi-quantity line (BUG-3)", async () => {
     shoppingListCreateMock.mockResolvedValue({ id: "list-1", name: "My receipt" });
     inventoryItemFindFirstMock.mockResolvedValue({ id: "inv-1", quantity: 1, unit: "l" });
@@ -731,6 +764,38 @@ describe("registerReceiptAction", () => {
     expect(inventoryItemUpdateMock).toHaveBeenCalledWith({
       where: { id: "inv-1" },
       data: { quantity: 4, everStocked: true, lastKnownPrice: 15 },
+    });
+  });
+
+  // A1: lastKnownPrice is per one of the *item's* unit, the same meaning
+  // every arrival writes, so "500 g" for 30 of an item counted in kg is 60.
+  it("stores lastKnownPrice per one of the item's unit when the line is in another unit", async () => {
+    shoppingListCreateMock.mockResolvedValue({ id: "list-1", name: "My receipt" });
+    inventoryItemFindFirstMock.mockResolvedValue({ id: "inv-1", quantity: 1, unit: "kg" });
+    shoppingListItemCreateMock.mockResolvedValue({ id: "item-1" });
+
+    await registerReceiptAction("My receipt", "SEK", [
+      { name: "Mince", quantity: 500, unit: "g", price: 30, inventoryItemId: "inv-1" },
+    ]);
+
+    expect(inventoryItemUpdateMock).toHaveBeenCalledWith({
+      where: { id: "inv-1" },
+      data: expect.objectContaining({ lastKnownPrice: 60 }),
+    });
+  });
+
+  it("leaves lastKnownPrice alone when the line's unit doesn't convert into the item's", async () => {
+    shoppingListCreateMock.mockResolvedValue({ id: "list-1", name: "My receipt" });
+    inventoryItemFindFirstMock.mockResolvedValue({ id: "inv-1", quantity: 1, unit: "g" });
+    shoppingListItemCreateMock.mockResolvedValue({ id: "item-1" });
+
+    await registerReceiptAction("My receipt", "SEK", [
+      { name: "Flour", quantity: 1, unit: "pack", price: 30, inventoryItemId: "inv-1" },
+    ]);
+
+    expect(inventoryItemUpdateMock).toHaveBeenCalledWith({
+      where: { id: "inv-1" },
+      data: expect.not.objectContaining({ lastKnownPrice: expect.anything() }),
     });
   });
 
@@ -903,7 +968,7 @@ describe("applyReceiptScanAction — put-away mode (ON_PUT_AWAY)", () => {
     shoppingListFindFirstMock.mockResolvedValue({
       id: "list-1",
       items: [
-        { id: "sli-1", purchased: false, putAwayAt: null, priceRecordedAt: null, quantity: 1, unit: "l", inventoryItem: { id: "inv-1", quantity: 0 } },
+        { id: "sli-1", purchased: false, putAwayAt: null, priceRecordedAt: null, quantity: 1, unit: "l", inventoryItem: { id: "inv-1", unit: "l", quantity: 0 } },
       ],
     });
 
@@ -915,14 +980,62 @@ describe("applyReceiptScanAction — put-away mode (ON_PUT_AWAY)", () => {
     });
   });
 
+  it("records lastKnownPrice per one of the item's unit, converting the row's (500 g onto kg)", async () => {
+    asPutAwayHousehold();
+    shoppingListFindFirstMock.mockResolvedValue({
+      id: "list-1",
+      items: [
+        { id: "sli-1", purchased: true, putAwayAt: null, priceRecordedAt: null, quantity: 500, unit: "g", inventoryItem: { id: "inv-1", unit: "kg", quantity: 0 } },
+      ],
+    });
+
+    await applyReceiptScanAction("list-1", "SEK", [{ shoppingListItemId: "sli-1", price: 30 }]);
+
+    // 30 kr for 0.5 kg is 60 per kg, not 0.06.
+    expect(inventoryItemUpdateMock).toHaveBeenCalledWith({ where: { id: "inv-1" }, data: { lastKnownPrice: 60 } });
+    // PriceHistory keeps what was paid for, as listed.
+    expect(priceHistoryCreateMock).toHaveBeenCalledWith({
+      data: { inventoryItemId: "inv-1", price: 30, quantity: 500, unit: "g", store: null },
+    });
+  });
+
+  // A6/A15: the receipt's price, store and quantity are recorded now (the
+  // PriceHistory row is in the row's own unit), and priceRecordedAt marks
+  // the row claimed so applying the receipt again can't count it twice.
+  // Only lastKnownPrice (per one of the item's unit) waits for the put-away.
+  it("records the receipt price of a row whose unit doesn't convert, and marks it claimed", async () => {
+    asPutAwayHousehold();
+    shoppingListFindFirstMock.mockResolvedValue({
+      id: "list-1",
+      items: [
+        { id: "sli-1", purchased: true, putAwayAt: null, priceRecordedAt: null, quantity: 1, unit: "pack", inventoryItem: { id: "inv-1", unit: "g", quantity: 0 } },
+      ],
+    });
+
+    const result = await applyReceiptScanAction("list-1", "SEK", [{ shoppingListItemId: "sli-1", price: 45, quantity: 2 }], "ICA");
+
+    expect(result.itemsUpdated).toBe(1);
+    expect(txShoppingListItemUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ estimatedPrice: 45 }) }),
+    );
+    expect(shoppingListItemUpdateMock).toHaveBeenCalledWith({
+      where: { id: "sli-1" },
+      data: { priceRecordedAt: expect.any(Date) },
+    });
+    expect(inventoryItemUpdateMock).not.toHaveBeenCalled();
+    expect(priceHistoryCreateMock).toHaveBeenCalledWith({
+      data: { inventoryItemId: "inv-1", price: 45, quantity: 2, unit: "pack", store: "ICA" },
+    });
+  });
+
   it("prices and ticks the rows but leaves the stock for the put-away step", async () => {
     asPutAwayHousehold();
     shoppingListFindFirstMock.mockResolvedValue({
       id: "list-1",
       items: [
-        { id: "sli-1", purchased: false, putAwayAt: null, priceRecordedAt: null, quantity: 2, unit: "pcs", inventoryItem: { id: "inv-1", quantity: 0 } },
+        { id: "sli-1", purchased: false, putAwayAt: null, priceRecordedAt: null, quantity: 2, unit: "pcs", inventoryItem: { id: "inv-1", unit: "pcs", quantity: 0 } },
         // Ticked in the store, scanned at home — the usual order.
-        { id: "sli-2", purchased: true, putAwayAt: null, priceRecordedAt: null, quantity: 1, unit: "kg", inventoryItem: { id: "inv-2", quantity: 5 } },
+        { id: "sli-2", purchased: true, putAwayAt: null, priceRecordedAt: null, quantity: 1, unit: "kg", inventoryItem: { id: "inv-2", unit: "kg", quantity: 5 } },
       ],
     });
 
@@ -985,7 +1098,7 @@ describe("applyReceiptScanAction — put-away mode (ON_PUT_AWAY)", () => {
     asPutAwayHousehold();
     shoppingListFindFirstMock.mockResolvedValue({
       id: "list-1",
-      items: [{ id: "sli-1", purchased: true, putAwayAt: null, priceRecordedAt: null, quantity: 1, unit: "pcs", inventoryItem: { id: "inv-1", quantity: 0 } }],
+      items: [{ id: "sli-1", purchased: true, putAwayAt: null, priceRecordedAt: null, quantity: 1, unit: "pcs", inventoryItem: { id: "inv-1", unit: "pcs", quantity: 0 } }],
     });
     txShoppingListItemUpdateManyMock.mockResolvedValueOnce({ count: 0 });
 
@@ -1000,8 +1113,8 @@ describe("applyReceiptScanAction — put-away mode (ON_PUT_AWAY)", () => {
     shoppingListFindFirstMock.mockResolvedValue({
       id: "list-1",
       items: [
-        { id: "sli-1", purchased: true, putAwayAt: null, priceRecordedAt: new Date(), quantity: 2, unit: "pcs", inventoryItem: { id: "inv-1", quantity: 0 } },
-        { id: "sli-2", purchased: true, putAwayAt: new Date(), priceRecordedAt: null, quantity: 1, unit: "kg", inventoryItem: { id: "inv-2", quantity: 5 } },
+        { id: "sli-1", purchased: true, putAwayAt: null, priceRecordedAt: new Date(), quantity: 2, unit: "pcs", inventoryItem: { id: "inv-1", unit: "pcs", quantity: 0 } },
+        { id: "sli-2", purchased: true, putAwayAt: new Date(), priceRecordedAt: null, quantity: 1, unit: "kg", inventoryItem: { id: "inv-2", unit: "kg", quantity: 5 } },
       ],
     });
 
@@ -1017,7 +1130,7 @@ describe("applyReceiptScanAction — put-away mode (ON_PUT_AWAY)", () => {
   it("in ON_CHECK mode a receipt line is the arrival, and the row is put away", async () => {
     shoppingListFindFirstMock.mockResolvedValue({
       id: "list-1",
-      items: [{ id: "sli-1", purchased: false, quantity: 2, unit: "pcs", inventoryItem: { id: "inv-1", quantity: 1 } }],
+      items: [{ id: "sli-1", purchased: false, quantity: 2, unit: "pcs", inventoryItem: { id: "inv-1", unit: "pcs", quantity: 1 } }],
     });
 
     await applyReceiptScanAction("list-1", "SEK", [{ shoppingListItemId: "sli-1", price: 10 }]);
@@ -1032,6 +1145,33 @@ describe("applyReceiptScanAction — put-away mode (ON_PUT_AWAY)", () => {
     });
   });
 
+  it("in ON_CHECK mode a line whose unit doesn't convert adds nothing and leaves the row for put away", async () => {
+    shoppingListFindFirstMock.mockResolvedValue({
+      id: "list-1",
+      items: [{ id: "sli-1", name: "Milk", purchased: false, quantity: 2, unit: "l", inventoryItem: { id: "inv-1", unit: "pcs", quantity: 1 } }],
+    });
+
+    const result = await applyReceiptScanAction("list-1", "SEK", [{ shoppingListItemId: "sli-1", price: 10 }]);
+
+    // A6: the price lands on the row (and the budget) and in PriceHistory
+    // with the receipt's store; the row stays priced but not put away, and
+    // is reported uncounted so the list says so and offers Put away.
+    expect(result).toEqual({
+      itemsUpdated: 1,
+      totalAmount: 10,
+      uncounted: [{ itemId: "sli-1", name: "Milk", quantity: 2, unit: "l", stockUnit: "pcs" }],
+    });
+    expect(inventoryItemUpdateMock).not.toHaveBeenCalled();
+    expect(priceHistoryCreateMock).toHaveBeenCalledWith({
+      data: { inventoryItemId: "inv-1", price: 10, quantity: 2, unit: "l", store: null },
+    });
+    expect(shoppingListItemUpdateMock).toHaveBeenCalledWith({
+      where: { id: "sli-1" },
+      data: { priceRecordedAt: expect.any(Date), putAwayAt: expect.any(Date) },
+    });
+    expect(shoppingListItemUpdateMock).toHaveBeenLastCalledWith({ where: { id: "sli-1" }, data: { putAwayAt: null } });
+  });
+
   it("in ON_CHECK mode two lines for the same inventory item both land, each on the re-read stock", async () => {
     const shared = { id: "inv-1", quantity: 1 };
     shoppingListFindFirstMock.mockResolvedValue({
@@ -1042,9 +1182,9 @@ describe("applyReceiptScanAction — put-away mode (ON_PUT_AWAY)", () => {
       ],
     });
     txShoppingListItemFindUniqueMock
-      .mockResolvedValueOnce({ id: "sli-1", quantity: 2, unit: "pcs", inventoryItem: { id: "inv-1", quantity: 1 } })
+      .mockResolvedValueOnce({ id: "sli-1", quantity: 2, unit: "pcs", inventoryItem: { id: "inv-1", unit: "pcs", quantity: 1 } })
       // After the first line's write inside the same transaction.
-      .mockResolvedValueOnce({ id: "sli-2", quantity: 3, unit: "pcs", inventoryItem: { id: "inv-1", quantity: 3 } });
+      .mockResolvedValueOnce({ id: "sli-2", quantity: 3, unit: "pcs", inventoryItem: { id: "inv-1", unit: "pcs", quantity: 3 } });
 
     await applyReceiptScanAction("list-1", "SEK", [
       { shoppingListItemId: "sli-1", price: 10 },

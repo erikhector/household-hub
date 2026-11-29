@@ -55,6 +55,7 @@ export const en = {
     moveUndoStale: "That list has changed, so the move can't be undone",
     // GAP-86
     urgentItemPurchased: "A ticked-off item can't be marked urgent",
+    quantityItemPurchased: "A ticked-off item's amount can't be changed",
     shareLinkNotFound: "Share link not found",
     shareLinkInvalid: "This share link is invalid or has been revoked",
     linkItemToPantryFirst: "Link this item to your pantry first",
@@ -81,6 +82,7 @@ export const en = {
     ingredientNameTooLong: "Ingredient names must be {max} characters or fewer",
     ingredientUnitTooLong: "Ingredient units must be {max} characters or fewer",
     ingredientQuantityPositive: "Ingredient quantities must be greater than 0",
+    missingIngredientQuantityInvalid: "Check the amount for {name}: enter a number greater than 0",
     taskNotFound: "Task not found",
     skipNeedsRepeat: "Only repeating tasks can be skipped",
     memberNotFound: "Member not found",
@@ -97,6 +99,7 @@ export const en = {
     unitTooLong: "Unit must be 20 characters or fewer",
     locationTooLong: "Location must be 120 characters or fewer",
     quantityPositive: "Quantity must be greater than 0",
+    unitFactorRange: "That amount is out of range. Check for a typo.",
     quantityNegative: "Quantity can't be negative",
     thresholdNegative: "Threshold can't be negative",
     useWithinDaysInvalid: "Use-within days must be a whole number above 0",
@@ -1066,6 +1069,17 @@ export const en = {
     markUrgent: "Mark urgent",
     unmarkUrgent: "Not urgent",
     urgentBadge: "Urgent",
+    // The row's quantity stepper (−/+ on a desktop, the amount on a phone)
+    // and the sheet tapping the amount opens. Each tap saves at once.
+    rowQuantity: {
+      openAriaLabel: "Change the amount of {name} ({amount})",
+      decreaseAriaLabel: "Decrease {name}",
+      increaseAriaLabel: "Increase {name}",
+      sheetDescription: "Each tap saves straight away.",
+      presetsLabel: "Usual amounts",
+      done: "Done",
+      saveFailed: "Couldn't save the amount. Try again.",
+    },
     // AUTO-4: the header's running estimate and each row's tappable "≈
     // price" / inline correction input.
     estimatedTotal: "≈ {amount} still to buy ({priced} of {total} priced)",
@@ -1092,6 +1106,14 @@ export const en = {
         one: "{names} is already on the list",
         other: "{names} are already on the list",
       },
+      // Kitchen loop: a repeat of a pending item adds to its row.
+      toppedUp: "Topped up {items}",
+      toppedUpItem: "{name}: {from} → {to}",
+      // Kitchen loop: a name only fuzzily like an item is linked as a
+      // visible guess, never silently.
+      guessedLink: "Linked {typed} to {name}, a best guess",
+      guessedLinkChange: "Change",
+      guessedLinkUndone: "{name} isn't linked now. Use Match item on its row to pick the right one.",
       addedAnnouncement: {
         one: "Added {count} item",
         other: "Added {count} items",
@@ -1188,6 +1210,9 @@ export const en = {
       editRow: "Edit",
       editRowAriaLabel: "Edit {name}",
       rowQuantity: "× {quantity} {unit}",
+      // Where a row is going when a location was typed or set for all, so a
+      // collapsed row still says it.
+      rowLocation: "to {location}",
       title: "Put away your shopping",
       description:
         "Check what actually came home. It's added to your inventory when you confirm, and anything you leave for later stays here.",
@@ -1207,7 +1232,41 @@ export const en = {
       expiresAriaLabel: "Best-before date for {name}",
       locationLabel: "Location",
       locationPlaceholder: "Unchanged",
-      notLinkedHint: "Not linked to your inventory, so there's no stock to add.",
+      // An unlinked row: counted only once the person adds it to the pantry
+      // or says which item it is, right here.
+      notCounted: {
+        hint: "Not counted: it isn't in your pantry yet.",
+        ariaLabel: "How to count {name}",
+        options: {
+          none: "Don't count",
+          new: "Add to pantry",
+          existing: "Same as…",
+        },
+        pickerAriaLabel: "Which item {name} is",
+        pickerEmpty: "No matching items",
+        pickRequired: "Pick the item {name} is the same as, or choose Don't count.",
+      },
+      // Fills every row's date and location that's still blank.
+      setForAll: {
+        toggle: "Set for all…",
+        hint: "Fills the rows you haven't set yourself.",
+        expiresAriaLabel: "Best-before date for all",
+        locationAriaLabel: "Location for all",
+      },
+      // A row whose unit doesn't convert into the item's ("1 pack" onto an
+      // item counted in g): asked once, saved as the item's conversion.
+      unitQuestion: "1 {unit} of {name} is how many {stockUnit}?",
+      unitQuestionHint: "Asked once. It's saved for {name}.",
+      unitAnswerInvalid: "Say how many {stockUnit} 1 {unit} of {name} is, or choose Later.",
+      unitQuestionsLeft: "Some units don't match your inventory. Answer the question under each, then put away.",
+      // A tick or "Put everything away" that couldn't count a row for that
+      // reason. Its action opens the put-away sheet, which asks.
+      uncountedToast: {
+        one: "{name} wasn't counted",
+        other: "{count} items weren't counted",
+      },
+      uncountedDescription: "The list said {quantity} {unit}, your inventory counts {stockUnit}.",
+      uncountedManyDescription: "Their units don't match your inventory.",
       confirmAll: "Put away all",
       confirm: {
         one: "Put away {count} item",
@@ -1302,6 +1361,9 @@ export const en = {
     needsMappingToast: "{name} is new to your pantry — match it or add it as a new item to keep stock in sync.",
     matchItemButton: "Match item",
     autoLinkedName: "Linked to {name}",
+    // Kitchen loop: under autoLinkedName when the link was a fuzzy guess.
+    autoLinkedGuess: "A best guess for {name}",
+    autoLinkedChange: "Change",
     unresolvedNotice: {
       one: "Completed — {count} item wasn't linked to inventory, so it didn't update your stock.",
       other: "Completed — {count} items weren't linked to inventory, so they didn't update your stock.",
@@ -1939,6 +2001,11 @@ export const en = {
       applying: "Applying…",
       selectAll: "Select all",
       clearSelection: "Clear selection",
+      clearDate: "Clear date",
+      unitSkippedToast: {
+        one: "{count} item kept its unit because it has stock or unit conversions. Use “Change unit…” on its details page.",
+        other: "{count} items kept their unit because they have stock or unit conversions. Use “Change unit…” on their details pages.",
+      },
       updatedToast: {
         one: "Updated {field} for {count} item",
         other: "Updated {field} for {count} items",
@@ -2501,6 +2568,8 @@ export const en = {
     importErrorInvalidUrl: "Enter a valid web address (starting with http:// or https://).",
     importErrorBlockedHost: "That address can't be fetched.",
     importErrorFetchFailed: "Couldn't load that page. Check the link and try again.",
+    importErrorSiteBlocked:
+      "This site doesn't allow imports. Try “Import from a photo” with a screenshot of the recipe, or fill it in below.",
     importErrorNoRecipeFound: "Couldn't read a recipe from that page.",
     importErrorRateLimited: "Too many recipe imports in a short time — wait a bit and try again.",
     importPhotoButton: "Import from a photo",
@@ -2588,6 +2657,12 @@ export const en = {
     ingredientQuantityLabel: "Quantity",
     ingredientUnitLabel: "Unit",
     addIngredient: "Add ingredient",
+    pasteIngredients: "Paste ingredients",
+    pasteIngredientsLabel: "Ingredient list",
+    pasteIngredientsPlaceholder: "2 dl milk\n3 eggs\n1 onion, chopped",
+    pasteIngredientsHint: "One ingredient per line. Each line becomes a row you can check before saving.",
+    pasteIngredientsAdd: "Add to recipe",
+    pasteIngredientsCancel: "Cancel",
     removeIngredientAriaLabel: "Remove ingredient",
     componentsLabel: "Sub-recipes",
     componentsHint:
@@ -2662,6 +2737,10 @@ export const en = {
     editAriaLabel: "Edit recipe",
     // MATCH-5: opens the recipe straight at "Match ingredients".
     reviewMatchesAriaLabel: "Review ingredient matches",
+    // Kitchen loop: the recipe sheet's shop and cook actions, for cooking
+    // without planning.
+    addMissingFromRecipe: "Add missing to list",
+    cookedThisButton: "I cooked this",
     // GAP-42: the full-screen cook view.
     cookModeButton: "Cook",
     cookModeTitle: "Cooking {name}",
@@ -2765,6 +2844,9 @@ export const en = {
     missingIngredientsDialogTitle: "Add missing ingredients",
     loadingMissingIngredients: "Checking what you already have…",
     noMissingIngredients: "You already have everything you need for this week's planned meals.",
+    // Kitchen loop: the same dialog opened from one recipe's sheet.
+    missingIngredientsForRecipeTitle: "Add missing for {name}",
+    noMissingIngredientsForRecipe: "You already have everything this recipe needs.",
     // Date-range picker in the missing-ingredients dialog (GAP-32) — see
     // previewMissingIngredientsAction in cooking-actions.ts. "This week" is
     // the visible planner week; "this week and next" adds the week after it.
@@ -2784,6 +2866,13 @@ export const en = {
     missingIngredientUnitMismatchNote:
       "You may already have some — its unit can't be compared, so it's counted as fully needed",
     missingIngredientSubstitutionHint: "Try instead: {substitute}",
+    // Kitchen loop: each review row's editable amount, and what the picked
+    // list already has pending for it (adding raises that row, never a
+    // second one).
+    missingIngredientQuantityLabel: "Amount of {name}",
+    missingIngredientAmount: "{quantity} {unit}",
+    missingIngredientOnListRaise: "On the list: {from} → {to}",
+    missingIngredientOnListCovered: "Already on the list: {amount}",
     // Swap hints for a missing ingredient, one per key in
     // src/lib/inventory/substitutions.ts (GAP-25) — the table there only
     // decides *which* ingredient has a hint; the wording lives here so each
@@ -2825,6 +2914,11 @@ export const en = {
       other: 'Added {count} items to "{list}"',
     },
     missingIngredientsAlreadyOnListToast: 'Everything was already on "{list}"',
+    missingIngredientsToppedUpToast: {
+      one: 'Topped up {count} item on "{list}"',
+      other: 'Topped up {count} items on "{list}"',
+    },
+    missingIngredientsAddedAndToppedUpToast: 'Added {added}, topped up {toppedUp} on "{list}"',
     openShoppingList: "Open list",
     addMissingToShoppingList: "Add {count} missing to shopping list",
     markCookedAriaLabel: "Mark as cooked",
@@ -2834,12 +2928,33 @@ export const en = {
     mealEatenBadgeLabel: "Eaten",
     markCookedDialogTitle: "Mark as cooked",
     markCookedDialogHint: "Review and adjust the inventory this used, then confirm.",
+    // Kitchen loop: "I cooked this" from the recipe sheet or Cook mode,
+    // which saves the meal on today's plan. {meal} is the slot's name.
+    cookedTodayDialogTitle: "I cooked {name}",
+    cookedTodayDialogHint: "Will be saved on today's plan as {meal}. Review and adjust the inventory this used, then confirm.",
     loadingCookedIngredients: "Checking linked inventory…",
     noCookedIngredientsLinked:
       "No inventory items are linked to this recipe's ingredients — marking it cooked won't change your inventory.",
     cookedIngredientUnitMismatchNote: "Recipe needs {quantity} {unit} — enter the amount manually",
     onHandQuantityLabel: "{quantity} {unit} on hand",
     cookedQuantityAriaLabel: "Quantity to use for {name}",
+    // An amount typed for a row whose units don't convert, saved as the
+    // item's conversion so the next cook converts on its own.
+    cookedRememberConversion: "Remember: 1 {unit} = {amount} {stockUnit}",
+    // Ingredients a cook can't count (no item linked, no sure match by
+    // name), each fixed in place.
+    cookNotCounted: {
+      title: "Not counted",
+      hint: "Not linked to anything in your pantry, so nothing comes off for them.",
+      ariaLabel: "How to count {name}",
+      options: {
+        none: "Skip",
+        existing: "Same as…",
+        untracked: "Don't track",
+      },
+      pickerAriaLabel: "Which item {name} is",
+      pickerEmpty: "No matching items",
+    },
     markCookedSubmit: "Mark as cooked",
     markingCooked: "Marking…",
     mealMarkedCookedToast: "Marked as cooked — inventory updated",

@@ -27,10 +27,10 @@
 // kind of wrong.
 //
 // Valuation: one `lastKnownPrice` per item, never `lastKnownPrice ×
-// quantity`. `lastKnownPrice` is the price of one *unit of a shopping
-// line's quantity* (BUG-3: a receipt line "3 x Milk 45,00" stores 15), not a
-// price per inventory unit, so multiplying it by a quantity measured in,
-// say, grams would produce nonsense. "Roughly what you paid last time you bought
+// quantity`. `lastKnownPrice` is the price of one of the item's unit
+// (BUG-3: a receipt line "3 x Milk 45,00" stores 15), but rows written
+// before that still hold a whole line's price, so multiplying it by a
+// quantity measured in, say, grams could produce nonsense. "Roughly what you paid last time you bought
 // it" is the honest unit. Items with no known price are counted
 // (`unpricedCount`) but add nothing to the money figure.
 //

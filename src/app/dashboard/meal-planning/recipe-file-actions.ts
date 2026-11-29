@@ -20,6 +20,8 @@ import { requireHousehold } from "@/lib/session";
 import { getDictionary } from "@/lib/i18n/get-dictionary";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { normalizeItemName } from "@/lib/item-matching";
+import { ingredientBaseName } from "@/lib/recipes/ingredient-match";
+import { createInventoryLinker } from "@/lib/shopping/inventory-link";
 import { parseRecipeFile, RECIPE_FILE_MAX_BYTES, type FileRecipe, type RecipeFileError } from "@/lib/recipe-import";
 import type { ActionState } from "@/lib/actions/auth";
 import { toFriendlyError } from "@/lib/actions/errors";
@@ -141,23 +143,28 @@ export async function importRecipesFromFileAction(
   ];
   if (selected.length === 0) return { error: dict.importFileErrorNoneSelected };
 
-  // An ingredient links to a pantry item only when exactly one item has its
-  // (normalized) name, the same rule a recipe saved with no review decision
-  // follows. Everything else stays unlinked and is matched by name when it's
-  // cooked or shopped for; nothing creates items from an import.
-  const items = await prisma.inventoryItem.findMany({
-    where: { householdId: household.id },
-    select: { id: true, name: true },
-  });
-  const idsByName = new Map<string, string[]>();
-  for (const item of items) {
-    const key = normalizeItemName(item.name);
-    idsByName.set(key, [...(idsByName.get(key) ?? []), item.id]);
-  }
-  const linkedId = (name: string) => {
-    const ids = idsByName.get(normalizeItemName(name));
-    return ids?.length === 1 ? ids[0] : null;
-  };
+  // Each ingredient goes through the resolver every entry point shares
+  // (src/lib/item-resolve.ts, the same matching the recipe form's review
+  // starts from), but an import has no review step, so it links only what
+  // the resolver is confident about: an exact name or a learned alias. A
+  // size/plural fold (which would also link "cream" to Creamer), a fuzzy
+  // guess or a tie stays unlinked,
+  // to be matched from the recipe's "Review ingredient matches" (or by
+  // name when it's cooked or shopped for); nothing creates items from an
+  // import. One read of the household's items and aliases for the whole
+  // file.
+  const [items, aliases] = await Promise.all([
+    prisma.inventoryItem.findMany({
+      where: { householdId: household.id },
+      select: { id: true, name: true },
+    }),
+    prisma.itemAlias.findMany({
+      where: { householdId: household.id },
+      select: { normalizedName: true, inventoryItemId: true },
+    }),
+  ]);
+  const linkItem = createInventoryLinker(items, aliases);
+  const linkedId = (name: string) => linkItem(ingredientBaseName(name))?.id ?? null;
 
   try {
     // One batched transaction: either every ticked recipe is saved or none.

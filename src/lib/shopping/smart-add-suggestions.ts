@@ -2,13 +2,14 @@
 // src/components/shopping/smart-add-bar.tsx): which inventory items to
 // suggest as the user types, in what order, and how the typed text becomes
 // the rows smartAddShoppingListItemsAction commits. Dependency-free apart
-// from the shared parser/normalizer, so it runs in the client bar and is
+// from the shared parser, normalizer and item resolver, so it runs in the client bar and is
 // unit-tested without a DOM — and so voice input (AUTO-12) feeds
 // its transcript through exactly the same parse → rows path.
 
 import { parsePastedList, stripListMarker, topLevelCommaIndexes, type ParsedItem } from "@/lib/inventory/parse-pasted-list";
-import { createAliasLookup, type ItemAliasLike } from "@/lib/item-alias";
-import { findInventoryMatches, normalizeItemName, type InventoryMatchCandidate } from "@/lib/item-matching";
+import type { ItemAliasLike } from "@/lib/item-alias";
+import { normalizeItemName, type InventoryMatchCandidate } from "@/lib/item-matching";
+import { createItemResolver, isConfidentResolution, isSizeFold, isSuggestedResolution } from "@/lib/item-resolve";
 import type { StockStatus } from "@/lib/stock-status";
 
 export type SmartAddCandidate = {
@@ -173,61 +174,34 @@ export function rowsForSuggestion(input: string, suggestion: SmartAddCandidate):
   ];
 }
 
-// Stricter than the shopping list's usual AUTO_FUZZY_MATCH_MIN_SCORE (0.6,
-// actions.ts): the smart add line never leaves a row unlinked, so a fuzzy
-// match accepted here is a silent link rather than a suggestion the user
-// confirms. 0.8 is the bar AUTO-2's household memory uses (auto-category.ts).
-const SMART_ADD_FUZZY_MIN_SCORE = 0.8;
-
 /**
- * Which existing inventory item a typed smart-add name means, or null to
- * create a new one — cheapest and surest first:
+ * Builds the smart add line's name → item matcher over the household's
+ * items and learned aliases, through the resolver every entry point shares
+ * (src/lib/item-resolve.ts): an exact name, a learned alias or a size fold
+ * ("mjölk" → "Mjölk 3%") link silently; a plural fold ("eggs" → "Egg", but
+ * also "cream" → "Creamer") or a lone fuzzy hit links as a guess.
  *
- *   1. the same name, normalized ("mjölk" = "Mjölk");
- *   1b. the household's learned alias for the name (MATCH-5: "eggs" once
- *      linked to Egg in a recipe or a shopping list). An untracked alias
- *      isn't a link and doesn't stop the steps below;
- *   2. the one item that is the typed words plus only size/strength tokens
- *      (any word with a digit: "mjölk" → "Mjölk 3%", "milk" → "Milk 1L"),
- *      so a variant converges on the item the household already has.
- *      Checked before the fuzzy score because bigram overlap can't tell a
- *      size suffix from a different word — "Mjöl" (flour) scores higher
- *      against "mjölk" than "Mjölk 3%" does. Extra *words* don't count:
- *      "milk" must not become "Milk chocolate";
- *   3. the one item scoring at least SMART_ADD_FUZZY_MIN_SCORE on
- *      findInventoryMatches (typos, plurals: "tomatos" → "Tomatoes").
- *
- * Two plausible items at step 2 or 3 is a tie, and a tie creates rather
- * than guesses. Known gap: with only "Mjölk" in the pantry, "mjöl" still
- * clears step 3 — the autocomplete (which shows "Mjölk" as you type) and the
- * row's edit dialog are the ways out.
+ * The smart add line never leaves a row unlinked, so it differs from the
+ * other callers only in what a miss does: null creates a new item, and so
+ * does a tie between two plausible items, since guessing between them is
+ * worse than a duplicate the catalog's duplicate finder can merge. A guess
+ * is linked but marked `guessed`, so the bar's toast says "Linked mjöl
+ * to Mjölk, a best guess" with a Change button rather than linking
+ * silently: similarity alone can't tell flour from milk.
  */
-export function matchSmartAddInventoryItem<T extends InventoryMatchCandidate>(
-  name: string,
-  candidates: T[],
+export function createSmartAddMatcher<T extends InventoryMatchCandidate>(
+  candidates: readonly T[],
   aliases: readonly ItemAliasLike[] = [],
-): T | null {
-  const normalized = normalizeItemName(name);
-  if (!normalized) return null;
-
-  const exact = candidates.find((candidate) => normalizeItemName(candidate.name) === normalized);
-  if (exact) return exact;
-
-  const aliasItemId = createAliasLookup(aliases)(name);
-  const aliased = aliasItemId ? candidates.find((candidate) => candidate.id === aliasItemId) : undefined;
-  if (aliased) return aliased;
-
-  const typedWords = new Set(normalized.split(" "));
-  const byWords = candidates.filter((candidate) => {
-    const words = normalizeItemName(candidate.name).split(" ");
-    return (
-      [...typedWords].every((word) => words.includes(word)) &&
-      words.every((word) => typedWords.has(word) || /\d/.test(word))
-    );
-  });
-  if (byWords.length === 1) return byWords[0];
-  if (byWords.length > 1) return null;
-
-  const fuzzy = findInventoryMatches(name, candidates, { minScore: SMART_ADD_FUZZY_MIN_SCORE, limit: 2 });
-  return fuzzy.length === 1 ? fuzzy[0] : null;
+): (name: string) => { item: T; guessed: boolean } | null {
+  const resolve = createItemResolver(candidates, aliases);
+  return (name) => {
+    const resolution = resolve(name);
+    if (!resolution) return null;
+    // A size fold ("mjölk" → "Mjölk 3%") links silently, as the smart add
+    // line always did; a plural fold or a fuzzy hit is a guess.
+    if (isConfidentResolution(resolution)) return { item: resolution.item, guessed: false };
+    if (isSizeFold(resolution)) return { item: resolution.item, guessed: false };
+    if (isSuggestedResolution(resolution)) return { item: resolution.item, guessed: true };
+    return null;
+  };
 }

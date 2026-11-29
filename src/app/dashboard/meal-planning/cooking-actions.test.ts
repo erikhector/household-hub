@@ -26,6 +26,7 @@ const {
   shoppingListFindFirstMock,
   shoppingListItemFindManyMock,
   shoppingListItemCreateManyMock,
+  shoppingListItemUpdateManyMock,
   transactionMock,
   revalidatePathMock,
   addToDefaultListOnLowStockMock,
@@ -33,7 +34,15 @@ const {
   preparedBatchDeleteManyMock,
   mealPlanEntryCountMock,
   householdMemberFindUniqueMock,
+  recipeFindFirstMock,
+  mealPlanUpsertMock,
+  mealPlanEntryCreateMock,
+  mealPlanEntryDeleteManyMock,
 } = vi.hoisted(() => ({
+  recipeFindFirstMock: vi.fn(),
+  mealPlanUpsertMock: vi.fn(),
+  mealPlanEntryCreateMock: vi.fn(),
+  mealPlanEntryDeleteManyMock: vi.fn(async () => ({ count: 1 })),
   preparedBatchCreateMock: vi.fn(),
   preparedBatchDeleteManyMock: vi.fn(),
   mealPlanEntryCountMock: vi.fn(),
@@ -55,14 +64,25 @@ const {
   recipeUpdateManyMock: vi.fn(),
   shoppingListCreateMock: vi.fn(),
   shoppingListFindFirstMock: vi.fn(),
-  shoppingListItemFindManyMock: vi.fn(),
+  // The preview's "already on a list" read (kitchen loop) finds nothing
+  // unless a test says otherwise.
+  shoppingListItemFindManyMock: vi.fn(async () => [] as unknown[]),
   shoppingListItemCreateManyMock: vi.fn(),
+  shoppingListItemUpdateManyMock: vi.fn(async () => ({ count: 1 })),
   transactionMock: vi.fn(),
   revalidatePathMock: vi.fn(),
   addToDefaultListOnLowStockMock: vi.fn(),
 }));
 
+// The cook dialog's in-place fixes (applyCookFixes in cook-inventory.ts).
+const recipeIngredientFindManyMock = vi.fn(async () => [] as unknown[]);
+const recipeIngredientUpdateMock = vi.fn();
+const txItemAliasUpsertMock = vi.fn();
+
 const txClient = {
+  recipeIngredient: { findMany: recipeIngredientFindManyMock, update: recipeIngredientUpdateMock },
+  itemAlias: { upsert: txItemAliasUpsertMock, findUnique: vi.fn(async () => null), deleteMany: vi.fn() },
+  itemUnitConversion: { findUnique: vi.fn(async () => null), upsert: vi.fn(), deleteMany: vi.fn() },
   inventoryItem: {
     findMany: inventoryItemFindManyMock,
     update: inventoryItemUpdateMock,
@@ -75,6 +95,8 @@ const txClient = {
   recipe: { updateMany: recipeUpdateManyMock },
   preparedBatch: { create: preparedBatchCreateMock, deleteMany: preparedBatchDeleteManyMock },
   householdMember: { findUnique: householdMemberFindUniqueMock },
+  // "Add missing" writes its new rows and top-ups in one transaction.
+  shoppingListItem: { createMany: shoppingListItemCreateManyMock, updateMany: shoppingListItemUpdateManyMock },
 };
 transactionMock.mockImplementation(async (cb: (tx: typeof txClient) => unknown) => cb(txClient));
 
@@ -85,8 +107,14 @@ vi.mock("@/lib/prisma", () => ({
       createManyAndReturn: inventoryItemCreateManyAndReturnMock,
     },
     itemAlias: { findMany: itemAliasFindManyMock },
-    recipe: { findMany: recipeFindManyMock },
-    mealPlanEntry: { findFirst: mealPlanEntryFindFirstMock, findMany: mealPlanEntryFindManyMock },
+    recipe: { findMany: recipeFindManyMock, findFirst: recipeFindFirstMock },
+    mealPlan: { upsert: mealPlanUpsertMock },
+    mealPlanEntry: {
+      findFirst: mealPlanEntryFindFirstMock,
+      findMany: mealPlanEntryFindManyMock,
+      create: mealPlanEntryCreateMock,
+      deleteMany: mealPlanEntryDeleteManyMock,
+    },
     mealPlanPick: { findMany: mealPlanPickFindManyMock },
     shoppingList: { create: shoppingListCreateMock, findFirst: shoppingListFindFirstMock },
     shoppingListItem: { findMany: shoppingListItemFindManyMock, createMany: shoppingListItemCreateManyMock },
@@ -133,6 +161,9 @@ const {
   addMissingIngredientsToShoppingListAction,
   undoMarkMealEntryCookedAction,
   markMealEntryCookedAction,
+  previewCookedRecipeAction,
+  markRecipeCookedTodayAction,
+  undoMarkRecipeCookedTodayAction,
 } = await import("@/app/dashboard/meal-planning/cooking-actions");
 const { NEW_SHOPPING_LIST_SENTINEL } = await import("@/app/dashboard/meal-planning/meal-types");
 const { weekRange } = await import("@/app/dashboard/meal-planning/missing-ingredients");
@@ -228,6 +259,56 @@ describe("previewMissingIngredientsAction", () => {
         where: expect.objectContaining({ mealPlan: { householdId: "household-1" } }),
       }),
     );
+  });
+
+  it("attaches what each active list already has pending for a linked row, oldest row per list (kitchen loop)", async () => {
+    mealPlanEntryFindManyMock.mockResolvedValue([
+      { recipeId: null, freeformIngredients: "2 l milk\nsalsa", portions: 4, recipe: null },
+    ]);
+    inventoryItemFindManyMock.mockResolvedValue([
+      { id: "inv-milk", name: "Milk", quantity: 0, unit: "l", unitConversions: [] },
+    ]);
+    shoppingListItemFindManyMock.mockResolvedValueOnce([
+      { shoppingListId: "list-1", inventoryItemId: "inv-milk", quantity: 1, unit: "l" },
+      { shoppingListId: "list-1", inventoryItemId: "inv-milk", quantity: 5, unit: "l" },
+      { shoppingListId: "list-2", inventoryItemId: "inv-milk", quantity: 3, unit: "dl" },
+    ]);
+
+    const result = await previewMissingIngredientsAction(weekRange("2026-01-05"));
+
+    expect(shoppingListItemFindManyMock).toHaveBeenCalledWith({
+      where: {
+        purchased: false,
+        inventoryItemId: { in: ["inv-milk"] },
+        shoppingList: { householdId: "household-1", status: "ACTIVE" },
+      },
+      select: { shoppingListId: true, inventoryItemId: true, quantity: true, unit: true },
+      orderBy: { createdAt: "asc" },
+    });
+    expect(result).toEqual({
+      items: [
+        expect.objectContaining({
+          key: "inv-milk::l",
+          onLists: [
+            { listId: "list-1", quantity: 1, unit: "l" },
+            { listId: "list-2", quantity: 3, unit: "dl" },
+          ],
+        }),
+        // An unlinked row gets no hint.
+        expect.not.objectContaining({ onLists: expect.anything() }),
+      ],
+    });
+  });
+
+  it("skips the pending read when no row is linked", async () => {
+    mealPlanEntryFindManyMock.mockResolvedValue([
+      { recipeId: null, freeformIngredients: "salsa", portions: 4, recipe: null },
+    ]);
+    inventoryItemFindManyMock.mockResolvedValue([]);
+
+    await previewMissingIngredientsAction(weekRange("2026-01-05"));
+
+    expect(shoppingListItemFindManyMock).not.toHaveBeenCalled();
   });
 
   it("skips a recipe-less meal with no ingredients and ignores typed lines on a recipe entry (GAP-58)", async () => {
@@ -588,7 +669,7 @@ describe("addMissingIngredientsToShoppingListAction", () => {
     expect(shoppingListItemCreateManyMock).not.toHaveBeenCalled();
   });
 
-  it("drops a row with an over-long name or unit, or an absurd quantity", async () => {
+  it("drops a row with an over-long name or unit", async () => {
     shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
     shoppingListItemFindManyMock.mockResolvedValue([]);
     inventoryItemFindManyMock.mockResolvedValue([]);
@@ -600,16 +681,13 @@ describe("addMissingIngredientsToShoppingListAction", () => {
     fd.append("itemName", "Kale");
     fd.append("itemQuantity", "1");
     fd.append("itemUnit", "u".repeat(21));
-    fd.append("itemName", "Milk");
-    fd.append("itemQuantity", "1000001");
-    fd.append("itemUnit", "l");
     fd.append("itemName", "Carrot");
     fd.append("itemQuantity", "2");
     fd.append("itemUnit", "pcs");
 
     const result = await addMissingIngredientsToShoppingListAction({}, fd);
 
-    expect(result).toEqual({ listId: "list-1", addedCount: 1 });
+    expect(result).toEqual({ listId: "list-1", addedCount: 1, toppedUpCount: 0 });
     expect(shoppingListItemCreateManyMock).toHaveBeenCalledWith({
       data: [expect.objectContaining({ name: "Carrot", quantity: 2 })],
     });
@@ -617,7 +695,9 @@ describe("addMissingIngredientsToShoppingListAction", () => {
 
   it("reports zero added when every row is already pending on the list (UX-91)", async () => {
     shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
-    shoppingListItemFindManyMock.mockResolvedValue([{ inventoryItemId: null, name: "carrot" }]);
+    shoppingListItemFindManyMock.mockResolvedValue([
+      { id: "row-carrot", inventoryItemId: null, name: "carrot", quantity: 2, unit: "pcs", estimatedPrice: null },
+    ]);
     inventoryItemFindManyMock.mockResolvedValue([]);
     const fd = formData({ targetListId: "list-1" });
     fd.append("itemName", "Carrot");
@@ -626,7 +706,7 @@ describe("addMissingIngredientsToShoppingListAction", () => {
 
     const result = await addMissingIngredientsToShoppingListAction({}, fd);
 
-    expect(result).toEqual({ listId: "list-1", addedCount: 0 });
+    expect(result).toEqual({ listId: "list-1", addedCount: 0, toppedUpCount: 0 });
     expect(shoppingListItemCreateManyMock).not.toHaveBeenCalled();
   });
 
@@ -654,17 +734,46 @@ describe("addMissingIngredientsToShoppingListAction", () => {
 
     const result = await addMissingIngredientsToShoppingListAction({}, fd);
 
-    expect(result).toEqual({ listId: "new-list", addedCount: 1 });
+    expect(result).toEqual({ listId: "new-list", addedCount: 1, toppedUpCount: 0 });
     expect(shoppingListCreateMock).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ householdId: "household-1" }) }),
     );
+  });
+
+  // A1: lastKnownPrice is per one of the item's unit, so "300 g" of an item
+  // counted in kg at 60 per kg is 18; a "1 pack" of an item counted in g
+  // with its saved conversion (500 g) at 0.05 per g is 25.
+  it("converts each row's unit into the item's for the default estimate", async () => {
+    shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
+    shoppingListItemFindManyMock.mockResolvedValue([]);
+    inventoryItemFindManyMock.mockResolvedValue([
+      { id: "inv-mince", name: "mince", unit: "kg", lastKnownPrice: 60, unitConversions: [] },
+      { id: "inv-flour", name: "flour", unit: "g", lastKnownPrice: 0.05, unitConversions: [{ fromUnit: "pack", factor: 500 }] },
+    ]);
+    shoppingListItemCreateManyMock.mockResolvedValue({});
+    const fd = formData({ targetListId: "list-1" });
+    fd.append("itemName", "Mince");
+    fd.append("itemQuantity", "300");
+    fd.append("itemUnit", "g");
+    fd.append("itemName", "Flour");
+    fd.append("itemQuantity", "1");
+    fd.append("itemUnit", "pack");
+
+    await addMissingIngredientsToShoppingListAction({}, fd);
+
+    expect(shoppingListItemCreateManyMock).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({ inventoryItemId: "inv-mince", estimatedPrice: 18 }),
+        expect.objectContaining({ inventoryItemId: "inv-flour", estimatedPrice: 25 }),
+      ],
+    });
   });
 
   it("links a known ingredient and leaves an unmatched one unlinked, never creating an inventory item (MATCH-1)", async () => {
     shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
     shoppingListItemFindManyMock.mockResolvedValue([]);
     // "Carrot" exists (case-insensitive match); "Kale" doesn't.
-    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-carrot", name: "carrot", lastKnownPrice: 4 }]);
+    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-carrot", name: "carrot", unit: "pcs", lastKnownPrice: 4 }]);
     shoppingListItemCreateManyMock.mockResolvedValue({});
     const fd = formData({ targetListId: "list-1" });
     fd.append("itemName", "Carrot");
@@ -676,7 +785,7 @@ describe("addMissingIngredientsToShoppingListAction", () => {
 
     const result = await addMissingIngredientsToShoppingListAction({}, fd);
 
-    expect(result).toEqual({ listId: "list-1", addedCount: 2 });
+    expect(result).toEqual({ listId: "list-1", addedCount: 2, toppedUpCount: 0 });
     // One household-scoped inventory fetch for every row, and no create.
     expect(inventoryItemFindManyMock).toHaveBeenCalledTimes(1);
     expect(inventoryItemFindManyMock).toHaveBeenCalledWith(
@@ -715,10 +824,12 @@ describe("addMissingIngredientsToShoppingListAction", () => {
   it("doesn't add a second pending row for an item or unlinked name already on the list", async () => {
     shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
     shoppingListItemFindManyMock.mockResolvedValue([
-      { inventoryItemId: "inv-carrot", name: "Carrot" },
-      { inventoryItemId: null, name: "kale" },
+      { id: "row-carrot", inventoryItemId: "inv-carrot", name: "Carrot", quantity: 1, unit: "pcs", estimatedPrice: null },
+      { id: "row-kale", inventoryItemId: null, name: "kale", quantity: 1, unit: "pcs", estimatedPrice: null },
     ]);
-    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-carrot", name: "Carrot", lastKnownPrice: null }]);
+    inventoryItemFindManyMock.mockResolvedValue([
+      { id: "inv-carrot", name: "Carrot", unit: "pcs", lastKnownPrice: null, unitConversions: [] },
+    ]);
     shoppingListItemCreateManyMock.mockResolvedValue({});
     const fd = formData({ targetListId: "list-1" });
     for (const name of ["Carrot", "Kale", "Leek", "leek"]) {
@@ -732,6 +843,135 @@ describe("addMissingIngredientsToShoppingListAction", () => {
     expect(shoppingListItemCreateManyMock).toHaveBeenCalledWith({
       data: [expect.objectContaining({ inventoryItemId: null, name: "Leek" })],
     });
+    // The pending rows already cover the 1 asked for.
+    expect(shoppingListItemUpdateManyMock).not.toHaveBeenCalled();
+  });
+
+  // Kitchen loop: a pending row is raised to the amount asked for, never
+  // summed with it, so a second "Add missing" over the same plan can't
+  // double what the first one put there.
+  it("raises a pending row to the amount asked for when that's more, converting units, and counts it", async () => {
+    shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
+    shoppingListItemFindManyMock.mockResolvedValue([
+      { id: "row-cream", inventoryItemId: "inv-cream", name: "Cream", quantity: 2, unit: "dl", estimatedPrice: 10 },
+      { id: "row-milk", inventoryItemId: "inv-milk", name: "Milk", quantity: 2, unit: "l", estimatedPrice: null },
+      { id: "row-salt", inventoryItemId: "inv-salt", name: "Salt", quantity: 1, unit: "pcs", estimatedPrice: null },
+      { id: "row-dill", inventoryItemId: null, name: "dill", quantity: 1, unit: "pcs", estimatedPrice: null },
+    ]);
+    inventoryItemFindManyMock.mockResolvedValue([
+      { id: "inv-cream", name: "Cream", unit: "dl", lastKnownPrice: null, unitConversions: [] },
+      { id: "inv-milk", name: "Milk", unit: "l", lastKnownPrice: null, unitConversions: [] },
+      { id: "inv-salt", name: "Salt", unit: "pcs", lastKnownPrice: null, unitConversions: [] },
+    ]);
+    const fd = formData({ targetListId: "list-1" });
+    for (const [name, quantity, unit] of [
+      ["Cream", "0.4", "l"], // 4 dl > 2 dl: raised
+      ["Milk", "1", "l"], // 2 l pending already covers it
+      ["Salt", "500", "g"], // g doesn't convert to pcs: left alone
+      ["Dill", "2", "pcs"], // an unlinked name is raised the same way
+    ]) {
+      fd.append("itemName", name);
+      fd.append("itemQuantity", quantity);
+      fd.append("itemUnit", unit);
+    }
+
+    const result = await addMissingIngredientsToShoppingListAction({}, fd);
+
+    expect(shoppingListItemCreateManyMock).not.toHaveBeenCalled();
+    expect(shoppingListItemUpdateManyMock).toHaveBeenCalledTimes(2);
+    // Scoped to the list, to still-pending rows and to a row still below
+    // the target (a member may have raised it since); an estimate scales.
+    expect(shoppingListItemUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: "row-cream", shoppingListId: "list-1", purchased: false, quantity: { lt: 4 } },
+      data: { quantity: 4, estimatedPrice: { multiply: 2 } },
+    });
+    expect(shoppingListItemUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: "row-dill", shoppingListId: "list-1", purchased: false, quantity: { lt: 2 } },
+      data: { quantity: 2 },
+    });
+    expect(result).toEqual({ listId: "list-1", addedCount: 0, toppedUpCount: 2 });
+  });
+
+  it("raises through the item's saved conversion, and doesn't count a row ticked off meanwhile", async () => {
+    shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
+    shoppingListItemFindManyMock.mockResolvedValue([
+      { id: "row-flour", inventoryItemId: "inv-flour", name: "Flour", quantity: 1, unit: "pcs", estimatedPrice: null },
+    ]);
+    inventoryItemFindManyMock.mockResolvedValue([
+      { id: "inv-flour", name: "Flour", unit: "pcs", lastKnownPrice: null, unitConversions: [{ fromUnit: "g", factor: 0.001 }] },
+    ]);
+    shoppingListItemUpdateManyMock.mockResolvedValueOnce({ count: 0 });
+    const fd = formData({ targetListId: "list-1" });
+    fd.append("itemName", "Flour");
+    fd.append("itemQuantity", "2000");
+    fd.append("itemUnit", "g");
+
+    const result = await addMissingIngredientsToShoppingListAction({}, fd);
+
+    expect(shoppingListItemUpdateManyMock).toHaveBeenCalledWith(expect.objectContaining({ data: { quantity: 2 } }));
+    expect(result).toEqual({ listId: "list-1", addedCount: 0, toppedUpCount: 0 });
+  });
+
+  // A10: Home's one-tap button posts the plan's amounts, which nobody can
+  // edit there, so a bad one can't fail the batch with an unfixable error.
+  it("caps a too-large suggested amount and drops an unusable one when the amounts weren't editable", async () => {
+    shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
+    shoppingListItemFindManyMock.mockResolvedValue([]);
+    inventoryItemFindManyMock.mockResolvedValue([]);
+    shoppingListItemCreateManyMock.mockResolvedValue({});
+    const fd = formData({ targetListId: "list-1", quantitiesSuggested: "1" });
+    for (const [name, quantity] of [
+      ["Carrot", "2"],
+      ["Rice", "2000000"],
+      ["Milk", "0"],
+    ]) {
+      fd.append("itemName", name);
+      fd.append("itemQuantity", quantity);
+      fd.append("itemUnit", "pcs");
+    }
+
+    const result = await addMissingIngredientsToShoppingListAction({}, fd);
+
+    expect(result.error).toBeUndefined();
+    expect(shoppingListItemCreateManyMock).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({ name: "Carrot", quantity: 2 }),
+        expect.objectContaining({ name: "Rice", quantity: 1_000_000 }),
+      ],
+    });
+  });
+
+  it("takes an edited quantity, decimal comma included, and names a row whose quantity is invalid", async () => {
+    shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
+    shoppingListItemFindManyMock.mockResolvedValue([]);
+    inventoryItemFindManyMock.mockResolvedValue([]);
+    shoppingListItemCreateManyMock.mockResolvedValue({});
+    const ok = formData({ targetListId: "list-1" });
+    ok.append("itemName", "Milk");
+    ok.append("itemQuantity", "1,5");
+    ok.append("itemUnit", "l");
+
+    await addMissingIngredientsToShoppingListAction({}, ok);
+
+    expect(shoppingListItemCreateManyMock).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ name: "Milk", quantity: 1.5, unit: "l" })],
+    });
+
+    for (const bad of ["0", "", "abc", "1000001", "-2"]) {
+      shoppingListItemCreateManyMock.mockClear();
+      const fd = formData({ targetListId: "list-1" });
+      fd.append("itemName", "Carrot");
+      fd.append("itemQuantity", "2");
+      fd.append("itemUnit", "pcs");
+      fd.append("itemName", "Milk");
+      fd.append("itemQuantity", bad);
+      fd.append("itemUnit", "l");
+
+      const result = await addMissingIngredientsToShoppingListAction({}, fd);
+
+      expect(result.error).toBe("Check the amount for Milk: enter a number greater than 0");
+      expect(shoppingListItemCreateManyMock).not.toHaveBeenCalled();
+    }
   });
 
   // GAP-62: the note rides along as the row's own note.
@@ -844,7 +1084,58 @@ describe("markMealEntryCookedAction → low-stock auto-add (AUTO-8)", () => {
     const result = await markMealEntryCookedAction({}, fd);
 
     expect(addToDefaultListOnLowStockMock).toHaveBeenCalledWith(txClient, "household-1", "inv-1", 5, 2);
-    expect(result).toEqual({ autoAdded: [autoAdded] });
+    expect(result).toEqual({ autoAdded: [autoAdded], undo: { taken: [{ itemId: "inv-1", quantity: 3 }] } });
+  });
+});
+
+describe("markMealEntryCookedAction → Not counted fixes", () => {
+  it("links a Not counted ingredient for next time and takes it off in the same cook", async () => {
+    mealPlanEntryFindFirstMock.mockResolvedValue({
+      id: "entry-1",
+      recipeId: "recipe-1",
+      portions: 2,
+      consumedAt: null,
+      recipe: { servings: 2 },
+    });
+    recipeIngredientFindManyMock.mockResolvedValueOnce([
+      { id: "ing-garlic", name: "vitlök", untracked: false, inventoryItemId: null },
+    ]);
+    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-garlic", name: "Garlic", unit: "pcs", quantity: 5 }]);
+
+    const fd = new FormData();
+    fd.set("entryId", "entry-1");
+    fd.append("linkIngredientId", "ing-garlic");
+    fd.append("linkItemId", "inv-garlic");
+    fd.append("itemId", "inv-garlic");
+    fd.append("itemQuantity", "2");
+    const result = await markMealEntryCookedAction({}, fd);
+
+    // A14: the link and the alias it taught come back for Undo.
+    expect(result).toEqual({
+      undo: {
+        taken: [{ itemId: "inv-garlic", quantity: 2 }],
+        fixes: {
+          ingredients: [{ ingredientId: "ing-garlic", untracked: false, inventoryItemId: null }],
+          aliases: [{ normalizedName: "vitlök", existed: false, inventoryItemId: null }],
+          conversions: [],
+        },
+      },
+    });
+    expect(recipeIngredientFindManyMock).toHaveBeenCalledWith({
+      where: { id: { in: ["ing-garlic"] }, recipe: { householdId: "household-1" } },
+      select: { id: true, name: true, untracked: true, inventoryItemId: true },
+    });
+    expect(recipeIngredientUpdateMock).toHaveBeenCalledWith({
+      where: { id: "ing-garlic" },
+      data: { inventoryItemId: "inv-garlic", untracked: false },
+    });
+    expect(txItemAliasUpsertMock).toHaveBeenCalledWith(
+      expect.objectContaining({ create: { householdId: "household-1", normalizedName: "vitlök", inventoryItemId: "inv-garlic" } }),
+    );
+    expect(inventoryItemUpdateMock).toHaveBeenCalledWith({
+      where: { id: "inv-garlic" },
+      data: { quantity: 3, updatedByUserId: "user-1" },
+    });
   });
 });
 
@@ -993,6 +1284,46 @@ describe("markMealEntryCookedAction → leftovers (GAP-8)", () => {
   });
 });
 
+describe("undoMarkMealEntryCookedAction → the cook's fixes (A14)", () => {
+  // A "Don't track" tapped by mistake and undone must not keep the
+  // ingredient out of every later missing list and cook.
+  it("puts the fixes the cook saved back, household-scoped", async () => {
+    mealPlanEntryFindFirstMock.mockResolvedValue({ id: "entry-1", consumedAt: new Date(), preparedBatchId: null });
+    recipeIngredientFindManyMock.mockResolvedValueOnce([{ id: "ing-water" }]);
+    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-water", quantity: 0 }]);
+    mealPlanEntryUpdateMock.mockResolvedValue({});
+
+    const result = await undoMarkMealEntryCookedAction("entry-1", [], undefined, {
+      ingredients: [{ ingredientId: "ing-water", untracked: false, inventoryItemId: "inv-water" }],
+      aliases: [{ normalizedName: "water", existed: false, inventoryItemId: null }],
+      conversions: [],
+    });
+
+    expect(result).toEqual({});
+    expect(recipeIngredientFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: { in: ["ing-water"] }, recipe: { householdId: "household-1" } } }),
+    );
+    expect(recipeIngredientUpdateMock).toHaveBeenCalledWith({
+      where: { id: "ing-water" },
+      data: { untracked: false, inventoryItemId: "inv-water" },
+    });
+    expect(txClient.itemAlias.deleteMany).toHaveBeenCalledWith({
+      where: { householdId: "household-1", normalizedName: "water" },
+    });
+  });
+
+  it("ignores a malformed fixes payload and still undoes the cook", async () => {
+    mealPlanEntryFindFirstMock.mockResolvedValue({ id: "entry-1", consumedAt: new Date(), preparedBatchId: null });
+    mealPlanEntryUpdateMock.mockResolvedValue({});
+
+    const result = await undoMarkMealEntryCookedAction("entry-1", [], undefined, { ingredients: "nope" } as never);
+
+    expect(result).toEqual({});
+    expect(recipeIngredientUpdateMock).not.toHaveBeenCalled();
+    expect(mealPlanEntryUpdateMock).toHaveBeenCalledWith({ where: { id: "entry-1" }, data: { consumedAt: null } });
+  });
+});
+
 describe("undoMarkMealEntryCookedAction → leftovers (GAP-8)", () => {
   it("undo deletes the leftovers batch", async () => {
     mealPlanEntryFindFirstMock.mockResolvedValue({ id: "entry-1", consumedAt: new Date(), preparedBatchId: null });
@@ -1064,5 +1395,302 @@ describe("undoMarkMealEntryCookedAction → leftovers (GAP-8)", () => {
     expect(result).toEqual({});
     expect(preparedBatchDeleteManyMock).not.toHaveBeenCalled();
     expect(mealPlanEntryUpdateMock).toHaveBeenCalled();
+  });
+});
+
+// Kitchen loop: the recipe sheet's "Add missing to list" previews one recipe
+// at a portion count through the same loader as the planner's range.
+describe("previewMissingIngredientsAction → one recipe (kitchen loop)", () => {
+  const soupGraph = [
+    {
+      id: "soup",
+      ingredients: [{ inventoryItemId: null, inventoryItem: null, name: "Carrot", unit: "kg", quantity: 2 }],
+      components: [],
+    },
+  ];
+
+  it("rejects an invalid portion count without querying anything", async () => {
+    const result = await previewMissingIngredientsAction({ recipeId: "soup", portions: 0 });
+
+    expect(result).toEqual({ error: "Portions must be at least 1" });
+    expect(recipeFindFirstMock).not.toHaveBeenCalled();
+    expect(mealPlanEntryFindManyMock).not.toHaveBeenCalled();
+  });
+
+  it("returns 'Recipe not found' for a recipe outside the caller's household (IDOR guard)", async () => {
+    recipeFindFirstMock.mockResolvedValueOnce(null);
+
+    const result = await previewMissingIngredientsAction({ recipeId: "someone-elses", portions: 4 });
+
+    expect(result).toEqual({ error: "Recipe not found" });
+    expect(recipeFindFirstMock).toHaveBeenCalledWith({
+      where: { id: "someone-elses", householdId: "household-1" },
+      select: { id: true, servings: true },
+    });
+    expect(recipeFindManyMock).not.toHaveBeenCalled();
+  });
+
+  it("diffs the recipe scaled to the portions against the pantry, without reading the plan", async () => {
+    recipeFindFirstMock.mockResolvedValueOnce({ id: "soup", servings: 4 });
+    recipeFindManyMock.mockResolvedValue(soupGraph);
+    inventoryItemFindManyMock.mockResolvedValue([]);
+
+    const result = await previewMissingIngredientsAction({ recipeId: "soup", portions: 2 });
+
+    // 2 of 4 servings: half the recipe's 2 kg.
+    expect(result).toEqual({
+      items: [{ key: "name:carrot::kg", name: "Carrot", unit: "kg", missingQuantity: 1, unitMismatch: false, note: null }],
+    });
+    expect(recipeFindManyMock).toHaveBeenCalledWith(expect.objectContaining({ where: { householdId: "household-1" } }));
+    expect(mealPlanEntryFindManyMock).not.toHaveBeenCalled();
+    expect(mealPlanPickFindManyMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("previewCookedRecipeAction (kitchen loop)", () => {
+  it("returns 'Recipe not found' for a recipe outside the caller's household (IDOR guard)", async () => {
+    recipeFindFirstMock.mockResolvedValueOnce(null);
+
+    expect(await previewCookedRecipeAction({ recipeId: "someone-elses", portions: 2 })).toEqual({
+      error: "Recipe not found",
+    });
+    expect(recipeFindManyMock).not.toHaveBeenCalled();
+  });
+
+  it("previews the linked rows scaled to the portions asked for", async () => {
+    recipeFindFirstMock.mockResolvedValueOnce({ id: "soup", servings: 4 });
+    recipeFindManyMock.mockResolvedValue([
+      {
+        id: "soup",
+        ingredients: [
+          {
+            inventoryItemId: "inv-carrot",
+            inventoryItem: { id: "inv-carrot", name: "Carrot", quantity: 3, unit: "kg", unitConversions: [] },
+            name: "Carrot",
+            unit: "kg",
+            quantity: 2,
+          },
+        ],
+        components: [],
+      },
+    ]);
+
+    const result = await previewCookedRecipeAction({ recipeId: "soup", portions: 8 });
+
+    expect(result).toEqual({
+      items: [expect.objectContaining({ inventoryItemId: "inv-carrot", requiredQuantity: 4, requiredUnit: "kg" })],
+      notCounted: [],
+      pickerItems: [],
+    });
+  });
+});
+
+describe("markRecipeCookedTodayAction (kitchen loop)", () => {
+  function cookTodayForm(fields: Record<string, string> = {}) {
+    const fd = formData({ recipeId: "soup", portions: "2", date: "2026-01-07", mealType: "DINNER", ...fields });
+    fd.append("itemId", "inv-1");
+    fd.append("itemQuantity", "3");
+    return fd;
+  }
+
+  it("rejects an impossible date or meal type before writing anything", async () => {
+    const invalid: Record<string, string>[] = [{ date: "2026-02-31" }, { date: "today" }, { mealType: "BRUNCH" }];
+    for (const fields of invalid) {
+      const result = await markRecipeCookedTodayAction({}, cookTodayForm(fields));
+      expect(result.error).toBeTruthy();
+    }
+    expect(mealPlanUpsertMock).not.toHaveBeenCalled();
+    expect(mealPlanEntryCreateMock).not.toHaveBeenCalled();
+  });
+
+  it("returns 'Recipe not found' for a recipe outside the caller's household without creating a meal (IDOR guard)", async () => {
+    recipeFindFirstMock.mockResolvedValueOnce(null);
+
+    const result = await markRecipeCookedTodayAction({}, cookTodayForm());
+
+    expect(result).toEqual({ error: "Recipe not found" });
+    expect(recipeFindFirstMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "soup", householdId: "household-1" } }),
+    );
+    expect(mealPlanEntryCreateMock).not.toHaveBeenCalled();
+  });
+
+  it("creates today's meal in the caller's week and marks it cooked through the planner's own action", async () => {
+    recipeFindFirstMock.mockResolvedValueOnce({ id: "soup", servings: 4 });
+    mealPlanUpsertMock.mockResolvedValueOnce({ id: "plan-1" });
+    mealPlanEntryCreateMock.mockResolvedValueOnce({ id: "entry-new" });
+    // Nothing planned for today yet, then the new meal as the cook loads it.
+    mealPlanEntryFindFirstMock.mockResolvedValueOnce(null).mockResolvedValue({
+      id: "entry-new",
+      recipeId: "soup",
+      portions: 2,
+      consumedAt: null,
+      preparedBatchId: null,
+      recipe: { servings: 4 },
+    });
+    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-1", quantity: 5, lowStockThreshold: null }]);
+    inventoryItemUpdateMock.mockResolvedValue({});
+    addToDefaultListOnLowStockMock.mockResolvedValue(null);
+
+    const result = await markRecipeCookedTodayAction({}, cookTodayForm());
+
+    expect(result).toEqual({
+      entryId: "entry-new",
+      entryCreated: true,
+      undo: { taken: [{ itemId: "inv-1", quantity: 3 }] },
+    });
+    // Wednesday 7 Jan 2026 is in the week starting Monday 5 Jan.
+    expect(mealPlanUpsertMock).toHaveBeenCalledWith({
+      where: {
+        householdId_weekStartDate: {
+          householdId: "household-1",
+          weekStartDate: new Date("2026-01-05T00:00:00.000Z"),
+        },
+      },
+      update: {},
+      create: { householdId: "household-1", weekStartDate: new Date("2026-01-05T00:00:00.000Z") },
+      select: { id: true },
+    });
+    expect(mealPlanEntryCreateMock).toHaveBeenCalledWith({
+      data: {
+        mealPlanId: "plan-1",
+        date: new Date("2026-01-07T00:00:00.000Z"),
+        mealType: "DINNER",
+        recipeId: "soup",
+        portions: 2,
+      },
+      select: { id: true },
+    });
+    // The planner's decrement, on the new meal.
+    expect(mealPlanEntryFindFirstMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "entry-new", mealPlan: { householdId: "household-1" } } }),
+    );
+    expect(inventoryItemUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "inv-1" }, data: expect.objectContaining({ quantity: 2 }) }),
+    );
+    expect(mealPlanEntryUpdateMock).toHaveBeenCalledWith({
+      where: { id: "entry-new" },
+      data: { consumedAt: expect.any(Date) },
+    });
+    expect(mealPlanEntryDeleteManyMock).not.toHaveBeenCalled();
+  });
+
+  it("takes the meal back off the plan when the cook itself is rejected", async () => {
+    recipeFindFirstMock.mockResolvedValueOnce({ id: "soup", servings: 4 });
+    mealPlanUpsertMock.mockResolvedValueOnce({ id: "plan-1" });
+    mealPlanEntryCreateMock.mockResolvedValueOnce({ id: "entry-new" });
+    // Nothing planned for today yet, then the new meal as the cook loads it.
+    mealPlanEntryFindFirstMock.mockResolvedValueOnce(null).mockResolvedValue({
+      id: "entry-new",
+      recipeId: "soup",
+      portions: 2,
+      consumedAt: null,
+      preparedBatchId: null,
+      recipe: { servings: 4 },
+    });
+
+    const result = await markRecipeCookedTodayAction({}, cookTodayForm({ leftoverServings: "-1" }));
+
+    expect(result.error).toBeTruthy();
+    expect(result).not.toHaveProperty("entryId");
+    expect(transactionMock).not.toHaveBeenCalled();
+    expect(mealPlanEntryDeleteManyMock).toHaveBeenCalledWith({
+      where: { id: "entry-new", mealPlan: { householdId: "household-1" }, consumedAt: null },
+    });
+  });
+});
+
+describe("markRecipeCookedTodayAction → a meal already planned today (A7)", () => {
+  function cookTodayForm(fields: Record<string, string> = {}) {
+    const fd = formData({ recipeId: "soup", portions: "2", date: "2026-01-07", mealType: "DINNER", ...fields });
+    fd.append("itemId", "inv-1");
+    fd.append("itemQuantity", "3");
+    return fd;
+  }
+  const plannedEntry = {
+    id: "entry-planned",
+    recipeId: "soup",
+    portions: 2,
+    consumedAt: null,
+    preparedBatchId: null,
+    recipe: { servings: 4 },
+  };
+
+  // A new entry would leave the planned one to be cooked again later
+  // (taking the ingredients off twice) and count the cook twice.
+  it("cooks the planned, uncooked meal instead of creating another", async () => {
+    recipeFindFirstMock.mockResolvedValueOnce({ id: "soup", servings: 4 });
+    mealPlanEntryFindFirstMock.mockResolvedValueOnce({ id: "entry-planned" }).mockResolvedValue(plannedEntry);
+    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-1", quantity: 5, lowStockThreshold: null }]);
+    inventoryItemUpdateMock.mockResolvedValue({});
+    addToDefaultListOnLowStockMock.mockResolvedValue(null);
+
+    const result = await markRecipeCookedTodayAction({}, cookTodayForm());
+
+    expect(mealPlanEntryFindFirstMock).toHaveBeenNthCalledWith(1, {
+      where: {
+        mealPlan: { householdId: "household-1" },
+        date: new Date("2026-01-07T00:00:00.000Z"),
+        recipeId: "soup",
+        consumedAt: null,
+        preparedBatchId: null,
+      },
+      orderBy: { id: "asc" },
+      select: { id: true },
+    });
+    expect(mealPlanEntryCreateMock).not.toHaveBeenCalled();
+    expect(mealPlanEntryUpdateMock).toHaveBeenCalledWith({
+      where: { id: "entry-planned" },
+      data: { consumedAt: expect.any(Date) },
+    });
+    // Undo then only un-cooks it (no entryCreated), never deletes it.
+    expect(result).toMatchObject({ entryId: "entry-planned", entryCreated: false });
+  });
+
+  it("leaves the planned meal on the plan when the cook is rejected", async () => {
+    recipeFindFirstMock.mockResolvedValueOnce({ id: "soup", servings: 4 });
+    mealPlanEntryFindFirstMock.mockResolvedValueOnce({ id: "entry-planned" }).mockResolvedValue(plannedEntry);
+
+    const result = await markRecipeCookedTodayAction({}, cookTodayForm({ leftoverServings: "-1" }));
+
+    expect(result.error).toBeTruthy();
+    expect(mealPlanEntryDeleteManyMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("undoMarkRecipeCookedTodayAction (kitchen loop)", () => {
+  it("is a no-op when the meal is already gone (stale toast)", async () => {
+    mealPlanEntryFindFirstMock.mockResolvedValue(null);
+
+    expect(await undoMarkRecipeCookedTodayAction("entry-new", [{ itemId: "inv-1", quantity: 3 }])).toEqual({});
+    expect(transactionMock).not.toHaveBeenCalled();
+    expect(mealPlanEntryDeleteManyMock).not.toHaveBeenCalled();
+  });
+
+  it("credits the rows back and then removes the meal it created, household-scoped", async () => {
+    mealPlanEntryFindFirstMock.mockResolvedValue({ id: "entry-new", consumedAt: new Date(), preparedBatchId: null });
+    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-1", quantity: 2, lowStockThreshold: null }]);
+    inventoryItemUpdateMock.mockResolvedValue({});
+    mealPlanEntryUpdateMock.mockResolvedValue({});
+
+    const result = await undoMarkRecipeCookedTodayAction("entry-new", [{ itemId: "inv-1", quantity: 3 }]);
+
+    expect(result).toEqual({});
+    expect(inventoryItemUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "inv-1" }, data: expect.objectContaining({ quantity: 5 }) }),
+    );
+    expect(mealPlanEntryDeleteManyMock).toHaveBeenCalledWith({
+      where: { id: "entry-new", mealPlan: { householdId: "household-1" }, consumedAt: null },
+    });
+  });
+
+  it("keeps the meal when crediting the rows back fails", async () => {
+    mealPlanEntryFindFirstMock.mockResolvedValue({ id: "entry-new", consumedAt: new Date(), preparedBatchId: null });
+    transactionMock.mockRejectedValueOnce(new Error("db down"));
+
+    const result = await undoMarkRecipeCookedTodayAction("entry-new", [{ itemId: "inv-1", quantity: 3 }]);
+
+    expect(result.error).toBeTruthy();
+    expect(mealPlanEntryDeleteManyMock).not.toHaveBeenCalled();
   });
 });

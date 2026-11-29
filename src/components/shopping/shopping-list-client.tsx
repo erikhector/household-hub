@@ -81,6 +81,7 @@ import {
 import { format, plural } from "@/lib/i18n/format";
 import { tripDurationMinutes } from "@/lib/shopping/trip-summary";
 import { showAutoAddedToast } from "@/components/shopping/auto-added-toast";
+import { showUncountedToast } from "@/components/shopping/uncounted-toast";
 import { archiveListWithUndo } from "@/components/shopping/archive-list";
 import { cn } from "@/lib/utils";
 import type { SmartAddCandidate } from "@/lib/shopping/smart-add-suggestions";
@@ -425,6 +426,10 @@ export function ShoppingListClient({
       const putAway = result.putAway ?? 0;
       if (putAway > 0) toast.success(format(plural(putAway, dict.putAway.doneToast), { count: putAway }));
       showAutoAddedToast(result.autoAdded, autoAddDict);
+      // Rows whose unit doesn't convert were left waiting rather than counted
+      // wrong. The list still finishes (a completed list keeps offering
+      // "Put away"), and the toast's action opens the sheet that asks.
+      showUncountedToast(result.uncounted, dict.putAway, unitLabel, () => setPutAwayMode("putAway"));
       if (isActive) {
         setCarryOver(false);
         completeList();
@@ -569,8 +574,13 @@ export function ShoppingListClient({
               dict={dict.receiptScan}
               // In put-away mode the receipt only priced the rows; the
               // stock still has to be confirmed, and now is when the bags
-              // are on the counter.
-              onApplied={defersToPutAway ? () => setPutAwayMode("putAway") : undefined}
+              // are on the counter. In ON_CHECK mode a row whose unit
+              // doesn't convert wasn't counted, which a tick would say too.
+              onApplied={(result) =>
+                defersToPutAway
+                  ? setPutAwayMode("putAway")
+                  : showUncountedToast(result.uncounted, dict.putAway, unitLabel, () => setPutAwayMode("putAway"))
+              }
             />
           )}
           <DropdownMenu>
@@ -748,6 +758,7 @@ export function ShoppingListClient({
                 inventoryItemId: item.inventoryItemId,
                 estimatedPrice: item.estimatedPrice,
                 location: item.location,
+                stockUnit: item.stockUnit ?? null,
               }))}
               finishing={putAwayMode === "finish" && isActive}
               // UX-80: "Put away & finish" completes right here. The sheet has
@@ -761,6 +772,8 @@ export function ShoppingListClient({
               }}
               numberFormat={numberFormat}
               locations={locations}
+              inventoryItems={inventoryItems}
+              aliases={aliases}
               dict={dict}
               autoAddDict={autoAddDict}
             />

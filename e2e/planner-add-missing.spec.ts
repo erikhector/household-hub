@@ -151,3 +151,38 @@ test("a custom meal's ingredients appear in the bridge preview and land on the l
   await expect(page).toHaveURL(/\/dashboard\/shopping-list\/[^/]+$/);
   await expect(page.getByRole("checkbox", { name: new RegExp(`^${tortillas}`) })).toBeVisible();
 });
+
+// Kitchen loop: the review dialog's amounts are editable, and a second add
+// raises a row already pending on the list to the amount asked for instead
+// of skipping it (or adding a duplicate).
+test("an edited amount lands on the list, and a second add raises the pending row", async ({ page }, testInfo) => {
+  const planner = `/dashboard/meal-planning?week=${plannedWeek(testInfo.project.name)}`;
+  await page.goto(planner);
+  const button = page.getByRole("button", { name: "Add 2 missing to shopping list" });
+  await expectHydrated(button);
+  await button.click();
+  const dialog = page.getByRole("dialog", { name: "Add missing ingredients" });
+  const sheetsAmount = dialog.getByRole("textbox", { name: `Amount of ${sheets}` });
+  await expect(sheetsAmount).toHaveValue("12");
+  await sheetsAmount.fill("15");
+  await dialog.getByRole("button", { name: "Add to list", exact: true }).click();
+  await expect(page.getByText(/^Added 2 items to ".+"$/)).toBeVisible();
+  await page.getByRole("button", { name: "Open list", exact: true }).click();
+  await expect(page).toHaveURL(/\/dashboard\/shopping-list\/[^/]+$/);
+  await expect(page.getByRole("checkbox", { name: new RegExp(`^${sheets} × 15 pcs\\b`) })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: new RegExp(`^${ricotta} × 2 pcs\\b`) })).toBeVisible();
+
+  await page.goto(planner);
+  const again = page.getByRole("button", { name: "Add 2 missing to shopping list" });
+  await expectHydrated(again);
+  await again.click();
+  // 12 sheets are already covered by the 15 on the list; 5 ricotta is more
+  // than the 2 there, so that row is raised, not duplicated.
+  await dialog.getByRole("textbox", { name: `Amount of ${ricotta}` }).fill("5");
+  await dialog.getByRole("button", { name: "Add to list", exact: true }).click();
+  await expect(page.getByText(/^Topped up 1 item on ".+"$/)).toBeVisible();
+  await page.getByRole("button", { name: "Open list", exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: new RegExp(`^${ricotta} × 5 pcs\\b`) })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: new RegExp(`^${ricotta}\\b`) })).toHaveCount(1);
+  await expect(page.getByRole("checkbox", { name: new RegExp(`^${sheets} × 15 pcs\\b`) })).toBeVisible();
+});

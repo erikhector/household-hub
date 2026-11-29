@@ -86,6 +86,22 @@ describe("addRepurchaseSuggestionAction", () => {
     expect(revalidatePathMock).toHaveBeenCalledWith("/dashboard/shopping-list/list-1");
   });
 
+  // A1: lastKnownPrice is per one of the item's unit; last time's row was
+  // "500 g" of an item counted in kg at 60 per kg, so 30.
+  it("converts last time's unit into the item's for the estimate", async () => {
+    signedIn();
+    shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });
+    inventoryItemFindFirstMock.mockResolvedValue({ id: "inv-mince", name: "Mince", unit: "kg", lastKnownPrice: 60 });
+    shoppingListItemFindFirstMock.mockResolvedValueOnce(null).mockResolvedValueOnce({ quantity: 500, unit: "g" });
+    shoppingListItemCreateMock.mockResolvedValue({ id: "row-1" });
+
+    await addRepurchaseSuggestionAction("list-1", "inv-mince");
+
+    expect(shoppingListItemCreateMock).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ quantity: 500, unit: "g", estimatedPrice: 30 }) }),
+    );
+  });
+
   it("scopes the list, the item and the purchase lookup to the session's household", async () => {
     signedIn();
     shoppingListFindFirstMock.mockResolvedValue({ id: "list-1" });

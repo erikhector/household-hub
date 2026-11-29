@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Camera, Link2, Plus, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowLeft, Camera, ClipboardPaste, Link2, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -61,60 +61,20 @@ import type { ActionState } from "@/lib/actions/auth";
 import type { FileRecipe } from "@/lib/recipe-import/parse-file";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import { parseDecimal } from "@/lib/decimal-input";
+import { withCommonUnits } from "@/lib/units";
+import {
+  appendIngredientRows,
+  blankRow,
+  MAX_NOTE_LENGTH,
+  MAX_RAW_TEXT_LENGTH,
+  rowsFromPastedText,
+  type IngredientRow,
+} from "@/components/meal-planning/recipe-ingredient-rows";
 
 type MealPlanningDict = Dictionary["mealPlanning"];
 
 const initialState: ActionState = {};
-// Same caps as recipe-actions.ts's ingredient rawText/note (MATCH-2).
-const MAX_RAW_TEXT_LENGTH = 300;
-const MAX_NOTE_LENGTH = 200;
 const initialImportState: ImportRecipeState = {};
-
-// `unitTouched` tracks whether the user has explicitly set the unit for a
-// row, so picking an ingredient name can preselect its usual unit (from
-// ingredientUnits) without ever overwriting a unit the user chose on
-// purpose. Rows that already carry a real unit (loaded from a saved recipe
-// or a URL import) start touched — flipping the name there swaps out the
-// ingredient, not its already-deliberate unit.
-//
-// `linkedItemId`/`linkedName` (MATCH-1): the item a saved row is linked to
-// and the name it had when the dialog opened. The link is carried to the
-// matcher only while the name is still that name, so editing a recipe
-// never re-matches a row the user didn't touch, and renaming one does.
-// `untracked` (MATCH-2) is carried the same way for a "Don't track" row.
-//
-// `rawText`/`note` (MATCH-2): an imported row's original line and its prep
-// note, saved with the row. The note is shown under the row; the original
-// line is dropped once the row is edited, since it no longer describes it.
-type IngredientRow = {
-  uid: string;
-  name: string;
-  quantity: string;
-  unit: string;
-  unitTouched: boolean;
-  linkedItemId: string | null;
-  untracked: boolean;
-  linkedName: string;
-  rawText: string;
-  note: string;
-};
-
-function blankRow(): IngredientRow {
-  return {
-    // newUid, not crypto.randomUUID(): the latter throws in insecure
-    // contexts (plain-HTTP LAN testing) — see src/lib/uid.ts.
-    uid: newUid(),
-    name: "",
-    quantity: "1",
-    unit: "pcs",
-    unitTouched: false,
-    linkedItemId: null,
-    untracked: false,
-    linkedName: "",
-    rawText: "",
-    note: "",
-  };
-}
 
 function rowsFromRecipe(recipe: RecipeData | undefined): IngredientRow[] {
   if (!recipe || recipe.ingredients.length === 0) return [blankRow()];
@@ -280,6 +240,12 @@ export function RecipeFormDialog({
   const [notes, setNotes] = useState(recipe?.notes ?? "");
   const [ingredients, setIngredients] = useState<IngredientRow[]>(() => rowsFromRecipe(recipe));
   const [components, setComponents] = useState<ComponentRow[]>(() => componentRowsFromRecipe(recipe));
+  // "Paste ingredients": an inline box in the ingredients section (not one
+  // more dialog), whose lines become rows only when the user confirms.
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState("");
+  const pasteRef = useRef<HTMLTextAreaElement>(null);
+  const pasteButtonRef = useRef<HTMLButtonElement>(null);
   // GAP-29: a Set for the toggle logic; rendered in RECIPE_TAGS order below
   // regardless of click order, and posted as one hidden `tags` input each.
   const [tags, setTags] = useState<Set<RecipeTag>>(() => new Set(recipe?.tags ?? []));
@@ -435,6 +401,8 @@ export function RecipeFormDialog({
         setSourceUrl("");
         setNotes("");
         setIngredients([blankRow()]);
+        setPasteOpen(false);
+        setPasteText("");
         setComponents([]);
         setTags(new Set());
         setMealTypes(new Set());
@@ -586,6 +554,8 @@ export function RecipeFormDialog({
       setSourceUrl(recipe?.sourceUrl ?? "");
       setNotes(recipe?.notes ?? "");
       setIngredients(rowsFromRecipe(recipe));
+      setPasteOpen(false);
+      setPasteText("");
       setComponents(componentRowsFromRecipe(recipe));
       setTags(new Set(recipe?.tags ?? []));
       setMealTypes(new Set(recipe?.mealTypes ?? []));
@@ -606,7 +576,52 @@ export function RecipeFormDialog({
     }
   };
 
-  const addRow = () => setIngredients((rows) => [...rows, blankRow()]);
+  // A row added by the button, by Enter in the last row, or the first of a
+  // paste gets focus once it has rendered, so typing a long recipe never
+  // means reaching back for the mouse or scrolling up for a button.
+  const [focusRowUid, setFocusRowUid] = useState<string | null>(null);
+  useEffect(() => {
+    if (!focusRowUid) return;
+    // Uids are never reused, so each request runs once without a reset.
+    document.getElementById(`ingredient-name-${focusRowUid}`)?.focus();
+  }, [focusRowUid]);
+  const addRow = () => {
+    const row = blankRow();
+    setIngredients((rows) => [...rows, row]);
+    setFocusRowUid(row.uid);
+  };
+  // Enter in a row's unit: on to the next row's name, or a new row after
+  // the last one — never a half-filled submit (UX-93).
+  const nextRowOrAdd = (uid: string) => {
+    const index = ingredients.findIndex((row) => row.uid === uid);
+    const next = ingredients[index + 1];
+    if (next) document.getElementById(`ingredient-name-${next.uid}`)?.focus();
+    else addRow();
+  };
+  // Tapping `Use "X"` in a row's unit only accepts it: on to the next row's
+  // name if there is one, but never a new blank row, which is Enter's job.
+  const nextRowOrStay = (uid: string) => {
+    const index = ingredients.findIndex((row) => row.uid === uid);
+    const next = ingredients[index + 1];
+    document.getElementById(next ? `ingredient-name-${next.uid}` : `ingredient-unit-${uid}`)?.focus();
+  };
+  useEffect(() => {
+    if (pasteOpen) pasteRef.current?.focus();
+  }, [pasteOpen]);
+  const closePaste = () => {
+    setPasteOpen(false);
+    setPasteText("");
+  };
+  const applyPaste = () => {
+    const pasted = rowsFromPastedText(pasteText);
+    if (pasted.length === 0) return;
+    setIngredients((rows) => appendIngredientRows(rows, pasted));
+    closePaste();
+    setFocusRowUid(pasted[0].uid);
+  };
+  // UX-127: the same unit suggestions as the other forms — the common
+  // units, then the ones the household's pantry already counts in.
+  const unitOptions = withCommonUnits([...new Set(Object.values(ingredientUnits))].sort());
   const removeRow = (uid: string) =>
     setIngredients((rows) => (rows.length > 1 ? rows.filter((r) => r.uid !== uid) : rows));
   const updateRow = (uid: string, field: "name" | "quantity" | "unit", value: string) =>
@@ -835,11 +850,57 @@ export function RecipeFormDialog({
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <Label>{dict.ingredientsLabel}</Label>
-              <Button type="button" variant="outline" size="xs" onClick={addRow}>
-                <Plus className="size-3" />
-                {dict.addIngredient}
+              <Button
+                ref={pasteButtonRef}
+                type="button"
+                variant="outline"
+                size="xs"
+                aria-expanded={pasteOpen}
+                aria-controls="recipe-paste-ingredients-panel"
+                onClick={() => (pasteOpen ? closePaste() : setPasteOpen(true))}
+              >
+                <ClipboardPaste className="size-3" />
+                {dict.pasteIngredients}
               </Button>
             </div>
+            {pasteOpen && (
+              <div
+                id="recipe-paste-ingredients-panel"
+                className="flex flex-col gap-2 rounded-md border border-dashed p-3"
+              >
+                <Label htmlFor="recipe-paste-ingredients">{dict.pasteIngredientsLabel}</Label>
+                {/* No `name`: the text is never posted, only the rows it
+                    turns into once the user confirms. */}
+                <Textarea
+                  ref={pasteRef}
+                  id="recipe-paste-ingredients"
+                  autoComplete="off"
+                  value={pasteText}
+                  onChange={(e) => setPasteText(e.target.value)}
+                  placeholder={dict.pasteIngredientsPlaceholder}
+                  rows={5}
+                  aria-describedby="recipe-paste-ingredients-hint"
+                />
+                <p id="recipe-paste-ingredients-hint" className="text-xs text-muted-foreground">
+                  {dict.pasteIngredientsHint}
+                </p>
+                <div className="flex justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => {
+                      closePaste();
+                      pasteButtonRef.current?.focus();
+                    }}
+                  >
+                    {dict.pasteIngredientsCancel}
+                  </Button>
+                  <Button type="button" onClick={applyPaste} disabled={!pasteText.trim()}>
+                    {dict.pasteIngredientsAdd}
+                  </Button>
+                </div>
+              </div>
+            )}
             {/* max-sm:gap-4: each ingredient is two lines on a phone, so a
                 wider gap between them than inside one keeps them grouped. */}
             <div className="flex flex-col gap-2 max-sm:gap-4">
@@ -848,7 +909,7 @@ export function RecipeFormDialog({
                   {/* Phones: the name gets its own row and quantity, unit and
                       remove share the next, so the name isn't squeezed
                       beside three fixed-width controls. */}
-                  <div className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap max-sm:gap-2 pointer-coarse:gap-2">
                     <div className="min-w-0 flex-1 basis-full sm:basis-0">
                       <ComboField
                         id={`ingredient-name-${row.uid}`}
@@ -865,25 +926,44 @@ export function RecipeFormDialog({
                         onEnter={() => document.getElementById(`ingredient-quantity-${row.uid}`)?.focus()}
                       />
                     </div>
+                    {/* M1: a 6rem quantity beside the unit on a phone,
+                        the unit combobox taking the rest of the line. */}
                     <DecimalInput
                       id={`ingredient-quantity-${row.uid}`}
                       name="ingredientQuantity"
                       value={row.quantity}
                       onChange={(e) => updateRow(row.uid, "quantity", e.target.value)}
+                      // Enter goes on to the unit: a plain input would
+                      // otherwise submit the recipe half-filled (UX-93).
+                      onKeyDown={(e) => {
+                        if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+                        e.preventDefault();
+                        document.getElementById(`ingredient-unit-${row.uid}`)?.focus();
+                      }}
+                      enterKeyHint="next"
                       placeholder={dict.ingredientQuantityPlaceholder}
                       aria-label={dict.ingredientQuantityLabel}
-                      className="w-16 shrink-0"
+                      className="w-16 shrink-0 max-sm:w-24"
                     />
-                    <Input
-                      autoComplete="off"
-                      name="ingredientUnit"
-                      value={row.unit}
-                      onChange={(e) => updateRow(row.uid, "unit", e.target.value)}
-                      placeholder={dict.ingredientUnitPlaceholder}
-                      aria-label={dict.ingredientUnitLabel}
-                      maxLength={20}
-                      className="w-16 shrink-0 max-sm:w-auto max-sm:min-w-0 max-sm:flex-1"
-                    />
+                    {/* UX-127: the shared unit combobox, so "dl" or "förp"
+                        is picked rather than typed. */}
+                    <div className="w-28 shrink-0 max-sm:w-auto max-sm:min-w-0 max-sm:flex-1">
+                      <ComboField
+                        id={`ingredient-unit-${row.uid}`}
+                        name="ingredientUnit"
+                        items={unitOptions}
+                        browseOnTap
+                        value={row.unit}
+                        onValueChange={(value) => updateRow(row.uid, "unit", value)}
+                        placeholder={dict.ingredientUnitPlaceholder}
+                        ariaLabel={dict.ingredientUnitLabel}
+                        label={dict.ingredientUnitLabel}
+                        maxLength={20}
+                        dict={dict}
+                        onEnter={() => nextRowOrAdd(row.uid)}
+                        onUse={() => nextRowOrStay(row.uid)}
+                      />
+                    </div>
                     <Button
                       type="button"
                       variant="ghost"
@@ -899,6 +979,12 @@ export function RecipeFormDialog({
                 </div>
               ))}
             </div>
+            {/* Under the last row, where the next ingredient goes, so a long
+                recipe never means scrolling back up for it. */}
+            <Button type="button" variant="outline" size="xs" className="self-start" onClick={addRow}>
+              <Plus className="size-3" />
+              {dict.addIngredient}
+            </Button>
           </div>
 
           <div className="flex flex-col gap-2">

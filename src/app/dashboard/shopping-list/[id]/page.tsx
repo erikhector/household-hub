@@ -1,4 +1,4 @@
-import { withCommonUnits } from "@/lib/units";
+import { convertForItem, withCommonUnits, type ItemUnitConversionLike } from "@/lib/units";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
@@ -81,7 +81,7 @@ export default async function ShoppingListDetailPage(
   //
   // The repurchase chips (AUTO-10), the heaviest read here, don't gate the
   // page at all any more — see RepurchaseSuggestionsSection above.
-  const [list, items, inventoryItems, lastPurchased, aliases, activeLists, members] = await Promise.all([
+  const [list, items, inventoryItems, lastPurchased, aliases, activeLists, members, unitConversions] = await Promise.all([
     prisma.shoppingList.findFirst({ where: { id, householdId: household.id } }),
     prisma.shoppingListItem.findMany({
       where: { shoppingListId: id, shoppingList: { householdId: household.id } },
@@ -143,12 +143,22 @@ export default async function ShoppingListDetailPage(
       where: { householdId: household.id },
       select: { userId: true, user: { select: { displayName: true } } },
     }),
+    // The items' saved unit conversions (MATCH-3), so the put-away dialog
+    // knows which rows' units still need asking about (`stockUnit` below).
+    prisma.itemUnitConversion.findMany({
+      where: { inventoryItem: { householdId: household.id } },
+      select: { inventoryItemId: true, fromUnit: true, factor: true },
+    }),
   ]);
   if (!list) notFound();
   const activeDefault = activeLists.find((other) => other.isDefault);
 
   const inventoryById = new Map(inventoryItems.map((item) => [item.id, item]));
   const lastPurchasedById = new Map(lastPurchased.map((row) => [row.inventoryItemId, row]));
+  const conversionsById = new Map<string, ItemUnitConversionLike[]>();
+  for (const { inventoryItemId, ...conversion } of unitConversions) {
+    conversionsById.set(inventoryItemId, [...(conversionsById.get(inventoryItemId) ?? []), conversion]);
+  }
 
   // GAP-65: "Added by Anna" only when there is someone else to tell apart
   // from, and never on the viewer's own lines.
@@ -191,6 +201,12 @@ export default async function ShoppingListDetailPage(
             // Its location too, as the put-away dialog's "stays where it
             // is" placeholder.
             location: inventoryItem?.location ?? null,
+            // Set only when the row's unit doesn't convert into the item's,
+            // for the put-away dialog to ask once.
+            stockUnit:
+              inventoryItem && convertForItem(1, item.unit, inventoryItem, conversionsById.get(inventoryItem.id)) === null
+                ? inventoryItem.unit
+                : null,
           };
         }),
       }}

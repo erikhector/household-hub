@@ -32,6 +32,7 @@
 // tier has always worked.
 export type { ParsedRecipe, RecipeImportSource } from "./recipe-import/types";
 export { parseRecipeFromHtml } from "./recipe-import/parse";
+export { extractJsonLdBlocks } from "./recipe-import/parse-jsonld";
 // GAP-67: recipes from a .paprikarecipes archive or a Recipe JSON-LD file.
 export {
   parseRecipeFile,

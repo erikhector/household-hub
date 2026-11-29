@@ -34,7 +34,7 @@ test("the recipe form is in recipe order, labelled, with 44 px tag chips", async
   await expect(dialog.getByLabel("Instructions")).toHaveAccessibleDescription(/One step per line/);
 
   await expect(dialog.getByRole("textbox", { name: "Quantity" })).toBeVisible();
-  await expect(dialog.getByRole("textbox", { name: "Unit", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("combobox", { name: "Unit", exact: true })).toBeVisible();
   await expect(dialog.getByText(/inventory decrement/)).toHaveCount(0);
 
   const chip = dialog.getByRole("button", { name: "Vegetarian" });

@@ -9,6 +9,26 @@ export type MealType = (typeof MEAL_TYPES)[number];
 const MEAL_TYPE_SET: ReadonlySet<unknown> = new Set(MEAL_TYPES);
 
 /**
+ * Kitchen loop: the meal of the day an hour on the cook's own clock falls in,
+ * for "I cooked this" on the recipe sheet, which records today's meal
+ * without asking for a slot. Breakfast until 11, lunch until 16, dinner
+ * after. Never SNACK: nobody reaches for a recipe's "I cooked this" for one,
+ * and a wrong guess can be moved on the planner.
+ */
+export function mealTypeForHour(hour: number): MealType {
+  if (hour < 11) return "BREAKFAST";
+  if (hour < 16) return "LUNCH";
+  return "DINNER";
+}
+
+/** The slot "I cooked this" saves a recipe's meal in: the recipe's own meal
+ * type when it's tagged with exactly one (a breakfast porridge cooked at
+ * 17:00 is still breakfast), else the one for the time of day. */
+export function mealTypeForCook(hour: number, recipeMealTypes: readonly MealType[] = []): MealType {
+  return recipeMealTypes.length === 1 ? recipeMealTypes[0] : mealTypeForHour(hour);
+}
+
+/**
  * GAP-72: normalizes untrusted input (FormData.getAll("mealTypes"), a stored
  * enum[]) to a deduped MealType[] in canonical order. Unknown values are
  * dropped rather than rejected, like parseRecipeTags, so a stale tab can't
