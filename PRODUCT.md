@@ -11,29 +11,34 @@ no until new evidence reopens it.
 
 ## Direction
 
-Squirrel covers its original scope, and the last fortnight shipped mostly
-small finishing work (urgent items, any-week planner jumps, flexible task
-repeats, budget dialog fixes); what's left is making the everyday loop
-(shopping list → receipt → pantry → meal plan → budget) take less typing
-and work well on a phone in a store, which is why offline adds are next.
-Favour automation that follows BACKLOG.md's Guardrails (suggest, don't
-silently mutate; works with no AI key), mobile polish, correctness of
-anything touching money, and a stable e2e suite: flaky specs are now the
-loop's biggest recurring cost. Server caching waits on a production
-measurement only the owner can take. Not now: new paid infrastructure,
-native apps, or features that add notifications without something
-actually being wrong.
+Squirrel covers its original scope, and the last week shipped new reach
+rather than polish: the household calendar with .ics import, the opt-in
+Acorn stash, the year in review, default expense splits and smarter
+"Fill empty days". Offline adds are in, so the buildable backlog is now
+nearly empty; the next month should go back to the everyday loop
+(shopping list → receipt → pantry → meal plan → budget): less typing,
+mobile polish, correctness of anything touching money (refunds, GAP-90,
+are the open gap there) and a stable e2e suite, since flaky specs are
+still the loop's biggest recurring cost. Scouts should look for friction
+in that loop rather than new areas. Not now: new areas (an equipment
+register), new paid infrastructure (hour-scale reminders, server
+caching beyond the owner's measurement), native apps, or notifications
+without something actually being wrong.
 
 ## Focus
 
 Builder picks these, in order, right after `UX-` items.
 
-1. `UX-36b` Offline adds on the shopping list
+1. `MAINT-74` Phone dialog comboboxes measured before they render
 
 ## Owner inbox
 
 Decisions only the owner can make, each with a recommended answer.
 
+- `GAP-90`: how a refund counts against a category? Recommended a refund
+  switch storing a negative amount, no migration (#1895).
+- `GAP-88b`: hour-scale event reminders need a 15-minute scheduler.
+  Recommended keep day-scale for now (#1896).
 - `AUTO-13`: owner chose the inbound address (#399); waiting on the owner to
   enable Resend inbound and accept temporary storage of receipt content.
 - `PRICE-1`: wait; decide after AUTO-4 shows how much price data exists.
@@ -49,6 +54,9 @@ Decisions only the owner can make, each with a recommended answer.
 
 | Date | ID | Decision | Why | Reversible? |
 |---|---|---|---|---|
+| 2026-11-30 | MAINT-74 | Unblocked: build the wait for the dialog's fields before measuring | Five sightings through 2026-11-24 with a known fix; flaky specs are the loop's biggest cost | Yes |
+| 2026-11-30 | MAINT-77 | Dropped the chunk-retry flake | No sighting since 2026-11-14; MAINT-122 (2026-11-20) fixed the refused-chunk retry race it matches. Re-file on the next sighting | Yes |
+| 2026-11-30 | GAP-96 | Keep not doing an equipment and warranty register | Item's own recommendation: a new area off the everyday loop, and manuals or receipt photos need blob storage (INFRA-1) | Yes |
 | 2026-11-27 | TASKS-GAME | Build the Acorn stash: an opt-in, off-by-default per-person chore game on household tasks (weekly piles, streaks, all-time totals), reversing the "no per-person scoring, in v1 or planned" rule. Completions are recorded only while a household has it on; an untick removes the acorn only within the undo window, and a re-tick after a later untick earns nothing (#1820) | owner, in a Claude Code session on 2026-11-27 | Hard (migration) |
 | 2026-11-25 | UX-30 | Fix without the device check: money and quantity fields become decimal text fields that take "," | owner; the fix is safe on every browser, so the iPhone check would only decide timing | Yes |
 | 2026-11-25 | PERF-32 | Chose (b): split into PERF-32a (tag helper, Redis handler and Home cached, behind `HOME_CACHE`, off by default) and PERF-32b (owner turns it on in Vercel and measures) | A build session can't take the production measurement; the flag keeps it dormant and reversible (#1704) | Yes |

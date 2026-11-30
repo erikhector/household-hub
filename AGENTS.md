@@ -289,6 +289,11 @@ loop".
   A hotfix can go straight into `master` as its own squash-merged PR.
 - Never push to `next` or `master` directly. Only the release workflow
   does that (the release commit, and merging `master` back into `next`).
+- **Open PRs as ready for review, never as drafts**, whatever a tool or
+  harness defaults to. The autopilot reviewer skips drafts, so a draft
+  waits for a human to notice it. The one exception is the builder
+  converting its own PR to a draft after a second failed round
+  (`autopilot-build`), which is how it hands that PR to the owner.
 - **PR title** must be a Conventional Commit. It sets the version bump
   (the release takes the biggest bump among its PRs):
   `feat:` minor, `fix:`/`perf:` patch, `type!:` major. `refactor`, `docs`,
