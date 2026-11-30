@@ -1,5 +1,38 @@
 [
   {
+    "version": "0.170.0",
+    "date": "2026-11-29",
+    "pr": 1880,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "You can now give each weekday a theme, like Vegetarian on Mondays or Quick on Fridays, under Household > Settings. \"Fill empty days\" then picks a recipe with that tag for the day first and shows which theme it followed.",
+      "sv": "Nu kan du ge varje veckodag ett tema, till exempel Vegetariskt på måndagar eller Snabbt på fredagar, under Hushåll > Inställningar. \"Fyll tomma dagar\" väljer då först ett recept med den taggen för dagen och visar vilket tema det följde."
+    }
+  },
+  {
+    "version": "0.169.1",
+    "date": "2026-11-29",
+    "pr": 1874,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "\"Fill empty days\" no longer suggests breakfast-only recipes for dinner, and if your household has a required diet, recipes that fit it are suggested first.",
+      "sv": "\"Fyll tomma dagar\" föreslår inte längre recept som bara är frukost till middag, och om hushållet har en obligatorisk kost föreslås recept som passar den först."
+    }
+  },
+  {
+    "version": "0.169.0",
+    "date": "2026-11-29",
+    "pr": 1864,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "Recipes, shopping and the pantry work together better. Recipe links import from more sites, and amounts like \"500g\" or \"1 paket\" are read correctly. Groceries are converted to the pantry's unit when you put them away, and anything that couldn't be counted can be fixed right there. You can add a recipe's missing ingredients or mark it as cooked straight from the recipe, and a −/+ control on list rows changes amounts quickly.\n\nSplit shared bills your way: the household owner can save a default split (like 60/40) on the Household page, and every new shared expense, recurring bill and planned bill starts from it. \"Split evenly\" is still one tap away.",
+      "sv": "Recept, inköpslistan och skafferiet hänger ihop bättre. Receptlänkar går att importera från fler sajter, och mängder som \"500g\" eller \"1 paket\" läses rätt. Varor räknas om till skafferiets enhet när du ställer in dem, och det som inte kunde räknas går att rätta direkt. Du kan lägga till det som saknas för ett recept eller markera det som lagat direkt från receptet, och en −/+-knapp på listraderna ändrar mängden snabbt.\n\nDela gemensamma räkningar på ert sätt: hushållets ägare kan spara en standarddelning (till exempel 60/40) på Hushållssidan, och varje ny gemensam utgift, återkommande räkning och planerad räkning utgår från den. \"Dela jämnt\" finns kvar ett tryck bort."
+    }
+  },
+  {
     "version": "0.168.0",
     "date": "2026-11-28",
     "pr": 1853,

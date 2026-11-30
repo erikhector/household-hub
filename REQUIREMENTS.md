@@ -6082,13 +6082,56 @@ place-a-pick sheet.
   (`Recipe.isFavorite`) and then the household's other recipes once
   favorites run out (UX-97), skipping recipes already on the week's plan and
   never the same recipe twice (`proposeDinners` in `fill-empty-days.ts`,
-  each group in name order). With fewer unplanned recipes than empty days
+  each group in name order). GAP-94: a recipe whose course
+  (`Recipe.mealTypes`, GAP-72) is set and lacks Dinner is never proposed or
+  swapped to, and within favorites and within the rest the recipes that meet
+  every one of the household's required diet tags (`Household.requiredTags`,
+  GAP-71; `missingRequiredTags` empty) come before those that don't. The
+  others stay in the pool, since the required diet is a warning, never a
+  block; untagged and course-less recipes stay eligible, so nothing changes
+  for a household that set neither (`e2e/meal-planner-fill-diet.spec.ts`).
+  GAP-95, weekday themes ("Meatless Monday", quick Fridays, after Mealie's
+  planner rules): `Household.weekdayTags String[] @default([])` (migration
+  `household_weekday_tags`) holds seven entries, Monday first, each a key
+  from the closed `RECIPE_TAGS` set or `""` for no theme, always read through
+  `parseWeekdayTags` (`recipe-tags.ts`), so the empty default, a short list or
+  a since-removed key reads as no theme. Household > Settings has a "Weekday
+  themes" card under "Household diet" (`WeekdayThemesSetting`): one
+  disclosure row per day, a full-width 44 px summary showing the day and its
+  theme ("No theme"), so seven days don't bury the rest of Settings on a
+  phone (M6), and inside it the diet card's toggle chips (`aria-pressed`) as
+  a single choice: tapping another chip moves the theme, tapping the chosen
+  one clears it. Each tap saves that one day through
+  `setWeekdayTagAction(day, tag)`, open to every member, household from
+  `requireHousehold()`: the tag must pass `parseRecipeTags` (null clears; an
+  unknown key or a day outside 0-6 is rejected), and the other days are kept
+  as the database holds them, written with an `updateMany` conditional on
+  the array just read and retried if another member's write landed in
+  between, so two members setting different days don't undo each other. The
+  chips flip at once (`useOptimistic`) and snap back if the save fails. In `proposeDinners`, a themed day takes the first unused
+  recipe carrying the tag (`recipeMatchesTag`, so a vegan recipe counts for a
+  vegetarian day), ahead of favorites, the diet ranking and name order, which
+  then apply within that group and to the fallback: once no unused recipe
+  with the tag is left the day gets the normal order. The pick runs in two
+  passes: first every themed day takes a recipe carrying its tag if one is
+  left, and only then do the themed days without a match and the plain days
+  fill from the normal order. So a plain earlier day can't take the only
+  vegetarian recipe, and a Vegetarian Monday that has run out can't take a
+  Quick Tuesday's only quick recipe; with too few recipes the days left out
+  are the last plain ones. A themed
+  row swaps through the tagged recipes first (`nextSwap`'s `theme`), and the
+  no-repeat rule holds across all of it. A row whose recipe follows its
+  day's theme says so under the name ("Theme: Vegetarian" / "Tema:
+  Vegetariskt"); a fallback pick doesn't. Without themes nothing changes
+  (`fill-empty-days.test.ts`, "weekday themes";
+  `e2e/weekday-themes.mobile.spec.ts`, en and sv).
+  With fewer unplanned recipes than empty days
   the later days are simply left out, and the dialog says so; with no
   recipes at all it says to add some.
   The proposal is computed on the client from data the page already has and
   **nothing is written** until "Add dinners"; Cancel or closing discards it,
   and reopening re-proposes. Each row has a swap button that moves to the
-  next unused recipe (`nextSwap`, favorites first), so the no-repeat rule holds without a
+  next unused recipe (`nextSwap`, in the same order), so the no-repeat rule holds without a
   free picker. Accepting calls `fillEmptyDaysAction(weekStart, picks)` in
   `planner-actions.ts`: the week must be a Monday, picks are at most seven
   with unique in-week dates and unique recipes, the recipes are re-checked
@@ -6096,7 +6139,7 @@ place-a-pick sheet.
   the preview opened is skipped, and the DINNER rows get the recipe's own
   `servings` as portions. The `MealPlan` is upserted lazily and only if
   there's a row to write. The toast ("Planned N dinners") has an Undo that
-  reuses `undoCopyWeekAction` with the written ids. No schema change.
+  reuses `undoCopyWeekAction` with the written ids. The fill itself writes no new columns.
   `e2e/meal-planner-fill-empty-days.spec.ts` covers cancel, swap, accept
   (entries present after reload) and undo.
 - **Meal-plan templates** (BACKLOG GAP-52): a week of meals saved under a
@@ -12667,6 +12710,19 @@ UX-14's rapid ticks and the rollback toast.
   land between that check and the press, which then closed it:
   `toBeVisible` passed on the sheet sliding out, the arrow keys and the
   `fill` still worked, and "No matching commands." never came (MAINT-99).
+  A check that measures a dialog's contents with a one-shot read
+  (`evaluateAll`, `evaluate`) doesn't wait the way a locator assertion
+  does, so it polls until what it measures is there. On a loaded
+  `ci:local` run `form-field-room.mobile.spec.ts` found no combobox in
+  the shopping list's Edit sheet, read straight after the sheet passed
+  `toBeVisible`; its helper now polls the measured combobox count
+  (`expect.poll`, 20 s) before checking each field's room, and its tests
+  wait for the opener to be hydrated before they tap it, as `openAddItem`
+  already did: the shopping row's ⋯ and the inventory header's "More
+  inventory actions" through `expectHydrated` and `expectRouterPatched`.
+  `openRecipesTab` proves only the tab hydrated, so every spec that taps
+  "New recipe" after it awaits `expectHydrated` on that button first
+  (MAINT-74).
   `clickListSetting` waits for each menu's 100 ms open animation to end
   before it clicks in it. `click()` waits for a moving target by
   retrying, and from its third attempt Playwright scrolls the target
