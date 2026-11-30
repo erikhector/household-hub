@@ -12290,7 +12290,13 @@ Completed and rightly glides (MAINT-111). Its four fillers share one
 `createdAt`, under twenty older open tasks: over a list that long Postgres
 can return tied rows in a new order on each refresh, which glided two
 fillers past each other on the tick until the page ordered ties by id
-(MAINT-114). `renderedScale` is unit-tested.
+(MAINT-114). The added task pushes the one to tick down a row, so the
+test waits for that glide to finish before ticking (`waitForGlidesDone`
+in `e2e/ui.ts`): without the wait, most loaded runs clicked a checkbox
+still on its way there, and one desktop run failed (MAINT-129).
+`waitForSheetClosed` ends with the same wait, so the specs that tick a
+task they've just added (below) never tap it while it glides in.
+`renderedScale` is unit-tested.
 
 `e2e/task-tick-undo.spec.ts` (UX-104) ticks each task straight after adding
 it through the sheet, so it first waits for the sheet to be gone, its

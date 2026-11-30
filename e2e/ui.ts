@@ -295,12 +295,37 @@ export async function waitForDialogHistory(page: Page) {
  * straight after adding a task through the sheet went nowhere on a loaded
  * run (MAINT-116, as in MAINT-100). Call it before tapping the page after a
  * sheet closes. At rest the indent has no transform at all; mid-ease it's a
- * matrix. */
+ * matrix. A row the sheet added is still gliding in (and pushing the rows
+ * below it down) for a moment after, on a desktop too, where there is no
+ * indent to wait for, so it also waits for the list (waitForGlidesDone). */
 export async function waitForSheetClosed(page: Page) {
   await waitForDialogHistory(page);
   await expect
     .poll(() => page.locator('[data-slot="sheet-indent"]').evaluate((el) => getComputedStyle(el).transform))
     .toBe("none");
+  await waitForGlidesDone(page);
+}
+
+/** Waits until no row of a list that glides (use-flip-list.ts, every
+ * animation it plays has an id starting "flip-") is still moving. A row
+ * that arrives pushes the rows below it down, and they glide there over
+ * 400 ms on a spring that overshoots, so a tick aimed at one of them right
+ * after relies on Playwright's "stable" check catching a box that is
+ * slowing to turn back. MAINT-129: the task-sheet test ticked the row the
+ * added task had just pushed down, and in 33 of 40 loaded runs that click
+ * started while the row was still gliding. Call it before tapping a row
+ * of a list that has just changed. */
+export async function waitForGlidesDone(page: Page) {
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        document.getAnimations().some((animation) => animation.id.startsWith("flip-") && animation.playState === "running"),
+      ),
+      // As expectHydrated: a glide is 400 ms, but a loaded runner's frames
+      // can stretch it, and a longer wait is no looser a check.
+      { timeout: 20_000 },
+    )
+    .toBe(false);
 }
 
 /** UX-49: a delete that offers Undo only reaches the server once its toast

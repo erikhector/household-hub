@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { uniqueId, uniqueTag, withDb } from "./db";
 import { E2E_HOUSEHOLD } from "./seed";
 import { E2E_WORKER } from "./seed-data";
-import { dismissCookieNotice, expectHydrated, expectRouterPatched, gotoRevealed, waitForDialogHistory } from "./ui";
+import { dismissCookieNotice, expectHydrated, expectRouterPatched, gotoRevealed, waitForDialogHistory, waitForGlidesDone } from "./ui";
 
 // MAINT-100: rows that haven't moved must not glide. On a phone the page
 // behind an open sheet is drawn at 0.94 (sheet-indent.tsx), and the list
@@ -111,6 +111,9 @@ test("after a task is added through the sheet, ticking another leaves the rows a
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByRole("checkbox", { name: `Mark ${added} as done` })).toBeVisible();
   await waitForDialogHistory(page);
+  // MAINT-129: the added task lands above the one to tick, which glides
+  // down a row to make room. Tick it once it has stopped, not mid-glide.
+  await waitForGlidesDone(page);
 
   const saved = page.waitForResponse(
     (response) => response.request().method() === "POST" && "next-action" in response.request().headers(),
