@@ -111,7 +111,7 @@ Parallel-safe except where noted.
       declare `eslint` peers up to `^9`, so 10 only installs by overriding
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
-- [ ] **MAINT-74. Flaky: a phone dialog's comboboxes aren't there yet when `form-field-room` measures them** (low, S) `[!]` —
+- [ ] **MAINT-74. Flaky: a phone dialog's comboboxes aren't there yet when `form-field-room` measures them** (low, S) —
       `e2e/form-field-room.mobile.spec.ts:89` ("the shopping edit item dialog gives every combobox room on a phone") and `:98` ("the new recipe dialog gives the ingredient row room on a phone"), `mobile` project. Seen on release commit b13ba5e (2026-11-01). Line 89 failed in the local `ci:local` gate with `dialog has at least one combobox` expected `> 0`, received `0` (`expectComboboxesHaveRoom`, line 30) and passed on a re-run; line 98 failed once in the GitHub e2e job and passed on its retry. The helper measures the comboboxes once, right after the dialog opens, so it can run before the dialog's fields have rendered. Wait for the fields (`expect(...).not.toHaveCount(0)` or the dialog's heading and a field) before measuring, and check the click on the row's ⋯ menu is hydrated first (`expectHydrated`).
       The fix is in the app or the test's waiting, never a loosened assertion, a skip or a retry.
       Further sighting (2026-11-14, UX-191 builder run on 47d2ee9, PR #1429): line 89 failed once in the full locked `ci:local` run with the same `dialog has at least one combobox` error. It passed `--repeat-each=10` (52 passed) on clean `next` d52d120 and in the next full gate on the same commit.
@@ -119,24 +119,7 @@ Parallel-safe except where noted.
       Further sighting (2026-11-18, PR #1581 (UX-203) on 58d2867, which touches neither the shopping list nor this spec): line 89 failed once on `mobile` in the builder's locked `ci:local` (the shopping edit dialog had 0 comboboxes). It passed when re-run alone, and a second full `ci:local` on the same commit was clean.
       Further sighting (2026-11-24, PR #1727 (UX-210) on 5e8807d, which touches only the auth and first-run household forms, not the shopping list or this spec): line 89 failed once on `mobile` in the builder's locked `ci:local` with the same `dialog has at least one combobox` expected `> 0`, received `0`. It passed when re-run alone (`--repeat-each=3`, 17 passed), and a second full `ci:local` on the same commit was clean.
       Acceptance: `npx playwright test e2e/form-field-room.mobile.spec.ts --project=mobile --repeat-each=30` passes 30/30.
-- [ ] **MAINT-77. Flaky: the chunk-retry tap doesn't open Add inventory item on desktop** (low, S) `[!]` —
-      `e2e/inventory-lazy-dialogs.spec.ts:52` ("a failed chunk load › says so, and the next tap retries"), `desktop` project. In the GitHub e2e job on release commit b13ba5e (2026-11-01) it failed on both attempts (the retry limit, 7.7 s and 8.6 s) at line 95: `getByRole("dialog", { name: "Add inventory item" })` not visible within 5 s after the retry tap. It passed on a local re-run of the same commit. This is a new shape: MAINT-66 hardened this spec for `mobile` (merged in the same release as #968, which pre-fetches the chunks the abort refused), and MAINT-69 and MAINT-71 covered the history race and the route harness. Desktop still fails, so look at what differs there: chunks the retry needs that the abort never refused (so they are not warmed), or the dialog opening and being closed again by a history rewrite. Start from the failing run's trace.
-      Seen again on release commit 2f0ac69 (2026-11-04): it failed once in the local `ci:local` gate on the `mobile` project (so mobile is not fully fixed either) and passed on a re-run of the same commit; the GitHub e2e job was green.
-      It also failed once on the `mobile` project in the local `ci:local` run on d31e8ac (2026-11-01) and passed on re-run, so the fix covers both.
-      Further sighting (2026-11-02, release PR #1061 on commit 059436759a9e): `mobile` project, line 95 again (`getByRole("dialog", { name: "Add inventory item" })` not visible within 5 s), in the local `ci:local` run only; it passed on a re-run of the same commit. It was also seen failing once in #1059's own `ci:local` run. Third mobile sighting after d31e8ac, so MAINT-66's hardening has not closed it.
-      Further sighting (2026-11-03, GAP-69 builder run on b6238113): `mobile` project, failed once in the full local `ci:local` run and passed on the rerun and 32/32 with `--repeat-each=10`.
-      Further sighting (2026-11-08, release PR #1222 on 25d14b4): `mobile` project, failed once in the full local `ci:local` run at line 95 (dialog not visible within 5 s) and passed on a re-run of the same commit; the GitHub e2e job was green.
-      The fix is in the app or the test's waiting, never a loosened assertion, a skip or a retry.
-      Acceptance: `npx playwright test e2e/inventory-lazy-dialogs.spec.ts --project=desktop --project=mobile --repeat-each=30` passes 30/30.
-      Further sighting (2026-11-08, builder run): `mobile` project too. Failed once in a full `ci:local` on the GAP-79 head (7e3afdc) and once on the UX-178 head (9137847), each passing on the re-run; 32/32 and 38/38 in isolation.
-      Further sighting (2026-11-11, release PR #1315 on 86ae1b0): `mobile` project, failed once in the full local `ci:local` run (dialog not visible within 5 s) and passed on a `--project=mobile` re-run of the same commit; the GitHub e2e job didn't run (docs-only release).
-      Further sighting (2026-11-12, release PR #1352 on 1599687): `mobile` project, failed once in the full local `ci:local` run (`Add inventory item` dialog not visible within 5 s) and passed on a `--project=mobile` re-run of the same commit; the GitHub e2e job was green.
-      Further sighting (2026-11-12, UX-184 builder run on d39f82f): `mobile` project, failed once in the full local `ci:local` run (`Add inventory item` dialog not visible in time) and passed on a focused re-run and on a second full run of the same commit.
-      Further sighting (2026-11-13, release PR #1382 on 80cc114): `desktop` project again, in the GitHub e2e job (run 43409406202): the first attempt failed at line 95 (`Add inventory item` dialog not visible within 5 s) and passed on the retry in 3.7 s. The full local `ci:local` run of the same commit was green.
-      Further sighting (2026-11-13, release PR #1392 on 3fd5a0e, GitHub run 43461814529, job 132010436927): `desktop` project again, in the GitHub e2e job: the first attempt failed at line 95 (`Add inventory item` dialog not visible within 5 s) and passed on its retry, so the job was green. That is two release runs in a row on 2026-11-13 where `desktop` failed its first attempt, so desktop is not fixed.
-      Further sighting (2026-11-13, MAINT-92 builder run on 3b2fb5b, PR #1390): `mobile` project, failed once in the full local `ci:local` run (`Add inventory item` dialog not visible within 5 s) and passed on a second full run of the same commit.
-      Further sighting (2026-11-13, release PR #1399 on ccaa00e): `mobile` project, failed once in the reviewer's full local `ci:local` run at line 95 (`Add inventory item` dialog not visible within 5 s) and passed on a focused re-run of the spec on the same commit; the GitHub e2e job was green.
-      Further sighting (2026-11-14, MAINT-97 builder run on a5fc3e8, PR #1418): `mobile` project, failed once in the second full local `ci:local` run (`Add inventory item` dialog not visible within 5 s) and passed on a locked `--project=mobile --repeat-each=10` rerun of the spec on the same commit (32 passed).
+      Decided 2026-11-30 by autopilot-product: build it (unblocked). Why: sightings through 2026-11-24 with a known wait to add, and flaky specs are the loop's biggest recurring cost. See PRODUCT.md.
 
 ---
 
@@ -522,10 +505,8 @@ the Cook soon queue (GAP-51), expense splitting, best-before and freezer
 tracking, the waste recap, and recurring chores (which cover Grocy's
 battery reminders). Mealie's meal-planner rules showed two gaps in
 "Fill empty days", since built (GAP-94 and GAP-95, see REQUIREMENTS.md,
-"Fill empty days"), and Grocy's equipment register one question:
-
-- GAP-96 (an equipment and warranty register) needs a product call, so
-  it is under "Needs a decision before building".
+"Fill empty days"), and Grocy's equipment register one question,
+GAP-96, since turned down (PRODUCT.md, Decision log, 2026-11-30).
 
 ## Needs a decision before building
 
@@ -591,6 +572,7 @@ battery reminders). Mealie's meal-planner rules showed two gaps in
       - Keep reminders day-scale only (GAP-88a) and don't build this.
       Hosting plan and secrets are the owner's call (AUTOPILOT.md,
       `never_decide`). GAP-88a has shipped (`src/lib/event-reminders.ts`).
+      Recommendation (2026-11-30): keep reminders day-scale for now (option 3); no new paid infrastructure yet. See #1896.
 
 - [ ] **GAP-90. Record a refund against an expense category** `[!]` —
       Found in the 2026-11-25 competitors scan.
@@ -616,24 +598,7 @@ battery reminders). Mealie's meal-planner rules showed two gaps in
       half. An e2e test on `mobile` adds a refund and sees the
       category's spent amount drop and the row shown as a refund (a "+"
       amount, labelled "Refund").
-
-- [ ] **GAP-96. An equipment and warranty register** `[!]` —
-      Found in the 2026-11-29 competitors scan. Grocy keeps a list of
-      household equipment (the dishwasher, the drill) with its manual,
-      purchase date and warranty end, and a household app is where
-      people look when the dishwasher breaks in month 23. Squirrel
-      tracks consumables only: nothing in REQUIREMENTS.md mentions a
-      warranty or an appliance, though receipt scanning already has the
-      purchase date and store. It's a new area, and a manual or a
-      receipt photo needs blob storage (INFRA-1), so it needs the
-      owner's call on scope. Recommended: not now (PRODUCT.md's
-      direction is the everyday shopping → pantry → meals → budget
-      loop); if ever, a text-only first version (name, bought on,
-      warranty until, store, a link) with a recurring task for upkeep,
-      and no file upload. Acceptance (if approved): an item with a
-      warranty date shows "Warranty ends in N months" and, a month
-      before it ends, one entry in the notification center; e2e on
-      `mobile` adds one and sees it after reload.
+      Recommendation (2026-11-30): yes, the refund switch storing a negative amount (option 1). See #1895.
 
 ### Infrastructure (moved from REQUIREMENTS.md's "Deferred" list)
 
