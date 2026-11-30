@@ -303,6 +303,25 @@ export async function waitForSheetClosed(page: Page) {
     .toBe("none");
 }
 
+/** Waits until no row of a list that glides (use-flip-list.ts, every
+ * animation it plays has an id starting "flip-") is still moving. A row
+ * that arrives pushes the rows below it down, and they glide there over
+ * 400 ms on a spring that overshoots, so a tick aimed at one of them right
+ * after relies on Playwright's "stable" check catching a box that is
+ * slowing to turn back. MAINT-129: the task-sheet test ticked the row the
+ * added task had just pushed down, and in 33 of 40 loaded runs that click
+ * started while the row was still gliding. Call it before tapping a row
+ * of a list that has just changed. */
+export async function waitForGlidesDone(page: Page) {
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        document.getAnimations().some((animation) => animation.id.startsWith("flip-") && animation.playState === "running"),
+      ),
+    )
+    .toBe(false);
+}
+
 /** UX-49: a delete that offers Undo only reaches the server once its toast
  * closes. Waits for that toast to show and go, and for the request it sends
  * to finish, so a reload after it sees the row gone. */

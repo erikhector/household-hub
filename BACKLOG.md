@@ -111,9 +111,6 @@ Parallel-safe except where noted.
       declare `eslint` peers up to `^9`, so 10 only installs by overriding
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
-- [ ] **MAINT-129. Flaky: the task-sheet "rows stay put" test fails once on desktop** (low, S) —
-      `e2e/maint-100.spec.ts:47` ("after a task is added through the sheet, ticking another leaves the rows above it where they are"), `desktop` project. Seen once (2026-11-29, builder fix run for PR #1876 on 467a9b2, a diff that touches neither tasks nor this spec): it failed in the first full locked `ci:local` run, then passed on a locked `--repeat-each=3` run of the spec and in a second full `ci:local` run on the same commit (1938 passed). The failing assertion wasn't kept (the second run overwrote the log), so start by repeating the spec under load to catch it, then fix the app or the test's waiting, never a loosened assertion, a skip or a retry.
-      Acceptance: `npx playwright test e2e/maint-100.spec.ts --project=desktop --repeat-each=30` passes 30/30.
 
 ---
 
