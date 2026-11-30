@@ -527,6 +527,67 @@ battery reminders). Mealie's meal-planner rules showed two gaps in
 - GAP-96 (an equipment and warranty register) needs a product call, so
   it is under "Needs a decision before building".
 
+### 2026-11-30 scan
+
+Checked YNAB's 2026 updates, Monarch Money's 2026 releases, Todoist's
+2026 changelog and the pantry apps KitchenPal and Pantry Check. Most of it
+is already here or already turned down: savings goals with a target date
+(GAP-22), category limits and rollover, receipt scanning, transactions
+filtered by category, pantry/fridge/freezer locations with expiry alerts,
+CSV export, and shared task lists. Todoist's per-person completion
+insights stay out ("Household tasks" rules out counts and leaderboards
+outside the opt-in Acorn stash). That left two gaps in the budget:
+
+- [ ] **GAP-97. Hide amounts on the budget pages** (impact: med, effort: M) —
+      YNAB added "hide amounts" in June 2026, and Monarch and Copilot Money
+      have a similar privacy mode, because people open their budget on the
+      bus, in a shop queue or with someone looking over their shoulder.
+      Squirrel always shows every figure in full on `/dashboard/budget` and
+      `/dashboard/budget/personal`: Safe to spend, period totals, category
+      rows and transaction amounts all go through `createMoneyFormat`
+      (`src/lib/currency.ts:60`). Proposed: an eye toggle in the budget
+      header (an icon button with an `aria-label` and a 44 px target, M3)
+      that swaps every money figure on the budget pages for a fixed
+      placeholder (e.g. "•••• kr", the currency kept so the layout doesn't
+      jump) and shows a visible "Amounts hidden" state. Bars, sparklines
+      and limit colours stay, so the page is still useful. It's a per-device
+      view preference with no server state, so it needs a
+      `src/lib/cookie-inventory.ts` entry (preference) and a privacy-page
+      line. Input fields in the Log/Edit dialogs keep showing what the user
+      types. Doesn't touch the shopping list or the cost analyzer's prices.
+      Acceptance: an `e2e/` test on `mobile` and `desktop` turns the toggle
+      on, asserts the Safe to spend figure and a transaction row's amount
+      no longer show the seeded number but the placeholder, reloads, finds
+      it still hidden, turns it off and sees the numbers again; en and sv.
+
+- [ ] **GAP-98. Income vs expenses over the last months on Insights** (impact: med, effort: M) —
+      YNAB brought its income-vs-spending report to mobile, and Monarch
+      shipped mobile reports in June 2026. Both answer "are we spending
+      more than we earn, month after month?" Squirrel's Insights tab
+      (`src/components/budget/budget-tabs.tsx:22`) only compares the
+      selected month with the one before (`month-at-a-glance.tsx`). Its
+      only multi-month views are per-category sparklines, the fixed-cost
+      trend and grocery spending over time ("Cost analyzer"), so the
+      budget's overall direction is never shown. Proposed: a card on
+      Insights, for both the household and the personal budget, with one
+      paired bar per month for the last 6 months ending at the selected
+      month (income `success`, expenses neutral, per DESIGN.md Colour and
+      UX-115), and a net line or number under each pair. It's hand-rolled
+      SVG like the existing sparkline (no chart library), and each month
+      links to that month (`?month=YYYY-MM`). Months use the same budget
+      month start day (UX-134) and income/expense totals as
+      `PeriodSummary`, through one pure, unit-tested calculator. A month
+      with no transactions draws as empty, not zero-height-and-hidden, and
+      the card is hidden when fewer than 2 months have data (UX-114). Fits
+      at 320 px without horizontal scroll, and every bar has a text
+      equivalent for screen readers.
+      Acceptance: a unit test for the calculator (month-start-day
+      boundaries, a month with income only, savings excluded from
+      expenses); an `e2e/` test on `mobile` seeds income and expenses in
+      two months, opens Insights, finds a "Income vs expenses" card whose
+      accessible text gives both months' totals, and tapping a month
+      opens Insights for that `?month=`; en and sv.
+
 ## Needs a decision before building
 
 - [ ] **AUTO-13. Receipts that arrive by themselves** `[!]` needs a product
