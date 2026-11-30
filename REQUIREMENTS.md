@@ -12716,10 +12716,13 @@ UX-14's rapid ticks and the rollback toast.
   `ci:local` run `form-field-room.mobile.spec.ts` found no combobox in
   the shopping list's Edit sheet, read straight after the sheet passed
   `toBeVisible`; its helper now polls the measured combobox count
-  (`expect.poll`) before checking each field's room, and the tests wait
-  for the opener to be hydrated (the row's ⋯ and "New recipe" through
-  `expectHydrated`, plus `expectRouterPatched` before the ⋯) before they
-  tap, as `openAddItem` already did (MAINT-74).
+  (`expect.poll`, 20 s) before checking each field's room, and its tests
+  wait for the opener to be hydrated before they tap it, as `openAddItem`
+  already did: the shopping row's ⋯ and the inventory header's "More
+  inventory actions" through `expectHydrated` and `expectRouterPatched`.
+  `openRecipesTab` proves only the tab hydrated, so every spec that taps
+  "New recipe" after it awaits `expectHydrated` on that button first
+  (MAINT-74).
   `clickListSetting` waits for each menu's 100 ms open animation to end
   before it clicks in it. `click()` waits for a moving target by
   retrying, and from its third attempt Playwright scrolls the target

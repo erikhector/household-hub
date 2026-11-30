@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { dismissCookieNotice, openRecipesTab } from "./ui";
+import { dismissCookieNotice, expectHydrated, openRecipesTab } from "./ui";
 
 // UX-12 (DESIGN.md M2, thumb zone): the recipe form is the longest sheet in
 // the app, and its Save used to scroll out of view on phones — exactly where
@@ -18,6 +18,7 @@ test("a filled recipe form keeps its submit in view on a phone", async ({ page, 
   const viewportMeta = await page.locator('meta[name="viewport"]').getAttribute("content");
   expect(viewportMeta ?? "").toContain("interactive-widget=resizes-content");
   await openRecipesTab(page);
+  await expectHydrated(page.getByRole("button", { name: "New recipe" }));
   await page.getByRole("button", { name: "New recipe" }).click();
 
   const dialog = page.getByRole("dialog", { name: "New recipe" });
@@ -70,6 +71,7 @@ test("a tall sheet over the iOS keyboard keeps the field being typed in visible"
   await dismissCookieNotice(context, baseURL!);
   await page.goto("/dashboard/meal-planning");
   await openRecipesTab(page);
+  await expectHydrated(page.getByRole("button", { name: "New recipe" }));
   await page.getByRole("button", { name: "New recipe" }).click();
   const dialog = page.getByRole("dialog", { name: "New recipe" });
   await expect(dialog).toBeVisible();
