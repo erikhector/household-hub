@@ -12294,6 +12294,8 @@ fillers past each other on the tick until the page ordered ties by id
 test waits for that glide to finish before ticking (`waitForGlidesDone`
 in `e2e/ui.ts`): without the wait, most loaded runs clicked a checkbox
 still on its way there, and one desktop run failed (MAINT-129).
+`waitForSheetClosed` ends with the same wait, so the specs that tick a
+task they've just added (below) never tap it while it glides in.
 `renderedScale` is unit-tested.
 
 `e2e/task-tick-undo.spec.ts` (UX-104) ticks each task straight after adding

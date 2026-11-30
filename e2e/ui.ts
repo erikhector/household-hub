@@ -295,12 +295,15 @@ export async function waitForDialogHistory(page: Page) {
  * straight after adding a task through the sheet went nowhere on a loaded
  * run (MAINT-116, as in MAINT-100). Call it before tapping the page after a
  * sheet closes. At rest the indent has no transform at all; mid-ease it's a
- * matrix. */
+ * matrix. A row the sheet added is still gliding in (and pushing the rows
+ * below it down) for a moment after, on a desktop too, where there is no
+ * indent to wait for, so it also waits for the list (waitForGlidesDone). */
 export async function waitForSheetClosed(page: Page) {
   await waitForDialogHistory(page);
   await expect
     .poll(() => page.locator('[data-slot="sheet-indent"]').evaluate((el) => getComputedStyle(el).transform))
     .toBe("none");
+  await waitForGlidesDone(page);
 }
 
 /** Waits until no row of a list that glides (use-flip-list.ts, every
@@ -318,6 +321,9 @@ export async function waitForGlidesDone(page: Page) {
       page.evaluate(() =>
         document.getAnimations().some((animation) => animation.id.startsWith("flip-") && animation.playState === "running"),
       ),
+      // As expectHydrated: a glide is 400 ms, but a loaded runner's frames
+      // can stretch it, and a longer wait is no looser a check.
+      { timeout: 20_000 },
     )
     .toBe(false);
 }
