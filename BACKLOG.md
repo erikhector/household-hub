@@ -111,15 +111,6 @@ Parallel-safe except where noted.
       declare `eslint` peers up to `^9`, so 10 only installs by overriding
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
-- [ ] **MAINT-74. Flaky: a phone dialog's comboboxes aren't there yet when `form-field-room` measures them** (low, S) —
-      `e2e/form-field-room.mobile.spec.ts:89` ("the shopping edit item dialog gives every combobox room on a phone") and `:98` ("the new recipe dialog gives the ingredient row room on a phone"), `mobile` project. Seen on release commit b13ba5e (2026-11-01). Line 89 failed in the local `ci:local` gate with `dialog has at least one combobox` expected `> 0`, received `0` (`expectComboboxesHaveRoom`, line 30) and passed on a re-run; line 98 failed once in the GitHub e2e job and passed on its retry. The helper measures the comboboxes once, right after the dialog opens, so it can run before the dialog's fields have rendered. Wait for the fields (`expect(...).not.toHaveCount(0)` or the dialog's heading and a field) before measuring, and check the click on the row's ⋯ menu is hydrated first (`expectHydrated`).
-      The fix is in the app or the test's waiting, never a loosened assertion, a skip or a retry.
-      Further sighting (2026-11-14, UX-191 builder run on 47d2ee9, PR #1429): line 89 failed once in the full locked `ci:local` run with the same `dialog has at least one combobox` error. It passed `--repeat-each=10` (52 passed) on clean `next` d52d120 and in the next full gate on the same commit.
-      Further sighting (2026-11-15, release PR #1449 on 57e93f4, carrying #1446 and #1447, neither of which touches the shopping list or this spec): line 89 failed once in the reviewer's locked `ci:local` run with the same `dialog has at least one combobox` expected `> 0`, received `0` (`expectComboboxesHaveRoom`, line 30). It passed in a re-run of the spec on the same commit (`npx playwright test e2e/form-field-room.mobile.spec.ts --project=mobile`, 7 passed) and in the GitHub e2e job.
-      Further sighting (2026-11-18, PR #1581 (UX-203) on 58d2867, which touches neither the shopping list nor this spec): line 89 failed once on `mobile` in the builder's locked `ci:local` (the shopping edit dialog had 0 comboboxes). It passed when re-run alone, and a second full `ci:local` on the same commit was clean.
-      Further sighting (2026-11-24, PR #1727 (UX-210) on 5e8807d, which touches only the auth and first-run household forms, not the shopping list or this spec): line 89 failed once on `mobile` in the builder's locked `ci:local` with the same `dialog has at least one combobox` expected `> 0`, received `0`. It passed when re-run alone (`--repeat-each=3`, 17 passed), and a second full `ci:local` on the same commit was clean.
-      Acceptance: `npx playwright test e2e/form-field-room.mobile.spec.ts --project=mobile --repeat-each=30` passes 30/30.
-      Decided 2026-11-30 by autopilot-product: build it (unblocked). Why: sightings through 2026-11-24 with a known wait to add, and flaky specs are the loop's biggest recurring cost. See PRODUCT.md.
 
 ---
 

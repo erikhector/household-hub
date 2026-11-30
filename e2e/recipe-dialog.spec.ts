@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { dismissCookieNotice, openRecipesTab } from "./ui";
+import { dismissCookieNotice, expectHydrated, openRecipesTab } from "./ui";
 
 // The recipe form is the longest dialog in the app. On phones it opens as a
 // bottom sheet, and it used to be a scroll container nested inside the
@@ -49,6 +49,7 @@ const nonsenseName = () =>
 test("the new recipe dialog scrolls as one sheet on both steps", async ({ page }) => {
   await page.goto("/dashboard/meal-planning");
   await openRecipesTab(page);
+  await expectHydrated(page.getByRole("button", { name: "New recipe" }));
   await page.getByRole("button", { name: "New recipe" }).click();
 
   const dialog = page.getByRole("dialog", { name: "New recipe" });
