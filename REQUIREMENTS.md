@@ -12710,6 +12710,16 @@ UX-14's rapid ticks and the rollback toast.
   land between that check and the press, which then closed it:
   `toBeVisible` passed on the sheet sliding out, the arrow keys and the
   `fill` still worked, and "No matching commands." never came (MAINT-99).
+  A check that measures a dialog's contents with a one-shot read
+  (`evaluateAll`, `evaluate`) doesn't wait the way a locator assertion
+  does, so it polls until what it measures is there. On a loaded
+  `ci:local` run `form-field-room.mobile.spec.ts` found no combobox in
+  the shopping list's Edit sheet, read straight after the sheet passed
+  `toBeVisible`; its helper now polls the measured combobox count
+  (`expect.poll`) before checking each field's room, and the tests wait
+  for the opener to be hydrated (the row's ⋯ and "New recipe" through
+  `expectHydrated`, plus `expectRouterPatched` before the ⋯) before they
+  tap, as `openAddItem` already did (MAINT-74).
   `clickListSetting` waits for each menu's 100 ms open animation to end
   before it clicks in it. `click()` waits for a moving target by
   retrying, and from its third attempt Playwright scrolls the target

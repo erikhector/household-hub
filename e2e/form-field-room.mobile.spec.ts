@@ -13,8 +13,8 @@ test.skip(({ isMobile }) => !isMobile, "phone layout rule: desktop rows have roo
 // Fits "Frukt och grönt" (~115 px at 16 px) with a little to spare.
 const MIN_TEXT_PX = 120;
 
-async function expectComboboxesHaveRoom(dialog: Locator) {
-  const fields = await dialog
+function measureComboboxes(dialog: Locator) {
+  return dialog
     .locator("input[role=combobox]")
     .evaluateAll((els) =>
       els
@@ -27,7 +27,22 @@ async function expectComboboxesHaveRoom(dialog: Locator) {
           };
         }),
     );
-  expect(fields.length, "dialog has at least one combobox").toBeGreaterThan(0);
+}
+
+async function expectComboboxesHaveRoom(dialog: Locator) {
+  // MAINT-74: measure only once the fields are there. evaluateAll is a
+  // one-shot read that doesn't wait, and a dialog can pass toBeVisible a
+  // moment before its form is measurable (a lazy chunk mounting, a sheet
+  // still sliding in, a combobox's suggestions marking the rest of the form
+  // aria-hidden), so one read straight after opening found none on a loaded
+  // run. The poll still fails, after its timeout, if a dialog really has no
+  // combobox.
+  let fields: Awaited<ReturnType<typeof measureComboboxes>> = [];
+  await expect
+    .poll(async () => (fields = await measureComboboxes(dialog)).length, {
+      message: "dialog has at least one combobox",
+    })
+    .toBeGreaterThan(0);
   for (const field of fields) {
     expect(field.room, `text room of ${field.label}`).toBeGreaterThanOrEqual(MIN_TEXT_PX);
   }
@@ -89,11 +104,15 @@ test("a filled combobox shows only its clear button on a phone", async ({ page, 
 test("the shopping edit item dialog gives every combobox room on a phone", async ({ page, context, baseURL }) => {
   await dismissCookieNotice(context, baseURL!);
   await page.goto(`/dashboard/shopping-list/${E2E_SHOPPING_LIST.id}`);
-  // On a phone the row's Edit sits behind its ⋯ (RowActionsMenu).
-  await page.getByRole("button", { name: "More actions for Apples" }).click();
+  // On a phone the row's Edit sits behind its ⋯ (RowActionsMenu). Tapped
+  // before hydration and the router's history patch, the menu opens nothing,
+  // or the dialog opens and the router's late patch closes it again while it
+  // still reads as visible (MAINT-74, as in openAddItem above).
+  const more = page.getByRole("button", { name: "More actions for Apples" });
+  await expectHydrated(more);
+  await expectRouterPatched(page);
+  await more.click();
   await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
-  // evaluateAll doesn't wait: without this it can measure before the
-  // dialog has rendered and find no comboboxes at all.
   const dialog = page.getByRole("dialog", { name: 'Edit "Apples"' });
   await expect(dialog).toBeVisible();
   await expectComboboxesHaveRoom(dialog);
@@ -103,8 +122,13 @@ test("the new recipe dialog gives the ingredient row room on a phone", async ({ 
   await dismissCookieNotice(context, baseURL!);
   await page.goto("/dashboard/meal-planning");
   await openRecipesTab(page);
-  await page.getByRole("button", { name: "New recipe" }).click();
+  // openRecipesTab proves the tab is hydrated, not this button in the
+  // panel it reveals: a tap React doesn't own yet opens nothing (MAINT-74).
+  const newRecipe = page.getByRole("button", { name: "New recipe" });
+  await expectHydrated(newRecipe);
+  await newRecipe.click();
   const dialog = page.getByRole("dialog", { name: "New recipe" });
+  await expect(dialog).toBeVisible();
   await dialog.getByPlaceholder("Ingredient").fill("Krossade tomater");
   await expectComboboxesHaveRoom(dialog);
 });
