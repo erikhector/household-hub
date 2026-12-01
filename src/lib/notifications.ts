@@ -89,7 +89,7 @@ import { isTaskOpen, startOfLocalDay } from "@/app/dashboard/tasks/recurrence";
 import { getTaskDueDay, todayDayNumber } from "@/app/dashboard/tasks/task-due";
 import { isTimeZone } from "@/lib/time-zone";
 import { after } from "next/server";
-import { sendPushToHousehold, sendPushToHouseholdMembers } from "@/lib/push";
+import { sendPushesToHousehold, sendPushToHousehold, sendPushToHouseholdMembers } from "@/lib/push";
 import { INCOMING_MAX_AGE_DAYS } from "@/lib/incoming-stock";
 import { selectPutAwayReminders } from "@/lib/shopping/put-away-calc";
 import { EXPIRY_WARNING_DAYS } from "@/lib/inventory/expiry";
@@ -629,9 +629,9 @@ async function detectAndNotifyPriceSpikes(
 // Finds past meal-plan entries that were never marked cooked and files a
 // one-time reminder for each — a nudge that "mark as cooked" was probably
 // forgotten. The `mealPlanEntryId` unique constraint on Notification makes
-// the create idempotent (a concurrent request racing this same sync is a
-// no-op via P2002), and guarantees each entry only ever gets one reminder,
-// dismissed or not.
+// the create idempotent (a row a concurrent sync already filed is skipped,
+// see skipDuplicates below), and guarantees each entry only ever gets one
+// reminder, dismissed or not.
 //
 // Exported for `/api/cron/sync-notifications` (the only caller — see this
 // file's top doc comment for why this isn't run from getActiveNotifications
@@ -650,35 +650,44 @@ export async function syncMealNotLoggedNotifications(householdId: string): Promi
   });
   if (candidates.length === 0) return;
 
-  await Promise.all(
-    candidates.map(async (entry) => {
-      try {
-        await prisma.notification.create({
-          data: { householdId, kind: "MEAL_NOT_LOGGED", mealPlanEntryId: entry.id },
-        });
-      } catch (error) {
-        // P2002: another concurrent sync already created it — fine, ignore.
-        if (isUniqueViolation(error)) return;
-        throw error;
-      }
+  // PERF-39: one insert for the batch, then one push fan-out that reads the
+  // household's subscriptions once (sendPushesToHousehold) instead of a
+  // create plus a subscription read per entry, all in flight at once.
+  // `skipDuplicates` is ON CONFLICT DO NOTHING, and on Postgres
+  // createManyAndReturn returns only the rows it actually inserted — so an
+  // entry a concurrent sync already filed (the `mealPlanEntryId` unique
+  // constraint) comes back missing and gets no second push, which is what
+  // the per-row P2002 catch used to guarantee. A plain createMany couldn't:
+  // it returns only a count.
+  const created = await prisma.notification.createManyAndReturn({
+    data: candidates.map((entry) => ({ householdId, kind: "MEAL_NOT_LOGGED" as const, mealPlanEntryId: entry.id })),
+    skipDuplicates: true,
+    select: { mealPlanEntryId: true },
+  });
+  const createdEntryIds = new Set(created.map((row) => row.mealPlanEntryId));
 
-      // Awaited — unlike recordOutOfStockTransition/recordListClearedTransition
-      // (which defer to after() because some of their callers run inside a
-      // Prisma $transaction; see sendPushToHousehold's doc comment in
-      // src/lib/push.ts), this function only ever runs from
-      // `/api/cron/sync-notifications`, outside any transaction. A Route
-      // Handler's response is sent as soon as its GET resolves, and the
-      // underlying serverless invocation can be frozen/killed right after —
-      // an un-awaited push here could simply never go out. Awaiting it
-      // costs nothing (there's no transaction to hold open) and guarantees
-      // the send is attempted before the cron run reports success.
-      const name = entry.recipe?.name ?? entry.freeformName ?? "";
-      await sendPushToHousehold(householdId, {
-        title: "Did you forget to log a meal?",
-        body: name || "A planned meal was never marked as cooked",
-        url: `/dashboard/meal-planning?week=${toDateKey(getWeekStart(entry.date))}`,
-      });
-    }),
+  // Awaited — unlike recordOutOfStockTransition/recordListClearedTransition
+  // (which defer to after() because some of their callers run inside a
+  // Prisma $transaction; see sendPushToHousehold's doc comment in
+  // src/lib/push.ts), this function only ever runs from
+  // `/api/cron/sync-notifications`, outside any transaction. A Route
+  // Handler's response is sent as soon as its GET resolves, and the
+  // underlying serverless invocation can be frozen/killed right after —
+  // an un-awaited push here could simply never go out. Awaiting it
+  // costs nothing (there's no transaction to hold open) and guarantees
+  // the send is attempted before the cron run reports success.
+  await sendPushesToHousehold(
+    householdId,
+    candidates
+      .filter((entry) => createdEntryIds.has(entry.id))
+      .map((entry) => {
+        const name = entry.recipe?.name ?? entry.freeformName ?? "";
+        return {
+          title: "Did you forget to log a meal?",
+          body: name || "A planned meal was never marked as cooked",
+          url: `/dashboard/meal-planning?week=${toDateKey(getWeekStart(entry.date))}`,
+        };
+      }),
   );
 }
 
@@ -726,22 +735,31 @@ export async function syncExpiringSoonNotifications(householdId: string): Promis
   const toAlert = candidates.filter((item) => !alreadyAlertedIds.has(item.id));
   if (toAlert.length === 0) return;
 
-  await Promise.all(
-    toAlert.map(async (item) => {
-      await prisma.notification.create({ data: { householdId, kind: "EXPIRING_SOON", inventoryItemId: item.id } });
+  // PERF-39: one insert and one push fan-out for the batch, like
+  // syncMealNotLoggedNotifications above. There's no unique key to skip
+  // duplicates on here (the dedupe is the alreadyAlerted read above), so
+  // every row is inserted, and the returned rows are what gets pushed.
+  const created = await prisma.notification.createManyAndReturn({
+    data: toAlert.map((item) => ({ householdId, kind: "EXPIRING_SOON" as const, inventoryItemId: item.id })),
+    select: { inventoryItemId: true },
+  });
+  const createdItemIds = new Set(created.map((row) => row.inventoryItemId));
 
-      // Awaited, not deferred — see syncMealNotLoggedNotifications's
-      // matching comment above: this function only ever runs from
-      // `/api/cron/sync-notifications`, outside any transaction, so there's
-      // no reason not to wait for the send before the cron run reports
-      // success (and every reason to, since a Route Handler's underlying
-      // invocation can be frozen/killed right after the response is sent).
-      await sendPushToHousehold(householdId, {
+  // Awaited, not deferred — see syncMealNotLoggedNotifications's
+  // matching comment above: this function only ever runs from
+  // `/api/cron/sync-notifications`, outside any transaction, so there's
+  // no reason not to wait for the send before the cron run reports
+  // success (and every reason to, since a Route Handler's underlying
+  // invocation can be frozen/killed right after the response is sent).
+  await sendPushesToHousehold(
+    householdId,
+    toAlert
+      .filter((item) => createdItemIds.has(item.id))
+      .map((item) => ({
         title: "Expiring soon",
         body: item.expiresAtEstimated ? `${item.name} is probably expiring soon` : `${item.name} is expiring soon`,
         url: "/dashboard/inventory",
-      });
-    }),
+      })),
   );
 }
 

@@ -47,7 +47,8 @@ type PushPayload = {
 // mid-transaction.
 //
 // syncMealNotLoggedNotifications/syncExpiringSoonNotifications (also in
-// notifications.ts), by contrast, DO await this — they only ever run from
+// notifications.ts), by contrast, DO await their sends (through the batch
+// form, sendPushesToHousehold below) — they only ever run from
 // `/api/cron/sync-notifications`, never inside a transaction, so there's no
 // transaction to hold open, and awaiting is what guarantees the send is
 // attempted before that Route Handler's response goes out (a serverless
@@ -79,8 +80,22 @@ export async function sendPushToHousehold(
       user: { memberships: { some: { householdId } } },
       ...(excludeUserId ? { userId: { not: excludeUserId } } : {}),
     },
-    payload,
+    [payload],
   );
+}
+
+// The batch form of sendPushToHousehold for a sync that files many alerts in
+// one go (syncMealNotLoggedNotifications/syncExpiringSoonNotifications in
+// src/lib/notifications.ts). PERF-39: calling sendPushToHousehold once per
+// alert read the household's subscriptions once per alert, all at the same
+// time, so a morning with 15 expiring items in each of the cron route's 10
+// concurrent households queued hundreds of identical queries for the pool's
+// 20 connections. This reads them, and applies quiet hours, once for the
+// whole batch. It's still one push per payload: grouping several alerts
+// into one buzz would be a product call. Never throws.
+export async function sendPushesToHousehold(householdId: string, payloads: readonly PushPayload[]): Promise<void> {
+  if (payloads.length === 0) return;
+  await deliver({ user: { memberships: { some: { householdId } } } }, payloads);
 }
 
 // The narrower sibling for a notification meant for particular people rather
@@ -100,11 +115,11 @@ export async function sendPushToHouseholdMembers(
       userId: { in: [...userIds] },
       user: { memberships: { some: { householdId } } },
     },
-    payload,
+    [payload],
   );
 }
 
-async function deliver(where: Prisma.PushSubscriptionWhereInput, payload: PushPayload): Promise<void> {
+async function deliver(where: Prisma.PushSubscriptionWhereInput, payloads: readonly PushPayload[]): Promise<void> {
   if (!configured) return;
 
   const found = await prisma.pushSubscription.findMany({ where });
@@ -114,32 +129,42 @@ async function deliver(where: Prisma.PushSubscriptionWhereInput, payload: PushPa
   );
   if (subscriptions.length === 0) return;
 
-  const body = JSON.stringify(payload);
+  const bodies = payloads.map((payload) => JSON.stringify(payload));
 
   await Promise.all(
     subscriptions.map(async (sub) => {
-      try {
-        // SEC-3: without a timeout, one unreachable/slow push service (or an
-        // endpoint that slipped through as something other than a push
-        // service's own host) could hang this call indefinitely and, since
-        // these run under Promise.all, hold up every other subscription's
-        // send alongside it.
-        await webpush.sendNotification(
-          { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
-          body,
-          { timeout: 10_000 },
-        );
-      } catch (error) {
-        // 404/410 means the browser has expired/revoked this subscription
-        // server-side — clean it up so we stop trying. Anything else (a
-        // transient network error, a malformed payload) is just logged.
-        const statusCode = (error as { statusCode?: number }).statusCode;
-        if (statusCode === 404 || statusCode === 410) {
-          await prisma.pushSubscription.delete({ where: { id: sub.id } }).catch(() => {});
-        } else {
-          reportError("Failed to send push notification", error);
-        }
-      }
+      let gone = false;
+      await Promise.all(
+        bodies.map(async (body) => {
+          try {
+            // SEC-3: without a timeout, one unreachable/slow push service (or an
+            // endpoint that slipped through as something other than a push
+            // service's own host) could hang this call indefinitely and, since
+            // these run under Promise.all, hold up every other subscription's
+            // send alongside it.
+            await webpush.sendNotification(
+              { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+              body,
+              { timeout: 10_000 },
+            );
+          } catch (error) {
+            // 404/410 means the browser has expired/revoked this subscription
+            // server-side — clean it up (below) so we stop trying. Anything
+            // else (a transient network error, a malformed payload) is just
+            // logged.
+            const statusCode = (error as { statusCode?: number }).statusCode;
+            if (statusCode === 404 || statusCode === 410) {
+              gone = true;
+            } else {
+              reportError("Failed to send push notification", error);
+            }
+          }
+        }),
+      );
+      // Once per subscription, not once per payload that bounced off it, so
+      // a batch (sendPushesToHousehold) doesn't race several deletes of the
+      // same row.
+      if (gone) await prisma.pushSubscription.delete({ where: { id: sub.id } }).catch(() => {});
     }),
   );
 }
