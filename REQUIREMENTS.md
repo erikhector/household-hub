@@ -213,8 +213,12 @@ easy for AI coding agents to work in correctly:
   either gets a handle plus eager opener buttons (a row's edit form:
   `ShoppingItemEditTriggers`) or a same-looking stand-in via `fallback`
   (`LazyReceiptScan`, whose real component mounts with its menu already
-  open). `e2e/shopping-lazy-dialogs.spec.ts` covers the first tap and the
-  failed-load toast and retry.
+  open). The lists overview's Register receipt (PERF-40) works the same
+  way: `LazyRegisterReceipt` is the stand-in for `RegisterReceiptDialog`,
+  so the overview's first load, where most visits only open a list,
+  doesn't carry its matcher, item combobox and review rows.
+  `e2e/shopping-lazy-dialogs.spec.ts` covers the first tap and the
+  failed-load toast and retry, on the list page and the overview.
   Every lazy-loading spec's failed-load test refuses chunks through
   `failChunkLoads` (`e2e/ui.ts`), whose `goOnline()` waits until every
   refused fetch has failed in the page before scripts go through again
