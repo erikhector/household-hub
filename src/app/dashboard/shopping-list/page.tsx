@@ -5,7 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { requireHousehold } from "@/lib/session";
 import { getDictionary, getLocale } from "@/lib/i18n/get-dictionary";
 import { NewListDialog, ShoppingListsOverview } from "@/components/shopping/shopping-lists-overview";
-import { RegisterReceiptDialog } from "@/components/shopping/register-receipt-dialog";
+import { LazyRegisterReceipt } from "@/components/shopping/lazy-register-receipt";
+import { LazyDialogErrorMessage } from "@/components/ui/lazy-dialog";
 import { ListTemplatesSection } from "@/components/shopping/list-templates";
 import { PageTitle } from "@/components/dashboard/page-title";
 import { PrimaryAction } from "@/components/dashboard/primary-action";
@@ -162,14 +163,18 @@ export default async function ShoppingListPage(props: PageProps<"/dashboard/shop
           <p className="text-sm text-muted-foreground">{dict.shoppingList.subtitle}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <RegisterReceiptDialog
-            inventoryItems={inventoryItems}
-            units={units}
-            categories={categories}
-            dict={dict.shoppingList.registerReceipt}
-            locale={locale}
-            aliases={aliases}
-          />
+          {/* PERF-40: its chunk loads in idle time or on the first tap, so
+              the overview's first load doesn't carry the review flow. */}
+          <LazyDialogErrorMessage message={dict.errors.generic}>
+            <LazyRegisterReceipt
+              inventoryItems={inventoryItems}
+              units={units}
+              categories={categories}
+              dict={dict.shoppingList.registerReceipt}
+              locale={locale}
+              aliases={aliases}
+            />
+          </LazyDialogErrorMessage>
           {listCount > 0 && <PrimaryAction>{newListDialog}</PrimaryAction>}
         </div>
       </div>

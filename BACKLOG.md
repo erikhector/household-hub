@@ -101,21 +101,6 @@ Parallel-safe except where noted.
 
 ### Performance
 
-- [ ] **PERF-40. Lazy-load Register receipt on the shopping lists overview** (impact: low, effort: S) —
-      PERF-25 moved the list detail page's dialogs into chunks, but the overview
-      (`src/app/dashboard/shopping-list/page.tsx:8,165`) still imports
-      `RegisterReceiptDialog` eagerly. That is a 733-line client component
-      (`src/components/shopping/register-receipt-dialog.tsx`) with its matcher,
-      item combobox and review rows, in the first-load JavaScript of a page where
-      most visits only open a list. Fix: load it through
-      `src/components/shopping/lazy-dialogs.ts` with an eager opener button,
-      or a lookalike `fallback` as in `LazyReceiptScan`, and keep
-      `preloadOnIntent` so the first tap feels instant.
-      Acceptance: `e2e/shopping-lazy-dialogs.spec.ts` gains a case on `desktop`
-      and `mobile`. With the idle prefetch blocked, the first tap on "Register
-      receipt" on `/dashboard/shopping-list` opens the dialog. When the chunk
-      fails, it shows the failed-load toast and a second tap retries.
-
 ### Maintainability
 
 - [ ] **MAINT-12. ESLint 10** (low, S, own PR — touches `package.json`/lockfile) `[!]` —

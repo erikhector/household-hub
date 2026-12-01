@@ -106,6 +106,7 @@ export function RegisterReceiptDialog({
   dict,
   locale,
   aliases = [],
+  defaultMenuOpen = false,
 }: {
   inventoryItems: InventoryItemOption[];
   units: string[];
@@ -115,6 +116,9 @@ export function RegisterReceiptDialog({
   locale: Locale;
   /** MATCH-5: the household's learned item names (see matchReceiptLines). */
   aliases?: ItemAliasLike[];
+  /** PERF-40: LazyRegisterReceipt shows a stand-in button until this chunk
+   * is loaded; the tap that asked for it mounts this with the menu open. */
+  defaultMenuOpen?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -556,7 +560,7 @@ export function RegisterReceiptDialog({
         className="hidden"
         onChange={onFileSelected}
       />
-      <DropdownMenu>
+      <DropdownMenu defaultOpen={defaultMenuOpen}>
         <DropdownMenuTrigger
           render={
             <Button type="button" variant="outline">
