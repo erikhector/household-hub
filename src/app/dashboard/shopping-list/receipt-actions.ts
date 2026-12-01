@@ -22,7 +22,6 @@ import { applyStockArrival, itemUnitPrice } from "@/lib/shopping/put-away";
 import type { UncountedArrival } from "./purchase-actions";
 import { awaitsReceiptPrice, defersToPutAway } from "@/lib/shopping/put-away-calc";
 import type { InventoryItem } from "@/generated/prisma/client";
-import { findExactInventoryItem } from "./inventory-lookup";
 import { createItemResolver, isConfidentResolution, isSizeFold } from "@/lib/item-resolve";
 import type { ItemAliasLike } from "@/lib/item-alias";
 import { LoggedExpense, logGroceriesExpense, formatExpenseLogged } from "./expense-log";
@@ -409,14 +408,17 @@ export async function registerReceiptAction(
   let unresolvedCount = 0;
   const resolveCategory = createCategoryResolver(household.id);
   // PERF-16: the household's inventory and learned aliases, loaded on the
-  // first line that needs matching by name beyond the exact one (a receipt
-  // whose lines are all linked or explicitly new costs no read) and
-  // matched in memory after that. Items this receipt creates are added so
-  // a later line can still match them, as it did when each line re-read
-  // the table. Keyed by id: a line that created an item *before* the lazy
-  // load is already in the read's result, and a duplicate candidate would
-  // make a single match look like a tie, which links nothing.
-  let fuzzyCandidates: Map<string, InventoryItem> | null = null;
+  // first line that needs matching by name (a receipt whose lines are all
+  // linked or explicitly new costs no read) and matched in memory after
+  // that. PERF-38: the exact-name step reads from it too, so a long receipt
+  // of unlinked lines costs one read, not one per line. Items this receipt
+  // creates are added so a later line can still match them (an "add as
+  // new: Milk" line then an unlinked "milk" lands on the new row), as it
+  // did when each line re-read the table. Keyed by id: a line that created
+  // an item *before* the lazy load is already in the read's result, and a
+  // duplicate candidate would make a single match look like a tie, which
+  // links nothing.
+  let nameCandidates: Map<string, InventoryItem> | null = null;
   let aliases: ItemAliasLike[] = [];
   const createdThisReceipt: InventoryItem[] = [];
   // AUTO-2b(a): every "add as new item" line whose guess misses is a
@@ -424,13 +426,25 @@ export async function registerReceiptAction(
   // been processed below.
   const aiCandidates: string[] = [];
 
+  // PERF-38: every item a line was explicitly linked to, in one read
+  // scoped to the household (an id from another household finds nothing,
+  // so its line stays unlinked, as with the per-line findFirst before).
+  const linkedIds = [
+    ...new Set(parsed.data.items.flatMap((line) => (line.inventoryItemId ? [line.inventoryItemId] : []))),
+  ];
+  const linkedById = new Map(
+    linkedIds.length > 0
+      ? (
+          await prisma.inventoryItem.findMany({ where: { id: { in: linkedIds }, householdId: household.id } })
+        ).map((item) => [item.id, item])
+      : [],
+  );
+
   for (const line of parsed.data.items) {
     let inventoryItem: InventoryItem | null = null;
 
     if (line.inventoryItemId) {
-      inventoryItem = await prisma.inventoryItem.findFirst({
-        where: { id: line.inventoryItemId, householdId: household.id },
-      });
+      inventoryItem = linkedById.get(line.inventoryItemId) ?? null;
     } else if (line.newItemCategory !== undefined) {
       const guessed = line.newItemCategory || (await resolveCategory(line.name));
       if (!guessed) aiCandidates.push(line.name);
@@ -446,22 +460,26 @@ export async function registerReceiptAction(
         },
       });
       createdThisReceipt.push(inventoryItem);
-      fuzzyCandidates?.set(inventoryItem.id, inventoryItem);
+      nameCandidates?.set(inventoryItem.id, inventoryItem);
     } else {
-      inventoryItem = await findExactInventoryItem(household.id, line.name);
+      if (!nameCandidates) {
+        const [loaded, loadedAliases] = await Promise.all([
+          prisma.inventoryItem.findMany({ where: { householdId: household.id } }),
+          prisma.itemAlias.findMany({
+            where: { householdId: household.id },
+            select: { normalizedName: true, inventoryItemId: true },
+          }),
+        ]);
+        nameCandidates = new Map([...loaded, ...createdThisReceipt].map((item) => [item.id, item]));
+        aliases = loadedAliases;
+      }
+      // The exact name first, case-insensitively, as the per-line
+      // `name: { equals, mode: "insensitive" }` read did.
+      const lowerName = line.name.toLowerCase();
+      const candidates = [...nameCandidates.values()];
+      inventoryItem = candidates.find((item) => item.name.toLowerCase() === lowerName) ?? null;
       if (!inventoryItem) {
-        if (!fuzzyCandidates) {
-          const [loaded, loadedAliases] = await Promise.all([
-            prisma.inventoryItem.findMany({ where: { householdId: household.id } }),
-            prisma.itemAlias.findMany({
-              where: { householdId: household.id },
-              select: { normalizedName: true, inventoryItemId: true },
-            }),
-          ]);
-          fuzzyCandidates = new Map([...loaded, ...createdThisReceipt].map((item) => [item.id, item]));
-          aliases = loadedAliases;
-        }
-        const resolution = createItemResolver([...fuzzyCandidates.values()], aliases)(line.name);
+        const resolution = createItemResolver(candidates, aliases)(line.name);
         // A size fold ("Whole milk 1l" → "Whole milk") too, as before; a
         // plural fold or a fuzzy hit is the review step's to confirm.
         inventoryItem = resolution && (isConfidentResolution(resolution) || isSizeFold(resolution)) ? resolution.item : null;
@@ -529,41 +547,57 @@ export async function registerReceiptAction(
         },
       });
 
-      for (const item of preparedItems) {
-        await tx.shoppingListItem.create({
-          data: {
-            shoppingListId: list.id,
-            inventoryItemId: item.inventoryItem?.id ?? null,
-            name: item.name,
-            quantity: item.quantity,
-            unit: item.unit,
-            purchased: true,
-            estimatedPrice: item.convertedPrice,
-            // The receipt is registered after the shop, so the stock is home
-            // and counted below in this same transaction — whatever the
-            // household's inventorySyncMode, there's nothing left to put
-            // away (and nothing for the put-away step to count twice).
-            putAwayAt: registeredAt,
-            ...(item.inventoryItem ? { priceRecordedAt: registeredAt } : {}),
-          },
-        });
+      // PERF-38: every list row in one insert and every price row in
+      // another, rather than two round trips per line inside the
+      // transaction's timeout.
+      await tx.shoppingListItem.createMany({
+        data: preparedItems.map((item) => ({
+          shoppingListId: list.id,
+          inventoryItemId: item.inventoryItem?.id ?? null,
+          name: item.name,
+          quantity: item.quantity,
+          unit: item.unit,
+          purchased: true,
+          estimatedPrice: item.convertedPrice,
+          // The receipt is registered after the shop, so the stock is home
+          // and counted below in this same transaction — whatever the
+          // household's inventorySyncMode, there's nothing left to put
+          // away (and nothing for the put-away step to count twice).
+          putAwayAt: registeredAt,
+          ...(item.inventoryItem ? { priceRecordedAt: registeredAt } : {}),
+        })),
+      });
 
-        if (item.inventoryItem) {
-          const row = await tx.priceHistory.create({
-            data: {
-              inventoryItemId: item.inventoryItem.id,
-              price: item.convertedPrice,
-              quantity: item.quantity,
-              unit: item.unit,
-              store: trimmedStore,
-            },
-          });
+      const priced = preparedItems.flatMap((item) =>
+        item.inventoryItem
+          ? [
+              {
+                inventoryItemId: item.inventoryItem.id,
+                price: item.convertedPrice,
+                quantity: item.quantity,
+                unit: item.unit,
+                store: trimmedStore,
+              },
+            ]
+          : [],
+      );
+      if (priced.length > 0) {
+        const rows = await tx.priceHistory.createManyAndReturn({
+          data: priced,
+          select: { id: true, inventoryItemId: true, price: true, quantity: true, unit: true },
+        });
+        // Built from the returned rows themselves, so each id is paired
+        // with its own price whatever order the insert returns them in.
+        // quantity/unit are only nullable for pre-GAP-9 rows; these were
+        // all just written with both.
+        for (const row of rows) {
+          if (row.quantity === null || row.unit === null) continue;
           recordedPrices.push({
             priceHistoryId: row.id,
-            inventoryItemId: item.inventoryItem.id,
-            price: item.convertedPrice,
-            quantity: item.quantity,
-            unit: item.unit,
+            inventoryItemId: row.inventoryItemId,
+            price: row.price,
+            quantity: row.quantity,
+            unit: row.unit,
           });
         }
       }

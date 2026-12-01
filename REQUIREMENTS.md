@@ -5447,9 +5447,18 @@ below.
   only a confident hit (a learned alias) or a size fold ("Whole milk 1l"
   → "Whole milk") and leaving a plural fold or a fuzzy look-alike
   unlinked, since nobody would see the guess there. That fallback reads the household's inventory and aliases once
-  per receipt (PERF-16), on the first line that needs more than the exact
-  name, and matches every later line in memory (including items the same
-  receipt just created). A registered receipt is
+  per receipt (PERF-16), on the first line matched by name, and matches
+  that line and every later one in memory, the exact name (case-insensitive)
+  included (PERF-38), and also the items the same receipt just created, so
+  an "add as new: Milk" line followed by an unlinked "milk" line lands on
+  the one new item. The explicitly linked lines' items are read in one
+  query scoped to the household (an id from elsewhere stays unlinked), and
+  inside the transaction the list rows and the price rows are each written
+  with one insert (`createMany` / `createManyAndReturn`), so a 300-line
+  receipt doesn't make two or three round trips per line against
+  `INTERACTIVE_TX_OPTIONS`' 15 s timeout. Still one per item: its stock
+  update, plus a saved-conversion read when the line's unit doesn't
+  convert generically. A registered receipt is
   after the shop by definition, so it updates inventory immediately in
   either `inventorySyncMode` and stamps every row `putAwayAt` (and
   `priceRecordedAt` when linked) — there's nothing left to put away.
@@ -11230,9 +11239,18 @@ than trust training data). `src/app/manifest.ts` is the app's manifest
     rolls back is an acceptable trade. The two cron-driven syncs **await**
     it instead: they have no surrounding transaction, and the cron route
     responds as soon as they resolve, at which point a serverless platform
-    may freeze the invocation and drop any send still in flight. A 404/410 response (the browser revoked/expired that
+    may freeze the invocation and drop any send still in flight. They
+    send through the batch form, `sendPushesToHousehold(householdId,
+    payloads)` (PERF-39), which reads the household's subscriptions and
+    applies quiet hours once for the whole run instead of once per alert,
+    and still sends one push per alert. Each sync inserts its rows in one
+    `createManyAndReturn` and pushes only for the rows that came back: for
+    meal-not-logged that's `skipDuplicates: true` on the
+    `mealPlanEntryId` unique key, so an entry a racing sync already filed
+    gets no second push. A 404/410 response (the browser revoked/expired that
     subscription) deletes the `PushSubscription` row so delivery stops
-    retrying it; any other error is just logged. Each send passes
+    retrying it, once per subscription however many of a batch's sends
+    bounced off it; any other error is just logged. Each send passes
     `{ timeout: 10_000 }` (SEC-3) so one slow or unreachable push service
     can't hang its socket indefinitely and, since every subscription's send
     runs under the same `Promise.all`, hold up the rest of the fan-out.
