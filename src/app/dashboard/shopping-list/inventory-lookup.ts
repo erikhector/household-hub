@@ -27,8 +27,9 @@ export async function resolveInventoryItem(householdId: string, name: string) {
 
 /**
  * Case-insensitive exact-name lookup only — never creates. Used by the
- * receipt register path to auto-link a scanned line when it obviously
- * already matches something in inventory.
+ * "+" dialog's "add as new item" path so a name that already exists links
+ * to it instead of creating a duplicate. (Register receipt does the same
+ * match in memory from one read per receipt, PERF-38.)
  */
 export async function findExactInventoryItem(householdId: string, name: string) {
   return prisma.inventoryItem.findFirst({

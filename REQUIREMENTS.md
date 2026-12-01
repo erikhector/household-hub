@@ -5447,9 +5447,18 @@ below.
   only a confident hit (a learned alias) or a size fold ("Whole milk 1l"
   → "Whole milk") and leaving a plural fold or a fuzzy look-alike
   unlinked, since nobody would see the guess there. That fallback reads the household's inventory and aliases once
-  per receipt (PERF-16), on the first line that needs more than the exact
-  name, and matches every later line in memory (including items the same
-  receipt just created). A registered receipt is
+  per receipt (PERF-16), on the first line matched by name, and matches
+  that line and every later one in memory, the exact name (case-insensitive)
+  included (PERF-38), and also the items the same receipt just created, so
+  an "add as new: Milk" line followed by an unlinked "milk" line lands on
+  the one new item. The explicitly linked lines' items are read in one
+  query scoped to the household (an id from elsewhere stays unlinked), and
+  inside the transaction the list rows and the price rows are each written
+  with one insert (`createMany` / `createManyAndReturn`), so a 300-line
+  receipt doesn't make two or three round trips per line against
+  `INTERACTIVE_TX_OPTIONS`' 15 s timeout. Still one per item: its stock
+  update, plus a saved-conversion read when the line's unit doesn't
+  convert generically. A registered receipt is
   after the shop by definition, so it updates inventory immediately in
   either `inventorySyncMode` and stamps every row `putAwayAt` (and
   `priceRecordedAt` when linked) — there's nothing left to put away.
