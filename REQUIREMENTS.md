@@ -9672,6 +9672,15 @@ and DEPS-12's (`@sentry/nextjs` 11.20.0, `lucide-react` 1.82.0, `resend`
 6.41.0, `@vercel/functions` 3.12.0, `vitest` 5.1.2 and five patch bumps),
 none of which was a security fix. `next-auth` is still
 `5.0.0-beta.32`; there is no stable v5, so watch its advisories through MAINT-12's Dependabot config.
+DEPS-14 cleared a critical `cross-spawn` advisory (GHSA-ghv9-86vm-4v8m,
+command injection on Windows when spawning batch files, fixed in 7.1.0)
+that turned CI's audit step red on every PR. Every dependent (`execa` under
+`@vercel/oidc` and `shadcn`, `eslint`, `foreground-child` under
+`@prisma/dev`) already accepts `^7`, so `npm update cross-spawn` moved the
+lockfile to 7.1.2 with no `overrides` entry. `npm audit fix` would also have
+cleared it, but it also bumped `typescript-eslint` (8.70 to 8.74) and the
+`minimatch` under it a major (10 to 11), so a targeted update is the
+smaller diff.
 
 ## Navigation & responsive layout
 
