@@ -101,46 +101,6 @@ Parallel-safe except where noted.
 
 ### Performance
 
-- [ ] **PERF-38. Batch the queries in Register receipt so a long receipt can't time out** (impact: med, effort: M) —
-      `registerReceiptAction` (`src/app/dashboard/shopping-list/receipt-actions.ts:361`)
-      accepts up to 300 lines (`:328`) but makes queries one line at a time, all
-      sequential. Before the transaction, the loop at `:427` runs one
-      `inventoryItem.findFirst` per linked line (`:431`) and one
-      `findExactInventoryItem` per unlinked line (`:451`). That loop is outside
-      `prisma.$transaction`, so it adds to the request's time but not to the
-      transaction's. Inside the transaction (`:521`), the loop at `:532` runs a
-      `shoppingListItem.create`, then a `priceHistory.create` for every matched
-      line, and the loop at `:571` adds one `inventoryItem.update` per item, plus
-      an `itemUnitConversion.findMany` (via `itemUnitPrice` → `stockQuantityFor`)
-      when the line's unit doesn't convert generically. Counting only the
-      transaction, a fully linked receipt makes about 3–4 sequential round trips
-      per line: about 200 for a 60-line weekly shop and 900–1 200 for 300 lines.
-      The per-trip latency in production is an estimate, not a measurement (the
-      PERF-22 spike notes the network round trip but took no production timing).
-      At an assumed 10–20 ms, 60 lines take 2–4 s and 300 lines take 9–24 s, so
-      the biggest receipts can pass `INTERACTIVE_TX_OPTIONS`' 15 s timeout
-      (`src/lib/db-transaction.ts:10`). A big receipt then fails with a generic
-      error, and the person has typed every line for nothing.
-      Fix: load every linked id with one `findMany({ id: { in }, householdId })`,
-      resolve exact names case-insensitively in memory from one read, and write
-      the list rows and price rows with `createMany`/`createManyAndReturn`,
-      keeping the same result (`recordedPrices`, the stock deltas, the GAP-66
-      events). The in-memory exact-name lookup must also see the items created
-      earlier in the same receipt (`createdThisReceipt`, `:440-448`): today an
-      "add as new item: Milk" line followed by an unlinked "milk" line resolves
-      to the new row, and a single read taken before the loop would miss it.
-      Household scoping must stay exactly as it is. Out of scope:
-      `applyReceiptScanAction` (`:151`). Its per-match loop is sequential on
-      purpose (the comment at `:144-149`): two lines can hit the same
-      inventory item, so each line claims its row and then re-reads the row and
-      item inside the transaction. Batching it would lose the second line's
-      stock change, so leave that claim-then-re-read order alone.
-      Acceptance: a unit test in `receipt-actions.test.ts` registers a 50-line
-      receipt (all linked) and asserts `inventoryItem.findFirst`/`findMany` is
-      called at most twice and `shoppingListItem.create` not per line; another
-      registers a "new item Milk" line followed by an unlinked "milk" line and
-      asserts both land on the one new item; the existing receipt e2e specs
-      (`e2e/manual-receipt-prices.spec.ts`) still pass on `desktop` and `mobile`.
 - [ ] **PERF-40. Lazy-load Register receipt on the shopping lists overview** (impact: low, effort: S) —
       PERF-25 moved the list detail page's dialogs into chunks, but the overview
       (`src/app/dashboard/shopping-list/page.tsx:8,165`) still imports
