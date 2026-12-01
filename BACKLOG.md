@@ -101,6 +101,91 @@ Parallel-safe except where noted.
 
 ### Performance
 
+- [ ] **PERF-38. Batch the queries in Register receipt so a long receipt can't time out** (impact: med, effort: M) —
+      `registerReceiptAction` (`src/app/dashboard/shopping-list/receipt-actions.ts:361`)
+      accepts up to 300 lines (`:328`) but makes queries one line at a time, all
+      sequential. Before the transaction, the loop at `:427` runs one
+      `inventoryItem.findFirst` per linked line (`:431`) and one
+      `findExactInventoryItem` per unlinked line (`:451`). That loop is outside
+      `prisma.$transaction`, so it adds to the request's time but not to the
+      transaction's. Inside the transaction (`:521`), the loop at `:532` runs a
+      `shoppingListItem.create`, then a `priceHistory.create` for every matched
+      line, and the loop at `:571` adds one `inventoryItem.update` per item, plus
+      an `itemUnitConversion.findMany` (via `itemUnitPrice` → `stockQuantityFor`)
+      when the line's unit doesn't convert generically. Counting only the
+      transaction, a fully linked receipt makes about 3–4 sequential round trips
+      per line: about 200 for a 60-line weekly shop and 900–1 200 for 300 lines.
+      The per-trip latency in production is an estimate, not a measurement (the
+      PERF-22 spike notes the network round trip but took no production timing).
+      At an assumed 10–20 ms, 60 lines take 2–4 s and 300 lines take 9–24 s, so
+      the biggest receipts can pass `INTERACTIVE_TX_OPTIONS`' 15 s timeout
+      (`src/lib/db-transaction.ts:10`). A big receipt then fails with a generic
+      error, and the person has typed every line for nothing.
+      Fix: load every linked id with one `findMany({ id: { in }, householdId })`,
+      resolve exact names case-insensitively in memory from one read, and write
+      the list rows and price rows with `createMany`/`createManyAndReturn`,
+      keeping the same result (`recordedPrices`, the stock deltas, the GAP-66
+      events). The in-memory exact-name lookup must also see the items created
+      earlier in the same receipt (`createdThisReceipt`, `:440-448`): today an
+      "add as new item: Milk" line followed by an unlinked "milk" line resolves
+      to the new row, and a single read taken before the loop would miss it.
+      Household scoping must stay exactly as it is. Out of scope:
+      `applyReceiptScanAction` (`:151`). Its per-match loop is sequential on
+      purpose (the comment at `:144-149`): two lines can hit the same
+      inventory item, so each line claims its row and then re-reads the row and
+      item inside the transaction. Batching it would lose the second line's
+      stock change, so leave that claim-then-re-read order alone.
+      Acceptance: a unit test in `receipt-actions.test.ts` registers a 50-line
+      receipt (all linked) and asserts `inventoryItem.findFirst`/`findMany` is
+      called at most twice and `shoppingListItem.create` not per line; another
+      registers a "new item Milk" line followed by an unlinked "milk" line and
+      asserts both land on the one new item; the existing receipt e2e specs
+      (`e2e/manual-receipt-prices.spec.ts`) still pass on `desktop` and `mobile`.
+- [ ] **PERF-39. Read push subscriptions once per sync, not once per alert** (impact: med, effort: S) —
+      `syncExpiringSoonNotifications` (`src/lib/notifications.ts:702`) and
+      `syncMealNotLoggedNotifications` (`:639`) run an unbounded `Promise.all`
+      over every candidate (`:729`, `:653`). Each candidate makes a
+      `notification.create` and then calls `sendPushToHousehold`, which runs its own
+      `pushSubscription.findMany` (`src/lib/push.ts:110`). The household's
+      subscriptions are read again for each alert. The cron route runs 10
+      households at once (`src/app/api/cron/sync-notifications/route.ts:58`),
+      so a morning when 15 items expire in each comes to about 300 queries in
+      flight against a pool of 20 (`src/lib/prisma.ts:23`). These queries aren't
+      in an interactive transaction, so they queue for a pool connection (up to
+      `connectionTimeoutMillis: 10_000`, `src/lib/prisma.ts:39`) and eat the
+      route's 60 s budget, which its own comment at `:42` already flags.
+      Fix: give `deliver` a way to take subscriptions that were already loaded
+      (or add a `sendPushesToHousehold(householdId, payloads[])`) so each sync
+      reads them once and applies quiet hours once. A push must still go out
+      only for a notification row this run actually created: today a P2002
+      from a racing sync returns early with no push (`:656-662`). `createMany`
+      returns only a count, so it can't tell which rows it inserted and would
+      push every candidate again. For MEAL_NOT_LOGGED (unique on
+      `mealPlanEntryId`) use `createManyAndReturn({ skipDuplicates: true })`,
+      which on Postgres returns only the rows it inserted, and push for those
+      alone. EXPIRING_SOON has no unique key (it dedupes in code), so keep its
+      existing dedupe and push only for the rows it creates. Keep one push per
+      alert: grouping them is a product call, not part of this item.
+      Acceptance: a unit test in `src/lib/notifications.test.ts` syncs 20
+      expiring items and asserts `pushSubscription.findMany` is called once and
+      every item still gets its notification and push. The same test with 20
+      unlogged meals gives the same result, and a meal entry whose notification
+      already exists (not among `createManyAndReturn`'s returned rows) gets no push.
+- [ ] **PERF-40. Lazy-load Register receipt on the shopping lists overview** (impact: low, effort: S) —
+      PERF-25 moved the list detail page's dialogs into chunks, but the overview
+      (`src/app/dashboard/shopping-list/page.tsx:8,165`) still imports
+      `RegisterReceiptDialog` eagerly. That is a 733-line client component
+      (`src/components/shopping/register-receipt-dialog.tsx`) with its matcher,
+      item combobox and review rows, in the first-load JavaScript of a page where
+      most visits only open a list. Fix: load it through
+      `src/components/shopping/lazy-dialogs.ts` with an eager opener button,
+      or a lookalike `fallback` as in `LazyReceiptScan`, and keep
+      `preloadOnIntent` so the first tap feels instant.
+      Acceptance: `e2e/shopping-lazy-dialogs.spec.ts` gains a case on `desktop`
+      and `mobile`. With the idle prefetch blocked, the first tap on "Register
+      receipt" on `/dashboard/shopping-list` opens the dialog. When the chunk
+      fails, it shows the failed-load toast and a second tap retries.
+
 ### Maintainability
 
 - [ ] **MAINT-12. ESLint 10** (low, S, own PR — touches `package.json`/lockfile) `[!]` —
