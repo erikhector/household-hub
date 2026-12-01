@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.170.3",
+    "date": "2026-12-01",
+    "pr": 1933,
+    "kind": "perf",
+    "breaking": false,
+    "notes": {
+      "en": "The shopping lists page loads a little faster: the Register receipt tools now load only when you need them.",
+      "sv": "Sidan med inköpslistor laddar lite snabbare: verktygen för att registrera kvitton laddas nu först när du behöver dem."
+    }
+  },
+  {
     "version": "0.170.2",
     "date": "2026-12-01",
     "pr": 1930,
