@@ -101,36 +101,6 @@ Parallel-safe except where noted.
 
 ### Performance
 
-- [ ] **PERF-39. Read push subscriptions once per sync, not once per alert** (impact: med, effort: S) —
-      `syncExpiringSoonNotifications` (`src/lib/notifications.ts:702`) and
-      `syncMealNotLoggedNotifications` (`:639`) run an unbounded `Promise.all`
-      over every candidate (`:729`, `:653`). Each candidate makes a
-      `notification.create` and then calls `sendPushToHousehold`, which runs its own
-      `pushSubscription.findMany` (`src/lib/push.ts:110`). The household's
-      subscriptions are read again for each alert. The cron route runs 10
-      households at once (`src/app/api/cron/sync-notifications/route.ts:58`),
-      so a morning when 15 items expire in each comes to about 300 queries in
-      flight against a pool of 20 (`src/lib/prisma.ts:23`). These queries aren't
-      in an interactive transaction, so they queue for a pool connection (up to
-      `connectionTimeoutMillis: 10_000`, `src/lib/prisma.ts:39`) and eat the
-      route's 60 s budget, which its own comment at `:42` already flags.
-      Fix: give `deliver` a way to take subscriptions that were already loaded
-      (or add a `sendPushesToHousehold(householdId, payloads[])`) so each sync
-      reads them once and applies quiet hours once. A push must still go out
-      only for a notification row this run actually created: today a P2002
-      from a racing sync returns early with no push (`:656-662`). `createMany`
-      returns only a count, so it can't tell which rows it inserted and would
-      push every candidate again. For MEAL_NOT_LOGGED (unique on
-      `mealPlanEntryId`) use `createManyAndReturn({ skipDuplicates: true })`,
-      which on Postgres returns only the rows it inserted, and push for those
-      alone. EXPIRING_SOON has no unique key (it dedupes in code), so keep its
-      existing dedupe and push only for the rows it creates. Keep one push per
-      alert: grouping them is a product call, not part of this item.
-      Acceptance: a unit test in `src/lib/notifications.test.ts` syncs 20
-      expiring items and asserts `pushSubscription.findMany` is called once and
-      every item still gets its notification and push. The same test with 20
-      unlogged meals gives the same result, and a meal entry whose notification
-      already exists (not among `createManyAndReturn`'s returned rows) gets no push.
 - [ ] **PERF-40. Lazy-load Register receipt on the shopping lists overview** (impact: low, effort: S) —
       PERF-25 moved the list detail page's dialogs into chunks, but the overview
       (`src/app/dashboard/shopping-list/page.tsx:8,165`) still imports
