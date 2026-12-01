@@ -20,6 +20,7 @@ const {
   notificationCreateMock,
   notificationFindManyMock,
   notificationCreateManyMock,
+  notificationCreateManyAndReturnMock,
   mealPlanEntryFindManyMock,
   inventoryItemFindUniqueMock,
   inventoryItemFindManyMock,
@@ -35,11 +36,13 @@ const {
   pushSubscriptionFindManyMock,
   sendPushToHouseholdMock,
   sendPushToHouseholdMembersMock,
+  webPushSendNotificationMock,
 } = vi.hoisted(() => ({
   notificationFindFirstMock: vi.fn(),
   notificationCreateMock: vi.fn(),
   notificationFindManyMock: vi.fn(),
   notificationCreateManyMock: vi.fn(),
+  notificationCreateManyAndReturnMock: vi.fn(),
   mealPlanEntryFindManyMock: vi.fn(),
   inventoryItemFindUniqueMock: vi.fn(),
   inventoryItemFindManyMock: vi.fn(),
@@ -55,6 +58,7 @@ const {
   pushSubscriptionFindManyMock: vi.fn(),
   sendPushToHouseholdMock: vi.fn(),
   sendPushToHouseholdMembersMock: vi.fn(),
+  webPushSendNotificationMock: vi.fn(),
 }));
 
 vi.mock("@/lib/prisma", () => ({
@@ -64,6 +68,7 @@ vi.mock("@/lib/prisma", () => ({
       create: notificationCreateMock,
       findMany: notificationFindManyMock,
       createMany: notificationCreateManyMock,
+      createManyAndReturn: notificationCreateManyAndReturnMock,
     },
     mealPlanEntry: { findMany: mealPlanEntryFindManyMock },
     inventoryItem: { findUnique: inventoryItemFindUniqueMock, findMany: inventoryItemFindManyMock },
@@ -86,10 +91,41 @@ vi.mock("@/lib/prisma", () => ({
 // assert notifications.ts calls it with the right payload — fire-and-forget
 // from the action-driven triggers, awaited from the cron-driven syncs (see
 // the "waits for" tests below).
-vi.mock("@/lib/push", () => ({
+//
+// The exception is sendPushesToHousehold, the batch send the
+// meal-not-logged and expiring-soon syncs use: it runs for real, against
+// the mocked prisma.pushSubscription.findMany and a mocked web-push, because
+// PERF-39's point is how many subscription reads one sync makes. push.ts
+// reads the VAPID keys when it loads, so they're set before that.
+vi.hoisted(() => {
+  process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = "test-public-key";
+  process.env.VAPID_PRIVATE_KEY = "test-private-key";
+});
+vi.mock("web-push", () => ({
+  setVapidDetails: vi.fn(),
+  sendNotification: webPushSendNotificationMock,
+}));
+vi.mock("@/lib/push", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/push")>()),
   sendPushToHousehold: sendPushToHouseholdMock,
   sendPushToHouseholdMembers: sendPushToHouseholdMembersMock,
 }));
+
+// One push subscription in the household, for the tests that count sends.
+const SUBSCRIPTION = {
+  id: "sub-1",
+  endpoint: "https://push.example/1",
+  p256dh: "p1",
+  auth: "a1",
+  quietHoursStart: null,
+  quietHoursEnd: null,
+  timeZone: null,
+};
+
+// The push bodies web-push was asked to send, decoded.
+function sentPushes() {
+  return webPushSendNotificationMock.mock.calls.map(([, body]) => JSON.parse(body as string));
+}
 
 // PERF-9: the push sends and the price-spike check are handed to `after()`.
 // Outside a real request there is no post-response lifecycle, so capture the
@@ -119,6 +155,7 @@ function pendingPush() {
     release = resolve;
   });
   sendPushToHouseholdMock.mockReturnValue(promise);
+  webPushSendNotificationMock.mockReturnValue(promise);
   return release;
 }
 
@@ -147,6 +184,9 @@ beforeEach(() => {
   notificationCreateMock.mockResolvedValue({});
   notificationFindManyMock.mockResolvedValue([]);
   notificationCreateManyMock.mockResolvedValue({ count: 0 });
+  // Postgres inserts every row unless a test says otherwise.
+  notificationCreateManyAndReturnMock.mockImplementation(async ({ data }: { data: unknown[] }) => data);
+  webPushSendNotificationMock.mockResolvedValue(undefined);
   mealPlanEntryFindManyMock.mockResolvedValue([]);
   householdTaskFindManyMock.mockResolvedValue([]);
   householdMemberFindManyMock.mockResolvedValue([]);
@@ -606,6 +646,7 @@ describe("syncMealNotLoggedNotifications", () => {
     mealPlanEntryFindManyMock.mockResolvedValue([
       { id: "entry-1", date: new Date("2026-09-03T00:00:00.000Z"), freeformName: "Leftovers", recipe: null },
     ]);
+    pushSubscriptionFindManyMock.mockResolvedValue([SUBSCRIPTION]);
 
     await syncMealNotLoggedNotifications("household-1");
 
@@ -618,32 +659,75 @@ describe("syncMealNotLoggedNotifications", () => {
       },
       select: { id: true, date: true, freeformName: true, recipe: { select: { name: true } } },
     });
-    expect(notificationCreateMock).toHaveBeenCalledWith({
-      data: { householdId: "household-1", kind: "MEAL_NOT_LOGGED", mealPlanEntryId: "entry-1" },
+    expect(notificationCreateManyAndReturnMock).toHaveBeenCalledWith({
+      data: [{ householdId: "household-1", kind: "MEAL_NOT_LOGGED", mealPlanEntryId: "entry-1" }],
+      skipDuplicates: true,
+      select: { mealPlanEntryId: true },
     });
-    expect(sendPushToHouseholdMock).toHaveBeenCalledWith("household-1", {
-      title: "Did you forget to log a meal?",
-      body: "Leftovers",
-      url: "/dashboard/meal-planning?week=2026-08-31",
+    expect(pushSubscriptionFindManyMock).toHaveBeenCalledWith({
+      where: { user: { memberships: { some: { householdId: "household-1" } } } },
     });
+    expect(sentPushes()).toEqual([
+      {
+        title: "Did you forget to log a meal?",
+        body: "Leftovers",
+        url: "/dashboard/meal-planning?week=2026-08-31",
+      },
+    ]);
   });
 
-  it("swallows a duplicate-create race during the meal-reminder sync", async () => {
-    mealPlanEntryFindManyMock.mockResolvedValue([{ id: "entry-1" }]);
-    notificationCreateMock.mockRejectedValueOnce(
-      new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
-        code: "P2002",
-        clientVersion: "test",
-      }),
-    );
+  // PERF-39: one subscription read for the whole sync, not one per meal.
+  it("reads the household's push subscriptions once for 20 unlogged meals, and pushes each", async () => {
+    const entries = Array.from({ length: 20 }, (_, i) => ({
+      id: `entry-${i}`,
+      date: new Date("2026-09-03T00:00:00.000Z"),
+      freeformName: `Meal ${i}`,
+      recipe: null,
+    }));
+    mealPlanEntryFindManyMock.mockResolvedValue(entries);
+    pushSubscriptionFindManyMock.mockResolvedValue([SUBSCRIPTION]);
+
+    await syncMealNotLoggedNotifications("household-1");
+
+    expect(notificationCreateManyAndReturnMock).toHaveBeenCalledTimes(1);
+    expect(notificationCreateManyAndReturnMock.mock.calls[0][0].data).toHaveLength(20);
+    expect(pushSubscriptionFindManyMock).toHaveBeenCalledTimes(1);
+    expect(sentPushes().map((push) => push.body)).toEqual(entries.map((entry) => entry.freeformName));
+  });
+
+  // A concurrent sync already filed this entry's reminder (the
+  // mealPlanEntryId unique constraint), so skipDuplicates leaves it out of
+  // the returned rows — and it must not get a second push.
+  it("pushes only for the reminders this run actually inserted", async () => {
+    mealPlanEntryFindManyMock.mockResolvedValue([
+      { id: "entry-1", date: new Date("2026-09-03T00:00:00.000Z"), freeformName: "Leftovers", recipe: null },
+      { id: "entry-2", date: new Date("2026-09-03T00:00:00.000Z"), freeformName: "Soup", recipe: null },
+    ]);
+    notificationCreateManyAndReturnMock.mockResolvedValueOnce([{ mealPlanEntryId: "entry-2" }]);
+    pushSubscriptionFindManyMock.mockResolvedValue([SUBSCRIPTION]);
 
     await expect(syncMealNotLoggedNotifications("household-1")).resolves.toBeUndefined();
+
+    expect(sentPushes().map((push) => push.body)).toEqual(["Soup"]);
+  });
+
+  it("reads no subscriptions when every reminder already existed", async () => {
+    mealPlanEntryFindManyMock.mockResolvedValue([
+      { id: "entry-1", date: new Date("2026-09-03T00:00:00.000Z"), freeformName: "Leftovers", recipe: null },
+    ]);
+    notificationCreateManyAndReturnMock.mockResolvedValueOnce([]);
+
+    await syncMealNotLoggedNotifications("household-1");
+
+    expect(pushSubscriptionFindManyMock).not.toHaveBeenCalled();
+    expect(webPushSendNotificationMock).not.toHaveBeenCalled();
   });
 
   it("waits for the push send before resolving (so the cron invocation isn't frozen mid-send)", async () => {
     mealPlanEntryFindManyMock.mockResolvedValue([
       { id: "entry-1", date: new Date("2026-09-03T00:00:00.000Z"), freeformName: "Leftovers", recipe: null },
     ]);
+    pushSubscriptionFindManyMock.mockResolvedValue([SUBSCRIPTION]);
     const releasePush = pendingPush();
 
     let settled = false;
@@ -652,7 +736,7 @@ describe("syncMealNotLoggedNotifications", () => {
     });
     await flushMicrotasks();
 
-    expect(sendPushToHouseholdMock).toHaveBeenCalledTimes(1);
+    expect(webPushSendNotificationMock).toHaveBeenCalledTimes(1);
     expect(settled).toBe(false);
 
     releasePush();
@@ -665,6 +749,7 @@ describe("syncExpiringSoonNotifications", () => {
   it("creates an EXPIRING_SOON alert for an in-stock item nearing its expiry date", async () => {
     inventoryItemFindManyMock.mockResolvedValue([{ id: "item-1", name: "Yogurt", expiresAtEstimated: false }]);
     notificationFindManyMock.mockResolvedValueOnce([]); // no existing undismissed alert
+    pushSubscriptionFindManyMock.mockResolvedValue([SUBSCRIPTION]);
 
     await syncExpiringSoonNotifications("household-1");
 
@@ -672,14 +757,28 @@ describe("syncExpiringSoonNotifications", () => {
       where: { householdId: "household-1", quantity: { gt: 0 }, expiresAt: { lte: expect.any(Date) } },
       select: { id: true, name: true, expiresAtEstimated: true },
     });
-    expect(notificationCreateMock).toHaveBeenCalledWith({
-      data: { householdId: "household-1", kind: "EXPIRING_SOON", inventoryItemId: "item-1" },
+    expect(notificationCreateManyAndReturnMock).toHaveBeenCalledWith({
+      data: [{ householdId: "household-1", kind: "EXPIRING_SOON", inventoryItemId: "item-1" }],
+      select: { inventoryItemId: true },
     });
-    expect(sendPushToHouseholdMock).toHaveBeenCalledWith("household-1", {
-      title: "Expiring soon",
-      body: "Yogurt is expiring soon",
-      url: "/dashboard/inventory",
-    });
+    expect(sentPushes()).toEqual([
+      { title: "Expiring soon", body: "Yogurt is expiring soon", url: "/dashboard/inventory" },
+    ]);
+  });
+
+  // PERF-39: one subscription read for the whole sync, not one per item.
+  it("reads the household's push subscriptions once for 20 expiring items, and pushes each", async () => {
+    const items = Array.from({ length: 20 }, (_, i) => ({ id: `item-${i}`, name: `Item ${i}`, expiresAtEstimated: false }));
+    inventoryItemFindManyMock.mockResolvedValue(items);
+    notificationFindManyMock.mockResolvedValueOnce([]);
+    pushSubscriptionFindManyMock.mockResolvedValue([SUBSCRIPTION]);
+
+    await syncExpiringSoonNotifications("household-1");
+
+    expect(notificationCreateManyAndReturnMock).toHaveBeenCalledTimes(1);
+    expect(notificationCreateManyAndReturnMock.mock.calls[0][0].data).toHaveLength(20);
+    expect(pushSubscriptionFindManyMock).toHaveBeenCalledTimes(1);
+    expect(sentPushes().map((push) => push.body)).toEqual(items.map((item) => `${item.name} is expiring soon`));
   });
 
   // AUTO-7: an estimated expiry still fires the alert (Guardrails: this is
@@ -689,29 +788,46 @@ describe("syncExpiringSoonNotifications", () => {
   it("softens the push copy to 'probably' for an item whose expiry is an estimate", async () => {
     inventoryItemFindManyMock.mockResolvedValue([{ id: "item-1", name: "Yogurt", expiresAtEstimated: true }]);
     notificationFindManyMock.mockResolvedValueOnce([]);
+    pushSubscriptionFindManyMock.mockResolvedValue([SUBSCRIPTION]);
 
     await syncExpiringSoonNotifications("household-1");
 
-    expect(sendPushToHouseholdMock).toHaveBeenCalledWith("household-1", {
-      title: "Expiring soon",
-      body: "Yogurt is probably expiring soon",
-      url: "/dashboard/inventory",
-    });
+    expect(sentPushes()).toEqual([
+      { title: "Expiring soon", body: "Yogurt is probably expiring soon", url: "/dashboard/inventory" },
+    ]);
   });
 
   it("does not duplicate an already-active EXPIRING_SOON alert for the same item", async () => {
+    inventoryItemFindManyMock.mockResolvedValue([
+      { id: "item-1", name: "Yogurt" },
+      { id: "item-2", name: "Milk" },
+    ]);
+    notificationFindManyMock.mockResolvedValueOnce([{ inventoryItemId: "item-1" }]);
+    pushSubscriptionFindManyMock.mockResolvedValue([SUBSCRIPTION]);
+
+    await syncExpiringSoonNotifications("household-1");
+
+    expect(notificationCreateManyAndReturnMock).toHaveBeenCalledWith({
+      data: [{ householdId: "household-1", kind: "EXPIRING_SOON", inventoryItemId: "item-2" }],
+      select: { inventoryItemId: true },
+    });
+    expect(sentPushes().map((push) => push.body)).toEqual(["Milk is expiring soon"]);
+  });
+
+  it("creates nothing and reads no subscriptions when every item already has an alert", async () => {
     inventoryItemFindManyMock.mockResolvedValue([{ id: "item-1", name: "Yogurt" }]);
     notificationFindManyMock.mockResolvedValueOnce([{ inventoryItemId: "item-1" }]);
 
     await syncExpiringSoonNotifications("household-1");
 
-    expect(notificationCreateMock).not.toHaveBeenCalled();
-    expect(sendPushToHouseholdMock).not.toHaveBeenCalled();
+    expect(notificationCreateManyAndReturnMock).not.toHaveBeenCalled();
+    expect(pushSubscriptionFindManyMock).not.toHaveBeenCalled();
   });
 
   it("waits for the push send before resolving (so the cron invocation isn't frozen mid-send)", async () => {
     inventoryItemFindManyMock.mockResolvedValue([{ id: "item-1", name: "Yogurt" }]);
     notificationFindManyMock.mockResolvedValueOnce([]);
+    pushSubscriptionFindManyMock.mockResolvedValue([SUBSCRIPTION]);
     const releasePush = pendingPush();
 
     let settled = false;
@@ -720,7 +836,7 @@ describe("syncExpiringSoonNotifications", () => {
     });
     await flushMicrotasks();
 
-    expect(sendPushToHouseholdMock).toHaveBeenCalledTimes(1);
+    expect(webPushSendNotificationMock).toHaveBeenCalledTimes(1);
     expect(settled).toBe(false);
 
     releasePush();
