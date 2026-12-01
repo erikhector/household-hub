@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.170.1",
+    "date": "2026-12-01",
+    "pr": 1922,
+    "kind": "perf",
+    "breaking": false,
+    "notes": {
+      "en": "Morning reminders about expiring food and unlogged meals are sent more efficiently, so they're less likely to be delayed when a lot of them are due at once.\n\nRegistering a long receipt is faster, and very long receipts no longer fail partway through.",
+      "sv": "Morgonpåminnelser om mat som snart går ut och måltider som inte loggats skickas nu effektivare, så de försenas mer sällan när många ska ut samtidigt.\n\nAtt registrera ett långt kvitto går snabbare, och mycket långa kvitton misslyckas inte längre på vägen."
+    }
+  },
+  {
     "version": "0.170.0",
     "date": "2026-11-29",
     "pr": 1880,
