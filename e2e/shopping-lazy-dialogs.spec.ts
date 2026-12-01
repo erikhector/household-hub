@@ -86,3 +86,43 @@ test("the receipt scan button opens its menu on the first tap", async ({ page })
   await scan.click();
   await expect(page.getByRole("menuitem", { name: t.receiptScan.takePhoto })).toBeVisible();
 });
+
+// PERF-40: the lists overview's Register receipt is its own chunk too, behind
+// a stand-in button that asks for the real one on tap.
+test.describe("Register receipt on the lists overview", () => {
+  const r = t.registerReceipt;
+  // No service worker, for the failed-load case (see "a failed chunk load").
+  test.use({ serviceWorkers: "block" });
+
+  test.beforeEach(async ({ page }) => {
+    // Idle prefetching never runs, so the tap has to fetch the chunk itself.
+    await page.addInitScript(() => {
+      window.requestIdleCallback = () => 0;
+    });
+  });
+
+  test("the first tap opens its menu", async ({ page }) => {
+    await page.goto("/dashboard/shopping-list");
+    const register = page.getByRole("button", { name: r.button });
+    await expectHydrated(register);
+    await register.click();
+    await expect(page.getByRole("menuitem", { name: r.takePhoto })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: r.choosePhoto })).toBeVisible();
+  });
+
+  test("a failed chunk load says so, and the next tap retries", async ({ page }) => {
+    await page.goto("/dashboard/shopping-list");
+    const register = page.getByRole("button", { name: r.button });
+    await expectHydrated(register);
+
+    const chunks = await failChunkLoads(page);
+    await register.click();
+    await expect(page.getByText(en.errors.generic)).toBeVisible();
+    await expect(register).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: r.takePhoto })).toBeHidden();
+
+    await chunks.goOnline();
+    await register.click();
+    await expect(page.getByRole("menuitem", { name: r.takePhoto })).toBeVisible();
+  });
+});
