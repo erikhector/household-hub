@@ -8,7 +8,7 @@ conventions and the development workflow.
 
 ## Getting started
 
-Requirements: Node 22+, Docker.
+Requirements: Node 24 (see `.nvmrc`), Docker.
 
 ```bash
 docker compose up -d      # local Postgres

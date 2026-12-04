@@ -10503,9 +10503,16 @@ version or the notes by hand.
   --from-config-datasource --to-schema prisma/schema.prisma --exit-code`.
   Any difference between what the migrations build and `schema.prisma`
   fails it, which catches a schema edit committed without its migration.
-  Node is pinned in one place, `.nvmrc` (`22`), which every
+  Node is pinned to 24, the active LTS (DEPS-15; Node 22 leaves
+  maintenance on 2027-04-30). `.nvmrc` (`24`) is what every
   `actions/setup-node` step reads through `node-version-file`;
-  `package.json` `engines.node` is `>=22`. `.github/dependabot.yml` opens
+  `package.json` `engines.node` is `24.x`, so Vercel builds and serves on
+  the same major CI tests on instead of picking whatever `>=` allows, and
+  `@types/node` is `^24`. The Vercel project's own Node.js Version
+  setting (Project → Settings → Build and Deployment) is set to 24.x by
+  the owner to match, so the dashboard and `engines` don't disagree.
+  Moving to the next LTS touches those four places together, plus the
+  dependabot comment below. `.github/dependabot.yml` opens
   weekly `chore(deps)` PRs for npm and GitHub Actions, minor and patch
   bumps grouped, majors separate. It skips `@types/node` majors (they
   follow the Node pin), ESLint majors until `eslint-config-next`'s
