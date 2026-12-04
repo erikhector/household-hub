@@ -99,6 +99,24 @@ Parallel-safe except where noted.
 
 ### Dependencies
 
+- [ ] **DEPS-15. Move the Node pin from 22 to 24 before Node 22's end of life** (impact: med, effort: S, own PR — touches `package.json`/lockfile) —
+      Node 22 leaves maintenance on 2027-04-30, after which it gets no
+      security fixes. Node 24 is the active LTS. Node is pinned in one
+      place, `.nvmrc` (`22`), which every `actions/setup-node` step reads
+      (`ci.yml:94,210,281`, `e2e-nightly.yml:58`, `release.yml:53`,
+      `release-preview.yml:50`). `@types/node` is held at `^22.20.7`
+      (`package.json:55`) and `.github/dependabot.yml` skips its majors
+      "until the Node pin moves" (2026-12-04 `npm outdated`: latest is
+      26.6.11). Also, `engines.node` is the open-ended `>=22`, so Vercel
+      can pick a different major than CI tests on. Bump `.nvmrc` to `24`,
+      `engines.node` to `24.x`, `@types/node` to `^24`, update the Node pin
+      paragraph in REQUIREMENTS.md ("Migration drift and tooling pins") and
+      the dependabot comment, and set the Vercel project's Node version to
+      24.x (owner, in Project → Settings → Build and Deployment).
+      Acceptance: `node -v` in every CI job prints `v24.*`,
+      `npm run ci:local` passes on Node 24, and `npm outdated` no longer
+      lists `@types/node` under a 22.x `wanted`.
+
 ### Performance
 
 ### Maintainability
