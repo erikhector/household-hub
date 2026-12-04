@@ -10509,8 +10509,9 @@ version or the notes by hand.
   `package.json` `engines.node` is `24.x`, so Vercel builds and serves on
   the same major CI tests on instead of picking whatever `>=` allows, and
   `@types/node` is `^24`. The Vercel project's own Node.js Version
-  setting (Project → Settings → Build and Deployment) is set to 24.x by
-  the owner to match, so the dashboard and `engines` don't disagree.
+  setting (Project → Settings → Build and Deployment) is the owner's to
+  set to 24.x to match (DEPLOYMENT.md, "Migrations"), so the dashboard
+  and `engines` don't disagree.
   Moving to the next LTS touches those four places together, plus the
   dependabot comment below. `.github/dependabot.yml` opens
   weekly `chore(deps)` PRs for npm and GitHub Actions, minor and patch
