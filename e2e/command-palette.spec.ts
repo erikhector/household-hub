@@ -27,6 +27,33 @@ async function openPalette(page: Page) {
   return palette;
 }
 
+// The palette's "Add task" lands on `/dashboard/tasks?add=1`, and the page
+// strips that with router.replace() once it has rendered. The router writes
+// the stripped URL only when that replace's server render has arrived, so
+// the URL waits on two round trips after Enter, more than the default 5 s
+// on a loaded runner (MAINT-125, MAINT-130). A cold page gets 20 s.
+const NAVIGATION_TIMEOUT = 20_000;
+
+// The strip's own request: the router's request for the tasks page without
+// `?add=1` (a navigation's, not a prefetch's). Arm it before Enter, since it
+// can go out before the dialog check that follows returns. Awaiting it
+// fails by name when the strip never goes out, rather than as a URL that
+// never changed.
+function stripRequested(page: Page) {
+  return page.waitForRequest(
+    (request) => {
+      const url = new URL(request.url());
+      return (
+        url.pathname === "/dashboard/tasks" &&
+        url.searchParams.has("_rsc") &&
+        !url.searchParams.has("add") &&
+        request.headers()["next-router-prefetch"] === undefined
+      );
+    },
+    { timeout: NAVIGATION_TIMEOUT },
+  );
+}
+
 test("Ctrl+K opens the palette, typing filters it and Enter runs the command", async ({ page }) => {
   await gotoRevealed(page, "/dashboard");
   const palette = await openPalette(page);
@@ -67,10 +94,12 @@ test("Add task opens the add-task dialog on the tasks page", async ({ page, cont
   await gotoRevealed(page, "/dashboard");
   const palette = await openPalette(page);
   await palette.getByRole("combobox", { name: "Type a command" }).fill("add task");
+  const strip = stripRequested(page);
   await page.keyboard.press("Enter");
 
-  await expect(page).toHaveURL(/\/dashboard\/tasks$/);
-  await expect(page.getByRole("textbox", { name: "Task title" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Task title" })).toBeVisible({ timeout: NAVIGATION_TIMEOUT });
+  await strip;
+  await expect(page).toHaveURL(/\/dashboard\/tasks$/, { timeout: NAVIGATION_TIMEOUT });
 });
 
 // MAINT-103: the palette closes and navigates in one go. Closing takes the
@@ -122,26 +151,13 @@ test("Enter still navigates when the router pushes before the palette's history 
   // 3 s, still landed on /dashboard/tasks every time, later. So the same
   // waits as the shopping list's strip (MAINT-124): the dialog first (the
   // page has rendered and the strip's effect has run), then the replace's
-  // own request (a strip that never goes out fails here, by name), then
-  // the URL with the 20 s a cold page gets. Armed before Enter, since the
-  // request can go out before the dialog check returns.
-  const NAVIGATION_TIMEOUT = 20_000;
-  const stripRequested = page.waitForRequest(
-    (request) => {
-      const url = new URL(request.url());
-      return (
-        url.pathname === "/dashboard/tasks" &&
-        url.searchParams.has("_rsc") &&
-        !url.searchParams.has("add") &&
-        request.headers()["next-router-prefetch"] === undefined
-      );
-    },
-    { timeout: NAVIGATION_TIMEOUT },
-  );
+  // own request (stripRequested), then the URL with the 20 s a cold page
+  // gets.
+  const strip = stripRequested(page);
   await page.keyboard.press("Enter");
 
   await expect(page.getByRole("textbox", { name: "Task title" })).toBeVisible({ timeout: NAVIGATION_TIMEOUT });
-  await stripRequested;
+  await strip;
   await expect(page).toHaveURL(/\/dashboard\/tasks$/, { timeout: NAVIGATION_TIMEOUT });
   await expect(page.getByRole("textbox", { name: "Task title" })).toBeVisible();
 });
@@ -224,9 +240,20 @@ test("Enter still lands on the stripped URL when the page replaces it during the
   await page.evaluate(() => {
     Object.assign(window, { holdNextBack: true, holdNextForward: true, holdNextReplace: true });
   });
+  // MAINT-130: this held the URL to 5 s, and the holds above make it wait
+  // longer than the MAINT-125 test does: the repair's first forward() waits
+  // for the strip's replace, which the router writes only once that
+  // request's answer is back, so until then the browser stays where our
+  // back() landed, on /dashboard. The nightly WebKit run took longer than
+  // that once and failed on /dashboard with the back still pending; slowing
+  // the strip's request by 5.5 s fails the same way in Chromium, and passes
+  // with these waits. So the same staged waits as the MAINT-125 test.
+  const strip = stripRequested(page);
   await page.keyboard.press("Enter");
 
-  await expect(page).toHaveURL(/\/dashboard\/tasks$/);
+  await expect(page.getByRole("textbox", { name: "Task title" })).toBeVisible({ timeout: NAVIGATION_TIMEOUT });
+  await strip;
+  await expect(page).toHaveURL(/\/dashboard\/tasks$/, { timeout: NAVIGATION_TIMEOUT });
   await expect(page.getByRole("textbox", { name: "Task title" })).toBeVisible();
   // And Back from the add dialog leaves the URL as it is.
   await page.goBack();
@@ -306,9 +333,15 @@ test("Enter still lands on the stripped URL when the repair lands while the stri
   await page.evaluate(() => {
     Object.assign(window, { holdNextBack: true, forwardsToHold: 2 });
   });
+  // MAINT-130: the strip is slowed and the repair's last forward() waits
+  // for it, so the URL waits on more than the default 5 s allows on a
+  // loaded runner. The same staged waits as the tests above.
+  const strip = stripRequested(page);
   await page.keyboard.press("Enter");
 
-  await expect(page).toHaveURL(/\/dashboard\/tasks$/);
+  await expect(page.getByRole("textbox", { name: "Task title" })).toBeVisible({ timeout: NAVIGATION_TIMEOUT });
+  await strip;
+  await expect(page).toHaveURL(/\/dashboard\/tasks$/, { timeout: NAVIGATION_TIMEOUT });
   await expect(page.getByRole("textbox", { name: "Task title" })).toBeVisible();
 });
 

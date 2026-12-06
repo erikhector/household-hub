@@ -12703,6 +12703,16 @@ UX-14's rapid ticks and the rollback toast.
   slow on a cold WebKit, never lost. The palette's "Add
   task" test under a held history entry waits the same way for the tasks
   page's dialog, its strip request and then the stripped URL (MAINT-125).
+  So does the test whose replace lands during the repair (MAINT-130). Its
+  holds keep the repair's first `forward()` back until the strip's
+  replace is written, so the browser stays on `/dashboard` for both
+  round trips, and a nightly WebKit run once ran past the default 5 s
+  that way: the URL was still `/dashboard` and `<html>` still had
+  `data-dialog-back-pending`. Slowing the strip's request by 5.5 s gives
+  the same failure in Chromium, and the staged waits fix it. The app's
+  repair was correct the whole time. Every palette "Add task" test now
+  waits this way, the plain one and the strip-in-flight one (MAINT-118)
+  included, through the spec's shared `stripRequested` helper.
   A CSS
   locator (`#id`) also matches the hidden copy Next.js parks outside
   `main` while a reload streams in, so fields are found by role and name
