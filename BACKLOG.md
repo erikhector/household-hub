@@ -103,6 +103,18 @@ Parallel-safe except where noted.
 
 ### Maintainability
 
+- [ ] **MAINT-130. Flaky: Enter after a mid-repair replace stays on /dashboard (WebKit)** (high, S) —
+      `e2e/command-palette.spec.ts:156` ("Enter still lands on the stripped
+      URL when the page replaces it during the repair"), project `iphone`.
+      Failed once, then passed on retry, in the Nightly e2e run 47638145601
+      on `next`@30450ad3 (2026-12-06); `desktop` and `mobile` passed. The
+      failing assertion is line 229, `expect(page).toHaveURL(/\/dashboard\/tasks$/)`,
+      which received `http://localhost:3000/dashboard` after 5 s: under
+      WebKit the router's replace and the held history repair can still
+      land in an order the test's holds don't cover. Fix the app's repair or
+      the test's waiting, never a loosened assertion, a skip or a retry.
+      Acceptance: `E2E_WEBKIT=1 npx playwright test e2e/command-palette.spec.ts --project=iphone --repeat-each=30`
+      passes 30/30.
 - [ ] **MAINT-12. ESLint 10** (low, S, own PR — touches `package.json`/lockfile) `[!]` —
       the rest of MAINT-12 is done (REQUIREMENTS.md, "Migration drift and
       tooling pins"). Waiting on `eslint-config-next`'s plugins:
