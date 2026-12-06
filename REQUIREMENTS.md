@@ -12523,6 +12523,10 @@ UX-14's rapid ticks and the rollback toast.
   (check + build + e2e) runs the same gate in a working session. In
   Claude Code on the web, `.claude/hooks/session-start.sh` starts the
   image's Postgres 16 and migrates it, so agents can run the suite too.
+  It first puts `/opt/node<major>/bin` for the `.nvmrc` major on PATH
+  (and on the agent shell's, through `CLAUDE_ENV_FILE`), since the image
+  defaults to Node 22 and its npm can't `npm ci` a lockfile written for
+  the pinned major.
 - **One database and naming helper (MAINT-108)**: `e2e/db.ts` is the
   only way a spec reaches Postgres and names its rows. `withDb(run)` opens
   a connection, runs `run` and always closes it. `unique(label)` is
