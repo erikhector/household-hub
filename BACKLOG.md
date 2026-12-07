@@ -111,6 +111,49 @@ Parallel-safe except where noted.
       declare `eslint` peers up to `^9`, so 10 only installs by overriding
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
+- [ ] **MAINT-131. Share the budget pages' category totals and template rows** (impact: med, effort: S) —
+      the per-category totals are written out twice, word for word and
+      untested: `totalsByCategory` in `src/app/dashboard/budget/page.tsx:471`
+      and `src/lib/personal-budget-position.ts:631` (plus the income/expense/
+      savings sums under each). The paused-template row mapper is copied too
+      (`budget/page.tsx:633`, `personal-budget/page.tsx:282`, differing only
+      in `splits`). A fix to one (a new transaction type, a sort tie-break)
+      silently misses the other budget. Move them into one pure, tested
+      helper under `src/lib/budget/` (e.g. `categoryTotals(transactions)`
+      returning the three lists and sums, and `pausedTemplateRows(templates,
+      { withSplits })`) and call it from both. Acceptance: no
+      `totalsByCategory` closure left in either file; a colocated
+      `*.test.ts` covers grouping, descending sort and the three sums;
+      both budget pages render the same totals as before (existing budget
+      e2e specs pass unchanged).
+- [ ] **MAINT-132. Move the split dialogs' starting shares into `split-amounts.ts`** (impact: low, effort: S) —
+      three dialogs each define their own `buildInitialSplitAmounts`
+      (`src/components/budget/transaction-dialog.tsx:90`,
+      `recurring-template-dialog.tsx:73`, `planned-expense-dialog.tsx:62`):
+      the same "saved split by member id, `toFixed(2)`, else `seedShares`"
+      body three times, plus `buildInitialPaidAmounts` beside the first.
+      They live in `.tsx` files, so none is unit-tested (no component test
+      setup), though they decide what a user sees when editing a split.
+      Add one `savedOrSeededShares(splits, amount, members)` (and the paid
+      counterpart) to `src/components/budget/split-amounts.ts` next to
+      `seedShares`, test it in `split-amounts.test.ts` (saved split wins,
+      missing member gets 0.00, no split falls back to the default/even
+      seed), and call it from all three dialogs. Acceptance: one definition,
+      covered by unit tests; the split e2e flows pass unchanged.
+- [ ] **MAINT-133. Use the date-key helpers instead of hand-built `YYYY-MM` keys** (impact: low, effort: S) —
+      `toMonthKey` (`src/lib/budget-date-utils.ts:16`) and `localDateKey`
+      (`src/lib/budget-transaction-days.ts:28`) exist, yet the same keys are
+      rebuilt with `padStart(2, "0")` in `src/app/dashboard/budget/page.tsx:214`,
+      `budget/export/route.ts:47`, `personal-budget/export/route.ts:53`,
+      `src/lib/recurring-template-calc.ts:205` and
+      `src/components/tasks/tasks-weekly-recap.tsx:30`, and three files keep
+      a private `pad2` (`recurring-template-calc.ts:15`,
+      `budget-transaction-days.ts:18`, `budget-date-utils.ts:12`). A key
+      format drifting in one spot would split a month's totals or a CSV
+      name from the page's. Call the helpers (one shared `pad2` if one is
+      still needed). Acceptance: `grep -rn 'getMonth() + 1).padStart' src`
+      finds nothing outside the helpers; existing unit tests pass; the
+      export file name is unchanged (`<prefix>-YYYY-MM.csv`).
 
 ---
 
