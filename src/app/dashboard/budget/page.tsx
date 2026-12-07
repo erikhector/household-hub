@@ -396,7 +396,7 @@ async function BudgetTabsSection({
   const currentMemberId = householdMembers.find((m) => m.userId === userId)?.id ?? "";
 
   // monthTransactions is already scoped to [monthStart, monthEnd) by the
-  // query above — fed to TransactionList and totalsByCategory. The
+  // query above — fed to TransactionList and categoryTotals. The
   // fixed-trend/template-status calcs and the settle-up balances further
   // down each need their own broader window, so they read from
   // recurringLookbackTransactions/fixedTrendTransactions/splitTransactions
