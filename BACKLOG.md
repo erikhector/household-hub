@@ -111,6 +111,62 @@ Parallel-safe except where noted.
       declare `eslint` peers up to `^9`, so 10 only installs by overriding
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
+- [ ] **MAINT-131. Share the budget pages' category totals and template rows** (impact: med, effort: S) —
+      the per-category totals are built twice: `totalsByCategory` in
+      `src/app/dashboard/budget/page.tsx:471` (over `monthTransactions`,
+      name from `t.category.name`) and in
+      `src/lib/personal-budget-position.ts:631`, which first normalizes
+      `monthTransactions` and appends `sharedTotalEntries` (the member's
+      shares of posted household shared expenses, built just above at
+      ~624) before running the same group-by-category, sum and descending
+      sort, plus the same income/expense/savings sums under each. The
+      household copy sits in a page with no unit test; the personal one is
+      covered only through `personal-budget-position.test.ts`. The
+      paused-template row mapper is copied too (`budget/page.tsx:633`,
+      `personal-budget/page.tsx:282`, differing only in `splits`). A fix to
+      one (a new transaction type, a sort tie-break) silently misses the
+      other budget. Move them into one pure, tested helper under
+      `src/lib/budget/`: `categoryTotals(entries)` taking normalized
+      entries (`{ categoryId, categoryName, type, amount }[]`) and returning
+      the three lists and sums, and `pausedTemplateRows(templates,
+      { withSplits })`. Each caller maps its own rows to entries; the
+      personal caller must keep appending `sharedTotalEntries`, or shared
+      shares silently drop out of personal income, expense and savings.
+      Acceptance: no `totalsByCategory` closure left in either file; a
+      colocated `*.test.ts` covers grouping, descending sort, the three
+      sums and a shared-entry case (a `shared:`-keyed entry stays a
+      separate row from a same-named own category); the existing
+      `personal-budget-position.test.ts` assertions pass unchanged; both
+      budget pages render the same totals as before (existing budget e2e
+      specs pass unchanged).
+- [ ] **MAINT-132. Move the split dialogs' starting shares into `split-amounts.ts`** (impact: low, effort: S) —
+      three dialogs each define their own `buildInitialSplitAmounts`
+      (`src/components/budget/transaction-dialog.tsx:90`,
+      `recurring-template-dialog.tsx:73`, `planned-expense-dialog.tsx:62`):
+      the same "saved split by member id, `toFixed(2)`, else `seedShares`"
+      body three times, plus `buildInitialPaidAmounts` beside the first.
+      They live in `.tsx` files, so none is unit-tested (no component test
+      setup), though they decide what a user sees when editing a split.
+      Add one `savedOrSeededShares(splits, amount, members)` (and the paid
+      counterpart) to `src/components/budget/split-amounts.ts` next to
+      `seedShares`, test it in `split-amounts.test.ts` (saved split wins,
+      missing member gets 0.00, no split falls back to the default/even
+      seed), and call it from all three dialogs. Acceptance: one definition,
+      covered by unit tests; the split e2e flows pass unchanged.
+- [ ] **MAINT-133. Use the date-key helpers instead of hand-built `YYYY-MM` keys** (impact: low, effort: S) —
+      `toMonthKey` (`src/lib/budget-date-utils.ts:16`) and `localDateKey`
+      (`src/lib/budget-transaction-days.ts:28`) exist, yet the same keys are
+      rebuilt with `padStart(2, "0")` in `src/app/dashboard/budget/page.tsx:214`,
+      `budget/export/route.ts:47`, `personal-budget/export/route.ts:53`,
+      `src/lib/recurring-template-calc.ts:205` and
+      `src/components/tasks/tasks-weekly-recap.tsx:30`, and three files keep
+      a private `pad2` (`recurring-template-calc.ts:15`,
+      `budget-transaction-days.ts:18`, `budget-date-utils.ts:12`). A key
+      format drifting in one spot would split a month's totals or a CSV
+      name from the page's. Call the helpers (one shared `pad2` if one is
+      still needed). Acceptance: `grep -rn 'getMonth() + 1).padStart' src`
+      finds nothing outside the helpers; existing unit tests pass; the
+      export file name is unchanged (`<prefix>-YYYY-MM.csv`).
 
 ---
 
