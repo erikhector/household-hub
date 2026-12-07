@@ -8,13 +8,9 @@
 // (PersonalRecurringTemplate) — callers just map their Prisma rows into the
 // shapes below first.
 
-import { periodBounds, periodKeyOf, periodLabelDate, toMonthKey } from "@/lib/budget-date-utils";
+import { pad2, periodBounds, periodKeyOf, periodLabelDate, toMonthKey } from "@/lib/budget-date-utils";
 
 export type TemplateFrequency = "WEEKLY" | "MONTHLY" | "YEARLY";
-
-function pad2(n: number): string {
-  return String(n).padStart(2, "0");
-}
 
 /**
  * ISO 8601 week number for a date: weeks start Monday, and week 1 is the
@@ -202,7 +198,7 @@ export function computeRecurringMonthlyTotals({
   for (let i = monthsBack - 1; i >= 0; i--) {
     const d = new Date(label.getFullYear(), label.getMonth() - i, 1);
     months.push({
-      month: `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`,
+      month: toMonthKey(d),
       income: 0,
       expense: 0,
       savings: 0,

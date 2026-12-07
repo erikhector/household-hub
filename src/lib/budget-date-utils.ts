@@ -9,7 +9,10 @@
 
 const MONTH_KEY_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-function pad2(n: number): string {
+/** Zero-pads a month, day or week number to two digits. The one shared
+ * copy (MAINT-133): every date key builds on it, through toMonthKey or
+ * localDateKey, so no call site can drift to its own format. */
+export function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
