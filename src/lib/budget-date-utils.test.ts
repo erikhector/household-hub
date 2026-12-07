@@ -8,9 +8,19 @@ import {
   getMonthEnd,
   getMonthStart,
   isMonthKey,
+  pad2,
   parseMonthKey,
   toMonthKey,
 } from "@/lib/budget-date-utils";
+
+describe("pad2", () => {
+  it("zero-pads one digit and leaves two alone", () => {
+    expect(pad2(1)).toBe("01");
+    expect(pad2(9)).toBe("09");
+    expect(pad2(10)).toBe("10");
+    expect(pad2(53)).toBe("53");
+  });
+});
 
 describe("toMonthKey", () => {
   it("formats as YYYY-MM, zero-padding single-digit months", () => {

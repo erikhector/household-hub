@@ -111,20 +111,6 @@ Parallel-safe except where noted.
       declare `eslint` peers up to `^9`, so 10 only installs by overriding
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
-- [ ] **MAINT-133. Use the date-key helpers instead of hand-built `YYYY-MM` keys** (impact: low, effort: S) —
-      `toMonthKey` (`src/lib/budget-date-utils.ts:16`) and `localDateKey`
-      (`src/lib/budget-transaction-days.ts:28`) exist, yet the same keys are
-      rebuilt with `padStart(2, "0")` in `src/app/dashboard/budget/page.tsx:214`,
-      `budget/export/route.ts:47`, `personal-budget/export/route.ts:53`,
-      `src/lib/recurring-template-calc.ts:205` and
-      `src/components/tasks/tasks-weekly-recap.tsx:30`, and three files keep
-      a private `pad2` (`recurring-template-calc.ts:15`,
-      `budget-transaction-days.ts:18`, `budget-date-utils.ts:12`). A key
-      format drifting in one spot would split a month's totals or a CSV
-      name from the page's. Call the helpers (one shared `pad2` if one is
-      still needed). Acceptance: `grep -rn 'getMonth() + 1).padStart' src`
-      finds nothing outside the helpers; existing unit tests pass; the
-      export file name is unchanged (`<prefix>-YYYY-MM.csv`).
 
 ---
 
