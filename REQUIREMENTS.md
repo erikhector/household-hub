@@ -4411,6 +4411,31 @@ intentional duplication (see `PersonalRecurringTemplate`'s doc comment in
   these instead of the type making them optional,
   so nothing downstream needs an extra `?? []`.
 
+#### Shared category totals and paused rows (MAINT-131)
+
+The data layer stays separate, but the derivations both budgets make from it
+don't have to. `src/lib/budget/category-totals.ts` holds two pure helpers
+both sides call, so a fix to one (a new transaction type, a sort tie-break)
+can't silently miss the other budget:
+
+- **`categoryTotals(entries)`** takes normalized entries
+  (`{ categoryId, categoryName, type, amount }[]`), groups them by
+  `categoryId` within each type, sorts each list by total (largest first;
+  ties keep the order a category first appeared in) and returns
+  `incomeByCategory`/`expenseByCategory`/`savingsByCategory` plus their sums
+  `income`/`expense`/`savings`. Each caller maps its own rows to entries: the
+  household page (`src/app/dashboard/budget/page.tsx`) maps the month's
+  `Transaction`s; the personal budget (`src/lib/personal-budget-position.ts`)
+  maps its `PersonalTransaction`s and appends the member's shares of posted
+  household shared expenses, keyed `shared:<category name>` and labelled
+  with the localized "(shared)" suffix so they stay their own rows next to a same-named personal
+  category. Dropping that append would silently take shared shares out of
+  personal income, expense and savings.
+- **`pausedTemplateRows(templates, { withSplits })`** builds the "Paused"
+  section's rows from every inactive template. The household page passes
+  `withSplits: true`; the personal page passes `false` and gets `splits: []`,
+  per the empty-array rule above.
+
 #### CategoryManager (BUDGET-3)
 
 **What merged.** `CategoryManager` and `AddCategoryDialog` now live only in

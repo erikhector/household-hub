@@ -25,7 +25,7 @@
 //   yours to spend until they actually pay.
 
 import { prisma } from "@/lib/prisma";
-import type { CategoryTotal } from "@/components/budget/category-breakdown";
+import { categoryTotals } from "@/lib/budget/category-totals";
 import type { SharedPostedRow } from "@/components/budget/transaction-list";
 import type { SharedDueRow } from "@/components/budget/due-recurring-widget";
 import { ackPeriodKeyWindow, computeTemplateStatuses } from "@/lib/recurring-template-calc";
@@ -628,35 +628,18 @@ export async function loadPersonalBudgetPosition({
     amount: r.amount,
   }));
 
-  const totalsByCategory = (type: "INCOME" | "EXPENSE" | "SAVINGS"): CategoryTotal[] => {
-    const totals = new Map<string, CategoryTotal>();
-    const entries = [
-      ...monthTransactions.map((t) => ({
-        categoryId: t.categoryId,
-        categoryName: t.category.name,
-        type: t.type,
-        amount: t.amount,
-      })),
-      ...sharedTotalEntries,
-    ];
-    for (const t of entries) {
-      if (t.type !== type) continue;
-      const existing = totals.get(t.categoryId);
-      if (existing) {
-        existing.total += t.amount;
-      } else {
-        totals.set(t.categoryId, { id: t.categoryId, name: t.categoryName, total: t.amount });
-      }
-    }
-    return [...totals.values()].sort((a, b) => b.total - a.total);
-  };
-
-  const incomeByCategory = totalsByCategory("INCOME");
-  const expenseByCategory = totalsByCategory("EXPENSE");
-  const savingsByCategory = totalsByCategory("SAVINGS");
-  const income = incomeByCategory.reduce((sum, c) => sum + c.total, 0);
-  const expense = expenseByCategory.reduce((sum, c) => sum + c.total, 0);
-  const savings = savingsByCategory.reduce((sum, c) => sum + c.total, 0);
+  // See src/lib/budget/category-totals.ts (MAINT-131). sharedTotalEntries
+  // must stay in, or shared shares silently drop out of income, expense and
+  // savings.
+  const { incomeByCategory, expenseByCategory, savingsByCategory, income, expense, savings } = categoryTotals([
+    ...monthTransactions.map((t) => ({
+      categoryId: t.categoryId,
+      categoryName: t.category.name,
+      type: t.type,
+      amount: t.amount,
+    })),
+    ...sharedTotalEntries,
+  ]);
 
   // --- Recurring templates --------------------------------------------------
   // Mirrors the household budget's (src/app/dashboard/budget/page.tsx) —

@@ -111,34 +111,6 @@ Parallel-safe except where noted.
       declare `eslint` peers up to `^9`, so 10 only installs by overriding
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
-- [ ] **MAINT-131. Share the budget pages' category totals and template rows** (impact: med, effort: S) —
-      the per-category totals are built twice: `totalsByCategory` in
-      `src/app/dashboard/budget/page.tsx:471` (over `monthTransactions`,
-      name from `t.category.name`) and in
-      `src/lib/personal-budget-position.ts:631`, which first normalizes
-      `monthTransactions` and appends `sharedTotalEntries` (the member's
-      shares of posted household shared expenses, built just above at
-      ~624) before running the same group-by-category, sum and descending
-      sort, plus the same income/expense/savings sums under each. The
-      household copy sits in a page with no unit test; the personal one is
-      covered only through `personal-budget-position.test.ts`. The
-      paused-template row mapper is copied too (`budget/page.tsx:633`,
-      `personal-budget/page.tsx:282`, differing only in `splits`). A fix to
-      one (a new transaction type, a sort tie-break) silently misses the
-      other budget. Move them into one pure, tested helper under
-      `src/lib/budget/`: `categoryTotals(entries)` taking normalized
-      entries (`{ categoryId, categoryName, type, amount }[]`) and returning
-      the three lists and sums, and `pausedTemplateRows(templates,
-      { withSplits })`. Each caller maps its own rows to entries; the
-      personal caller must keep appending `sharedTotalEntries`, or shared
-      shares silently drop out of personal income, expense and savings.
-      Acceptance: no `totalsByCategory` closure left in either file; a
-      colocated `*.test.ts` covers grouping, descending sort, the three
-      sums and a shared-entry case (a `shared:`-keyed entry stays a
-      separate row from a same-named own category); the existing
-      `personal-budget-position.test.ts` assertions pass unchanged; both
-      budget pages render the same totals as before (existing budget e2e
-      specs pass unchanged).
 - [ ] **MAINT-132. Move the split dialogs' starting shares into `split-amounts.ts`** (impact: low, effort: S) —
       three dialogs each define their own `buildInitialSplitAmounts`
       (`src/components/budget/transaction-dialog.tsx:90`,
