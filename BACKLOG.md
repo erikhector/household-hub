@@ -111,20 +111,6 @@ Parallel-safe except where noted.
       declare `eslint` peers up to `^9`, so 10 only installs by overriding
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
-- [ ] **MAINT-132. Move the split dialogs' starting shares into `split-amounts.ts`** (impact: low, effort: S) —
-      three dialogs each define their own `buildInitialSplitAmounts`
-      (`src/components/budget/transaction-dialog.tsx:90`,
-      `recurring-template-dialog.tsx:73`, `planned-expense-dialog.tsx:62`):
-      the same "saved split by member id, `toFixed(2)`, else `seedShares`"
-      body three times, plus `buildInitialPaidAmounts` beside the first.
-      They live in `.tsx` files, so none is unit-tested (no component test
-      setup), though they decide what a user sees when editing a split.
-      Add one `savedOrSeededShares(splits, amount, members)` (and the paid
-      counterpart) to `src/components/budget/split-amounts.ts` next to
-      `seedShares`, test it in `split-amounts.test.ts` (saved split wins,
-      missing member gets 0.00, no split falls back to the default/even
-      seed), and call it from all three dialogs. Acceptance: one definition,
-      covered by unit tests; the split e2e flows pass unchanged.
 - [ ] **MAINT-133. Use the date-key helpers instead of hand-built `YYYY-MM` keys** (impact: low, effort: S) —
       `toMonthKey` (`src/lib/budget-date-utils.ts:16`) and `localDateKey`
       (`src/lib/budget-transaction-days.ts:28`) exist, yet the same keys are

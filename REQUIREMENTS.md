@@ -3915,6 +3915,18 @@ split carried into a logged payment, and a payment prefilled from its
 bill (`prefillSplitAmounts`). Covered by `split-amounts.test.ts`,
 `default-split.test.ts` and `e2e/budget-default-split.spec.ts`.
 
+What a split dialog opens with comes from one place (MAINT-132):
+`savedOrSeededShares(splits, amount, members)` in `split-amounts.ts`,
+which `TransactionDialog`, `RecurringTemplateDialog` and
+`PlannedExpenseDialog` all call. A saved split wins, with each share
+formatted to two decimals and 0.00 for a member it doesn't name (one who
+joined after it was saved); with no saved split the shares come from
+`seedShares`. `TransactionDialog` passes the transaction's own split,
+else the recurring template's it was logged from. Its "Paid" column
+opens from the counterpart, `savedOrDefaultPaid`: a saved split's
+payments, or on a new split the signed-in member having paid the whole
+amount. Both are unit-tested in `split-amounts.test.ts`.
+
 **"Who owes whom"** (`HouseholdBalances`,
 `src/components/budget/household-balances.tsx`) — on the Budget page's
 Insights tab, shown only when the household has more than one member.
