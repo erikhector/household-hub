@@ -11,25 +11,27 @@ no until new evidence reopens it.
 
 ## Direction
 
-Squirrel covers its original scope, and the last week shipped new reach
-rather than polish: the household calendar with .ics import, the opt-in
-Acorn stash, the year in review, default expense splits and smarter
-"Fill empty days". Offline adds are in, so the buildable backlog is now
-nearly empty; the next month should go back to the everyday loop
-(shopping list → receipt → pantry → meal plan → budget): less typing,
-mobile polish, correctness of anything touching money (refunds, GAP-90,
-are the open gap there) and a stable e2e suite, since flaky specs are
-still the loop's biggest recurring cost. Scouts should look for friction
-in that loop rather than new areas. Not now: new areas (an equipment
-register), new paid infrastructure (hour-scale reminders, server
-caching beyond the owner's measurement), native apps, or notifications
-without something actually being wrong.
+Squirrel covers its original scope, and the week since the last round
+shipped no features: performance fixes on the receipt and notification
+paths (PERF-38 to PERF-40), the Node 24 pin, a security patch and more
+flaky-spec fixes. The buildable backlog is empty apart from server
+caching, which waits on the owner's measurement (PERF-32b). The next
+month stays on the everyday loop (shopping list → receipt → pantry →
+meal plan → budget): less typing, mobile polish, correct money (refunds,
+GAP-90, are the open gap) and a stable e2e suite, plus paying down the
+duplicated budget and date code the 2026-12-07 code scan found, in small
+shared helpers rather than a new abstraction layer. Scouts should look
+for friction in that loop, not new areas. Not now: new areas, a second
+budgeting philosophy, location features, new paid infrastructure
+(hour-scale reminders, caching beyond the owner's measurement), native
+apps, or notifications without something actually being wrong.
 
 ## Focus
 
 Builder picks these, in order, right after `UX-` items.
 
-1. `MAINT-74` Phone dialog comboboxes measured before they render
+None open: nothing buildable is waiting. Once the 2026-12-07 code scan
+(#2035) merges, its MAINT items are next.
 
 ## Owner inbox
 
@@ -39,21 +41,27 @@ Decisions only the owner can make, each with a recommended answer.
   switch storing a negative amount, no migration (#1895).
 - `GAP-88b`: hour-scale event reminders need a 15-minute scheduler.
   Recommended keep day-scale for now (#1896).
+- `PERF-32b`: turn on `HOME_CACHE` and measure Home (#1704); PERF-33 to
+  PERF-36 wait on it.
 - `AUTO-13`: owner chose the inbound address (#399); waiting on the owner to
   enable Resend inbound and accept temporary storage of receipt content.
 - `PRICE-1`: wait; decide after AUTO-4 shows how much price data exists.
-- `GAP-68`: recommended no (sensitive per-member card data; a wallet app does it better).
+- `GAP-68`: store loyalty cards? Recommended no (sensitive per-member card
+  data; a wallet app does it better) (#2037).
 - `UX-43`: make screenshot baselines on the CI runner? Recommended yes,
   ~30 screens, owner adds the workflow (#1703).
 - `UX-66`: owner wants the "who we are" sentence; reply on #736 with the accurate wording.
-- `GAP-36`, `GAP-37`, `GAP-38`, `GAP-41`: recommended no for now
-  (new data model or money-math, no evidence of demand); `GAP-20`/`GAP-26`
-  wait for real usage.
+- `GAP-37`, `GAP-38`, `GAP-41`: recommended no for now (new data model
+  or money-math, no evidence of demand); later product runs decide them.
+  `GAP-20`/`GAP-26` wait for real usage.
 
 ## Decision log
 
 | Date | ID | Decision | Why | Reversible? |
 |---|---|---|---|---|
+| 2026-12-07 | GAP-36 | Keep not doing zero-based ("give every dollar a job") budgeting | A second budgeting philosophy beside category limits and Safe to spend, which already subtracts what's still budgeted (UX-138); money math with no sign of demand | Yes |
+| 2026-12-07 | GAP-19 | Keep not doing a "you're near the store" geofence reminder | Would make Squirrel collect location for the first time; background geofencing is unreliable in a PWA without a native app (INFRA-3), and the always-on list (AUTO-8) and "going shopping" (GAP-89) cover the need | Yes |
+| 2026-12-07 | BUDGET-6 | Keep not doing a shared repository-style action layer for both budgets | A speculative abstraction over two separate models; the duplication worth removing is in small pure helpers (the 2026-12-07 code scan's MAINT-131), and MAINT-7 shipped without it | Yes |
 | 2026-11-30 | MAINT-74 | Unblocked: build the wait for the dialog's fields before measuring | Five sightings through 2026-11-24 with a known fix; flaky specs are the loop's biggest cost | Yes |
 | 2026-11-30 | MAINT-77 | Dropped the chunk-retry flake | No sighting since 2026-11-14; MAINT-122 (2026-11-20) fixed the refused-chunk retry race it matches. Re-file on the next sighting | Yes |
 | 2026-11-30 | GAP-96 | Keep not doing an equipment and warranty register | Item's own recommendation: a new area off the everyday loop, and manuals or receipt photos need blob storage (INFRA-1) | Yes |
