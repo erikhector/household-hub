@@ -82,6 +82,57 @@ export function seedShares(
   return Object.fromEntries(members.map((m, i) => [m.id, (amounts[i] ?? 0).toFixed(2)]));
 }
 
+/** One member's row of a saved split (a transaction's, a recurring item's
+ * or a planned bill's). `amountPaid` is optional: only a transaction's
+ * split records payments. */
+export type SavedSplitRow = { householdMemberId: string; amountOwed: number; amountPaid?: number };
+
+// A saved split's column keyed by member id and formatted for the inputs.
+// A member the split doesn't name (one who joined after it was saved) gets
+// 0.00, so the editor has a row for everyone in the household.
+function savedColumn(
+  splits: SavedSplitRow[],
+  members: { id: string }[],
+  pick: (s: SavedSplitRow) => number | undefined,
+): Record<string, string> {
+  const byMember = new Map(splits.map((s) => [s.householdMemberId, pick(s) ?? 0]));
+  return Object.fromEntries(members.map((m) => [m.id, (byMember.get(m.id) ?? 0).toFixed(2)]));
+}
+
+/**
+ * The shares a split dialog opens with (MAINT-132: one definition for the
+ * transaction, recurring-item and planned-bill dialogs). A saved split wins,
+ * so editing shows what was saved; with none (undefined or empty) the
+ * shares start from seedShares, the household's default split or an even
+ * one, of `totalAmount`.
+ */
+export function savedOrSeededShares(
+  splits: SavedSplitRow[] | undefined,
+  totalAmount: number,
+  members: SplitSeedMember[],
+): Record<string, string> {
+  if (splits && splits.length > 0) return savedColumn(splits, members, (s) => s.amountOwed);
+  return seedShares(totalAmount, members);
+}
+
+/**
+ * Who has paid what when the transaction dialog opens, the "Paid" column's
+ * counterpart to savedOrSeededShares. A saved split keeps its payments; a
+ * new one defaults to the signed-in member having paid the whole `amount`
+ * (the raw amount input, passed through as typed, "0" while it's empty),
+ * the same default the old single "Paid by" select had, and the user lowers
+ * it (or adds another member's payment) when the bill was paid partly.
+ */
+export function savedOrDefaultPaid(
+  splits: SavedSplitRow[] | undefined,
+  amount: string,
+  members: { id: string }[],
+  currentMemberId: string,
+): Record<string, string> {
+  if (splits && splits.length > 0) return savedColumn(splits, members, (s) => s.amountPaid);
+  return Object.fromEntries(members.map((m) => [m.id, m.id === currentMemberId ? amount || "0" : "0"]));
+}
+
 // Same tolerance the actions use (SPLIT_SUM_TOLERANCE in
 // src/app/dashboard/budget/transaction-actions.ts) — floating-point noise, not a real
 // mismatch.

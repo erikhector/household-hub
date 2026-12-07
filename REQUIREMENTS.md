@@ -3915,6 +3915,18 @@ split carried into a logged payment, and a payment prefilled from its
 bill (`prefillSplitAmounts`). Covered by `split-amounts.test.ts`,
 `default-split.test.ts` and `e2e/budget-default-split.spec.ts`.
 
+What a split dialog opens with comes from one place (MAINT-132):
+`savedOrSeededShares(splits, amount, members)` in `split-amounts.ts`,
+which `TransactionDialog`, `RecurringTemplateDialog` and
+`PlannedExpenseDialog` all call. A saved split wins, with each share
+formatted to two decimals and 0.00 for a member it doesn't name (one who
+joined after it was saved); with no saved split the shares come from
+`seedShares`. `TransactionDialog` passes the transaction's own split,
+else the recurring template's it was logged from. Its "Paid" column
+opens from the counterpart, `savedOrDefaultPaid`: a saved split's
+payments, or on a new split the signed-in member having paid the whole
+amount. Both are unit-tested in `split-amounts.test.ts`.
+
 **"Who owes whom"** (`HouseholdBalances`,
 `src/components/budget/household-balances.tsx`) — on the Budget page's
 Insights tab, shown only when the household has more than one member.
@@ -4410,6 +4422,31 @@ intentional duplication (see `PersonalRecurringTemplate`'s doc comment in
   `splits` — the personal budget page's row-mapping code supplies `[]` for
   these instead of the type making them optional,
   so nothing downstream needs an extra `?? []`.
+
+#### Shared category totals and paused rows (MAINT-131)
+
+The data layer stays separate, but the derivations both budgets make from it
+don't have to. `src/lib/budget/category-totals.ts` holds two pure helpers
+both sides call, so a fix to one (a new transaction type, a sort tie-break)
+can't silently miss the other budget:
+
+- **`categoryTotals(entries)`** takes normalized entries
+  (`{ categoryId, categoryName, type, amount }[]`), groups them by
+  `categoryId` within each type, sorts each list by total (largest first;
+  ties keep the order a category first appeared in) and returns
+  `incomeByCategory`/`expenseByCategory`/`savingsByCategory` plus their sums
+  `income`/`expense`/`savings`. Each caller maps its own rows to entries: the
+  household page (`src/app/dashboard/budget/page.tsx`) maps the month's
+  `Transaction`s; the personal budget (`src/lib/personal-budget-position.ts`)
+  maps its `PersonalTransaction`s and appends the member's shares of posted
+  household shared expenses, keyed `shared:<category name>` and labelled
+  with the localized "(shared)" suffix so they stay their own rows next to a same-named personal
+  category. Dropping that append would silently take shared shares out of
+  personal income, expense and savings.
+- **`pausedTemplateRows(templates, { withSplits })`** builds the "Paused"
+  section's rows from every inactive template. The household page passes
+  `withSplits: true`; the personal page passes `false` and gets `splits: []`,
+  per the empty-array rule above.
 
 #### CategoryManager (BUDGET-3)
 
