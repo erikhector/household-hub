@@ -3434,6 +3434,16 @@ change); everyone sees the current value.
   goes through the helpers in `src/lib/budget-date-utils.ts`
   (`periodKeyOf`, `periodBounds`, `dateInPeriod`, `normalizeStartDay`),
   which the calculators take as `startDay` (default 1).
+- **Date keys**: a local-time month key ("YYYY-MM") is always built by
+  `toMonthKey` and a local-time day key ("YYYY-MM-DD") by `localDateKey`
+  (`src/lib/budget-transaction-days.ts`, which builds on `toMonthKey`),
+  with the one shared `pad2` in `budget-date-utils.ts` for anything else
+  (the ISO week's "W05"). The cost analyzer's monthly totals, the
+  recurring-template monthly totals, the CSV export file names
+  (`<prefix>-YYYY-MM.csv`) and the tasks recap's dismissed-week key all
+  call them rather than padding by hand, so no one key format can drift
+  and split a month's totals from the page's (MAINT-133). A stored
+  transaction's UTC day stays `utcDateKey`.
 - **Not affected**: WEEKLY and YEARLY templates keep ISO weeks and calendar
   years; the Personal Budget, which has its own start day (below); the cost
   analyzer, waste recap (shopping data) and the CSV exports (the current

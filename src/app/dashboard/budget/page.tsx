@@ -209,7 +209,7 @@ async function CostAnalyzerSection({
 
   const monthlyTotals = new Map<string, number>();
   for (const row of priceHistoryRows) {
-    const key = `${row.date.getFullYear()}-${String(row.date.getMonth() + 1).padStart(2, "0")}`;
+    const key = toMonthKey(row.date);
     monthlyTotals.set(key, (monthlyTotals.get(key) ?? 0) + row.price);
   }
   const monthlySpending: MonthlySpendPoint[] = [...monthlyTotals.entries()]
