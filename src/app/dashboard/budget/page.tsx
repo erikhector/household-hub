@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { ChevronDown } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { loadBudgetTabsData } from "@/lib/budget/load-budget-tabs-data";
+import { categoryTotals, pausedTemplateRows } from "@/lib/budget/category-totals";
 import { requireHousehold } from "@/lib/session";
 import { getDictionary, getLocale, type Dictionary, type Locale } from "@/lib/i18n/get-dictionary";
 import { format } from "@/lib/i18n/format";
@@ -27,17 +28,14 @@ import {
   type RepaymentRow,
   type UnpaidBillRow,
 } from "@/components/budget/household-balances";
-import { PeriodSummary, type CategoryTotal } from "@/components/budget/period-summary";
+import { PeriodSummary } from "@/components/budget/period-summary";
 import { MonthAtAGlance } from "@/components/budget/month-at-a-glance";
 import { previousCutoff, standOuts, totalsOf } from "@/lib/month-comparison";
 import { SavingsGoals } from "@/components/budget/savings-goals";
 import { savingsGoalRows } from "@/lib/savings-goal-calc";
 import { categoriesNearLimit, categoryEnvelopes, withCategoryLimits } from "@/lib/budget-category-limit";
 import { withCategoryRollover } from "@/lib/budget-rollover-calc";
-import type {
-  PausedRecurringTemplateRow,
-  RecurringTemplateListRow,
-} from "@/components/budget/recurring-templates-panel";
+import type { RecurringTemplateListRow } from "@/components/budget/recurring-templates-panel";
 import { BillsAndIncomePanel } from "@/components/budget/bills-and-income-panel";
 import { TransactionList } from "@/components/budget/transaction-list";
 import { localDateKey } from "@/lib/budget-transaction-days";
@@ -398,7 +396,7 @@ async function BudgetTabsSection({
   const currentMemberId = householdMembers.find((m) => m.userId === userId)?.id ?? "";
 
   // monthTransactions is already scoped to [monthStart, monthEnd) by the
-  // query above — fed to TransactionList and totalsByCategory. The
+  // query above — fed to TransactionList and categoryTotals. The
   // fixed-trend/template-status calcs and the settle-up balances further
   // down each need their own broader window, so they read from
   // recurringLookbackTransactions/fixedTrendTransactions/splitTransactions
@@ -468,29 +466,17 @@ async function BudgetTabsSection({
     date: m.date,
   }));
 
-  const totalsByCategory = (type: "INCOME" | "EXPENSE" | "SAVINGS"): CategoryTotal[] => {
-    const totals = new Map<string, CategoryTotal>();
-    for (const t of monthTransactions) {
-      if (t.type !== type) continue;
-      const existing = totals.get(t.categoryId);
-      if (existing) {
-        existing.total += t.amount;
-      } else {
-        totals.set(t.categoryId, { id: t.categoryId, name: t.category.name, total: t.amount });
-      }
-    }
-    return [...totals.values()].sort((a, b) => b.total - a.total);
-  };
-
-  const incomeByCategory = totalsByCategory("INCOME");
-  const expenseByCategory = totalsByCategory("EXPENSE");
-  // Neither income nor a cost (see TransactionType's doc comment in
-  // schema.prisma) — tracked separately rather than folded into income or
-  // expense below.
-  const savingsByCategory = totalsByCategory("SAVINGS");
-  const income = incomeByCategory.reduce((sum, c) => sum + c.total, 0);
-  const expense = expenseByCategory.reduce((sum, c) => sum + c.total, 0);
-  const savings = savingsByCategory.reduce((sum, c) => sum + c.total, 0);
+  // Savings is neither income nor a cost (see TransactionType's doc comment
+  // in schema.prisma) — tracked separately rather than folded into income or
+  // expense. See src/lib/budget/category-totals.ts (MAINT-131).
+  const { incomeByCategory, expenseByCategory, savingsByCategory, income, expense, savings } = categoryTotals(
+    monthTransactions.map((t) => ({
+      categoryId: t.categoryId,
+      categoryName: t.category.name,
+      type: t.type,
+      amount: t.amount,
+    })),
+  );
 
   // --- Recurring templates --------------------------------------------------
   // See src/lib/recurring-template-calc.ts's doc comments for the "accounted for"
@@ -630,21 +616,7 @@ async function BudgetTabsSection({
       })),
     };
   });
-  const pausedRecurringTemplateRows: PausedRecurringTemplateRow[] = recurringTemplates
-    .filter((t) => !t.active)
-    .map((t) => ({
-      id: t.id,
-      name: t.name,
-      categoryId: t.categoryId,
-      categoryName: t.category.name,
-      amount: t.amount,
-      frequency: t.frequency,
-      dayOfMonth: t.dayOfMonth,
-      splits: t.splits.map((s) => ({
-        householdMemberId: s.householdMemberId,
-        amountOwed: s.amountOwed,
-      })),
-    }));
+  const pausedRecurringTemplateRows = pausedTemplateRows(recurringTemplates, { withSplits: true });
 
   // --- Fixed income & costs summary -----------------------------------------
   // The "core of the budget" headline — see computeFixedMonthlySummary's doc

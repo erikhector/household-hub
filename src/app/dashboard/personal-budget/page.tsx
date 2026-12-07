@@ -10,10 +10,8 @@ import { BudgetOnboarding } from "@/components/budget/budget-onboarding";
 import { SharedCostsCard } from "@/components/personal-budget/shared-costs-card";
 import { summarizeSharedCosts } from "@/lib/shared-costs-summary";
 import { CategoryManager } from "@/components/budget/category-manager";
-import type {
-  PausedRecurringTemplateRow,
-  RecurringTemplateListRow,
-} from "@/components/budget/recurring-templates-panel";
+import type { RecurringTemplateListRow } from "@/components/budget/recurring-templates-panel";
+import { pausedTemplateRows } from "@/lib/budget/category-totals";
 import { BillsAndIncomePanel } from "@/components/budget/bills-and-income-panel";
 import type { PlannedExpenseRow } from "@/components/budget/planned-expenses-panel";
 import { TransactionList } from "@/components/budget/transaction-list";
@@ -279,18 +277,7 @@ async function PersonalBudgetTabsSection({
       splits: [],
     }),
   );
-  const pausedRecurringTemplateRows: PausedRecurringTemplateRow[] = recurringTemplates
-    .filter((t) => !t.active)
-    .map((t) => ({
-      id: t.id,
-      name: t.name,
-      categoryId: t.categoryId,
-      categoryName: t.category.name,
-      amount: t.amount,
-      frequency: t.frequency,
-      dayOfMonth: t.dayOfMonth,
-      splits: [],
-    }));
+  const pausedRecurringTemplateRows = pausedTemplateRows(recurringTemplates, { withSplits: false });
 
   // --- Planned bills ---------------------------------------------------------
   // The user's own, with statuses from the loader. splits: [] for the same
