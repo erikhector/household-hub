@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.170.4",
+    "date": "2026-12-08",
+    "pr": 2067,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Long shopping list and item names now wrap on phones instead of pushing the page off the side of the screen.",
+      "sv": "Långa namn på inköpslistor och varor radbryts nu på mobilen i stället för att skjuta sidan utanför skärmen."
+    }
+  },
+  {
     "version": "0.170.3",
     "date": "2026-12-01",
     "pr": 1933,
