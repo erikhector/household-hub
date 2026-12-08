@@ -12025,7 +12025,11 @@ approximating them, so the email never disagrees with the app.
   route in `e2e/routes.ts`, in English and Swedish.
   **Swedish on budget and shopping (UX-160)**: `PageTitle` sets `hyphens-auto`
   (with `<html lang>`), so "Hushållsbudget" hyphenates instead of breaking
-  mid-word. `TextScaleFlag` (dashboard layout) sets `data-large-text` on
+  mid-word. Its H1 is also `min-w-0`: the shopping list and inventory item
+  pages put it in a flex row, and a flex item never shrinks below its
+  min-content width (which `break-words` doesn't reduce), so one unbroken
+  word in a name used to widen the whole page on a phone
+  (`e2e/shopping-long-names.spec.ts`). `TextScaleFlag` (dashboard layout) sets `data-large-text` on
   `<html>` while the root font-size is past 24 px (150 % text), read in
   Tailwind as the `large-text:` variant (`globals.css`); a media query can't
   see it. Above that, `PrimaryAction` (always capped at 60 % of the screen)
