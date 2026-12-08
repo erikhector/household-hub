@@ -135,8 +135,12 @@ export function PageTitle({
       // long Swedish word at 200% text would otherwise widen the page.
       // hyphens-auto (UX-160) turns that break into a proper hyphenation
       // ("Hushålls-budget", not "Hushållsbudg / et") using the page's lang
-      // (<html lang>, set from the locale cookie).
-      className={cn("font-heading text-page-title font-semibold tracking-tight break-words hyphens-auto outline-none max-sm:text-large-title", onTap && "cursor-pointer")}
+      // (<html lang>, set from the locale cookie). min-w-0: callers put the
+      // title in a flex row (beside a status badge, a subtitle), and a flex
+      // item won't shrink below its min-content width, which break-words
+      // doesn't reduce: one unbroken word in a list name then set the row's
+      // width and pushed the whole page sideways on phones.
+      className={cn("min-w-0 font-heading text-page-title font-semibold tracking-tight break-words hyphens-auto outline-none max-sm:text-large-title", onTap && "cursor-pointer")}
     >
       {children}
     </h1>
