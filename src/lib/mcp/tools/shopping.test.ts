@@ -1,0 +1,293 @@
+// MCP-3: the shopping-list tools' own logic (src/lib/mcp/tools/shopping.ts):
+// the state-setters around toggling actions, the look-ups they do before
+// calling an action, and how arguments map onto the actions' signatures.
+// The Server Actions themselves are mocked; they have their own tests.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+
+const mocks = vi.hoisted(() => ({
+  requireHousehold: vi.fn(),
+  listFindFirst: vi.fn(),
+  itemFindMany: vi.fn(),
+  itemFindFirst: vi.fn(),
+  createInventoryItemFromShoppingListItemAction: vi.fn(),
+  shareLinkFindMany: vi.fn(),
+  templateFindFirst: vi.fn(),
+  completeShoppingListAction: vi.fn(),
+  uncompleteShoppingListAction: vi.fn(),
+  archiveShoppingListAction: vi.fn(),
+  unarchiveShoppingListAction: vi.fn(),
+  deleteShoppingListAction: vi.fn(),
+  createShoppingListAction: vi.fn(),
+  putAwayItemsAction: vi.fn(),
+  revokeShareLinkAction: vi.fn(),
+  applyReceiptScanAction: vi.fn(),
+  saveAsTemplateAction: vi.fn(),
+  generateFromLowStockAction: vi.fn(),
+}));
+
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn() } }));
+vi.mock("@/lib/session", () => ({ requireHousehold: mocks.requireHousehold }));
+vi.mock("@/lib/prisma", () => ({
+  prisma: {
+    shoppingList: { findFirst: mocks.listFindFirst },
+    shoppingListItem: { findMany: mocks.itemFindMany, findFirst: mocks.itemFindFirst },
+    shoppingListShareLink: { findMany: mocks.shareLinkFindMany },
+    shoppingListTemplate: { findFirst: mocks.templateFindFirst, findMany: vi.fn() },
+  },
+}));
+vi.mock("@/app/dashboard/shopping-list/list-actions", () => ({
+  announceGoingShoppingAction: vi.fn(),
+  archiveShoppingListAction: mocks.archiveShoppingListAction,
+  completeShoppingListAction: mocks.completeShoppingListAction,
+  createShoppingListAction: mocks.createShoppingListAction,
+  deleteShoppingListAction: mocks.deleteShoppingListAction,
+  generateFromLowStockAction: mocks.generateFromLowStockAction,
+  renameShoppingListAction: vi.fn(),
+  unarchiveShoppingListAction: mocks.unarchiveShoppingListAction,
+  uncompleteShoppingListAction: mocks.uncompleteShoppingListAction,
+}));
+vi.mock("@/app/dashboard/shopping-list/purchase-actions", () => ({
+  putAwayItemsAction: mocks.putAwayItemsAction,
+  togglePurchasedAction: vi.fn(),
+}));
+vi.mock("@/app/dashboard/shopping-list/item-actions", () => ({
+  createInventoryItemFromShoppingListItemAction: mocks.createInventoryItemFromShoppingListItemAction,
+  deleteShoppingListItemAction: vi.fn(),
+  linkShoppingListItemAction: vi.fn(),
+  moveShoppingListItemAction: vi.fn(),
+  setShoppingListItemCategoryAction: vi.fn(),
+  unlinkShoppingListItemAction: vi.fn(),
+  updateShoppingListItemAction: vi.fn(),
+  updateShoppingListItemPriceAction: vi.fn(),
+}));
+vi.mock("@/app/dashboard/shopping-list/template-actions", () => ({
+  deleteShoppingListTemplateAction: vi.fn(),
+  saveAsTemplateAction: mocks.saveAsTemplateAction,
+}));
+vi.mock("@/app/dashboard/shopping-list/repurchase-actions", () => ({
+  addRepurchaseSuggestionAction: vi.fn(),
+  dismissRepurchaseSuggestionAction: vi.fn(),
+}));
+vi.mock("@/app/dashboard/shopping-list/share-actions", () => ({
+  createShareLinkAction: vi.fn(),
+  revokeShareLinkAction: mocks.revokeShareLinkAction,
+}));
+vi.mock("@/app/dashboard/shopping-list/receipt-actions", () => ({
+  applyReceiptScanAction: mocks.applyReceiptScanAction,
+  registerReceiptAction: vi.fn(),
+}));
+vi.mock("@/app/dashboard/shopping-list/smart-add-actions", () => ({ smartAddShoppingListItemsAction: vi.fn() }));
+vi.mock("@/lib/inventory/repurchase-suggestions", () => ({ loadRepurchaseSuggestions: vi.fn() }));
+vi.mock("@/lib/get-time-zone", () => ({ getTimeZone: vi.fn(async () => "UTC") }));
+
+const { registerShoppingTools } = await import("@/lib/mcp/tools/shopping");
+
+type Handler = (args: Record<string, unknown>) => Promise<CallToolResult>;
+const handlers = new Map<string, Handler>();
+registerShoppingTools({
+  registerTool: (name: string, _config: unknown, handler: Handler) => handlers.set(name, handler),
+} as never);
+
+async function call(name: string, args: Record<string, unknown> = {}) {
+  const result = await handlers.get(name)!(args);
+  const text = (result.content[0] as { text: string }).text;
+  return { isError: result.isError ?? false, text, data: result.isError ? null : JSON.parse(text) };
+}
+
+function redirectError(path: string) {
+  return Object.assign(new Error("NEXT_REDIRECT"), { digest: `NEXT_REDIRECT;replace;${path};307;` });
+}
+
+beforeEach(() => {
+  mocks.requireHousehold.mockResolvedValue({ household: { id: "h1" }, userId: "u1" });
+});
+afterEach(() => vi.clearAllMocks());
+
+describe("complete_shopping_list", () => {
+  it("completes an active list and hands back what reopening needs", async () => {
+    mocks.listFindFirst.mockResolvedValue({ id: "l1", name: "Weekly", status: "ACTIVE" });
+    mocks.completeShoppingListAction.mockResolvedValue({
+      transactionId: "tx1",
+      carriedOver: { itemIds: ["i1"], listId: "l2", listName: "Next shop" },
+      expenseLoggedMessage: "Logged 120 kr",
+    });
+    const { data } = await call("complete_shopping_list", { listId: "l1", amount: null, carryOverUnbought: true });
+    expect(mocks.listFindFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "l1", householdId: "h1" } }));
+    expect(mocks.completeShoppingListAction).toHaveBeenCalledWith("l1", null, true);
+    expect(data).toMatchObject({ transactionId: "tx1", carriedOver: { itemIds: ["i1"] }, expenseLogged: "Logged 120 kr" });
+  });
+
+  it("doesn't complete a finished list twice, and refuses an archived one", async () => {
+    mocks.listFindFirst.mockResolvedValueOnce({ id: "l1", name: "Weekly", status: "COMPLETED" });
+    expect((await call("complete_shopping_list", { listId: "l1" })).data).toEqual({ ok: true, alreadyCompleted: true });
+    mocks.listFindFirst.mockResolvedValueOnce({ id: "l1", name: "Weekly", status: "ARCHIVED" });
+    expect((await call("complete_shopping_list", { listId: "l1" })).isError).toBe(true);
+    expect(mocks.completeShoppingListAction).not.toHaveBeenCalled();
+  });
+
+  it("answers a list from another household (or none) with an error", async () => {
+    mocks.listFindFirst.mockResolvedValue(null);
+    expect((await call("complete_shopping_list", { listId: "other" })).isError).toBe(true);
+    expect(mocks.completeShoppingListAction).not.toHaveBeenCalled();
+  });
+});
+
+describe("reopen_shopping_list", () => {
+  it("passes the expense and carried rows to undo", async () => {
+    mocks.listFindFirst.mockResolvedValue({ id: "l1", name: "Weekly", status: "COMPLETED" });
+    mocks.uncompleteShoppingListAction.mockResolvedValue({});
+    await call("reopen_shopping_list", { listId: "l1", transactionId: "tx1", carriedItemIds: ["i1"] });
+    expect(mocks.uncompleteShoppingListAction).toHaveBeenCalledWith("l1", "tx1", ["i1"]);
+  });
+});
+
+describe("set_shopping_list_archived", () => {
+  it("only calls the action when the state has to change", async () => {
+    mocks.listFindFirst.mockResolvedValue({ id: "l1", name: "Weekly", status: "ARCHIVED" });
+    expect((await call("set_shopping_list_archived", { listId: "l1", archived: true })).data.status).toBe("ARCHIVED");
+    expect(mocks.archiveShoppingListAction).not.toHaveBeenCalled();
+
+    mocks.unarchiveShoppingListAction.mockResolvedValue({});
+    expect((await call("set_shopping_list_archived", { listId: "l1", archived: false })).data.status).toBe("ACTIVE");
+    expect(mocks.unarchiveShoppingListAction).toHaveBeenCalledWith("l1");
+
+    mocks.listFindFirst.mockResolvedValue({ id: "l1", name: "Weekly", status: "COMPLETED" });
+    mocks.archiveShoppingListAction.mockResolvedValue({});
+    await call("set_shopping_list_archived", { listId: "l1", archived: true });
+    expect(mocks.archiveShoppingListAction).toHaveBeenCalledWith("l1");
+    expect((await call("set_shopping_list_archived", { listId: "l1", archived: false })).data.status).toBe("COMPLETED");
+  });
+});
+
+describe("delete_shopping_list", () => {
+  it("reports success once the action has redirected", async () => {
+    mocks.listFindFirst.mockResolvedValue({ id: "l1", name: "Weekly", status: "ACTIVE" });
+    mocks.deleteShoppingListAction.mockRejectedValue(redirectError("/dashboard/shopping-list"));
+    expect((await call("delete_shopping_list", { listId: "l1" })).data).toEqual({ ok: true, deleted: "Weekly" });
+  });
+
+  it("says so when there's no such list, instead of the action's silent no-op", async () => {
+    mocks.listFindFirst.mockResolvedValue(null);
+    expect((await call("delete_shopping_list", { listId: "nope" })).isError).toBe(true);
+    expect(mocks.deleteShoppingListAction).not.toHaveBeenCalled();
+  });
+});
+
+describe("put_away_shopping_items", () => {
+  it("puts every waiting row away when no rows are given", async () => {
+    mocks.itemFindMany.mockResolvedValue([{ id: "i1" }, { id: "i2" }]);
+    mocks.putAwayItemsAction.mockResolvedValue({ putAway: 2 });
+    const { data } = await call("put_away_shopping_items", { listId: "l1" });
+    expect(mocks.itemFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { shoppingListId: "l1", shoppingList: { householdId: "h1" }, purchased: true, putAwayAt: null },
+      }),
+    );
+    expect(mocks.putAwayItemsAction).toHaveBeenCalledWith("l1", [{ itemId: "i1" }, { itemId: "i2" }]);
+    expect(data).toMatchObject({ putAway: 2, notBought: 0, uncounted: [] });
+  });
+
+  it("does nothing when nothing is waiting, and passes given rows through", async () => {
+    mocks.itemFindMany.mockResolvedValue([]);
+    expect((await call("put_away_shopping_items", { listId: "l1" })).data.putAway).toBe(0);
+    expect(mocks.putAwayItemsAction).not.toHaveBeenCalled();
+
+    const items = [{ itemId: "i1", quantity: 2, link: { kind: "new" } }];
+    mocks.putAwayItemsAction.mockResolvedValue({ error: "Item not found" });
+    expect(await call("put_away_shopping_items", { listId: "l1", items })).toMatchObject({
+      isError: true,
+      text: "Item not found",
+    });
+    expect(mocks.putAwayItemsAction).toHaveBeenCalledWith("l1", items);
+  });
+});
+
+describe("create_shopping_list", () => {
+  it("starts from a template the way the New list sheet does", async () => {
+    mocks.createShoppingListAction.mockRejectedValue(redirectError("/dashboard/shopping-list/new1"));
+    mocks.listFindFirst.mockResolvedValue({ name: "BBQ", _count: { items: 4 } });
+    const { data } = await call("create_shopping_list", { templateId: "t1" });
+    const form = mocks.createShoppingListAction.mock.calls[0][1] as FormData;
+    expect(form.get("start")).toBe("template:t1");
+    expect(form.has("items")).toBe(false);
+    expect(data).toEqual({ ok: true, id: "new1", name: "BBQ", items: 4 });
+  });
+
+  it("copies a list with the chosen rows, and refuses two sources", async () => {
+    mocks.createShoppingListAction.mockRejectedValue(redirectError("/dashboard/shopping-list/new2"));
+    mocks.listFindFirst.mockResolvedValue({ name: "Copy", _count: { items: 1 } });
+    await call("create_shopping_list", { name: "Copy", copyFromListId: "l1", copyItems: "all" });
+    const form = mocks.createShoppingListAction.mock.calls[0][1] as FormData;
+    expect([form.get("start"), form.get("items"), form.get("name")]).toEqual(["list:l1", "all", "Copy"]);
+
+    expect((await call("create_shopping_list", { templateId: "t1", copyFromListId: "l1" })).isError).toBe(true);
+    expect(mocks.createShoppingListAction).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("create_pantry_item_from_shopping_item", () => {
+  it("refuses a row that's already linked, rather than making a duplicate pantry item", async () => {
+    mocks.itemFindFirst.mockResolvedValueOnce({ inventoryItemId: "inv1" });
+    expect((await call("create_pantry_item_from_shopping_item", { itemId: "i1" })).isError).toBe(true);
+    expect(mocks.createInventoryItemFromShoppingListItemAction).not.toHaveBeenCalled();
+    expect(mocks.itemFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "i1", shoppingList: { householdId: "h1" } } }),
+    );
+
+    mocks.itemFindFirst.mockResolvedValueOnce({ inventoryItemId: null });
+    mocks.createInventoryItemFromShoppingListItemAction.mockResolvedValue({});
+    expect((await call("create_pantry_item_from_shopping_item", { itemId: "i1" })).isError).toBe(false);
+    expect(mocks.createInventoryItemFromShoppingListItemAction).toHaveBeenCalledWith("i1", "");
+  });
+});
+
+describe("save_shopping_list_as_template", () => {
+  it("returns the new template's id, looked up in the household", async () => {
+    mocks.saveAsTemplateAction.mockResolvedValue({});
+    mocks.templateFindFirst.mockResolvedValue({ id: "t9" });
+    expect((await call("save_shopping_list_as_template", { listId: "l1", name: " BBQ " })).data).toEqual({ ok: true, id: "t9" });
+    expect(mocks.templateFindFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { householdId: "h1", name: "BBQ" } }));
+  });
+});
+
+describe("stop_sharing_shopping_list", () => {
+  it("revokes the list's active links, found within the household", async () => {
+    mocks.shareLinkFindMany.mockResolvedValue([{ id: "s1" }]);
+    mocks.revokeShareLinkAction.mockResolvedValue({});
+    expect((await call("stop_sharing_shopping_list", { listId: "l1" })).data).toEqual({ ok: true, revoked: 1 });
+    expect(mocks.shareLinkFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { shoppingListId: "l1", revokedAt: null, shoppingList: { householdId: "h1" } } }),
+    );
+    expect(mocks.revokeShareLinkAction).toHaveBeenCalledWith("s1");
+  });
+});
+
+describe("apply_receipt_to_shopping_list", () => {
+  it("maps lines onto the receipt action, in the base currency by default", async () => {
+    mocks.applyReceiptScanAction.mockResolvedValue({ itemsUpdated: 1, totalAmount: 30 });
+    const { data } = await call("apply_receipt_to_shopping_list", {
+      listId: "l1",
+      lines: [{ itemId: "i1", price: 30, quantity: 3 }],
+    });
+    expect(mocks.applyReceiptScanAction).toHaveBeenCalledWith(
+      "l1",
+      "SEK",
+      [{ shoppingListItemId: "i1", price: 30, quantity: 3 }],
+      undefined,
+    );
+    expect(data).toEqual({ ok: true, itemsUpdated: 1, totalAmount: 30, uncounted: [] });
+  });
+});
+
+describe("add_low_stock_to_shopping_list", () => {
+  it("uses the default active list when none is named", async () => {
+    mocks.listFindFirst.mockResolvedValue({ id: "def" });
+    mocks.generateFromLowStockAction.mockResolvedValue({ added: 3 });
+    expect((await call("add_low_stock_to_shopping_list")).data).toEqual({ ok: true, listId: "def", added: 3 });
+    expect(mocks.listFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { householdId: "h1", status: "ACTIVE" } }),
+    );
+  });
+});

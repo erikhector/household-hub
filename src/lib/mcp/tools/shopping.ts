@@ -4,19 +4,69 @@ import { requireHousehold } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { callRedirecting, fromActionResult, runTool, toFormData, toolError, toolOk } from "@/lib/mcp/result";
 import { smartAddShoppingListItemsAction } from "@/app/dashboard/shopping-list/smart-add-actions";
-import { togglePurchasedAction } from "@/app/dashboard/shopping-list/purchase-actions";
+import { putAwayItemsAction, togglePurchasedAction } from "@/app/dashboard/shopping-list/purchase-actions";
 import {
+  createInventoryItemFromShoppingListItemAction,
   deleteShoppingListItemAction,
+  linkShoppingListItemAction,
+  moveShoppingListItemAction,
+  setShoppingListItemCategoryAction,
+  unlinkShoppingListItemAction,
   updateShoppingListItemAction,
+  updateShoppingListItemPriceAction,
 } from "@/app/dashboard/shopping-list/item-actions";
-import { createShoppingListAction } from "@/app/dashboard/shopping-list/list-actions";
+import {
+  announceGoingShoppingAction,
+  archiveShoppingListAction,
+  completeShoppingListAction,
+  createShoppingListAction,
+  deleteShoppingListAction,
+  generateFromLowStockAction,
+  renameShoppingListAction,
+  unarchiveShoppingListAction,
+  uncompleteShoppingListAction,
+} from "@/app/dashboard/shopping-list/list-actions";
+import {
+  deleteShoppingListTemplateAction,
+  saveAsTemplateAction,
+} from "@/app/dashboard/shopping-list/template-actions";
+import {
+  addRepurchaseSuggestionAction,
+  dismissRepurchaseSuggestionAction,
+} from "@/app/dashboard/shopping-list/repurchase-actions";
+import { createShareLinkAction, revokeShareLinkAction } from "@/app/dashboard/shopping-list/share-actions";
+import { applyReceiptScanAction, registerReceiptAction } from "@/app/dashboard/shopping-list/receipt-actions";
+import { loadRepurchaseSuggestions } from "@/lib/inventory/repurchase-suggestions";
+import { HOUSEHOLD_BASE_CURRENCY } from "@/lib/currency";
+import { dayKey } from "@/lib/mcp/context";
 
 // MCP-1: shopping-list tools. Writes go through the same Server Actions the
 // list page calls, so smart add's matching to pantry items, the household's
 // "count it on tick" setting and price history all behave as in the app.
+//
+// MCP-3: the rest of what the list pages can do — a list's lifecycle
+// (rename, complete and reopen, archive, delete, "going shopping", low
+// stock), put-away, item moves, prices, categories and pantry links,
+// templates, repurchase suggestions, share links and typed-in receipts.
+// Left out on purpose, as UI-only: the receipt photo itself (it's read on
+// the device; an assistant passes the lines it read instead), dragging
+// store sections into order, the −/+ stepper (update_shopping_list_item
+// sets the amount) and the toasts' short-lived Undo actions other than
+// reopening a completed list, which an assistant has a real use for.
 
 /** The list an assistant means when it names none: the household's default
  * list, else its oldest active one (the page opens on the same). */
+/** The household's list with this id, any status, or null. */
+async function findList(householdId: string, listId: string) {
+  return prisma.shoppingList.findFirst({
+    where: { id: listId, householdId },
+    select: { id: true, name: true, status: true },
+  });
+}
+
+const NO_SUCH_LIST = "No such shopping list. Use list_shopping_lists (includeDone: true for finished ones) to find its id.";
+const LIST_ARCHIVED = "That list is archived. Unarchive it first with set_shopping_list_archived.";
+
 async function resolveListId(householdId: string, listId: string | undefined): Promise<string | null> {
   const list = await prisma.shoppingList.findFirst({
     where: listId
@@ -63,7 +113,7 @@ export function registerShoppingTools(server: McpServer) {
     {
       title: "Get a shopping list",
       description:
-        "The items on a shopping list (the default list when listId is left out): name, quantity, unit, note, urgent, and whether it's ticked off.",
+        "The items on a shopping list (the default list when listId is left out): name, quantity, unit, note, urgent, estimated price, whether it's ticked off (purchased), and whether a ticked row still awaits put-away into the pantry (awaitingPutAway). inventoryItemId and category are the linked pantry item's; null means the row isn't linked yet. Also the list's active share link, if any.",
       inputSchema: { listId: z.string().optional() },
       annotations: { readOnlyHint: true },
     },
@@ -89,12 +139,24 @@ export function registerShoppingTools(server: McpServer) {
                 purchased: true,
                 estimatedPrice: true,
                 inventoryItemId: true,
+                putAwayAt: true,
+                inventoryItem: { select: { category: true } },
               },
             },
+            shareLinks: { where: { revokedAt: null }, select: { id: true }, take: 1 },
           },
         });
         if (!list) return toolError("No such shopping list.");
-        return toolOk(list);
+        const { items, shareLinks, ...rest } = list;
+        return toolOk({
+          ...rest,
+          hasShareLink: shareLinks.length > 0,
+          items: items.map(({ putAwayAt, inventoryItem, ...item }) => ({
+            ...item,
+            category: inventoryItem?.category ?? null,
+            awaitingPutAway: item.purchased && putAwayAt === null,
+          })),
+        });
       }),
   );
 
@@ -208,18 +270,574 @@ export function registerShoppingTools(server: McpServer) {
     "create_shopping_list",
     {
       title: "Create a shopping list",
-      description: "Creates a new, empty shopping list and returns its id.",
-      inputSchema: { name: z.string().min(1).max(120) },
+      description:
+        'Creates a new shopping list and returns its id. Empty by default; or start it from a saved template (templateId, from list_shopping_list_templates; the name defaults to the template\'s) or as a copy of another list (copyFromListId, from list_shopping_lists; copyItems "unbought" copies only what\'s still to buy, the default, "all" every row). Copied rows start unticked.',
+      inputSchema: {
+        name: z.string().max(120).optional(),
+        templateId: z.string().optional(),
+        copyFromListId: z.string().optional(),
+        copyItems: z.enum(["unbought", "all"]).optional(),
+      },
     },
-    ({ name }) =>
+    ({ name, templateId, copyFromListId, copyItems }) =>
       runTool(async () => {
+        if (templateId && copyFromListId) return toolError("Give templateId or copyFromListId, not both.");
+        // The New list sheet's own "start" values (createShoppingListAction).
+        const start = templateId ? `template:${templateId}` : copyFromListId ? `list:${copyFromListId}` : "blank";
         const { result, redirectTo } = await callRedirecting(() =>
-          createShoppingListAction({}, toFormData({ name, start: "blank" })),
+          createShoppingListAction({}, toFormData({ name, start, items: copyFromListId ? copyItems : undefined })),
         );
         if (result?.error) return toolError(result.error);
         // On success the action redirects to the new list's page.
-        const id = redirectTo?.match(/\/dashboard\/shopping-list\/([^/?#]+)/)?.[1];
-        return toolOk({ ok: true, id: id ?? null, name: name.trim() });
+        const id = redirectTo?.match(/\/dashboard\/shopping-list\/([^/?#]+)/)?.[1] ?? null;
+        const { household } = await requireHousehold();
+        const created = id
+          ? await prisma.shoppingList.findFirst({
+              where: { id, householdId: household.id },
+              select: { name: true, _count: { select: { items: true } } },
+            })
+          : null;
+        return toolOk({ ok: true, id, name: created?.name ?? name?.trim() ?? null, items: created?._count.items ?? 0 });
+      }),
+  );
+
+  registerListLifecycleTools(server);
+  registerItemTools(server);
+  registerTemplateTools(server);
+  registerExtraTools(server);
+}
+
+// MCP-3: a list's lifecycle (list-actions.ts) and put-away (purchase-actions.ts).
+function registerListLifecycleTools(server: McpServer) {
+  server.registerTool(
+    "rename_shopping_list",
+    {
+      title: "Rename a shopping list",
+      description: "Renames a shopping list (any status). listId from list_shopping_lists.",
+      inputSchema: { listId: z.string(), name: z.string().min(1).max(120) },
+    },
+    ({ listId, name }) =>
+      runTool(async () => fromActionResult(await renameShoppingListAction({}, toFormData({ listId, name })))),
+  );
+
+  server.registerTool(
+    "complete_shopping_list",
+    {
+      title: "Finish a shopping trip",
+      description:
+        '"Done shopping": marks an active list completed and logs a Groceries expense in the budget for the estimated prices of its ticked (purchased) rows. amount replaces that sum with the real total; amount null logs no expense. carryOverUnbought moves the rows nobody bought to the household\'s default list. Rows ticked but still awaiting put-away keep waiting (see put_away_shopping_items). Returns transactionId and carriedOver, which reopen_shopping_list takes to undo this.',
+      inputSchema: {
+        listId: z.string(),
+        amount: z.number().positive().nullable().optional(),
+        carryOverUnbought: z.boolean().optional(),
+      },
+    },
+    ({ listId, amount, carryOverUnbought }) =>
+      runTool(async () => {
+        const { household } = await requireHousehold();
+        const list = await findList(household.id, listId);
+        if (!list) return toolError(NO_SUCH_LIST);
+        // The action answers a list that isn't active with nothing at all;
+        // say what happened instead, without logging a second expense.
+        if (list.status === "COMPLETED") return toolOk({ ok: true, alreadyCompleted: true });
+        if (list.status !== "ACTIVE") return toolError(LIST_ARCHIVED);
+        const result = await completeShoppingListAction(list.id, amount, carryOverUnbought);
+        return fromActionResult(result, {
+          ok: true,
+          transactionId: result.transactionId ?? null,
+          expenseLogged: result.expenseLoggedMessage ?? null,
+          carriedOver: result.carriedOver ?? null,
+          unlinkedNotice: result.unresolvedNotice ?? null,
+        });
+      }),
+  );
+
+  server.registerTool(
+    "reopen_shopping_list",
+    {
+      title: "Reopen a completed shopping list",
+      description:
+        'Puts a completed list back to active, like the Undo after "Done shopping". Pass the transactionId complete_shopping_list returned to also remove the Groceries expense it logged, and its carriedOver.itemIds as carriedItemIds to bring back the rows it moved (only those still unbought). Leave them out to keep the expense and the moved rows.',
+      inputSchema: {
+        listId: z.string(),
+        transactionId: z.string().optional(),
+        carriedItemIds: z.array(z.string()).max(300).optional(),
+      },
+      annotations: { destructiveHint: true },
+    },
+    ({ listId, transactionId, carriedItemIds }) =>
+      runTool(async () => {
+        const { household } = await requireHousehold();
+        const list = await findList(household.id, listId);
+        if (!list) return toolError(NO_SUCH_LIST);
+        if (list.status === "ARCHIVED") return toolError(LIST_ARCHIVED);
+        return fromActionResult(await uncompleteShoppingListAction(list.id, transactionId, carriedItemIds), {
+          ok: true,
+          status: "ACTIVE",
+        });
+      }),
+  );
+
+  server.registerTool(
+    "set_shopping_list_archived",
+    {
+      title: "Archive or unarchive a shopping list",
+      description:
+        "Archives a list (archived: true), hiding it from the active lists, or brings an archived one back as active (archived: false). Archiving the default list means a fresh default is started when something is next added automatically.",
+      inputSchema: { listId: z.string(), archived: z.boolean() },
+    },
+    ({ listId, archived }) =>
+      runTool(async () => {
+        const { household } = await requireHousehold();
+        const list = await findList(household.id, listId);
+        if (!list) return toolError(NO_SUCH_LIST);
+        // State-setter: only call the action when the state must change.
+        if (archived) {
+          if (list.status === "ARCHIVED") return toolOk({ ok: true, status: "ARCHIVED" });
+          return fromActionResult(await archiveShoppingListAction(list.id), { ok: true, status: "ARCHIVED" });
+        }
+        if (list.status !== "ARCHIVED") return toolOk({ ok: true, status: list.status });
+        return fromActionResult(await unarchiveShoppingListAction(list.id), { ok: true, status: "ACTIVE" });
+      }),
+  );
+
+  server.registerTool(
+    "delete_shopping_list",
+    {
+      title: "Delete a shopping list",
+      description:
+        "Deletes a shopping list and every row on it, for good. set_shopping_list_archived keeps its history instead. Confirm with the user first.",
+      inputSchema: { listId: z.string() },
+      annotations: { destructiveHint: true },
+    },
+    ({ listId }) =>
+      runTool(async () => {
+        const { household } = await requireHousehold();
+        const list = await findList(household.id, listId);
+        if (!list) return toolError(NO_SUCH_LIST);
+        // Ends on a redirect to the lists page once it has deleted.
+        const { result } = await callRedirecting(() => deleteShoppingListAction(list.id));
+        if (result?.error) return toolError(result.error);
+        return toolOk({ ok: true, deleted: list.name });
+      }),
+  );
+
+  server.registerTool(
+    "announce_going_shopping",
+    {
+      title: "Tell the household you're going shopping",
+      description:
+        "Sends the other household members a push notification that the user is heading out with this active list, so they can add what's missing. A repeat within half an hour sends nothing. told: false means there's no one else in the household.",
+      inputSchema: { listId: z.string() },
+    },
+    ({ listId }) =>
+      runTool(async () => {
+        const result = await announceGoingShoppingAction(listId);
+        return fromActionResult(result, { ok: true, told: result.told ?? false });
+      }),
+  );
+
+  server.registerTool(
+    "add_low_stock_to_shopping_list",
+    {
+      title: "Add everything that's low in the pantry",
+      description:
+        "Adds every pantry item at or below its low-stock threshold to an active list (the default list when listId is left out), enough to reach the threshold. Items already on the list, or bought and not yet put away, are skipped. Returns how many rows were added.",
+      inputSchema: { listId: z.string().optional() },
+    },
+    ({ listId }) =>
+      runTool(async () => {
+        const { household } = await requireHousehold();
+        const id = await resolveListId(household.id, listId);
+        if (!id) return toolError("No active shopping list found. Create one first.");
+        const result = await generateFromLowStockAction(id);
+        return fromActionResult(result, { ok: true, listId: id, added: result.added ?? 0 });
+      }),
+  );
+
+  server.registerTool(
+    "put_away_shopping_items",
+    {
+      title: "Put bought items away in the pantry",
+      description:
+        'The put-away step after a trip: counts ticked rows into the pantry (stock, price history, expiry, location). The rows are those get_shopping_list shows with awaitingPutAway: true, on an active or completed list. Leave items out to put all of them away at their listed amounts, or give per row: quantity (what actually came home), expiresAt (YYYY-MM-DD), location, notBought (un-ticks it instead), perUnit (how many of the pantry item\'s unit one of the row\'s unit is, when the units don\'t convert), and for an unlinked row link {kind: "new"} to add it to the pantry or {kind: "existing", inventoryItemId} to count it as that pantry item. Rows whose unit couldn\'t be converted come back in uncounted, still waiting: ask the user for perUnit.',
+      inputSchema: {
+        listId: z.string(),
+        items: z
+          .array(
+            z.object({
+              itemId: z.string(),
+              quantity: z.number().positive().optional(),
+              expiresAt: z.string().optional(),
+              location: z.string().max(120).optional(),
+              notBought: z.boolean().optional(),
+              perUnit: z.number().positive().optional(),
+              link: z
+                .discriminatedUnion("kind", [
+                  z.object({ kind: z.literal("new") }),
+                  z.object({ kind: z.literal("existing"), inventoryItemId: z.string() }),
+                ])
+                .optional(),
+            }),
+          )
+          .min(1)
+          .max(300)
+          .optional(),
+      },
+    },
+    ({ listId, items }) =>
+      runTool(async () => {
+        const { household } = await requireHousehold();
+        let entries = items;
+        if (!entries) {
+          // "All done": every row still waiting, at its listed amount.
+          const waiting = await prisma.shoppingListItem.findMany({
+            where: { shoppingListId: listId, shoppingList: { householdId: household.id }, purchased: true, putAwayAt: null },
+            select: { id: true },
+          });
+          if (waiting.length === 0) return toolOk({ ok: true, putAway: 0, notBought: 0, uncounted: [] });
+          entries = waiting.map((row) => ({ itemId: row.id }));
+        }
+        const result = await putAwayItemsAction(listId, entries);
+        return fromActionResult(result, {
+          ok: true,
+          putAway: result.putAway ?? 0,
+          notBought: result.notBought ?? 0,
+          uncounted: result.uncounted ?? [],
+          autoAdded: result.autoAdded ?? [],
+        });
+      }),
+  );
+}
+
+// MCP-3: one row's price, category, list and pantry link (item-actions.ts).
+function registerItemTools(server: McpServer) {
+  server.registerTool(
+    "set_shopping_item_price",
+    {
+      title: "Set a shopping-list item's price",
+      description:
+        "Sets the estimated price of a whole shopping-list row (the line, not per unit) in the household's currency. Completing the list sums these into the Groceries expense. itemId from get_shopping_list.",
+      inputSchema: { itemId: z.string(), price: z.number().min(0) },
+    },
+    ({ itemId, price }) => runTool(async () => fromActionResult(await updateShoppingListItemPriceAction(itemId, price))),
+  );
+
+  server.registerTool(
+    "set_shopping_item_category",
+    {
+      title: "Change a shopping-list item's category",
+      description:
+        "Re-files the pantry item a shopping-list row is linked to under another category (the store section it's grouped under); later adds of the same name follow it. Blank means uncategorized. The row must be linked to a pantry item first (link_shopping_item_to_pantry or create_pantry_item_from_shopping_item).",
+      inputSchema: { itemId: z.string(), category: z.string().max(60) },
+    },
+    ({ itemId, category }) =>
+      runTool(async () => fromActionResult(await setShoppingListItemCategoryAction(itemId, category))),
+  );
+
+  server.registerTool(
+    "move_shopping_list_item",
+    {
+      title: "Move an item to another list",
+      description:
+        "Moves an unbought row to another active shopping list (targetListId from list_shopping_lists), keeping its note, price and urgency. If the same pantry item is already on the target list, its amount is added to that row instead and merged is set; moving back then won't split them again.",
+      inputSchema: { itemId: z.string(), targetListId: z.string() },
+    },
+    ({ itemId, targetListId }) =>
+      runTool(async () => {
+        const result = await moveShoppingListItemAction(itemId, targetListId);
+        return fromActionResult(result, {
+          ok: true,
+          fromListId: result.sourceListId ?? null,
+          toListName: result.listName ?? null,
+          merged: result.merged ? { intoItemId: result.merged.targetItemId, quantity: result.merged.quantity } : null,
+        });
+      }),
+  );
+
+  server.registerTool(
+    "link_shopping_item_to_pantry",
+    {
+      title: "Link a shopping-list item to a pantry item",
+      description:
+        "Links a shopping-list row (itemId from get_shopping_list) to an existing pantry item (inventoryItemId from list_inventory), so buying it counts into that item's stock. The household learns the row's name as another name for the item.",
+      inputSchema: { itemId: z.string(), inventoryItemId: z.string() },
+    },
+    ({ itemId, inventoryItemId }) =>
+      runTool(async () => fromActionResult(await linkShoppingListItemAction(itemId, inventoryItemId))),
+  );
+
+  server.registerTool(
+    "create_pantry_item_from_shopping_item",
+    {
+      title: "Add a shopping-list item to the pantry",
+      description:
+        "Creates a new pantry item from an unlinked shopping-list row's name and unit (inventoryItemId null in get_shopping_list), at quantity 0, and links the row to it. category is guessed from the name when left out. For a row that should count as an item the pantry already has, use link_shopping_item_to_pantry instead.",
+      inputSchema: { itemId: z.string(), category: z.string().max(60).optional() },
+    },
+    ({ itemId, category }) =>
+      runTool(async () => {
+        const { household } = await requireHousehold();
+        const item = await prisma.shoppingListItem.findFirst({
+          where: { id: itemId, shoppingList: { householdId: household.id } },
+          select: { inventoryItemId: true },
+        });
+        if (!item) return toolError("No such shopping-list item.");
+        // The UI only offers this for an unlinked row; on a linked one it
+        // would make a second pantry item of the same name.
+        if (item.inventoryItemId) {
+          return toolError(
+            "That row is already linked to a pantry item. Use unlink_shopping_item_from_pantry first, or link_shopping_item_to_pantry to relink it.",
+          );
+        }
+        return fromActionResult(await createInventoryItemFromShoppingListItemAction(itemId, category ?? ""));
+      }),
+  );
+
+  server.registerTool(
+    "unlink_shopping_item_from_pantry",
+    {
+      title: "Unlink a shopping-list item from the pantry",
+      description: "Removes a shopping-list row's pantry link, for a row linked to the wrong item. The pantry item itself is kept.",
+      inputSchema: { itemId: z.string() },
+    },
+    ({ itemId }) => runTool(async () => fromActionResult(await unlinkShoppingListItemAction(itemId))),
+  );
+}
+
+// MCP-3: saved list templates (template-actions.ts). Starting a list from
+// one is create_shopping_list's templateId.
+function registerTemplateTools(server: McpServer) {
+  server.registerTool(
+    "list_shopping_list_templates",
+    {
+      title: "List shopping-list templates",
+      description:
+        "The household's saved shopping-list templates with their items. Start a list from one with create_shopping_list's templateId.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    () =>
+      runTool(async () => {
+        const { household } = await requireHousehold();
+        const templates = await prisma.shoppingListTemplate.findMany({
+          where: { householdId: household.id },
+          orderBy: { name: "asc" },
+          select: {
+            id: true,
+            name: true,
+            items: { orderBy: { position: "asc" }, select: { name: true, quantity: true, unit: true } },
+          },
+        });
+        return toolOk(templates);
+      }),
+  );
+
+  server.registerTool(
+    "save_shopping_list_as_template",
+    {
+      title: "Save a shopping list as a template",
+      description:
+        "Saves a list's current items (listId from list_shopping_lists) as a reusable template under a new name, and returns its id. A name already in use is refused.",
+      inputSchema: { listId: z.string(), name: z.string().min(1).max(120) },
+    },
+    ({ listId, name }) =>
+      runTool(async () => {
+        const result = await saveAsTemplateAction({}, toFormData({ listId, name }));
+        if (result.error) return toolError(result.error);
+        const { household } = await requireHousehold();
+        const template = await prisma.shoppingListTemplate.findFirst({
+          where: { householdId: household.id, name: name.trim() },
+          select: { id: true },
+        });
+        return toolOk({ ok: true, id: template?.id ?? null });
+      }),
+  );
+
+  server.registerTool(
+    "delete_shopping_list_template",
+    {
+      title: "Delete a shopping-list template",
+      description: "Deletes a saved template (templateId from list_shopping_list_templates). Lists made from it are kept.",
+      inputSchema: { templateId: z.string() },
+      annotations: { destructiveHint: true },
+    },
+    ({ templateId }) =>
+      runTool(async () => fromActionResult(await deleteShoppingListTemplateAction(templateId), { ok: true })),
+  );
+}
+
+const receiptCurrency = z
+  .string()
+  .min(1)
+  .max(10)
+  .optional()
+  .describe(`The receipt's currency code; ${HOUSEHOLD_BASE_CURRENCY} when left out. Others are converted at today's rate.`);
+
+// MCP-3: repurchase suggestions (repurchase-actions.ts), share links
+// (share-actions.ts) and receipts the assistant read (receipt-actions.ts).
+function registerExtraTools(server: McpServer) {
+  server.registerTool(
+    "get_repurchase_suggestions",
+    {
+      title: "Things the household usually buys about now",
+      description:
+        'Pantry items due to be bought again by the household\'s own purchase rhythm ("usually every 12 days"), most overdue first. Items already on an active list, or dismissed, are left out. Add one with add_repurchase_suggestion or dismiss it with dismiss_repurchase_suggestion.',
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    () =>
+      runTool(async () => {
+        const { household } = await requireHousehold();
+        const suggestions = await loadRepurchaseSuggestions(household.id, new Date());
+        return toolOk(
+          suggestions.map((s) => ({
+            inventoryItemId: s.inventoryItemId,
+            name: s.name,
+            usuallyEveryDays: s.intervalDays,
+            lastBought: dayKey(s.lastPurchasedAt),
+          })),
+        );
+      }),
+  );
+
+  server.registerTool(
+    "add_repurchase_suggestion",
+    {
+      title: "Add a repurchase suggestion to a list",
+      description:
+        "Puts a suggested item (inventoryItemId from get_repurchase_suggestions) on an active list (the default list when listId is left out), in the amount bought last time. Nothing is added when it's already on that list.",
+      inputSchema: { inventoryItemId: z.string(), listId: z.string().optional() },
+    },
+    ({ inventoryItemId, listId }) =>
+      runTool(async () => {
+        const { household } = await requireHousehold();
+        const id = await resolveListId(household.id, listId);
+        if (!id) return toolError("No active shopping list found. Create one first.");
+        const result = await addRepurchaseSuggestionAction(id, inventoryItemId);
+        return fromActionResult(result, { ok: true, listId: id, itemId: result.itemId ?? null });
+      }),
+  );
+
+  server.registerTool(
+    "dismiss_repurchase_suggestion",
+    {
+      title: "Dismiss a repurchase suggestion",
+      description:
+        "Stops suggesting an item (inventoryItemId from get_repurchase_suggestions) for one of its usual intervals.",
+      inputSchema: { inventoryItemId: z.string() },
+    },
+    ({ inventoryItemId }) =>
+      runTool(async () => fromActionResult(await dismissRepurchaseSuggestionAction(inventoryItemId))),
+  );
+
+  server.registerTool(
+    "share_shopping_list",
+    {
+      title: "Get a share link for a shopping list",
+      description:
+        "Returns a public link to a shopping list that anyone with it can open and tick off without signing in (the same link each time while it's active). Only share it where the user asked; stop_sharing_shopping_list turns it off.",
+      inputSchema: { listId: z.string() },
+    },
+    ({ listId }) =>
+      runTool(async () => {
+        const result = await createShareLinkAction(listId);
+        return fromActionResult(result, { ok: true, url: result.url });
+      }),
+  );
+
+  server.registerTool(
+    "stop_sharing_shopping_list",
+    {
+      title: "Turn off a shopping list's share link",
+      description: "Revokes a list's public share link, so it stops working. Harmless when the list has none.",
+      inputSchema: { listId: z.string() },
+      annotations: { destructiveHint: true },
+    },
+    ({ listId }) =>
+      runTool(async () => {
+        const { household } = await requireHousehold();
+        const links = await prisma.shoppingListShareLink.findMany({
+          where: { shoppingListId: listId, revokedAt: null, shoppingList: { householdId: household.id } },
+          select: { id: true },
+        });
+        for (const link of links) {
+          const result = await revokeShareLinkAction(link.id);
+          if (result.error) return toolError(result.error);
+        }
+        return toolOk({ ok: true, revoked: links.length });
+      }),
+  );
+
+  server.registerTool(
+    "apply_receipt_to_shopping_list",
+    {
+      title: "Apply a receipt to a shopping list",
+      description:
+        "For a receipt the user shows you after a trip: each line you matched to a row of an active list (itemId from get_shopping_list), with the line's total price and, when it differs from the row's, its quantity. Each matched row gets that price and is ticked off (and counted into the pantry if the household counts on tick). Rows already counted are skipped. The expense is logged when the list is completed.",
+      inputSchema: {
+        listId: z.string(),
+        currency: receiptCurrency,
+        store: z.string().max(120).optional(),
+        lines: z
+          .array(z.object({ itemId: z.string(), price: z.number().positive(), quantity: z.number().positive().optional() }))
+          .min(1)
+          .max(300),
+      },
+    },
+    ({ listId, currency, store, lines }) =>
+      runTool(async () => {
+        const result = await applyReceiptScanAction(
+          listId,
+          currency ?? HOUSEHOLD_BASE_CURRENCY,
+          lines.map((line) => ({ shoppingListItemId: line.itemId, price: line.price, quantity: line.quantity })),
+          store,
+        );
+        return fromActionResult(result, {
+          ok: true,
+          itemsUpdated: result.itemsUpdated ?? 0,
+          totalAmount: result.totalAmount ?? 0,
+          uncounted: result.uncounted ?? [],
+        });
+      }),
+  );
+
+  server.registerTool(
+    "register_receipt",
+    {
+      title: "Register a receipt without a list",
+      description:
+        'For a shop made without a list: creates a completed list from the receipt\'s lines, counts them into the pantry and logs the total as a Groceries expense, all in one step. Per line: name, quantity, unit, total price, and either inventoryItemId (from list_inventory) to count it as that pantry item or newItemCategory (may be "") to create a new pantry item; with neither it\'s matched by name and left unlinked when unsure. Returns the new listId.',
+      inputSchema: {
+        listName: z.string().max(120).optional(),
+        currency: receiptCurrency,
+        store: z.string().max(120).optional(),
+        items: z
+          .array(
+            z.object({
+              name: z.string().min(1).max(120),
+              quantity: z.number().positive(),
+              unit: z.string().max(20).optional(),
+              price: z.number().positive(),
+              inventoryItemId: z.string().optional(),
+              newItemCategory: z.string().max(60).optional(),
+            }),
+          )
+          .min(1)
+          .max(300),
+      },
+    },
+    ({ listName, currency, store, items }) =>
+      runTool(async () => {
+        const result = await registerReceiptAction(listName, currency ?? HOUSEHOLD_BASE_CURRENCY, items, store);
+        return fromActionResult(result, {
+          ok: true,
+          listId: result.listId ?? null,
+          itemsAdded: result.itemsAdded ?? 0,
+          totalAmount: result.totalAmount ?? 0,
+          expenseLogged: result.expenseLoggedMessage ?? null,
+          unlinkedNotice: result.unresolvedNotice ?? null,
+        });
       }),
   );
 }

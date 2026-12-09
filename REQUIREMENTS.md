@@ -9399,6 +9399,40 @@ BACKLOG.md's `MCP-` items cover the rest.
   `list_budget_categories`, `list_transactions`, `add_transaction`,
   `delete_transaction`. Read-only tools carry `readOnlyHint`, deleting ones
   `destructiveHint`.
+- **Shopping lists (MCP-3)**, all in `src/lib/mcp/tools/shopping.ts` over
+  the list page's own actions. Lists: `create_shopping_list` also starts
+  from a template (`templateId`) or copies a list (`copyFromListId`,
+  unbought rows or all), as the New list sheet does; `rename_shopping_list`,
+  `complete_shopping_list` ("Done shopping": the amount to log, `null` for
+  none, and carry-over of unbought rows; a list already completed answers
+  `alreadyCompleted` rather than logging twice), `reopen_shopping_list`
+  (the Undo: with the returned `transactionId` and carried ids it removes
+  that expense and brings those rows back), `set_shopping_list_archived`
+  (a state-setter), `delete_shopping_list`, `announce_going_shopping`,
+  `add_low_stock_to_shopping_list` and `put_away_shopping_items` (given
+  rows with their amount, expiry, location, unit answer or pantry link, or
+  every waiting row at its listed amount, like "All done").
+  `get_shopping_list` now also gives each row's category and
+  `awaitingPutAway`, and whether the list has a share link. Rows:
+  `move_shopping_list_item`, `set_shopping_item_price`,
+  `set_shopping_item_category`, `link_shopping_item_to_pantry`,
+  `create_pantry_item_from_shopping_item` (unlinked rows only; smart add
+  has usually linked one already),
+  `unlink_shopping_item_from_pantry`. Templates:
+  `list_shopping_list_templates`, `save_shopping_list_as_template`,
+  `delete_shopping_list_template`. Also `get_repurchase_suggestions`,
+  `add_repurchase_suggestion`, `dismiss_repurchase_suggestion`,
+  `share_shopping_list`, `stop_sharing_shopping_list`, and receipts the
+  assistant read itself: `apply_receipt_to_shopping_list` (prices and
+  ticks matched rows) and `register_receipt` (a completed list and its
+  Groceries expense from the lines). Left UI-only: the receipt photo and
+  its on-device OCR, dragging store sections into order, the −/+ stepper
+  (`update_shopping_list_item` sets the amount), the paste/CSV import and
+  batch mapping dialogs (covered row by row), and the toasts' other Undos
+  (restore a deleted template, un-merge a move, remove auto-added rows,
+  un-dismiss a suggestion). Tests: `src/lib/mcp/tools/shopping.test.ts`
+  and `e2e/mcp-shopping.spec.ts` (a whole trip over HTTP, including the
+  shared page opening and then refusing once sharing stops).
 - **Tests**: `src/lib/agent-tokens.test.ts`, `src/lib/mcp/result.test.ts`,
   the agent cases in `src/lib/session.test.ts`,
   `src/app/dashboard/profile/agent-token-actions.test.ts`,

@@ -137,11 +137,6 @@ any toggle, an e2e call in `e2e/mcp.spec.ts`).
       a consent page ("Let <client> act as you in <household>") that issues
       a token tied to `AgentToken`, and revocation from the same Profile
       list. Human-only area (auth).
-- [ ] **MCP-3. Shopping-list coverage** (M) — complete/uncomplete, archive,
-      rename and delete a list, put away, "going shopping", generate from
-      low stock, templates, item moves, prices and categories
-      (`list-actions.ts`, `purchase-actions.ts`, `template-actions.ts`,
-      `item-actions.ts`).
 - [ ] **MCP-4. Pantry coverage** (M) — full edit (location, expiry,
       threshold), set counted quantities, open/freeze, bulk edits, add to
       the list, barcode lookup (`inventory/actions.ts`,

@@ -164,7 +164,10 @@ describe("POST /api/mcp", () => {
   it("rate-limits a token", async () => {
     knownToken();
     let last = 200;
-    for (let i = 0; i < 301; i++) last = (await rpc({ method: "tools/list" })).status;
+    // ping, not tools/list: the limit is checked before the message is
+    // handled, and listing every tool's schema 301 times outgrew the
+    // test timeout as tools were added (MCP-3).
+    for (let i = 0; i < 301; i++) last = (await rpc({ method: "ping" })).status;
     expect(last).toBe(429);
   });
 });
