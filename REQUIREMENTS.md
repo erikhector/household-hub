@@ -9399,6 +9399,37 @@ BACKLOG.md's `MCP-` items cover the rest.
   `list_budget_categories`, `list_transactions`, `add_transaction`,
   `delete_transaction`. Read-only tools carry `readOnlyHint`, deleting ones
   `destructiveHint`.
+- **Pantry tools (MCP-4)**, in `src/lib/mcp/tools/inventory.ts`, cover the
+  inventory page, the item page and the item catalog. Reads:
+  `get_inventory_item` (the item page: every field, whether the expiry is
+  an estimate, opened/frozen, barcode, unit conversions, aliases, recipes
+  and pending list rows that use it, the stock history with who changed
+  it, recent prices), `find_inventory_item_issues` (the catalog's
+  duplicate groups with the suggested keeper first, never-stocked items,
+  recipe units with no conversion), `preview_inventory_merge`,
+  `lookup_barcode` (the household's linked item, else Open Food Facts).
+  Writes: `update_inventory_item` (the edit form; fields left out keep
+  their value, since the tool reads the item and posts the whole form
+  `updateInventoryItemAction` expects, and a new date lifts "doesn't
+  expire" as the bulk bar does), `add_inventory_items` (the batch add,
+  skipping names already in the pantry), `set_inventory_quantities`
+  (counted stock replaces what's on record), `set_inventory_items_field`
+  (the bulk bar's one field across many items),
+  `add_inventory_items_to_shopping_list`, `mark_inventory_item_opened`,
+  `freeze_inventory_item`, `change_inventory_item_unit`,
+  `save_inventory_unit_conversion`, `delete_inventory_unit_conversion`,
+  `remove_inventory_item_alias`, `dismiss_inventory_duplicates`,
+  `merge_inventory_items` and `link_barcode_to_inventory_item`. Writes
+  that can't be undone (merge, deleting a conversion or alias) carry
+  `destructiveHint`; the rest say `destructiveHint: false`. Not offered:
+  the toasts' Undo for opened, frozen and emptied (they need the snapshot
+  only the UI holds; `update_inventory_item` can set the fields back), the
+  starter kits (`add_inventory_items` does the same job), and whatever
+  needs a camera: barcode scanning, the AI shelf photo and receipt scans.
+  Tests: `src/lib/mcp/tools/inventory.test.ts` (an in-memory SDK client
+  against the tools, actions mocked) and `e2e/mcp-pantry.spec.ts` (each
+  tool over HTTP against the real actions, and the edit seen on the item
+  page).
 - **Tests**: `src/lib/agent-tokens.test.ts`, `src/lib/mcp/result.test.ts`,
   the agent cases in `src/lib/session.test.ts`,
   `src/app/dashboard/profile/agent-token-actions.test.ts`,
