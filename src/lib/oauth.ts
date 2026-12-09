@@ -190,11 +190,13 @@ export function isAllowedRedirectUri(value: string): boolean {
 
 /**
  * The client's own name, as the consent page and the Profile list show it.
- * Control characters are dropped and runs of whitespace collapsed, so a name
- * can't fake extra lines or hide text.
+ * Control characters become spaces and runs of whitespace collapse, so a
+ * name can't fake extra lines. Format characters (\p{Cf}: right-to-left
+ * overrides, zero-width spaces and joiners) are removed outright, so a
+ * name can't reorder or hide text on the consent page and the Profile list.
  */
 function cleanClientName(value: string): string {
-  return value.replace(/\p{Cc}/gu, " ").replace(/\s+/g, " ").trim();
+  return value.replace(/\p{Cf}/gu, "").replace(/\p{Cc}/gu, " ").replace(/\s+/g, " ").trim();
 }
 
 /**
@@ -431,9 +433,32 @@ export function corsPreflight(): Response {
   return new Response(null, { status: 204, headers: OAUTH_CORS_HEADERS });
 }
 
-// A token request is a few hundred bytes; anything this big is refused
-// unread.
-const MAX_FORM_BODY_LENGTH = 16 * 1024;
+// A token, revocation or registration request is well under 1 KB; reading
+// stops at this size and the request is refused, so a huge body can't be
+// used to tie up memory on an endpoint anyone can call.
+const MAX_BODY_BYTES = 16 * 1024;
+
+/**
+ * The request body as text, or null once it passes MAX_BODY_BYTES (read in
+ * chunks and abandoned there, not buffered whole first).
+ */
+export async function readCappedBody(request: Request): Promise<string | null> {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
 
 /** A JSON answer from a token-handling endpoint: never cached (RFC 6749 §5.1). */
 export function oauthJson(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
@@ -454,8 +479,8 @@ export function oauthError(error: string, description: string, status = 400, hea
  * for a body far larger than any real request, which isn't parsed.
  */
 export async function readFormParams(request: Request): Promise<Map<string, string | null> | null> {
-  const text = await request.text();
-  if (text.length > MAX_FORM_BODY_LENGTH) return null;
+  const text = await readCappedBody(request);
+  if (text === null) return null;
   const params = new URLSearchParams(text);
   const result = new Map<string, string | null>();
   for (const key of new Set(params.keys())) {

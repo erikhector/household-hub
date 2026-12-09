@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { titleOnlyMetadata } from "@/lib/page-metadata";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { BrandBadge } from "@/components/brand/brand-badge";
 import { LegalFooter } from "@/components/legal-footer";
@@ -44,8 +45,12 @@ export default async function OAuthAuthorizePage(props: PageProps<"/oauth/author
     if (typeof value === "string" && value !== "") params[name] = value;
   }
 
+  // A request the client got wrong is never answered with an automatic
+  // redirect, although RFC 6749 allows one to a registered redirect URI:
+  // anyone can register any https URI, so that would make this page an open
+  // redirector for a signed-out visitor who never sees it. The error card
+  // offers the way back as a link the user chooses to follow instead.
   const request = urls ? await validateAuthorizeRequest(params, urls) : ({ kind: "fatal" } as const);
-  if (request.kind === "redirect") redirect(request.url);
 
   if (request.kind === "ok") {
     const session = await auth();
@@ -76,8 +81,15 @@ export default async function OAuthAuthorizePage(props: PageProps<"/oauth/author
               <CardHeader>
                 <CardTitle as="h1" className="text-xl">{t.invalidTitle}</CardTitle>
               </CardHeader>
-              <CardContent>
+              <CardContent className="flex flex-col gap-4">
                 <p className="text-sm text-muted-foreground">{t.invalidBody}</p>
+                {request.kind === "redirect" && (
+                  // The OAuth error, for the client to show, behind a link
+                  // to a redirect URI the client registered.
+                  <Button variant="outline" className="w-full" render={<a href={request.url} />}>
+                    <span className="truncate">{format(t.returnTo, { host: new URL(request.url).host })}</span>
+                  </Button>
+                )}
               </CardContent>
             </>
           )}

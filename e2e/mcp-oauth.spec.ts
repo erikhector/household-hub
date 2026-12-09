@@ -117,7 +117,7 @@ test.describe("signed in", () => {
     const code = answer.get("code")!;
     expect(code).toMatch(/^sqc_/);
 
-    // The code, once.
+    // The code (its replay is the next test).
     const exchange = {
       grant_type: "authorization_code",
       client_id: clientId,
@@ -130,7 +130,6 @@ test.describe("signed in", () => {
     expect(tokenResponse.headers()["cache-control"]).toBe("no-store");
     const first = await tokenResponse.json();
     expect(first.token_type).toBe("Bearer");
-    expect((await request.post("/api/oauth/token", { form: exchange })).status()).toBe(400);
 
     // The access token works like a personal one, in the consenting
     // user's household.
@@ -177,6 +176,30 @@ test.describe("signed in", () => {
     expect(afterRevoke.status()).toBe(400);
   });
 
+  test("trading a code a second time ends the grant it became", async ({ page }) => {
+    const request = page.request;
+    const { clientId, redirectUri } = await registerClient(request, unique("Connector"));
+    const { verifier, challenge } = pkce();
+    await page.goto(authorizePath(clientId, redirectUri, challenge, "s"));
+    const answer = await answerConsent(page, t.allow, redirectUri);
+    const exchange = {
+      grant_type: "authorization_code",
+      client_id: clientId,
+      code: answer.get("code")!,
+      code_verifier: verifier,
+      redirect_uri: redirectUri,
+    };
+    const first = await (await request.post("/api/oauth/token", { form: exchange })).json();
+    expect((await rpc(request, first.access_token, "tools/list")).status()).toBe(200);
+
+    expect((await request.post("/api/oauth/token", { form: exchange })).status()).toBe(400);
+    expect((await rpc(request, first.access_token, "tools/list")).status()).toBe(401);
+    const refreshed = await request.post("/api/oauth/token", {
+      form: { grant_type: "refresh_token", client_id: clientId, refresh_token: first.refresh_token },
+    });
+    expect(refreshed.status()).toBe(400);
+  });
+
   test("Deny sends the connector access_denied and makes no token", async ({ page }) => {
     const { clientId, redirectUri } = await registerClient(page.request, unique("Connector"));
     await page.goto(authorizePath(clientId, redirectUri, pkce().challenge, "s"));
@@ -200,6 +223,29 @@ test.describe("signed in", () => {
 
 test.describe("signed out", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("a broken request from a registered client isn't redirected, only linked back to", async ({ page }) => {
+    const { clientId, redirectUri } = await registerClient(page.request, unique("Connector"));
+    const path = `/oauth/authorize?${new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, response_type: "x" })}`;
+    // Anyone can register any redirect URI, so an automatic redirect here
+    // would be an open redirect. Fail loudly if the browser tries one.
+    let leftForRedirectUri = false;
+    await page.route(`${redirectUri}**`, (route) => {
+      leftForRedirectUri = true;
+      return route.fulfill({ status: 200, body: "should not get here" });
+    });
+    const response = await page.goto(path);
+    // Never framed (clickjacking the Allow button).
+    expect(response!.headers()["x-frame-options"]).toBe("DENY");
+    expect(response!.headers()["content-security-policy"]).toContain("frame-ancestors 'none'");
+    const main = page.getByRole("main");
+    await expect(main.getByRole("heading", { name: t.invalidTitle })).toBeVisible();
+    const back = main.getByRole("link", { name: format(t.returnTo, { host: "127.0.0.1:9" }) });
+    await expect(back).toBeVisible();
+    expect(new URL((await back.getAttribute("href"))!).searchParams.get("error")).toBe("unsupported_response_type");
+    await expect(page).toHaveURL(/\/oauth\/authorize\?/);
+    expect(leftForRedirectUri).toBe(false);
+  });
 
   test("the consent page goes through login and back", async ({ page }) => {
     const { clientId, redirectUri } = await registerClient(page.request, unique("Connector"));

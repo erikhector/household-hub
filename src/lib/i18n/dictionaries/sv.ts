@@ -4780,6 +4780,7 @@ export const sv = {
     working: "Ett ögonblick…",
     deny: "Neka",
     manageNote: "Du kan koppla bort den när som helst på din profil, under AI-assistenter.",
+    returnTo: "Tillbaka till {host}",
     invalidTitle: "Den här länken fungerar inte",
     invalidBody: "Appen som skickade dig hit skickade ingen giltig kopplingsförfrågan. Gå tillbaka till den och försök koppla igen.",
   },

@@ -26,8 +26,10 @@ import {
 //
 // - authorization_code: trades a code from the consent page for a new
 //   AgentToken row (the grant) holding a 1-hour access token and a refresh
-//   token. The code is deleted before anything else is checked, so it works
-//   once even when two requests race, and a wrong verifier burns it.
+//   token. The code is marked used before anything else is checked, so it
+//   works once even when two requests race, and a wrong verifier burns it.
+//   A second attempt to trade a used code ends the grant it became
+//   (OAuth 2.1 §4.1.3): whoever is replaying it has a copy.
 // - refresh_token: replaces both tokens of the grant (rotation). A replayed
 //   refresh token from before the last rotation ends the grant.
 //
@@ -90,11 +92,20 @@ async function authorizationCodeGrant(params: Params, clientId: string) {
 
   const row = await prisma.oAuthAuthorizationCode.findUnique({ where: { codeHash: hashAgentToken(code) } });
   if (!row) return invalidGrant("The authorization code is invalid or has expired");
-  // Single use: whoever deletes it gets to use it.
-  const { count } = await prisma.oAuthAuthorizationCode.deleteMany({ where: { id: row.id } });
+  if (row.usedAt) {
+    if (row.agentTokenId) await prisma.agentToken.deleteMany({ where: { id: row.agentTokenId } });
+    return invalidGrant("The authorization code is invalid or has expired");
+  }
+  const now = new Date();
+  // Single use: whoever marks it used gets to use it. The loser of a race
+  // between two exchanges is only refused: the winner's grant may not exist
+  // yet to end.
+  const { count } = await prisma.oAuthAuthorizationCode.updateMany({
+    where: { id: row.id, usedAt: null },
+    data: { usedAt: now },
+  });
   if (count === 0) return invalidGrant("The authorization code is invalid or has expired");
 
-  const now = new Date();
   if (row.expiresAt <= now) return invalidGrant("The authorization code is invalid or has expired");
   if (row.clientId !== clientId) return invalidGrant("The authorization code was issued to another client");
   if (row.redirectUri !== redirectUri) return invalidGrant("redirect_uri doesn't match the authorization request");
@@ -108,6 +119,10 @@ async function authorizationCodeGrant(params: Params, clientId: string) {
 
   const pair = newTokenPair(now);
   const created = await prisma.$transaction(async (tx) => {
+    // One exchange per user at a time, so two racing ones can't both pass
+    // the per-user limit below (read committed lets both count first).
+    // Released when the transaction ends.
+    await tx.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext(${row.userId}))) AS locked`;
     // Connecting the same client to the same household again replaces its
     // earlier grant rather than adding one, so reconnecting a connector
     // doesn't eat into the per-user limit.
@@ -116,7 +131,7 @@ async function authorizationCodeGrant(params: Params, clientId: string) {
     });
     const count = await tx.agentToken.count({ where: { userId: row.userId } });
     if (count >= MAX_AGENT_TOKENS_PER_USER) return false;
-    await tx.agentToken.create({
+    const grant = await tx.agentToken.create({
       data: {
         userId: row.userId,
         householdId: row.householdId,
@@ -125,7 +140,9 @@ async function authorizationCodeGrant(params: Params, clientId: string) {
         timeZone: row.timeZone,
         ...pair.data,
       },
+      select: { id: true },
     });
+    await tx.oAuthAuthorizationCode.update({ where: { id: row.id }, data: { agentTokenId: grant.id } });
     return true;
   });
   if (!created) {

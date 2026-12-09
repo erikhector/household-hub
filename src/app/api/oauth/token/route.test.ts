@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   codeFindUnique: vi.fn(),
-  codeDeleteMany: vi.fn(),
+  codeUpdateMany: vi.fn(),
+  codeUpdate: vi.fn(),
+  queryRaw: vi.fn(),
   clientFindUnique: vi.fn(),
   userFindUnique: vi.fn(),
   tokenFindUnique: vi.fn(),
@@ -16,6 +18,11 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/prisma", () => {
+  const oAuthAuthorizationCode = () => ({
+    findUnique: mocks.codeFindUnique,
+    updateMany: mocks.codeUpdateMany,
+    update: mocks.codeUpdate,
+  });
   const agentToken = {
     findUnique: mocks.tokenFindUnique,
     deleteMany: mocks.tokenDeleteMany,
@@ -25,11 +32,12 @@ vi.mock("@/lib/prisma", () => {
   };
   return {
     prisma: {
-      oAuthAuthorizationCode: { findUnique: mocks.codeFindUnique, deleteMany: mocks.codeDeleteMany },
+      oAuthAuthorizationCode: oAuthAuthorizationCode(),
       oAuthClient: { findUnique: mocks.clientFindUnique },
       user: { findUnique: mocks.userFindUnique },
       agentToken,
-      $transaction: async (fn: (tx: { agentToken: typeof agentToken }) => unknown) => fn({ agentToken }),
+      $transaction: async (fn: (tx: object) => unknown) =>
+        fn({ agentToken, oAuthAuthorizationCode: oAuthAuthorizationCode(), $queryRaw: mocks.queryRaw }),
     },
   };
 });
@@ -68,6 +76,8 @@ const codeRow = {
   timeZone: "Europe/Stockholm",
   expiresAt: new Date(NOW.getTime() + 5 * 60 * 1000),
   createdAt: new Date(NOW.getTime() - 60 * 1000),
+  usedAt: null as Date | null,
+  agentTokenId: null as string | null,
 };
 const exchange = {
   grant_type: "authorization_code",
@@ -82,11 +92,13 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   vi.stubEnv("APP_URL", "https://squirrel.example");
   mocks.codeFindUnique.mockResolvedValue(codeRow);
-  mocks.codeDeleteMany.mockResolvedValue({ count: 1 });
+  mocks.codeUpdateMany.mockResolvedValue({ count: 1 });
+  mocks.codeUpdate.mockResolvedValue({});
+  mocks.queryRaw.mockResolvedValue([]);
   mocks.clientFindUnique.mockResolvedValue({ name: "Claude" });
   mocks.userFindUnique.mockResolvedValue({ passwordChangedAt: null, memberships: [{ id: "m1" }] });
   mocks.tokenCount.mockResolvedValue(0);
-  mocks.tokenCreate.mockResolvedValue({});
+  mocks.tokenCreate.mockResolvedValue({ id: "grant1" });
   mocks.tokenDeleteMany.mockResolvedValue({ count: 0 });
   mocks.tokenUpdateMany.mockResolvedValue({ count: 1 });
 });
@@ -114,8 +126,15 @@ describe("authorization_code", () => {
     expect(isWellFormedAgentToken(body.access_token)).toBe(true);
     expect(body.refresh_token).toMatch(/^sqrr_/);
 
-    // Single use: the code is gone before the token exists.
-    expect(mocks.codeDeleteMany).toHaveBeenCalledWith({ where: { id: "code1" } });
+    // Single use: the code is marked used before the token exists, and
+    // remembers the grant it became.
+    expect(mocks.codeUpdateMany).toHaveBeenCalledWith({
+      where: { id: "code1", usedAt: null },
+      data: { usedAt: NOW },
+    });
+    expect(mocks.codeUpdate).toHaveBeenCalledWith({ where: { id: "code1" }, data: { agentTokenId: "grant1" } });
+    // The per-user limit is counted under a lock on the user.
+    expect(mocks.queryRaw).toHaveBeenCalled();
     // A reconnect replaces the same client's grant in that household.
     expect(mocks.tokenDeleteMany).toHaveBeenCalledWith({
       where: { userId: "user1", householdId: "h1", clientId: "client1" },
@@ -133,13 +152,28 @@ describe("authorization_code", () => {
         refreshTokenHash: hashAgentToken(body.refresh_token),
         refreshExpiresAt: expect.any(Date),
       },
+      select: { id: true },
     });
   });
 
-  it("refuses a code that's already been used (lost the delete race)", async () => {
-    mocks.codeDeleteMany.mockResolvedValue({ count: 0 });
+  it("refuses the loser of two racing exchanges", async () => {
+    mocks.codeUpdateMany.mockResolvedValue({ count: 0 });
     await expectError(await token(exchange), "invalid_grant");
     expect(mocks.tokenCreate).not.toHaveBeenCalled();
+  });
+
+  it("ends the grant a code became when the code is traded again", async () => {
+    mocks.codeFindUnique.mockResolvedValue({ ...codeRow, usedAt: NOW, agentTokenId: "grant1" });
+    await expectError(await token(exchange), "invalid_grant");
+    expect(mocks.tokenDeleteMany).toHaveBeenCalledWith({ where: { id: "grant1" } });
+    expect(mocks.codeUpdateMany).not.toHaveBeenCalled();
+    expect(mocks.tokenCreate).not.toHaveBeenCalled();
+  });
+
+  it("refuses a used code that became no grant without deleting anything", async () => {
+    mocks.codeFindUnique.mockResolvedValue({ ...codeRow, usedAt: NOW, agentTokenId: null });
+    await expectError(await token(exchange), "invalid_grant");
+    expect(mocks.tokenDeleteMany).not.toHaveBeenCalled();
   });
 
   it("refuses an unknown or malformed code without a lookup for the malformed one", async () => {
@@ -156,7 +190,7 @@ describe("authorization_code", () => {
     ["another redirect URI", { redirect_uri: "https://claude.ai/other" }],
   ])("refuses %s, burning the code", async (_label, change) => {
     await expectError(await token({ ...exchange, ...change }), "invalid_grant");
-    expect(mocks.codeDeleteMany).toHaveBeenCalled();
+    expect(mocks.codeUpdateMany).toHaveBeenCalled();
     expect(mocks.tokenCreate).not.toHaveBeenCalled();
   });
 

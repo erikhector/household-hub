@@ -9,6 +9,7 @@ import {
   oauthError,
   oauthJson,
   oauthUrls,
+  readCappedBody,
 } from "@/lib/oauth";
 
 // MCP-2: dynamic client registration (RFC 7591). A connector registers its
@@ -40,9 +41,11 @@ export async function POST(request: Request) {
     return oauthError("too_many_requests", "Too many registrations. Try again later.", 429, { "Retry-After": "3600" });
   }
 
+  const text = await readCappedBody(request);
+  if (text === null) return oauthError("invalid_client_metadata", "The request body is too large.", 413);
   let body: unknown;
   try {
-    body = await request.json();
+    body = JSON.parse(text);
   } catch {
     return oauthError("invalid_client_metadata", "The request body must be a JSON object.");
   }

@@ -134,6 +134,14 @@ describe("clientRegistrationSchema", () => {
     });
   });
 
+  it("removes format characters that could reorder or hide text", () => {
+    const parsed = clientRegistrationSchema.parse({
+      client_name: "Squirrel‮ tneitciLi​‍﻿",
+      redirect_uris: ["https://a.example/cb"],
+    });
+    expect(parsed.client_name).toBe("Squirrel tneitciLi");
+  });
+
   it("allows a missing name", () => {
     expect(clientRegistrationSchema.parse({ redirect_uris: ["https://a.example/cb"] }).client_name).toBe("");
   });

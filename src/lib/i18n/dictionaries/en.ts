@@ -5080,6 +5080,7 @@ export const en = {
     working: "One moment…",
     deny: "Deny",
     manageNote: "You can disconnect it at any time on your Profile, under AI assistants.",
+    returnTo: "Return to {host}",
     invalidTitle: "This link doesn't work",
     invalidBody: "The app that sent you here didn't send a valid connection request. Go back to it and try connecting again.",
   },

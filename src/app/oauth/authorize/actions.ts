@@ -61,7 +61,7 @@ export async function decideOAuthConsentAction(
 
   const code = generateAuthorizationCode();
   const now = new Date();
-  // Expired codes nobody traded are cleared as new ones are made.
+  // Expired codes (used or not) are cleared as new ones are made.
   await prisma.oAuthAuthorizationCode.deleteMany({ where: { expiresAt: { lt: now } } });
   await prisma.oAuthAuthorizationCode.create({
     data: {

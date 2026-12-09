@@ -80,6 +80,13 @@ describe("POST /api/oauth/register", () => {
     expect(createMock).not.toHaveBeenCalled();
   });
 
+  it("refuses an oversized body unread", async () => {
+    const response = await register({ redirect_uris: ["https://a.example/cb"], client_name: "x".repeat(20_000) });
+    expect(response.status).toBe(413);
+    expect((await response.json()).error).toBe("invalid_client_metadata");
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
   it("rate-limits by IP", async () => {
     for (let i = 0; i < 20; i++) {
       expect((await register({ redirect_uris: ["https://a.example/cb"] })).status).toBe(201);
