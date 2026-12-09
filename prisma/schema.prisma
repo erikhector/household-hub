@@ -111,6 +111,7 @@ model User {
   weeklyDigestSends          WeeklyDigestSend[]
   eventReminderSends         EventReminderSend[]
   invitationsSent            Invitation[]
+  agentTokens                AgentToken[]
 }
 
 // One row per subscribed browser/device (src/lib/actions/push.ts). Per-user
@@ -273,6 +274,7 @@ model Household {
   weeklyDigestSends  WeeklyDigestSend[]
   duplicateDismissals InventoryDuplicateDismissal[]
   preparedBatches    PreparedBatch[]
+  agentTokens        AgentToken[]
 }
 
 // See Household.inventorySyncMode.
@@ -2019,4 +2021,39 @@ model WeeklyDigestSend {
   @@unique([userId, householdId, weekKey])
   @@index([householdId])
   @@index([sentAt])
+}
+
+// MCP-1: a personal access token an AI assistant (an MCP client such as
+// Claude Code or Claude Desktop) sends as `Authorization: Bearer <token>` to
+// /api/mcp, where it stands in for the login session (see
+// src/lib/agent-context.ts and REQUIREMENTS.md's "MCP server"). It acts as
+// its user in the one household it was made for, with that user's own
+// rights there, never more.
+//
+// Only a SHA-256 hash of the token is stored: the token itself is shown once,
+// when it's made, so a database leak doesn't hand out working credentials.
+// High-entropy random tokens don't need a slow hash (unlike passwords).
+// `prefix` is the token's first characters, kept so the profile page can tell
+// several tokens apart. `timeZone` is the maker's browser time zone at the
+// time, since an assistant's requests carry no time-zone cookie and "today"
+// must still be the household's today. A token made before the user's last
+// password change stops working (the same rule as SCALE-H's session
+// revocation), and removing the user from the household ends it too, since
+// every request re-checks the membership.
+model AgentToken {
+  id          String    @id @default(cuid())
+  userId      String
+  householdId String
+  name        String
+  tokenHash   String    @unique
+  prefix      String
+  timeZone    String    @default("UTC")
+  createdAt   DateTime  @default(now())
+  lastUsedAt  DateTime?
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  household Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([householdId])
 }
