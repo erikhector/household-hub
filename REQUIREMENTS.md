@@ -5038,6 +5038,10 @@ shape is deliberate:
   created, expiry and accepted dates), since UX-62 records who made each
   link. The `token` is left out: an unused one lets anyone join the
   household.
+- `agentTokens` (MCP-8): the user's AI-assistant access tokens (name,
+  display prefix, household name, created and last-used dates). The query
+  `select`s only those columns, so `tokenHash` is never read, let alone
+  exported.
 - The response sends `Cache-Control: private, no-store`, so no shared or
   browser cache keeps a copy.
 
@@ -9355,7 +9359,9 @@ BACKLOG.md's `MCP-` items cover the rest.
   `claude mcp add --transport http …` command. Each has a name, a display
   prefix, the household it's for and a "last used" date (refreshed at most
   every 5 minutes). Up to 10 per user; any can be revoked at once. The
-  browser session alone never authorises `/api/mcp`.
+  browser session alone never authorises `/api/mcp`. MCP-8: the tokens are
+  listed (never the hash) in the Profile's "Export my data" JSON as
+  `agentTokens`, and the privacy policy's "What we collect" names them.
 - **Scope: one user in one household.** A token acts as its maker, with
   their own role, in the household that was active when it was made; the
   assistant can't pick another (no household id from the client, as

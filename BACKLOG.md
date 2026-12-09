@@ -159,11 +159,6 @@ any toggle, an e2e call in `e2e/mcp.spec.ts`).
       notifications, household settings that a member may change. Not
       account security (password, email, delete account): those stay
       UI-only, as tokens can't mint tokens.
-- [ ] **MCP-8. Tokens in the data export** (S) — list the user's tokens
-      (name, household, created, last used; never the hash) in the
-      Profile's JSON export and the privacy page's description of what's
-      stored.
-
 ### State-of-the-art UI (2026-10-04 design audit)
 
 The owner wants the UI itself to be what sets Squirrel apart (benchmarks:
