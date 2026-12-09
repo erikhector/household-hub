@@ -5038,6 +5038,10 @@ shape is deliberate:
   created, expiry and accepted dates), since UX-62 records who made each
   link. The `token` is left out: an unused one lets anyone join the
   household.
+- `agentTokens` (MCP-8): the user's AI-assistant access tokens (name,
+  display prefix, household name, created and last-used dates). The query
+  `select`s only those columns, so `tokenHash` is never read, let alone
+  exported.
 - The response sends `Cache-Control: private, no-store`, so no shared or
   browser cache keeps a copy.
 
@@ -9355,7 +9359,9 @@ BACKLOG.md's `MCP-` items cover the rest.
   `claude mcp add --transport http …` command. Each has a name, a display
   prefix, the household it's for and a "last used" date (refreshed at most
   every 5 minutes). Up to 10 per user; any can be revoked at once. The
-  browser session alone never authorises `/api/mcp`.
+  browser session alone never authorises `/api/mcp`. MCP-8: the tokens are
+  listed (never the hash) in the Profile's "Export my data" JSON as
+  `agentTokens`, and the privacy policy's "What we collect" names them.
 - **Scope: one user in one household.** A token acts as its maker, with
   their own role, in the household that was active when it was made; the
   assistant can't pick another (no household id from the client, as
@@ -9399,6 +9405,37 @@ BACKLOG.md's `MCP-` items cover the rest.
   `list_budget_categories`, `list_transactions`, `add_transaction`,
   `delete_transaction`. Read-only tools carry `readOnlyHint`, deleting ones
   `destructiveHint`.
+- **Pantry tools (MCP-4)**, in `src/lib/mcp/tools/inventory.ts`, cover the
+  inventory page, the item page and the item catalog. Reads:
+  `get_inventory_item` (the item page: every field, whether the expiry is
+  an estimate, opened/frozen, barcode, unit conversions, aliases, recipes
+  and pending list rows that use it, the stock history with who changed
+  it, recent prices), `find_inventory_item_issues` (the catalog's
+  duplicate groups with the suggested keeper first, never-stocked items,
+  recipe units with no conversion), `preview_inventory_merge`,
+  `lookup_barcode` (the household's linked item, else Open Food Facts).
+  Writes: `update_inventory_item` (the edit form; fields left out keep
+  their value, since the tool reads the item and posts the whole form
+  `updateInventoryItemAction` expects, and a new date lifts "doesn't
+  expire" as the bulk bar does), `add_inventory_items` (the batch add,
+  skipping names already in the pantry), `set_inventory_quantities`
+  (counted stock replaces what's on record), `set_inventory_items_field`
+  (the bulk bar's one field across many items),
+  `add_inventory_items_to_shopping_list`, `mark_inventory_item_opened`,
+  `freeze_inventory_item`, `change_inventory_item_unit`,
+  `save_inventory_unit_conversion`, `delete_inventory_unit_conversion`,
+  `remove_inventory_item_alias`, `dismiss_inventory_duplicates`,
+  `merge_inventory_items` and `link_barcode_to_inventory_item`. Writes
+  that can't be undone (merge, deleting a conversion or alias) carry
+  `destructiveHint`; the rest say `destructiveHint: false`. Not offered:
+  the toasts' Undo for opened, frozen and emptied (they need the snapshot
+  only the UI holds; `update_inventory_item` can set the fields back), the
+  starter kits (`add_inventory_items` does the same job), and whatever
+  needs a camera: barcode scanning, the AI shelf photo and receipt scans.
+  Tests: `src/lib/mcp/tools/inventory.test.ts` (an in-memory SDK client
+  against the tools, actions mocked) and `e2e/mcp-pantry.spec.ts` (each
+  tool over HTTP against the real actions, and the edit seen on the item
+  page).
 - **Household tools (MCP-7)**, in `src/lib/mcp/tools/household.ts`, each
   write through the app's own action and its role check:
   - notes board: `list_notes`, `add_note`, `set_note_pinned`, `delete_note`
@@ -9430,6 +9467,56 @@ BACKLOG.md's `MCP-` items cover the rest.
   `src/app/api/mcp/route.test.ts` (one real round trip through the SDK),
   and `e2e/mcp.spec.ts` (make a token in the UI, use every area's tools
   over HTTP, revoke it, see it refused).
+- **Budget coverage (MCP-6)**: an assistant can do what a member does on
+  the Budget and Personal Budget pages, except scanning a receipt and
+  importing a CSV (both need a camera or a file upload).
+  - **Household budget** (`src/lib/mcp/tools/budget.ts`): categories
+    (`create_budget_category`, `update_budget_category`,
+    `delete_budget_category`; `list_budget_categories` also gives rollover
+    and the savings goal); transactions (`add_transaction` also takes a
+    split, each member's share and what they paid, and a
+    `plannedExpenseId` to pay a planned bill; `update_transaction`;
+    `list_transactions` shows splits); `get_budget_summary` (the month's
+    totals per type and category, each limit against its spending and,
+    for the current month, safe to spend from `loadHouseholdSafeToSpend`);
+    recurring items (`list_recurring_items` with this period's
+    due/posted/acknowledged status from `computeTemplateStatuses`,
+    `create_recurring_item`, `update_recurring_item` (also pauses and
+    resumes), `delete_recurring_item`, `log_recurring_item`,
+    `set_recurring_item_handled`); planned bills and income
+    (`list_planned_bills`, `create_planned_bill`, `update_planned_bill`,
+    `delete_planned_bill`); who owes whom (`get_budget_balances`, from
+    `computeNetBalances`/`simplifyDebts` over the unsettled split bills, as
+    the Balances card does) and repayments (`record_repayment`,
+    `delete_repayment`).
+  - **Personal budget** (`src/lib/mcp/tools/personal-budget.ts`), scoped by
+    `requireUserId()` like the page's actions: the token maker's own rows
+    only, which no other member, or their assistant, can see or change.
+    `list_`/`create_`/`update_`/`delete_personal_budget_category`,
+    `list_`/`add_`/`update_`/`delete_personal_transaction`,
+    `get_personal_budget_summary` (from `loadPersonalBudgetPosition`, the
+    page's own loader, on the user's month start day),
+    `set_personal_budget_month_start_day`, the personal recurring items
+    (`list_`, `create_`, `update_`, `delete_`, `log_`,
+    `set_personal_recurring_item_handled`) and planned bills (`list_`,
+    `create_`, `update_`, `delete_personal_planned_bill`). Logging a shared
+    cost from the personal budget is `add_transaction` with a split, which
+    makes the same household rows.
+  - **Edits are patches.** The update actions replace every field, a split
+    included (an unsent split is deleted), so each `update_` tool reads the
+    stored row, scoped by household or user, and posts it back with only
+    the assistant's changes; `splits: []` stops splitting, `null` clears a
+    limit, goal, day or description.
+  - `create_budget_category`/`create_personal_budget_category` return the
+    new id (names are unique per household or user); the other create
+    actions return none, so the assistant finds the row with the `list_`
+    tool. Not exposed: the starter-category picker (the assistant can
+    create each category) and anything the household settings own (the
+    household's budget month, default split).
+  - Tests: `src/lib/mcp/tools/budget.test.ts`,
+    `src/lib/mcp/tools/personal-budget.test.ts` and
+    `e2e/mcp-budget.spec.ts` (every area over HTTP, and a second member's
+    assistant that can't see or change the first's personal budget).
 
 ## Theming
 
