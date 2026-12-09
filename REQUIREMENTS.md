@@ -9405,6 +9405,41 @@ BACKLOG.md's `MCP-` items cover the rest.
   `list_budget_categories`, `list_transactions`, `add_transaction`,
   `delete_transaction`. Read-only tools carry `readOnlyHint`, deleting ones
   `destructiveHint`.
+- **Meal planning (MCP-5)** covers what the planner and recipe pages do
+  (`meals.ts`, `meal-recipes.ts`, `meal-cooking.ts`, form building in
+  `meal-forms.ts`). Recipes: `create_recipe`, `update_recipe` (only the
+  fields given change; a kept ingredient keeps its pantry link),
+  `delete_recipe`, `duplicate_recipe`, `set_recipe_favorite`,
+  `set_recipe_cook_soon` (both state setters), `import_recipe_from_url`
+  (reads the page; saves only with `save: true`), Discover's
+  `search_recipe_catalog`, `get_catalog_recipe`, `add_catalog_recipe`, and
+  `list_cookable_recipes`; `list_recipes` and `get_recipe` now also return
+  Cook soon, meal types, nutrition, sub-recipes and each ingredient's
+  pantry item. An ingredient links to the item an `itemId` names, is
+  "Don't track" with `untracked`, or else links on an exact name match;
+  a tool never creates a pantry item. Planner: `update_planned_meal`,
+  `move_planned_meal`, `copy_meal_plan_week`, `fill_empty_days` (the
+  dialog's own proposal unless `picks` are given; `dryRun` only returns
+  it), `search_meal_plan`, `suggest_leftovers_day`; week picks:
+  `list_meal_picks`, `add_meal_picks`, `place_meal_pick`,
+  `remove_meal_pick`, `return_meals_to_picks`; templates:
+  `list_meal_plan_templates`, `save_week_as_meal_plan_template`,
+  `apply_meal_plan_template`, `delete_meal_plan_template`. Kitchen:
+  `preview_missing_ingredients` and `add_missing_ingredients_to_shopping_list`
+  (the plan's own amounts, as Home's one-tap button posts them),
+  `preview_cook`, `cook_meal`, `cook_recipe` ("I cooked this"), and meal
+  prep's `list_prepared_batches`, `preview_prep`, `record_prep`,
+  `assign_batch_portions`, `unassign_batch_portion`,
+  `discard_prepared_batch`. Cooking and prep take what to deduct as
+  `{ itemId, quantity }` rows; left out, they deduct the review checklist
+  as it opens (every previewed item at its suggested amount). Not
+  covered, on purpose: recipe photo and file import (uploads; an assistant
+  can read the file and call `create_recipe`), AI recipe ideas (the
+  assistant is the AI), the bulk planner edit and "Spread over the week"
+  (the single-meal tools repeated), the cook dialog's "Not counted" fixes
+  (link the ingredient with `update_recipe`) and the toasts' Undos (put
+  things back with the other tools). Tested in
+  `src/lib/mcp/tools/meals.test.ts` and `e2e/mcp-meals.spec.ts`.
 - **Pantry tools (MCP-4)**, in `src/lib/mcp/tools/inventory.ts`, cover the
   inventory page, the item page and the item catalog. Reads:
   `get_inventory_item` (the item page: every field, whether the expiry is
@@ -12732,12 +12767,12 @@ UX-14's rapid ticks and the rollback toast.
   that wants a random far-off week takes it from `farDay()` in
   `e2e/far-weeks.ts`, never from an offset of its own: each such spec
   owns a fixed band of 300 weeks (the first starts on 2036-01-07, the
-  last ends in 2099), absolute rather than counted from today, so the
+  last ends in 2105), absolute rather than counted from today, so the
   bands never overlap each other or drift onto the weeks specs pick by
   hand, which all sit in 2019, 2030-2034 or 2199 (MAINT-117:
   `plan-leftovers.spec.ts`'s random 1-14 years ahead put a cooked dinner
   in `ux-19.mobile.spec.ts`'s 2031-06-02, and ux-19 timed out waiting for
-  "Add first dinner"). A new hand-picked week stays out of 2036-2099, and
+  "Add first dinner"). A new hand-picked week stays out of 2036-2105, and
   a new spec that needs a random far-off week adds its name to the list
   there. A spec that seeds a fixed week also clears that week's plan,
   scoped to its worker's household, *before* the insert as well as after:

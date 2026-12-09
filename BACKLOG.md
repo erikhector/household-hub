@@ -142,11 +142,6 @@ any toggle, an e2e call in `e2e/mcp.spec.ts`).
       low stock, templates, item moves, prices and categories
       (`list-actions.ts`, `purchase-actions.ts`, `template-actions.ts`,
       `item-actions.ts`).
-- [ ] **MCP-5. Meal-planning coverage** (L) — recipe create/edit/delete,
-      import from URL, cook (with its pantry deduction), prep batches,
-      picks, copy week and fill empty days, templates
-      (`recipe-actions.ts`, `cooking-actions.ts`, `prep-actions.ts`,
-      `pick-actions.ts`, `planner-actions.ts`, `template-actions.ts`).
 
 ### State-of-the-art UI (2026-10-04 design audit)
 
