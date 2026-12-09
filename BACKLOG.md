@@ -142,10 +142,6 @@ any toggle, an e2e call in `e2e/mcp.spec.ts`).
       low stock, templates, item moves, prices and categories
       (`list-actions.ts`, `purchase-actions.ts`, `template-actions.ts`,
       `item-actions.ts`).
-- [ ] **MCP-4. Pantry coverage** (M) — full edit (location, expiry,
-      threshold), set counted quantities, open/freeze, bulk edits, add to
-      the list, barcode lookup (`inventory/actions.ts`,
-      `inventory/items/actions.ts`).
 - [ ] **MCP-5. Meal-planning coverage** (L) — recipe create/edit/delete,
       import from URL, cook (with its pantry deduction), prep batches,
       picks, copy week and fill empty days, templates
