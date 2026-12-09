@@ -9328,6 +9328,84 @@ keep, and nothing is stored, sent anywhere or kept in the browser.
   sidebar or More menu, survives a double tap on Next onto the last card,
   and, on desktop, lets `/` focus Inventory's search after it's closed).
 
+## MCP server (AI assistants)
+
+MCP-1. Squirrel is an [MCP](https://modelcontextprotocol.io) server, so a
+member can ask an AI assistant (Claude Code, Claude Desktop, Cursor, any
+MCP client that can send a header) to do what they'd otherwise do in the
+app: "what's low in the pantry?", "add oat milk and eggs to the list",
+"plan tacos for Friday", "tick off the dishes", "log 450 kr on groceries".
+The goal is that anything a user does through the UI they can do by
+prompting an agent; MCP-1 ships the plumbing and the everyday actions, and
+BACKLOG.md's `MCP-` items cover the rest.
+
+- **Endpoint**: `POST /api/mcp` (`src/app/api/mcp/route.ts`), Streamable
+  HTTP from `@modelcontextprotocol/sdk`, **stateless**: no MCP session id,
+  no server-sent event stream, a fresh server per request and plain JSON
+  answers (`enableJsonResponse`). That fits Vercel (no long-lived
+  connection to pin to an instance) and none of the tools streams. `GET`
+  and `DELETE` answer 405, as the spec allows. Under `/api`, so
+  `src/proxy.ts` never redirects it to the login page.
+- **Auth: personal access tokens** (`AgentToken`, migration
+  `20261209193442_agent_tokens`). Made on the Profile page under "AI
+  assistants" (Data & privacy section, `AgentTokensCard`), sent as
+  `Authorization: Bearer sqr_…`. A token is `sqr_` + 32 random bytes in
+  base64url; only its SHA-256 is stored (`src/lib/agent-tokens.ts`) and
+  it's shown once, with the server URL and a ready-to-paste
+  `claude mcp add --transport http …` command. Each has a name, a display
+  prefix, the household it's for and a "last used" date (refreshed at most
+  every 5 minutes). Up to 10 per user; any can be revoked at once. The
+  browser session alone never authorises `/api/mcp`.
+- **Scope: one user in one household.** A token acts as its maker, with
+  their own role, in the household that was active when it was made; the
+  assistant can't pick another (no household id from the client, as
+  everywhere). Every request re-checks that the user is still a member and
+  hasn't changed password since the token was made (SCALE-H's rule), and
+  `revokeDepartingMemberAccess` deletes a leaving or removed member's
+  tokens for that household, so a later re-invite doesn't bring them back. A token can't
+  make or revoke tokens (`notForAssistants`). Rate limit: 300 requests per
+  10 minutes per token, one JSON-RPC message per request (a batch is
+  refused with 400, so it can't carry 100 calls past the limit).
+- **Identity without a cookie** (`src/lib/agent-context.ts`). The route
+  verifies the token and runs the request inside an `AsyncLocalStorage`
+  principal. `requireHousehold()`/`requireUserId()`, `getUserPreferences()`
+  (so errors come back in the user's language) and `getTimeZone()` (the
+  maker's browser zone, saved on the token) read it first, and throw
+  `AgentAccessError` instead of redirecting. `invalidateHome` uses
+  `revalidateTag(…, { expire: 0 })` there, since `updateTag` only works in
+  a Server Action.
+- **Tools reuse the app's Server Actions** (`src/lib/mcp/tools/`), so an
+  assistant gets exactly the UI's validation, tenancy checks and side
+  effects (smart add's matching, low stock going on the list, rotations,
+  price history). Reads query Prisma directly, scoped by the session's
+  household, as the pages do. Refusals come back as tool errors carrying
+  the action's own translated message (the tools' own few messages, such
+  as "No such task.", and the token-access errors are English); unexpected
+  errors are logged to Sentry and answered with a generic one. Toggle
+  actions are wrapped to set a state (`set_shopping_item_purchased`,
+  `set_task_done`), so repeating a call after the first has answered is
+  harmless; two sent at the same moment can still both toggle. The token
+  and setup command on the Profile card are copy-only, never offered to
+  the share sheet (`CopyLinkButton`'s `shareable={false}`).
+- **Tools in MCP-1**: `get_household`; shopping: `list_shopping_lists`,
+  `get_shopping_list`, `add_shopping_list_items`,
+  `set_shopping_item_purchased`, `update_shopping_list_item`,
+  `delete_shopping_list_item`, `create_shopping_list`; pantry:
+  `list_inventory`, `add_inventory_item`, `adjust_inventory_quantity`,
+  `mark_inventory_item_empty`, `delete_inventory_item`; tasks:
+  `list_tasks`, `create_task`, `update_task`, `set_task_done`, `skip_task`,
+  `delete_task`; meals: `get_meal_plan`, `add_meal_to_plan`,
+  `delete_meal_from_plan`, `list_recipes`, `get_recipe`; budget:
+  `list_budget_categories`, `list_transactions`, `add_transaction`,
+  `delete_transaction`. Read-only tools carry `readOnlyHint`, deleting ones
+  `destructiveHint`.
+- **Tests**: `src/lib/agent-tokens.test.ts`, `src/lib/mcp/result.test.ts`,
+  the agent cases in `src/lib/session.test.ts`,
+  `src/app/dashboard/profile/agent-token-actions.test.ts`,
+  `src/app/api/mcp/route.test.ts` (one real round trip through the SDK),
+  and `e2e/mcp.spec.ts` (make a token in the UI, use every area's tools
+  over HTTP, revoke it, see it refused).
+
 ## Theming
 
 The app supports light, dark, and system themes via **next-themes**

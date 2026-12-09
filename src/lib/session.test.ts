@@ -262,3 +262,52 @@ describe("requireUserWithoutHousehold", () => {
     expect(redirectMock).not.toHaveBeenCalled();
   });
 });
+
+// MCP-1: inside runAsAgent (an AI assistant's request to /api/mcp), the
+// guards take the caller from the verified token instead of the cookie
+// session, act only in the token's household, and refuse with
+// AgentAccessError (not a redirect) once access has ended.
+describe("an agent token's request", async () => {
+  const { runAsAgent, AgentAccessError } = await import("@/lib/agent-context");
+  const agent = {
+    tokenId: "tok1",
+    userId: "user1",
+    householdId: "h2",
+    timeZone: "Europe/Stockholm",
+    createdAt: new Date("2026-06-01T00:00:00Z"),
+  };
+
+  it("acts in the token's household, never the cookie's or the session's", async () => {
+    cookiesGetMock.mockReturnValue({ value: "h1" });
+    findUniqueMock.mockResolvedValue(userRow([membership("h1"), membership("h2", "CONTRIBUTOR")]));
+
+    const result = await runAsAgent(agent, () => requireHousehold());
+
+    expect(authMock).not.toHaveBeenCalled();
+    expect(findUniqueMock).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "user1" } }));
+    expect(result.userId).toBe("user1");
+    expect(result.household.id).toBe("h2");
+    expect(result.role).toBe("CONTRIBUTOR");
+  });
+
+  it("refuses once the user has left the token's household", async () => {
+    findUniqueMock.mockResolvedValue(userRow([membership("h1")]));
+    await expect(runAsAgent(agent, () => requireHousehold())).rejects.toBeInstanceOf(AgentAccessError);
+    expect(redirectMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a token made before the user's last password change", async () => {
+    findUniqueMock.mockResolvedValue(userRow([membership("h2")], new Date("2026-07-01T00:00:00Z")));
+    await expect(runAsAgent(agent, () => requireUserId())).rejects.toBeInstanceOf(AgentAccessError);
+  });
+
+  it("accepts a token made after the last password change", async () => {
+    findUniqueMock.mockResolvedValue(userRow([membership("h2")], new Date("2026-05-01T00:00:00Z")));
+    await expect(runAsAgent(agent, () => requireUserId())).resolves.toBe("user1");
+  });
+
+  it("refuses when the user no longer exists", async () => {
+    findUniqueMock.mockResolvedValue(null);
+    await expect(runAsAgent(agent, () => requireHousehold())).rejects.toBeInstanceOf(AgentAccessError);
+  });
+});

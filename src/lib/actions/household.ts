@@ -502,6 +502,9 @@ export async function renameHouseholdAction(name: string): Promise<ActionState> 
 //   leaver saw, so all of them are closed; members share again in one tap.
 // - The calendar feed token, regenerated (not switched off) so the feed
 //   stays enabled; the owner re-copies the new URL from the Household page.
+// - MCP-1: their AI-assistant tokens for this household. Requests already
+//   fail while they aren't a member, but a token left in place would work
+//   again the day they were re-invited.
 // Rotating automatically beats prompting the owner: a prompt is skippable,
 // and a forgotten rotation is the exact hole this closes. The cost is a
 // one-off re-share, acceptable for an owner-initiated removal or a leave.
@@ -521,6 +524,7 @@ async function revokeDepartingMemberAccess(
     where: { id: householdId, calendarFeedToken: { not: null } },
     data: { calendarFeedToken: generateCalendarFeedToken() },
   });
+  await tx.agentToken.deleteMany({ where: { householdId, userId } });
 }
 
 export async function removeMemberAction(memberId: string): Promise<ActionState> {
