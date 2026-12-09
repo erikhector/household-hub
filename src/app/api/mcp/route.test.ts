@@ -163,9 +163,19 @@ describe("POST /api/mcp", () => {
 
   it("rate-limits a token", async () => {
     knownToken();
-    let last = 200;
-    for (let i = 0; i < 301; i++) last = (await rpc({ method: "tools/list" })).status;
-    expect(last).toBe(429);
+    // Every request counts, a refused one too. Batches are refused before a
+    // server is built, which keeps 300 of them fast however many tools
+    // there are.
+    const batch = () =>
+      POST(
+        new Request("http://localhost/api/mcp", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: "[]",
+        }),
+      );
+    for (let i = 0; i < 300; i++) expect((await batch()).status).toBe(400);
+    expect((await rpc({ method: "tools/list" })).status).toBe(429);
   });
 });
 
