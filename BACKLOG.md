@@ -155,10 +155,6 @@ any toggle, an e2e call in `e2e/mcp.spec.ts`).
       planned bills, splits and settlements, edits to a transaction, and
       the personal budget (scoped to the user, not the household). Money:
       human-only area.
-- [ ] **MCP-7. Household coverage** (M) — notes board, calendar events,
-      notifications, household settings that a member may change. Not
-      account security (password, email, delete account): those stay
-      UI-only, as tokens can't mint tokens.
 - [ ] **MCP-8. Tokens in the data export** (S) — list the user's tokens
       (name, household, created, last used; never the hash) in the
       Profile's JSON export and the privacy page's description of what's
