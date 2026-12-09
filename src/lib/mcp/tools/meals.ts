@@ -165,13 +165,17 @@ export function registerMealTools(server: McpServer) {
         // The edit dialog posts the whole meal, so what isn't changing is
         // sent as stored. Swapped to another recipe without portions, the
         // meal takes that recipe's servings (the action's default).
+        // A free-text meal keeps its typed ingredient lines through a
+        // rename: the action saves whatever `freeformIngredients` is posted,
+        // so leaving it out would wipe them.
         const dish = recipeId
           ? { recipeId }
-          : name
-            ? { freeformName: name }
-            : entry.recipeId
-              ? { recipeId: entry.recipeId }
-              : { freeformName: entry.freeformName, freeformIngredients: entry.freeformIngredients };
+          : entry.recipeId && !name
+            ? { recipeId: entry.recipeId }
+            : {
+                freeformName: name ?? entry.freeformName,
+                freeformIngredients: entry.recipeId ? undefined : entry.freeformIngredients,
+              };
         const newRecipe = "recipeId" in dish && dish.recipeId !== entry.recipeId;
         const result = await updateMealEntryAction(
           {},
@@ -209,7 +213,7 @@ export function registerMealTools(server: McpServer) {
     {
       title: "Fill empty days with dinners",
       description:
-        "Plans a dinner on each day of the week containing `date` (today when left out) that has nothing planned and isn't over. Without `picks` it uses the planner's own proposal (favourites first, the household's diet and weekday themes respected, no recipe twice in the week); with dryRun it only returns that proposal. Give `picks` to choose the recipes yourself.",
+        "Plans a dinner on each day of the week containing `date` (today when left out) that has nothing planned and isn't over. Without `picks` it uses the planner's own proposal (favourites first, the household's diet and weekday themes respected, no recipe twice in the week); with dryRun it only returns that proposal. Give `picks` to choose the recipes yourself; a pick on a day that is already over is refused.",
       inputSchema: {
         date: dateKey.optional(),
         dryRun: z.boolean().optional(),
@@ -221,7 +225,15 @@ export function registerMealTools(server: McpServer) {
     },
     ({ date, dryRun, picks }) =>
       runTool(async () => {
-        const weekStart = weekOf(date ?? (await todayKey()));
+        const today = await todayKey();
+        const weekStart = weekOf(date ?? today);
+        // The dialog only ever offers days that aren't over (GAP-45), and
+        // the action only checks a pick is in the week, so a past day is
+        // refused here rather than planned.
+        const past = (picks ?? []).filter((pick) => pick.date < today).map((pick) => pick.date);
+        if (past.length > 0) {
+          return toolError(`Only days from today (${today}) on can be filled; these are over: ${past.join(", ")}.`);
+        }
         const chosen = picks ?? (await proposeEmptyDayDinners(weekStart));
         if (dryRun) return toolOk({ weekStart, proposal: chosen });
         if (chosen.length === 0) return toolOk({ copied: 0, entryIds: [] });

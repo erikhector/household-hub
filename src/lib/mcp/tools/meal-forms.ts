@@ -11,20 +11,22 @@ import { MEAL_TYPES } from "@/app/dashboard/meal-planning/meal-types";
 
 export const dateKey = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "A date as YYYY-MM-DD");
 
+// Nullish throughout, with null read as "left out", so a row from
+// get_recipe (which says `itemId: null`, `note: null`) can be sent back as is.
 const recipeIngredientInput = z.object({
   name: z.string().min(1).describe('The ingredient as the recipe names it, e.g. "yellow onion (chopped)".'),
-  quantity: z.number().positive().optional().describe("Defaults to 1."),
-  unit: z.string().optional().describe('E.g. "g", "dl", "pcs" (the default).'),
-  note: z.string().optional().describe('A prep note, e.g. "finely chopped".'),
+  quantity: z.number().positive().nullish().describe("Defaults to 1."),
+  unit: z.string().nullish().describe('E.g. "g", "dl", "pcs" (the default).'),
+  note: z.string().nullish().describe('A prep note, e.g. "finely chopped".'),
   itemId: z
     .string()
-    .optional()
+    .nullish()
     .describe(
       "The pantry item this ingredient uses up (an id from list_inventory). Left out, it links to the item with exactly the same name, if there is one.",
     ),
   untracked: z
     .boolean()
-    .optional()
+    .nullish()
     .describe('True for something not kept in the pantry (water, "salt to taste"): never counted or deducted.'),
 });
 type RecipeIngredientInput = z.infer<typeof recipeIngredientInput> & { rawText?: string | null };

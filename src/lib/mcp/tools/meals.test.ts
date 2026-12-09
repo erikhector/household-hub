@@ -5,6 +5,7 @@
 // of their reads. Prisma is mocked; no database.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
 
 const m = vi.hoisted(() => ({
   recipeFindFirst: vi.fn(),
@@ -89,9 +90,10 @@ vi.mock("@/app/dashboard/meal-planning/prepared-batches", () => ({}));
 const { registerMealTools } = await import("@/lib/mcp/tools/meals");
 
 type Handler = (args: Record<string, unknown>) => Promise<CallToolResult>;
-const tools = new Map<string, { config: { annotations?: object }; handler: Handler }>();
+type Config = { annotations?: object; inputSchema?: z.ZodRawShape };
+const tools = new Map<string, { config: Config; handler: Handler }>();
 registerMealTools({
-  registerTool: (name: string, config: { annotations?: object }, handler: Handler) => {
+  registerTool: (name: string, config: Config, handler: Handler) => {
     tools.set(name, { config, handler });
   },
 } as never);
@@ -100,6 +102,13 @@ async function call(name: string, args: Record<string, unknown> = {}) {
   const result = await tools.get(name)!.handler(args);
   const text = (result.content[0] as { text: string }).text;
   return { isError: result.isError ?? false, text, data: result.isError ? null : JSON.parse(text) };
+}
+
+/** Validates the arguments against the tool's input schema first, as the
+ * MCP SDK does before it calls the handler. */
+async function callParsed(name: string, args: Record<string, unknown>) {
+  const parsed = z.object(tools.get(name)!.config.inputSchema!).parse(args);
+  return call(name, parsed);
 }
 
 /** The FormData an action mock was called with (its second argument). */
@@ -196,6 +205,39 @@ describe("update_recipe", () => {
     expect(form.getAll("componentRecipeId")).toEqual(["r2"]);
   });
 
+  it("takes ingredient rows back as get_recipe returns them, nulls and all", async () => {
+    m.recipeFindFirst.mockResolvedValue({
+      name: "Dal",
+      servings: 4,
+      instructions: null,
+      notes: null,
+      sourceUrl: null,
+      tags: [],
+      mealTypes: [],
+      caloriesPerServing: null,
+      proteinGramsPerServing: null,
+      carbsGramsPerServing: null,
+      fatGramsPerServing: null,
+      ingredients: [],
+      components: [],
+    });
+    m.updateRecipe.mockResolvedValue({});
+    const { isError } = await callParsed("update_recipe", {
+      recipeId: "r1",
+      ingredients: [
+        { name: "Lentils", quantity: 200, unit: "g", note: null, untracked: false, itemId: "item1", pantryItem: "Lentils" },
+        { name: "Salt", quantity: 1, unit: "pinch", note: null, untracked: true, itemId: null, pantryItem: null },
+        { name: "Cumin", quantity: 1, unit: "tsp", note: null, untracked: false, itemId: null, pantryItem: null },
+      ],
+    });
+    expect(isError).toBe(false);
+    const form = postedForm(m.updateRecipe);
+    expect(form.getAll("ingredientDecision")).toEqual(["existing", "untracked", ""]);
+    expect(form.getAll("ingredientItemId")).toEqual(["item1", "", ""]);
+    expect(form.getAll("ingredientNote")).toEqual(["", "", ""]);
+    expect(form.getAll("ingredientUnit")).toEqual(["g", "pinch", "tsp"]);
+  });
+
   it("refuses another household's recipe without calling the action", async () => {
     m.recipeFindFirst.mockResolvedValue(null);
     expect((await call("update_recipe", { recipeId: "foreign", name: "x" })).isError).toBe(true);
@@ -259,6 +301,23 @@ describe("update_planned_meal", () => {
     expect(Object.fromEntries(form)).toEqual({ entryId: "e1", recipeId: "r1", portions: "6", note: "Double the garlic" });
   });
 
+  it("keeps a free-text meal's typed ingredients through a rename", async () => {
+    m.entryFindFirst.mockResolvedValue({
+      recipeId: null,
+      freeformName: "Leftover soup",
+      freeformIngredients: "2 carrots\n1 onion",
+      portions: 2,
+    });
+    m.updateEntry.mockResolvedValue({});
+    await call("update_planned_meal", { entryId: "e1", name: "Carrot soup" });
+    expect(Object.fromEntries(postedForm(m.updateEntry))).toEqual({
+      entryId: "e1",
+      freeformName: "Carrot soup",
+      freeformIngredients: "2 carrots\n1 onion",
+      portions: "2",
+    });
+  });
+
   it("lets a new recipe take its own servings", async () => {
     m.entryFindFirst.mockResolvedValue({ recipeId: "r1", freeformName: null, freeformIngredients: null, portions: 6 });
     m.updateEntry.mockResolvedValue({});
@@ -300,6 +359,24 @@ describe("fill_empty_days", () => {
       ],
     });
     expect(m.fillEmptyDays).not.toHaveBeenCalled();
+  });
+
+  it("refuses picks on days that are over", async () => {
+    const { isError, text } = await call("fill_empty_days", {
+      picks: [
+        { date: "2026-12-08", recipeId: "rA" },
+        { date: "2026-12-10", recipeId: "rB" },
+      ],
+    });
+    expect(isError).toBe(true);
+    expect(text).toContain("2026-12-08");
+    expect(m.fillEmptyDays).not.toHaveBeenCalled();
+  });
+
+  it("plans the assistant's own picks from today on", async () => {
+    m.fillEmptyDays.mockResolvedValue({ copied: 1, entryIds: ["e1"] });
+    await call("fill_empty_days", { picks: [{ date: "2026-12-09", recipeId: "rA" }] });
+    expect(m.fillEmptyDays).toHaveBeenCalledWith("2026-12-07", [{ date: "2026-12-09", recipeId: "rA" }]);
   });
 
   it("plans the proposal through fillEmptyDaysAction", async () => {
