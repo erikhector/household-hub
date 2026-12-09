@@ -147,10 +147,6 @@ any toggle, an e2e call in `e2e/mcp.spec.ts`).
       picks, copy week and fill empty days, templates
       (`recipe-actions.ts`, `cooking-actions.ts`, `prep-actions.ts`,
       `pick-actions.ts`, `planner-actions.ts`, `template-actions.ts`).
-- [ ] **MCP-6. Budget coverage** (L) — categories, recurring items and
-      planned bills, splits and settlements, edits to a transaction, and
-      the personal budget (scoped to the user, not the household). Money:
-      human-only area.
 - [ ] **MCP-7. Household coverage** (M) — notes board, calendar events,
       notifications, household settings that a member may change. Not
       account security (password, email, delete account): those stay
