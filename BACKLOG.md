@@ -130,13 +130,6 @@ be done by prompting an agent. Each item wraps the named Server Actions as
 tools the MCP-1 way (`src/lib/mcp/tools/`, a state-setting wrapper around
 any toggle, an e2e call in `e2e/mcp.spec.ts`).
 
-- [ ] **MCP-2. OAuth for remote connectors** (L) — claude.ai's and ChatGPT's
-      custom connectors can't send a bearer header; they need OAuth 2.1
-      with dynamic client registration and PKCE (the MCP authorization
-      spec). Add the protected-resource and authorization-server metadata,
-      a consent page ("Let <client> act as you in <household>") that issues
-      a token tied to `AgentToken`, and revocation from the same Profile
-      list. Human-only area (auth).
 - [ ] **MCP-3. Shopping-list coverage** (M) — complete/uncomplete, archive,
       rename and delete a list, put away, "going shopping", generate from
       low stock, templates, item moves, prices and categories

@@ -9553,6 +9553,132 @@ BACKLOG.md's `MCP-` items cover the rest.
     `e2e/mcp-budget.spec.ts` (every area over HTTP, and a second member's
     assistant that can't see or change the first's personal budget).
 
+### OAuth for connectors (MCP-2)
+
+claude.ai's and ChatGPT's custom connectors can't be given a header to
+paste; they connect with OAuth. Squirrel is its own authorization server
+(`src/lib/oauth.ts`), following the MCP authorization spec the installed
+SDK targets (2025-11-25): OAuth 2.1, authorization code with PKCE (S256
+only), dynamic client registration, refresh tokens with rotation. The user
+pastes the server URL (`<APP_URL>/api/mcp`, also shown on the Profile
+card) as the connector URL and signs in when asked.
+
+- **Discovery**: `/api/mcp`'s 401 carries `WWW-Authenticate: Bearer
+  realm="squirrel", resource_metadata="<APP_URL>/.well-known/oauth-protected-resource/api/mcp"`
+  (plus `error="invalid_token"` when a token was sent, so a connector with
+  an expired one refreshes). `/.well-known/oauth-protected-resource` (bare
+  and `/api/mcp`-suffixed, RFC 9728) names the app as the authorization
+  server; `/.well-known/oauth-authorization-server` (RFC 8414) lists the
+  endpoints. All URLs come from `APP_URL`; **in production without
+  `APP_URL`, OAuth is off** (metadata 404, endpoints 503, no
+  `resource_metadata`) rather than build them from the Host header. CORS is
+  open on the metadata and OAuth endpoints (no cookies involved).
+- **Registration** (`POST /api/oauth/register`, RFC 7591, table
+  `OAuthClient`, migrations `20261209220000_mcp_oauth` and
+  `20261209230000_oauth_code_reuse`): anyone may
+  register, so a client grants nothing until a user allows it. Every client
+  is public (registered and answered as `token_endpoint_auth_method:
+  "none"`, whatever it asked for; no secret is ever issued). Only a cleaned
+  name (≤ 100 characters; control characters become spaces, and format
+  characters such as right-to-left overrides and zero-width spaces are
+  removed, so a name can't reorder or hide text) and 1–5 redirect URIs
+  (https, or http only on `localhost`/`127.0.0.1`/`[::1]`; no fragment, no
+  user:password; ≤ 512 characters) are kept; logo and other URLs are
+  ignored. Rate limit 300 per hour per IP (`x-forwarded-for`'s first
+  entry; a hosted connector registers for all its users from a few shared
+  IPs) and 2000 per hour overall, which is also the ceiling on new
+  connections an hour. A registration no user ever connected
+  (`OAuthClient.connectedAt`, set at its first code exchange; migration
+  `20261210090000_oauth_client_connected_at`) is deleted after 7 days, when
+  the next registration arrives. One that was connected is kept even after
+  its grant is revoked, replaced or lapses, since connectors cache their
+  client_id and reconnect with it. Bodies over 16 KB are
+  refused unread (413 here; 400 `invalid_request` on the token and
+  revocation endpoints).
+- **Consent page** (`/oauth/authorize`, outside `/dashboard`, no app
+  chrome): an unknown client or a redirect URI it didn't register (exact
+  string match) shows "This link doesn't work". Other problems (no
+  `response_type=code`, no S256 `code_challenge`, a `resource` other than
+  `/api/mcp`) show the same card with a "Return to <host>" link carrying
+  the OAuth error and `state`. The page never redirects to a client on its
+  own: anyone can register any https redirect URI, so an automatic error
+  redirect would make it an open redirector. Like every page, it can't be
+  framed (`X-Frame-Options: DENY`, `frame-ancestors 'none'`). Signed out, it sends the user to `/login?next=…`
+  (rebuilt with every parameter encoded, so loginAction's same-origin
+  `next` check accepts it) and they return to it after logging in. It
+  shows "Connect <client>?", "<client> wants to use Squirrel as you in
+  <household>" (the active household, as for a token made on the Profile
+  page), what it can do, the redirect URI's host ("you'll go back to …",
+  which the client can't fake, since its name is self-chosen), a hint to
+  switch household first when the user has several, and Allow / Deny. At
+  the 10-token limit only Deny is offered, with the reason. The Server
+  Action (`src/app/oauth/authorize/actions.ts`) re-validates the whole
+  request from the form, takes the household from the session (the form's
+  `household_id` is only compared, to catch a switch in another tab) and
+  then stores a one-time code (`OAuthAuthorizationCode`: SHA-256 only,
+  10 minutes, with the user, household, redirect URI, PKCE challenge and
+  the user's time zone) and redirects back with `code`, `state` and `iss`
+  (RFC 9207); Deny redirects with `error=access_denied`. A browser without
+  JavaScript can't complete it: the redirect to another origin after a
+  form post is blocked by the CSP's `form-action 'self'`.
+- **Tokens** (`POST /api/oauth/token`, form-encoded, `Cache-Control:
+  no-store`): `authorization_code`
+  marks the code used first (`usedAt`, a compare-and-swap, so it's single
+  use even under a race and a wrong verifier burns it), then checks
+  client, redirect URI, expiry and PKCE, and
+  re-checks that the user is still a member of the household and hasn't
+  changed password since consenting. The grant is one `AgentToken` row
+  (new columns `clientId`, `expiresAt`, `refreshTokenHash`,
+  `previousRefreshTokenHash`, `refreshExpiresAt`), named after the client:
+  a 1-hour access token in MCP-1's `sqr_` format and a `sqrr_` refresh
+  token. Connecting the same client to the same household again replaces
+  its earlier grant, so reconnecting doesn't eat into the 10-token limit;
+  the count runs under a per-user advisory lock, so two racing exchanges
+  can't both pass it. The code remembers the grant it became
+  (`agentTokenId`), and a second attempt to trade it ends that grant
+  (OAuth 2.1 §4.1.3); a used code is kept until it expires and is swept.
+  The loser of two exchanges racing with one code is only refused.
+  `refresh_token` swaps both tokens with a compare-and-swap on the old
+  refresh token; the refresh token lapses after 30 days unused. Presenting
+  the refresh token from before the last rotation ends the grant (a sign
+  it was copied), unless it comes within 60 seconds of that rotation (a
+  client's own retry), when it's only refused. A refresh also ends the
+  grant if the user has since changed password or left the household.
+  Repeated parameters are refused; any `client_secret` is ignored. An
+  unregistered `client_id` gets `invalid_client` (401), limited to 60 per
+  10 minutes per IP. Since a hosted connector sends every user's requests
+  from a few shared IPs under one client_id, the other limits aren't per
+  IP alone: 10 per 10 minutes per credential (the code or refresh token
+  sent, each traded once), and 3000 per 10 minutes per client and IP as a
+  flood ceiling (about 18 000 active connections per connector IP at one
+  refresh an hour).
+- **Revocation**: Revoke on the Profile page works as for any token. The
+  list shows a connector's grant under its client's name with "Connected
+  app · <household> · connected <date>" (its token prefix changes every
+  hour, so it isn't shown). `POST /api/oauth/revoke` (RFC 7009) lets the
+  client end its own grant with either token; it always answers 200.
+- Everything MCP-1 checks per request (membership, password change, rate
+  limit, `notForAssistants`) applies unchanged, since an OAuth access token
+  is an `AgentToken`; `findAgentPrincipal` also refuses one past its
+  `expiresAt`. `revokeDepartingMemberAccess` ends a leaving member's
+  connector grants with their tokens.
+- **Not done**: Client ID Metadata Documents (the spec's newer alternative
+  to registration), scopes (a grant can do what its user can, like a
+  personal token). A personal token made on the Profile page at the same
+  moment as an OAuth exchange isn't under the advisory lock, so that pair
+  could still go one past the limit.
+- **Tests**: `src/lib/oauth.test.ts`, the route tests under
+  `src/app/api/oauth/` and `src/app/.well-known/`,
+  `src/app/oauth/authorize/actions.test.ts`, `page.test.ts` beside it (no
+  automatic redirect), the OAuth cases in
+  `src/app/api/mcp/route.test.ts` and `src/lib/agent-tokens.test.ts`, and
+  `e2e/mcp-oauth.spec.ts` (discover, register over HTTP, consent in the
+  browser, exchange, call `/api/mcp`, refresh, revoke on Profile, see 401;
+  a replayed code ending its grant; Deny; an unregistered redirect URI; a
+  broken request shown with a link back and no redirect, plus the
+  anti-framing headers; signed out through login and back).
+  The consent page is in `e2e/routes.ts` with a seeded client.
+
 ## Theming
 
 The app supports light, dark, and system themes via **next-themes**
