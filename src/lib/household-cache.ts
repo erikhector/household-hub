@@ -1,4 +1,5 @@
-import { updateTag } from "next/cache";
+import { revalidateTag, updateTag } from "next/cache";
+import { getAgentPrincipal } from "@/lib/agent-context";
 import { isHomeCacheEnabled } from "@/lib/home-cache-flag";
 
 // PERF-32a: every cache tag in the app is built here, so none is ever
@@ -28,5 +29,13 @@ export function householdTag(householdId: string, area: CacheArea): string {
  */
 export function invalidateHome(householdId: string): void {
   if (!isHomeCacheEnabled()) return;
+  // MCP-1: the MCP tools run these same actions from a route handler
+  // (/api/mcp), where updateTag throws. revalidateTag with an immediate
+  // expiry clears the entry there just the same; there is no page of the
+  // caller's own to refresh, so read-your-own-writes doesn't matter.
+  if (getAgentPrincipal()) {
+    revalidateTag(householdTag(householdId, "home"), { expire: 0 });
+    return;
+  }
   updateTag(householdTag(householdId, "home"));
 }

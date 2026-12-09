@@ -22,6 +22,9 @@ import { ExportButton } from "@/components/export/export-button";
 import { format } from "@/lib/i18n/format";
 import { CURRENT_VERSION } from "@/lib/release-notes";
 import { PageTitle } from "@/components/dashboard/page-title";
+import { AgentTokensCard } from "@/components/profile/agent-tokens-card";
+import { absoluteAppUrl } from "@/lib/app-url";
+import { getTimeZone } from "@/lib/get-time-zone";
 
 const sectionHeading = "scroll-mt-4 font-heading text-lg font-semibold";
 
@@ -37,7 +40,7 @@ export default async function ProfilePage({
 }) {
   const { open } = await searchParams;
   const [{ userId }, dict, locale] = await Promise.all([requireHousehold(), getDictionary(), getLocale()]);
-  const [user, pushSubscriptions] = await Promise.all([
+  const [user, pushSubscriptions, agentTokens, mcpUrl, timeZone] = await Promise.all([
     prisma.user.findUniqueOrThrow({ where: { id: userId } }),
     // Only what PushNotificationsCard needs to show this browser's quiet
     // hours (GAP-14) — never the subscription keys.
@@ -45,7 +48,23 @@ export default async function ProfilePage({
       where: { userId },
       select: { endpoint: true, quietHoursStart: true, quietHoursEnd: true },
     }),
+    // MCP-1: every token of this user's, whichever household it's for.
+    prisma.agentToken.findMany({
+      where: { userId },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        name: true,
+        prefix: true,
+        createdAt: true,
+        lastUsedAt: true,
+        household: { select: { name: true } },
+      },
+    }),
+    absoluteAppUrl("/api/mcp"),
+    getTimeZone(),
   ]);
+  const tokenDate = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone });
 
   return (
     <div className="flex flex-col gap-6">
@@ -138,6 +157,20 @@ export default async function ProfilePage({
               <ExportButton href="/dashboard/profile/export-data" label={dict.profile.dataExport.button} />
             </div>
           </div>
+          <ProfileDisclosure id="profile-assistants" title={dict.profile.agentTokens.title}>
+            <AgentTokensCard
+              tokens={agentTokens.map((t) => ({
+                id: t.id,
+                name: t.name,
+                prefix: t.prefix,
+                householdName: t.household.name,
+                created: tokenDate.format(t.createdAt),
+                lastUsed: t.lastUsedAt ? tokenDate.format(t.lastUsedAt) : null,
+              }))}
+              mcpUrl={mcpUrl}
+              dict={dict.profile.agentTokens}
+            />
+          </ProfileDisclosure>
           <ProfileDisclosure title={dict.profile.about.title}>
             <p className="text-sm text-muted-foreground tabular-nums">
               {format(dict.profile.about.version, { version: CURRENT_VERSION })}
