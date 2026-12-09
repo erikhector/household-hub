@@ -112,6 +112,7 @@ model User {
   eventReminderSends         EventReminderSend[]
   invitationsSent            Invitation[]
   agentTokens                AgentToken[]
+  oauthCodes                 OAuthAuthorizationCode[]
 }
 
 // One row per subscribed browser/device (src/lib/actions/push.ts). Per-user
@@ -275,6 +276,7 @@ model Household {
   duplicateDismissals InventoryDuplicateDismissal[]
   preparedBatches    PreparedBatch[]
   agentTokens        AgentToken[]
+  oauthCodes         OAuthAuthorizationCode[]
 }
 
 // See Household.inventorySyncMode.
@@ -2050,10 +2052,73 @@ model AgentToken {
   timeZone    String    @default("UTC")
   createdAt   DateTime  @default(now())
   lastUsedAt  DateTime?
+  // MCP-2: set for a token issued through OAuth (a connector such as
+  // claude.ai's or ChatGPT's), null for a personal access token made on the
+  // Profile page. Such a grant is one row: `tokenHash` is its current access
+  // token, which expires at `expiresAt` (null = never, as for a PAT), and
+  // `refreshTokenHash` the refresh token that trades for the next pair.
+  // Each refresh replaces both (rotation); the one before is kept in
+  // `previousRefreshTokenHash` so a replayed old refresh token, the sign of
+  // a stolen one, ends the whole grant. `refreshExpiresAt` lets a connector
+  // that hasn't been used for a while lapse on its own.
+  clientId                 String?
+  expiresAt                DateTime?
+  refreshTokenHash         String?   @unique
+  previousRefreshTokenHash String?   @unique
+  refreshExpiresAt         DateTime?
 
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  household Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  household Household    @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  client    OAuthClient? @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
+  @@index([userId])
+  @@index([householdId])
+  @@index([clientId])
+}
+
+// MCP-2: an OAuth client that registered itself through dynamic client
+// registration (RFC 7591, POST /api/oauth/register), such as claude.ai's or
+// ChatGPT's custom connector. Anyone can register one, so a row grants
+// nothing by itself: it's a name and the redirect URIs a user's consent may
+// send a code to. Public clients only (no secret; PKCE protects the code).
+// `name` is whatever the client calls itself, so the consent page also shows
+// where it will send the user back to.
+model OAuthClient {
+  id           String   @id
+  name         String
+  redirectUris String[]
+  createdAt    DateTime @default(now())
+
+  tokens AgentToken[]
+  codes  OAuthAuthorizationCode[]
+
+  @@index([createdAt])
+}
+
+// MCP-2: a one-time authorization code from the consent page
+// (/oauth/authorize), traded at /api/oauth/token for an AgentToken. Only a
+// SHA-256 hash is stored; it lives 10 minutes and is deleted when it's
+// used. It carries everything the token will be: the user, the household
+// that was active on the consent page, the redirect URI and PKCE challenge
+// the token request must match, and the user's time zone.
+model OAuthAuthorizationCode {
+  id            String   @id @default(cuid())
+  codeHash      String   @unique
+  clientId      String
+  userId        String
+  householdId   String
+  redirectUri   String
+  codeChallenge String
+  resource      String?
+  timeZone      String   @default("UTC")
+  expiresAt     DateTime
+  createdAt     DateTime @default(now())
+
+  client    OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  household Household   @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
   @@index([userId])
   @@index([householdId])
 }

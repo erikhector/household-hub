@@ -169,7 +169,12 @@ export default defineConfig({
         // "Import from a photo" (GAP-54); every call it would trigger is
         // mocked at the Server Action POST (e2e/recipe-photo-import.spec.ts),
         // so no provider is ever contacted. Only when no real key is set.
+        // APP_URL: `next start` is production, where OAuth for MCP
+        // connectors (MCP-2, src/lib/oauth.ts) is only offered with the
+        // deployer's URL configured; this is the same origin the app would
+        // otherwise guess from the Host header.
         env: {
+          APP_URL: baseURL,
           AUTH_TRUST_HOST: "true",
           CRON_SECRET: process.env.CRON_SECRET || "e2e-cron-secret",
           GEMINI_API_KEY: process.env.GEMINI_API_KEY || "e2e-placeholder-key",

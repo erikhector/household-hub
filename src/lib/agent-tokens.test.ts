@@ -85,6 +85,19 @@ describe("findAgentPrincipal", () => {
     expect(updateMock).not.toHaveBeenCalled();
   });
 
+  it("refuses an expired OAuth access token, but not a PAT with no expiry (MCP-2)", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-06-01T12:00:00Z"));
+    findUniqueMock.mockResolvedValue({ ...row, expiresAt: new Date("2026-06-01T11:59:59Z") });
+    expect(await findAgentPrincipal(generateAgentToken().token)).toBeNull();
+    expect(updateMock).not.toHaveBeenCalled();
+
+    findUniqueMock.mockResolvedValue({ ...row, expiresAt: new Date("2026-06-01T12:30:00Z") });
+    expect(await findAgentPrincipal(generateAgentToken().token)).not.toBeNull();
+    findUniqueMock.mockResolvedValue({ ...row, expiresAt: null });
+    expect(await findAgentPrincipal(generateAgentToken().token)).not.toBeNull();
+  });
+
   it("still answers when the stamp fails", async () => {
     findUniqueMock.mockResolvedValue(row);
     updateMock.mockRejectedValueOnce(new Error("db down"));

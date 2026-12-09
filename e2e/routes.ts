@@ -6,7 +6,7 @@
 //
 // Plain data with no Playwright import, so Vitest can load it too.
 
-import { E2E_ITEM, E2E_SHOPPING_LIST } from "./seed-data";
+import { E2E_ITEM, E2E_OAUTH_CLIENT, E2E_SHOPPING_LIST } from "./seed-data";
 
 export type UiRoute = {
   // The App Router pattern, exactly as the folder path spells it
@@ -42,6 +42,19 @@ export const DASHBOARD_ROUTES: UiRoute[] = [
   { pattern: "/dashboard/profile", path: "/dashboard/profile" },
   { pattern: "/dashboard/whats-new", path: "/dashboard/whats-new" },
   { pattern: "/dashboard/wrapped", path: "/dashboard/wrapped" },
+  // MCP-2: the OAuth consent page, outside /dashboard but for a signed-in
+  // user, asked for by the seeded client (any well-formed challenge).
+  {
+    pattern: "/oauth/authorize",
+    path: `/oauth/authorize?${new URLSearchParams({
+      response_type: "code",
+      client_id: E2E_OAUTH_CLIENT.id,
+      redirect_uri: E2E_OAUTH_CLIENT.redirectUri,
+      code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+      code_challenge_method: "S256",
+      state: "e2e",
+    })}`,
+  },
 ];
 
 // Pages reachable without an account. Visited logged out.

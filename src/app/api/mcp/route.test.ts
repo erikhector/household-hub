@@ -83,6 +83,32 @@ describe("POST /api/mcp", () => {
     expect((await rpc({ method: "tools/list" })).status).toBe(401);
   });
 
+  it("points a 401 at the OAuth metadata when APP_URL is set (MCP-2)", async () => {
+    vi.stubEnv("APP_URL", "https://squirrel.example/");
+    try {
+      const anonymous = await rpc({ method: "tools/list" }, null);
+      expect(anonymous.headers.get("WWW-Authenticate")).toBe(
+        'Bearer realm="squirrel", resource_metadata="https://squirrel.example/.well-known/oauth-protected-resource/api/mcp"',
+      );
+      agentTokenFindUniqueMock.mockResolvedValue(null);
+      const rejected = await rpc({ method: "tools/list" });
+      expect(rejected.headers.get("WWW-Authenticate")).toContain('error="invalid_token"');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("leaves resource_metadata out in production without APP_URL (MCP-2)", async () => {
+    vi.stubEnv("APP_URL", "");
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      const response = await rpc({ method: "tools/list" }, null);
+      expect(response.headers.get("WWW-Authenticate")).toBe('Bearer realm="squirrel"');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("lists the tools for a valid token", async () => {
     knownToken();
     const response = await rpc({ method: "tools/list" });
