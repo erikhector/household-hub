@@ -36,9 +36,27 @@ import {
 // Both re-check what a token request mustn't skip: the user is still a
 // member of the household and hasn't changed password since consenting.
 
-// Per IP: a client refreshes once an hour, so this only bites a flood.
-const TOKEN_RATE_LIMIT = 60;
-const TOKEN_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
+// Rate limits. A connector such as claude.ai's makes every user's token
+// requests from a few shared egress IPs under one client_id, so a plain
+// per-IP limit would refuse all of its users at once past a few hundred.
+// Instead:
+// - per credential (the code or refresh token sent): a client trades a
+//   code once and a refresh token once (rotation), so this only bites a
+//   client stuck retrying one;
+// - per registered client and IP: a flood ceiling. At one refresh an hour
+//   per connection, 3000 per 10 minutes is about 18 000 active connections
+//   per connector egress IP;
+// - per IP for a client_id that isn't registered: tight, since no real
+//   client sends one, and it keeps the client lookup from being a free
+//   way past the limits.
+const WINDOW_MS = 10 * 60 * 1000;
+const PER_CREDENTIAL_LIMIT = 10;
+const PER_CLIENT_IP_LIMIT = 3000;
+const UNKNOWN_CLIENT_PER_IP_LIMIT = 60;
+
+function tooManyRequests() {
+  return oauthError("too_many_requests", "Too many token requests. Try again later.", 429, { "Retry-After": "600" });
+}
 
 type Params = Map<string, string | null>;
 
@@ -81,7 +99,7 @@ function newTokenPair(now: Date) {
   };
 }
 
-async function authorizationCodeGrant(params: Params, clientId: string) {
+async function authorizationCodeGrant(params: Params, clientId: string, clientName: string) {
   const code = params.get("code");
   const verifier = params.get("code_verifier");
   const redirectUri = params.get("redirect_uri");
@@ -114,9 +132,6 @@ async function authorizationCodeGrant(params: Params, clientId: string) {
     return invalidGrant("You no longer have access to that household");
   }
 
-  const client = await prisma.oAuthClient.findUnique({ where: { id: clientId }, select: { name: true } });
-  if (!client) return invalidGrant("Unknown client");
-
   const pair = newTokenPair(now);
   const created = await prisma.$transaction(async (tx) => {
     // One exchange per user at a time, so two racing ones can't both pass
@@ -136,13 +151,17 @@ async function authorizationCodeGrant(params: Params, clientId: string) {
         userId: row.userId,
         householdId: row.householdId,
         clientId,
-        name: client.name,
+        name: clientName,
         timeZone: row.timeZone,
         ...pair.data,
       },
       select: { id: true },
     });
     await tx.oAuthAuthorizationCode.update({ where: { id: row.id }, data: { agentTokenId: grant.id } });
+    // Marks the registration as one a user has connected, which keeps it
+    // from being pruned as unused (/api/oauth/register) after its grant is
+    // revoked: connectors cache their client_id and reuse it to reconnect.
+    await tx.oAuthClient.updateMany({ where: { id: clientId, connectedAt: null }, data: { connectedAt: now } });
     return true;
   });
   if (!created) {
@@ -204,10 +223,6 @@ export async function POST(request: Request) {
   const urls = await oauthUrls();
   if (!urls) return oauthError("temporarily_unavailable", "OAuth isn't set up on this server.", 503);
 
-  if (!(await checkRateLimit(`oauth-token:${clientIp(request)}`, TOKEN_RATE_LIMIT, TOKEN_RATE_LIMIT_WINDOW_MS))) {
-    return oauthError("too_many_requests", "Too many token requests. Try again later.", 429, { "Retry-After": "600" });
-  }
-
   const params = await readFormParams(request);
   if (!params) return oauthError("invalid_request", "The request is too large");
   if ([...params.values()].some((value) => value === null)) {
@@ -216,6 +231,28 @@ export async function POST(request: Request) {
 
   const clientId = params.get("client_id");
   if (!clientId) return oauthError("invalid_client", "client_id is required", 401);
+
+  const ip = clientIp(request);
+  const client =
+    clientId.length <= 100
+      ? await prisma.oAuthClient.findUnique({ where: { id: clientId }, select: { name: true } })
+      : null;
+  if (!client) {
+    if (!(await checkRateLimit(`oauth-token-unknown:${ip}`, UNKNOWN_CLIENT_PER_IP_LIMIT, WINDOW_MS))) {
+      return tooManyRequests();
+    }
+    return oauthError("invalid_client", "Unknown client", 401);
+  }
+  if (!(await checkRateLimit(`oauth-token:${clientId}:${ip}`, PER_CLIENT_IP_LIMIT, WINDOW_MS))) {
+    return tooManyRequests();
+  }
+  const credential = params.get("code") ?? params.get("refresh_token");
+  if (
+    credential &&
+    !(await checkRateLimit(`oauth-token-credential:${hashAgentToken(credential)}`, PER_CREDENTIAL_LIMIT, WINDOW_MS))
+  ) {
+    return tooManyRequests();
+  }
   // RFC 8707: the one resource this server issues tokens for.
   if (!resourceMatches(params.get("resource"), urls)) {
     return oauthError("invalid_target", "This server only issues tokens for its own MCP endpoint");
@@ -224,7 +261,7 @@ export async function POST(request: Request) {
   try {
     switch (params.get("grant_type")) {
       case "authorization_code":
-        return await authorizationCodeGrant(params, clientId);
+        return await authorizationCodeGrant(params, clientId, client.name);
       case "refresh_token":
         return await refreshTokenGrant(params, clientId);
       default:

@@ -9437,9 +9437,15 @@ card) as the connector URL and signs in when asked.
   removed, so a name can't reorder or hide text) and 1–5 redirect URIs
   (https, or http only on `localhost`/`127.0.0.1`/`[::1]`; no fragment, no
   user:password; ≤ 512 characters) are kept; logo and other URLs are
-  ignored. Rate limit 20 per hour per IP (`x-forwarded-for`'s first entry)
-  and 500 per hour overall; a registration that never got a token is
-  deleted after 7 days, when the next one arrives. Bodies over 16 KB are
+  ignored. Rate limit 300 per hour per IP (`x-forwarded-for`'s first
+  entry; a hosted connector registers for all its users from a few shared
+  IPs) and 2000 per hour overall, which is also the ceiling on new
+  connections an hour. A registration no user ever connected
+  (`OAuthClient.connectedAt`, set at its first code exchange; migration
+  `20261210090000_oauth_client_connected_at`) is deleted after 7 days, when
+  the next registration arrives. One that was connected is kept even after
+  its grant is revoked, replaced or lapses, since connectors cache their
+  client_id and reconnect with it. Bodies over 16 KB are
   refused unread (413 here; 400 `invalid_request` on the token and
   revocation endpoints).
 - **Consent page** (`/oauth/authorize`, outside `/dashboard`, no app
@@ -9469,7 +9475,7 @@ card) as the connector URL and signs in when asked.
   JavaScript can't complete it: the redirect to another origin after a
   form post is blocked by the CSP's `form-action 'self'`.
 - **Tokens** (`POST /api/oauth/token`, form-encoded, `Cache-Control:
-  no-store`, 60 requests per 10 minutes per IP): `authorization_code`
+  no-store`): `authorization_code`
   marks the code used first (`usedAt`, a compare-and-swap, so it's single
   use even under a race and a wrong verifier burns it), then checks
   client, redirect URI, expiry and PKCE, and
@@ -9491,7 +9497,14 @@ card) as the connector URL and signs in when asked.
   it was copied), unless it comes within 60 seconds of that rotation (a
   client's own retry), when it's only refused. A refresh also ends the
   grant if the user has since changed password or left the household.
-  Repeated parameters are refused; any `client_secret` is ignored.
+  Repeated parameters are refused; any `client_secret` is ignored. An
+  unregistered `client_id` gets `invalid_client` (401), limited to 60 per
+  10 minutes per IP. Since a hosted connector sends every user's requests
+  from a few shared IPs under one client_id, the other limits aren't per
+  IP alone: 10 per 10 minutes per credential (the code or refresh token
+  sent, each traded once), and 3000 per 10 minutes per client and IP as a
+  flood ceiling (about 18 000 active connections per connector IP at one
+  refresh an hour).
 - **Revocation**: Revoke on the Profile page works as for any token. The
   list shows a connector's grant under its client's name with "Connected
   app · <household> · connected <date>" (its token prefix changes every

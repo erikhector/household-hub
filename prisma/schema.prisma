@@ -2082,12 +2082,16 @@ model AgentToken {
 // nothing by itself: it's a name and the redirect URIs a user's consent may
 // send a code to. Public clients only (no secret; PKCE protects the code).
 // `name` is whatever the client calls itself, so the consent page also shows
-// where it will send the user back to.
+// where it will send the user back to. `connectedAt` is when a user first
+// traded a code from it: a registration no one ever connected is pruned
+// after a week, but one that was connected is kept even with no grant left,
+// since connectors cache their client_id to reconnect with.
 model OAuthClient {
-  id           String   @id
+  id           String    @id
   name         String
   redirectUris String[]
-  createdAt    DateTime @default(now())
+  createdAt    DateTime  @default(now())
+  connectedAt  DateTime?
 
   tokens AgentToken[]
   codes  OAuthAuthorizationCode[]

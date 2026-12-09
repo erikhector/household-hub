@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   codeFindUnique: vi.fn(),
   codeUpdateMany: vi.fn(),
+  clientUpdateMany: vi.fn(),
   codeUpdate: vi.fn(),
   queryRaw: vi.fn(),
   clientFindUnique: vi.fn(),
@@ -37,7 +38,12 @@ vi.mock("@/lib/prisma", () => {
       user: { findUnique: mocks.userFindUnique },
       agentToken,
       $transaction: async (fn: (tx: object) => unknown) =>
-        fn({ agentToken, oAuthAuthorizationCode: oAuthAuthorizationCode(), $queryRaw: mocks.queryRaw }),
+        fn({
+          agentToken,
+          oAuthAuthorizationCode: oAuthAuthorizationCode(),
+          oAuthClient: { updateMany: mocks.clientUpdateMany },
+          $queryRaw: mocks.queryRaw,
+        }),
     },
   };
 });
@@ -95,6 +101,7 @@ beforeEach(() => {
   mocks.codeUpdateMany.mockResolvedValue({ count: 1 });
   mocks.codeUpdate.mockResolvedValue({});
   mocks.queryRaw.mockResolvedValue([]);
+  mocks.clientUpdateMany.mockResolvedValue({ count: 1 });
   mocks.clientFindUnique.mockResolvedValue({ name: "Claude" });
   mocks.userFindUnique.mockResolvedValue({ passwordChangedAt: null, memberships: [{ id: "m1" }] });
   mocks.tokenCount.mockResolvedValue(0);
@@ -135,6 +142,11 @@ describe("authorization_code", () => {
     expect(mocks.codeUpdate).toHaveBeenCalledWith({ where: { id: "code1" }, data: { agentTokenId: "grant1" } });
     // The per-user limit is counted under a lock on the user.
     expect(mocks.queryRaw).toHaveBeenCalled();
+    // The registration is marked connected, so it's never pruned as unused.
+    expect(mocks.clientUpdateMany).toHaveBeenCalledWith({
+      where: { id: "client1", connectedAt: null },
+      data: { connectedAt: NOW },
+    });
     // A reconnect replaces the same client's grant in that household.
     expect(mocks.tokenDeleteMany).toHaveBeenCalledWith({
       where: { userId: "user1", householdId: "h1", clientId: "client1" },
@@ -307,8 +319,20 @@ describe("refresh_token", () => {
   });
 });
 
-it("rate-limits token requests by IP", async () => {
-  mocks.codeFindUnique.mockResolvedValue(null);
-  for (let i = 0; i < 60; i++) await token(exchange);
-  await expectError(await token(exchange), "too_many_requests", 429);
+describe("rate limits", () => {
+  it("refuses an unregistered client_id, and limits those per IP", async () => {
+    mocks.clientFindUnique.mockResolvedValue(null);
+    await expectError(await token(exchange), "invalid_client", 401);
+    for (let i = 0; i < 59; i++) await token(exchange);
+    await expectError(await token(exchange), "too_many_requests", 429);
+    expect(mocks.codeFindUnique).not.toHaveBeenCalled();
+  });
+
+  it("limits retries of one credential, not a connector's other users behind the same IP", async () => {
+    mocks.codeFindUnique.mockResolvedValue(null);
+    for (let i = 0; i < 10; i++) await token(exchange);
+    await expectError(await token(exchange), "too_many_requests", 429);
+    // Another user's code, same client and IP: still answered.
+    await expectError(await token({ ...exchange, code: generateAuthorizationCode().value }), "invalid_grant");
+  });
 });

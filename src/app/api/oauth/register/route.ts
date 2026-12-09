@@ -19,15 +19,20 @@ import {
 // PKCE instead) and only a name and redirect URIs are kept. See
 // src/lib/oauth.ts.
 
-// A connector registers once per server, or once per connect at worst.
-const PER_IP_LIMIT = 20;
+// A connector registers once per server, or once per connect at worst, but
+// a hosted one (claude.ai, ChatGPT) does so for all its users from a few
+// shared egress IPs, so the per-IP limit leaves room for a few hundred
+// connects an hour from one of them.
+const PER_IP_LIMIT = 300;
 const PER_IP_WINDOW_MS = 60 * 60 * 1000;
 // Backstop for a caller who rotates IPs or forges x-forwarded-for: caps how
-// many rows a flood can add per hour, whoever sends it.
-const GLOBAL_LIMIT = 500;
+// many rows a flood can add per hour, whoever sends it. Also the ceiling on
+// new connections an hour across all connectors.
+const GLOBAL_LIMIT = 2000;
 const GLOBAL_WINDOW_MS = 60 * 60 * 1000;
 // A registration no one ever connected is deleted after this long, so the
-// table can't grow without bound from registrations alone.
+// table can't grow without bound from registrations alone. One a user did
+// connect is kept, grant or no grant (see OAuthClient.connectedAt).
 const UNUSED_CLIENT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export async function POST(request: Request) {
@@ -64,7 +69,7 @@ export async function POST(request: Request) {
   const now = new Date();
   try {
     await prisma.oAuthClient.deleteMany({
-      where: { createdAt: { lt: new Date(now.getTime() - UNUSED_CLIENT_TTL_MS) }, tokens: { none: {} } },
+      where: { createdAt: { lt: new Date(now.getTime() - UNUSED_CLIENT_TTL_MS) }, connectedAt: null },
     });
     await prisma.oAuthClient.create({ data: { id, name, redirectUris, createdAt: now } });
   } catch (error) {

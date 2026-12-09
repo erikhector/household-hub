@@ -59,10 +59,19 @@ describe("POST /api/oauth/register", () => {
         createdAt: expect.any(Date),
       },
     });
-    // Old registrations no one connected are cleared on the way.
+    // Old registrations no one ever connected are cleared on the way.
     expect(deleteManyMock).toHaveBeenCalledWith({
-      where: { createdAt: { lt: expect.any(Date) }, tokens: { none: {} } },
+      where: { createdAt: { lt: expect.any(Date) }, connectedAt: null },
     });
+  });
+
+  it("never prunes a client a user connected, even once its grant is gone", async () => {
+    await register({ redirect_uris: ["https://a.example/cb"] });
+    const [[{ where }]] = deleteManyMock.mock.calls as unknown as [[{ where: Record<string, unknown> }]];
+    // Only "never connected" decides it, not whether a grant still exists:
+    // a revoked, replaced or lapsed grant leaves the cached client_id usable.
+    expect(where.connectedAt).toBeNull();
+    expect(where).not.toHaveProperty("tokens");
   });
 
   it("refuses a redirect URI that isn't https or local http", async () => {
@@ -88,7 +97,7 @@ describe("POST /api/oauth/register", () => {
   });
 
   it("rate-limits by IP", async () => {
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 300; i++) {
       expect((await register({ redirect_uris: ["https://a.example/cb"] })).status).toBe(201);
     }
     const limited = await register({ redirect_uris: ["https://a.example/cb"] });
