@@ -4,7 +4,8 @@
 // handling). Prisma and Auth.js are mocked; no database.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const { agentTokenFindUniqueMock, userFindUniqueMock, memberFindManyMock, authMock } = vi.hoisted(() => ({
+const { agentTokenFindUniqueMock, userFindUniqueMock, memberFindManyMock, shoppingListFindFirstMock, authMock } = vi.hoisted(() => ({
+  shoppingListFindFirstMock: vi.fn(),
   agentTokenFindUniqueMock: vi.fn(),
   userFindUniqueMock: vi.fn(),
   memberFindManyMock: vi.fn(),
@@ -16,6 +17,7 @@ vi.mock("@/lib/prisma", () => ({
     agentToken: { findUnique: agentTokenFindUniqueMock, update: vi.fn(async () => ({})) },
     user: { findUnique: userFindUniqueMock },
     householdMember: { findMany: memberFindManyMock },
+    shoppingList: { findFirst: shoppingListFindFirstMock },
   },
 }));
 vi.mock("server-only", () => ({}));
@@ -113,12 +115,50 @@ describe("POST /api/mcp", () => {
     expect(authMock).not.toHaveBeenCalled();
   });
 
+  it("never reads another household's row, whatever id the assistant sends", async () => {
+    knownToken();
+    userFindUniqueMock.mockResolvedValue({
+      passwordChangedAt: null,
+      memberships: [
+        { householdId: "h1", role: "OWNER", household: { id: "h1", name: "Other", currencyCode: "SEK", budgetMonthStartDay: 1 } },
+        { householdId: "h2", role: "OWNER", household: { id: "h2", name: "Home", currencyCode: "EUR", budgetMonthStartDay: 1 } },
+      ],
+    });
+    shoppingListFindFirstMock.mockResolvedValue(null);
+    const body = await (
+      await rpc({ method: "tools/call", params: { name: "get_shopping_list", arguments: { listId: "list-of-h1" } } })
+    ).json();
+    expect(shoppingListFindFirstMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "list-of-h1", householdId: "h2" } }),
+    );
+    expect(body.result.isError).toBe(true);
+  });
+
   it("answers a tool error once the user has left the token's household", async () => {
     knownToken();
     userFindUniqueMock.mockResolvedValue({ passwordChangedAt: null, memberships: [] });
     const body = await (await rpc({ method: "tools/call", params: { name: "get_household", arguments: {} } })).json();
     expect(body.result.isError).toBe(true);
     expect(body.result.content[0].text).toMatch(/no longer a member/);
+  });
+
+  it("refuses a JSON-RPC batch, which would carry many calls past the rate limit", async () => {
+    knownToken();
+    const response = await POST(
+      new Request("http://localhost/api/mcp", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json, text/event-stream",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify([
+          { jsonrpc: "2.0", id: 1, method: "tools/list" },
+          { jsonrpc: "2.0", id: 2, method: "tools/list" },
+        ]),
+      }),
+    );
+    expect(response.status).toBe(400);
   });
 
   it("rate-limits a token", async () => {

@@ -98,8 +98,6 @@ export function registerTaskTools(server: McpServer) {
     },
     (input) =>
       runTool(async () => {
-        const { household } = await requireHousehold();
-        const before = new Date();
         const result = await createTaskAction(
           {},
           toFormData({
@@ -110,13 +108,7 @@ export function registerTaskTools(server: McpServer) {
             dueDate: input.dueDate,
           }),
         );
-        if (result.error) return toolError(result.error);
-        const task = await prisma.householdTask.findFirst({
-          where: { householdId: household.id, title: input.title.trim(), createdAt: { gte: before } },
-          orderBy: { createdAt: "desc" },
-          select: { id: true, title: true },
-        });
-        return toolOk({ ok: true, ...task });
+        return fromActionResult(result, { ok: true, id: result.createdId ?? null, title: input.title.trim() });
       }),
   );
 

@@ -75,7 +75,7 @@ export function AgentTokensCard({
                 value={state.token}
                 onFocus={(e) => e.currentTarget.select()}
               />
-              <CopyLinkButton url={state.token} dict={dict.copy} shareTitle={dict.title} />
+              <CopyLinkButton url={state.token} dict={dict.copy} shareTitle={dict.title} shareable={false} />
             </div>
           </div>
           <div className="flex flex-col gap-2">
@@ -97,7 +97,7 @@ export function AgentTokensCard({
                 wrap rather than widen the page at 320 px (M1, M9). */}
             <code className="block rounded bg-muted p-2 font-mono text-xs break-all">{command}</code>
             <div>
-              <CopyLinkButton url={command} dict={dict.copy} shareTitle={dict.title} />
+              <CopyLinkButton url={command} dict={dict.copy} shareTitle={dict.title} shareable={false} />
             </div>
           </div>
         </div>

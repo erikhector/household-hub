@@ -37,10 +37,15 @@ export function CopyLinkButton({
   url,
   dict,
   shareTitle,
+  shareable = true,
 }: {
   url: string;
   dict: CopyLinkDict;
   shareTitle: string;
+  /** False for a secret or a value that isn't a link (MCP-1's access token
+   * and setup command): those are copied, never offered to the share sheet,
+   * which would also mangle them as a URL relative to the page. */
+  shareable?: boolean;
 }) {
   // useSyncExternalStore gives the server/hydration pass `false` and then
   // the real answer, without a set-state-in-effect.
@@ -70,7 +75,7 @@ export function CopyLinkButton({
       <Button type="button" variant="secondary" onClick={copy}>
         {dict.copy}
       </Button>
-      {canShare && (
+      {shareable && canShare && (
         <Button type="button" variant="secondary" onClick={share}>
           <Share2 className="size-4" />
           {dict.share}

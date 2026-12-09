@@ -23,7 +23,7 @@ export function registerInventoryTools(server: McpServer) {
     {
       title: "List pantry items",
       description:
-        "Items in the household's pantry/inventory with quantity, unit, category, location, low-stock level and expiry date. Filter by a name search, category or location, or only those at or below their low-stock level.",
+        "Items in the household's pantry/inventory with quantity, unit, category, location, low-stock level and expiry date. Filter by a name search, category or location, or only those running low or out (below their low-stock level). At most 200 items; `total` counts all matches.",
       inputSchema: {
         search: z.string().optional(),
         category: z.string().optional(),
@@ -35,31 +35,40 @@ export function registerInventoryTools(server: McpServer) {
     ({ search, category, location, lowStockOnly }) =>
       runTool(async () => {
         const { household } = await requireHousehold();
-        const items = await prisma.inventoryItem.findMany({
-          where: {
-            householdId: household.id,
-            ...(search ? { name: { contains: search, mode: "insensitive" } } : {}),
-            ...(category ? { category: { equals: category, mode: "insensitive" } } : {}),
-            ...(location ? { location: { equals: location, mode: "insensitive" } } : {}),
-          },
-          orderBy: { name: "asc" },
-          select: {
-            id: true,
-            name: true,
-            quantity: true,
-            unit: true,
-            category: true,
-            location: true,
-            lowStockThreshold: true,
-            expiresAt: true,
-            openedAt: true,
-            frozenAt: true,
-          },
-        });
-        const filtered = lowStockOnly ? items.filter((i) => i.quantity <= i.lowStockThreshold) : items;
+        const where = {
+          householdId: household.id,
+          ...(search ? { name: { contains: search, mode: "insensitive" as const } } : {}),
+          ...(category ? { category: { equals: category, mode: "insensitive" as const } } : {}),
+          ...(location ? { location: { equals: location, mode: "insensitive" as const } } : {}),
+          // Low or out, as getStockStatus (src/lib/stock-status.ts) counts it:
+          // under the item's own threshold, or none left.
+          ...(lowStockOnly
+            ? { OR: [{ quantity: { lt: prisma.inventoryItem.fields.lowStockThreshold } }, { quantity: { lte: 0 } }] }
+            : {}),
+        };
+        const [total, filtered] = await Promise.all([
+          prisma.inventoryItem.count({ where }),
+          prisma.inventoryItem.findMany({
+            where,
+            orderBy: { name: "asc" },
+            take: MAX_RESULTS,
+            select: {
+              id: true,
+              name: true,
+              quantity: true,
+              unit: true,
+              category: true,
+              location: true,
+              lowStockThreshold: true,
+              expiresAt: true,
+              openedAt: true,
+              frozenAt: true,
+            },
+          }),
+        ]);
         return toolOk({
-          total: filtered.length,
-          items: filtered.slice(0, MAX_RESULTS).map((i) => ({
+          total,
+          items: filtered.map((i) => ({
             ...i,
             expiresAt: dayKey(i.expiresAt),
             opened: i.openedAt !== null,

@@ -38,6 +38,7 @@ const {
   requireHouseholdMock,
   requireUserIdMock,
   cookieSetMock,
+  agentTokenDeleteManyMock,
   headersMock,
   redirectMock,
   revalidatePathMock,
@@ -93,11 +94,13 @@ const {
       shoppingListShareLink: { updateMany: shareLinkUpdateManyMock },
       household: { updateMany: householdUpdateManyMock },
       transactionSplit: { findMany: transactionSplitFindManyMock, update: transactionSplitUpdateMock },
+      agentToken: { deleteMany: agentTokenDeleteManyMock },
     });
   }),
   requireHouseholdMock: vi.fn(),
   requireUserIdMock: vi.fn(),
   cookieSetMock: vi.fn(),
+  agentTokenDeleteManyMock: vi.fn(async () => ({ count: 0 })),
   headersMock: vi.fn(async () => new Map()),
   redirectMock: vi.fn((path: string) => {
     throw new Error(`REDIRECT:${path}`);
@@ -767,6 +770,10 @@ describe("removeMemberAction", () => {
       where: { id: "household-1", calendarFeedToken: { not: null } },
       data: { calendarFeedToken: expect.any(String) },
     });
+    // MCP-1: or the token would work again if they were re-invited.
+    expect(agentTokenDeleteManyMock).toHaveBeenCalledWith({
+      where: { householdId: "household-1", userId: "contributor-user" },
+    });
   });
 
   it("revokes nothing when the removal is rejected", async () => {
@@ -961,6 +968,9 @@ describe("leaveHouseholdAction", () => {
       where: { householdId: "household-1", invitedById: "contributor-user", acceptedAt: null },
     });
     expect(shareLinkUpdateManyMock).toHaveBeenCalled();
+    expect(agentTokenDeleteManyMock).toHaveBeenCalledWith({
+      where: { householdId: "household-1", userId: "contributor-user" },
+    });
     expect(cookieSetMock).toHaveBeenCalledWith(
       "active_household",
       "household-2",

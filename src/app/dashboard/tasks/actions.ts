@@ -272,8 +272,9 @@ export async function createTaskAction(
   const interval = resolved.data.recurrenceIntervalDays;
   const timeZone = await getTimeZone();
 
+  let createdId: string;
   try {
-    await prisma.householdTask.create({
+    ({ id: createdId } = await prisma.householdTask.create({
       data: {
         householdId: household.id,
         title: parsed.data.title,
@@ -286,14 +287,15 @@ export async function createTaskAction(
         recurrenceAnchorAt:
           interval === null ? null : anchorFor(interval, parsed.data.recurrenceWeekday, null, new Date(), timeZone),
       },
-    });
+    }));
   } catch (error) {
     return toFriendlyError(error);
   }
 
   invalidateHome(household.id);
   revalidatePath("/dashboard/tasks");
-  return {};
+  // MCP-1: the create_task tool answers with the new task's id.
+  return { createdId };
 }
 
 export async function updateTaskAction(

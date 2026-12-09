@@ -9360,10 +9360,12 @@ BACKLOG.md's `MCP-` items cover the rest.
   their own role, in the household that was active when it was made; the
   assistant can't pick another (no household id from the client, as
   everywhere). Every request re-checks that the user is still a member and
-  hasn't changed password since the token was made (SCALE-H's rule), so
-  leaving the household or a password change ends the token. A token can't
+  hasn't changed password since the token was made (SCALE-H's rule), and
+  `revokeDepartingMemberAccess` deletes a leaving or removed member's
+  tokens for that household, so a later re-invite doesn't bring them back. A token can't
   make or revoke tokens (`notForAssistants`). Rate limit: 300 requests per
-  10 minutes per token.
+  10 minutes per token, one JSON-RPC message per request (a batch is
+  refused with 400, so it can't carry 100 calls past the limit).
 - **Identity without a cookie** (`src/lib/agent-context.ts`). The route
   verifies the token and runs the request inside an `AsyncLocalStorage`
   principal. `requireHousehold()`/`requireUserId()`, `getUserPreferences()`
@@ -9377,10 +9379,14 @@ BACKLOG.md's `MCP-` items cover the rest.
   effects (smart add's matching, low stock going on the list, rotations,
   price history). Reads query Prisma directly, scoped by the session's
   household, as the pages do. Refusals come back as tool errors carrying
-  the action's own translated message; unexpected errors are logged to
-  Sentry and answered with a generic one. Toggle actions are wrapped to set
-  a state (`set_shopping_item_purchased`, `set_task_done`), so repeating a
-  call is harmless.
+  the action's own translated message (the tools' own few messages, such
+  as "No such task.", and the token-access errors are English); unexpected
+  errors are logged to Sentry and answered with a generic one. Toggle
+  actions are wrapped to set a state (`set_shopping_item_purchased`,
+  `set_task_done`), so repeating a call after the first has answered is
+  harmless; two sent at the same moment can still both toggle. The token
+  and setup command on the Profile card are copy-only, never offered to
+  the share sheet (`CopyLinkButton`'s `shareable={false}`).
 - **Tools in MCP-1**: `get_household`; shopping: `list_shopping_lists`,
   `get_shopping_list`, `add_shopping_list_items`,
   `set_shopping_item_purchased`, `update_shopping_list_item`,

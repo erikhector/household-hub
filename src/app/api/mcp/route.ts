@@ -49,6 +49,20 @@ export async function POST(request: Request) {
     return jsonRpcError(429, "Too many requests. Wait a few minutes and try again.", { "Retry-After": "600" });
   }
 
+  // One JSON-RPC message per request. The SDK still accepts a batch (an
+  // array of up to 100 messages, run concurrently), which the current MCP
+  // spec has dropped and no client needs; allowing it would let one request
+  // past the rate limit carry 100 tool calls.
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonRpcError(400, "Request body must be a JSON-RPC message.");
+  }
+  if (Array.isArray(body)) {
+    return jsonRpcError(400, "Batched requests aren't supported; send one message per request.");
+  }
+
   return runAsAgent(principal, async () => {
     const server = createSquirrelMcpServer();
     const transport = new WebStandardStreamableHTTPServerTransport({
@@ -57,7 +71,7 @@ export async function POST(request: Request) {
     });
     await server.connect(transport);
     try {
-      return await transport.handleRequest(request);
+      return await transport.handleRequest(request, { parsedBody: body });
     } finally {
       await server.close();
     }

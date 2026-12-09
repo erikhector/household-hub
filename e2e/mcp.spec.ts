@@ -142,6 +142,10 @@ test("the tools cover pantry, tasks, meals and the budget", async ({ page }) => 
     expect(pantry.items).toHaveLength(1);
     const adjusted = await callTool(request, token, "adjust_inventory_quantity", { itemId: pantry.items[0].id, delta: -1 });
     expect(adjusted.item.quantity).toBe(2);
+    expect((await callTool(request, token, "list_inventory", { search: itemName, lowStockOnly: true })).items).toHaveLength(0);
+    await callTool(request, token, "mark_inventory_item_empty", { itemId: pantry.items[0].id });
+    const low = await callTool(request, token, "list_inventory", { search: itemName, lowStockOnly: true });
+    expect(low.items.map((i: { id: string; quantity: number }) => [i.id, i.quantity])).toEqual([[pantry.items[0].id, 0]]);
 
     // Tasks: create, complete (twice is harmless), reopen.
     const title = unique("Water the plants");
