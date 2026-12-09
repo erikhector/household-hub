@@ -142,22 +142,6 @@ any toggle, an e2e call in `e2e/mcp.spec.ts`).
       low stock, templates, item moves, prices and categories
       (`list-actions.ts`, `purchase-actions.ts`, `template-actions.ts`,
       `item-actions.ts`).
-- [ ] **MCP-4. Pantry coverage** (M) — full edit (location, expiry,
-      threshold), set counted quantities, open/freeze, bulk edits, add to
-      the list, barcode lookup (`inventory/actions.ts`,
-      `inventory/items/actions.ts`).
-- [ ] **MCP-6. Budget coverage** (L) — categories, recurring items and
-      planned bills, splits and settlements, edits to a transaction, and
-      the personal budget (scoped to the user, not the household). Money:
-      human-only area.
-- [ ] **MCP-7. Household coverage** (M) — notes board, calendar events,
-      notifications, household settings that a member may change. Not
-      account security (password, email, delete account): those stay
-      UI-only, as tokens can't mint tokens.
-- [ ] **MCP-8. Tokens in the data export** (S) — list the user's tokens
-      (name, household, created, last used; never the hash) in the
-      Profile's JSON export and the privacy page's description of what's
-      stored.
 
 ### State-of-the-art UI (2026-10-04 design audit)
 

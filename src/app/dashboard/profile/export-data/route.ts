@@ -44,6 +44,7 @@ export async function GET() {
     plannedExpenseSplits,
     settlements,
     invitationsSent,
+    agentTokens,
   ] = await Promise.all([
     prisma.user.findUniqueOrThrow({ where: { id: userId } }),
     prisma.householdMember.findMany({
@@ -142,6 +143,19 @@ export async function GET() {
     prisma.invitation.findMany({
       where: { invitedById: userId },
       include: { household: { select: { name: true } } },
+      orderBy: { createdAt: "asc" },
+    }),
+    // MCP-8: the AI-assistant access tokens this user made. A `select`, not
+    // an `include`, so `tokenHash` never even leaves the database here.
+    prisma.agentToken.findMany({
+      where: { userId },
+      select: {
+        name: true,
+        prefix: true,
+        createdAt: true,
+        lastUsedAt: true,
+        household: { select: { name: true } },
+      },
       orderBy: { createdAt: "asc" },
     }),
   ]);
@@ -333,6 +347,17 @@ export async function GET() {
       createdAt: invitation.createdAt,
       expiresAt: invitation.expiresAt,
       acceptedAt: invitation.acceptedAt,
+    })),
+    // MCP-8: AI-assistant access tokens (src/lib/agent-tokens.ts). The
+    // prefix is the same few characters the Profile page shows to tell
+    // tokens apart, not enough to use one; the hash stays out like the
+    // invite tokens and push keys above.
+    agentTokens: agentTokens.map((token) => ({
+      name: token.name,
+      prefix: token.prefix,
+      householdName: token.household.name,
+      createdAt: token.createdAt,
+      lastUsedAt: token.lastUsedAt,
     })),
   };
 
