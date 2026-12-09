@@ -6,6 +6,7 @@ import { registerInventoryTools } from "@/lib/mcp/tools/inventory";
 import { registerTaskTools } from "@/lib/mcp/tools/tasks";
 import { registerMealTools } from "@/lib/mcp/tools/meals";
 import { registerBudgetTools } from "@/lib/mcp/tools/budget";
+import { registerPersonalBudgetTools } from "@/lib/mcp/tools/personal-budget";
 
 // MCP-1: Squirrel's MCP server. A fresh server per request (the route is
 // stateless, see src/app/api/mcp/route.ts): registering a few dozen tools
@@ -27,5 +28,6 @@ export function createSquirrelMcpServer(): McpServer {
   registerTaskTools(server);
   registerMealTools(server);
   registerBudgetTools(server);
+  registerPersonalBudgetTools(server);
   return server;
 }

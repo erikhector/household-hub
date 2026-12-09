@@ -9405,6 +9405,56 @@ BACKLOG.md's `MCP-` items cover the rest.
   `src/app/api/mcp/route.test.ts` (one real round trip through the SDK),
   and `e2e/mcp.spec.ts` (make a token in the UI, use every area's tools
   over HTTP, revoke it, see it refused).
+- **Budget coverage (MCP-6)**: an assistant can do what a member does on
+  the Budget and Personal Budget pages, except scanning a receipt and
+  importing a CSV (both need a camera or a file upload).
+  - **Household budget** (`src/lib/mcp/tools/budget.ts`): categories
+    (`create_budget_category`, `update_budget_category`,
+    `delete_budget_category`; `list_budget_categories` also gives rollover
+    and the savings goal); transactions (`add_transaction` also takes a
+    split, each member's share and what they paid, and a
+    `plannedExpenseId` to pay a planned bill; `update_transaction`;
+    `list_transactions` shows splits); `get_budget_summary` (the month's
+    totals per type and category, each limit against its spending and,
+    for the current month, safe to spend from `loadHouseholdSafeToSpend`);
+    recurring items (`list_recurring_items` with this period's
+    due/posted/acknowledged status from `computeTemplateStatuses`,
+    `create_recurring_item`, `update_recurring_item` (also pauses and
+    resumes), `delete_recurring_item`, `log_recurring_item`,
+    `set_recurring_item_handled`); planned bills and income
+    (`list_planned_bills`, `create_planned_bill`, `update_planned_bill`,
+    `delete_planned_bill`); who owes whom (`get_budget_balances`, from
+    `computeNetBalances`/`simplifyDebts` over the unsettled split bills, as
+    the Balances card does) and repayments (`record_repayment`,
+    `delete_repayment`).
+  - **Personal budget** (`src/lib/mcp/tools/personal-budget.ts`), scoped by
+    `requireUserId()` like the page's actions: the token maker's own rows
+    only, which no other member, or their assistant, can see or change.
+    `list_`/`create_`/`update_`/`delete_personal_budget_category`,
+    `list_`/`add_`/`update_`/`delete_personal_transaction`,
+    `get_personal_budget_summary` (from `loadPersonalBudgetPosition`, the
+    page's own loader, on the user's month start day),
+    `set_personal_budget_month_start_day`, the personal recurring items
+    (`list_`, `create_`, `update_`, `delete_`, `log_`,
+    `set_personal_recurring_item_handled`) and planned bills (`list_`,
+    `create_`, `update_`, `delete_personal_planned_bill`). Logging a shared
+    cost from the personal budget is `add_transaction` with a split, which
+    makes the same household rows.
+  - **Edits are patches.** The update actions replace every field, a split
+    included (an unsent split is deleted), so each `update_` tool reads the
+    stored row, scoped by household or user, and posts it back with only
+    the assistant's changes; `splits: []` stops splitting, `null` clears a
+    limit, goal, day or description.
+  - `create_budget_category`/`create_personal_budget_category` return the
+    new id (names are unique per household or user); the other create
+    actions return none, so the assistant finds the row with the `list_`
+    tool. Not exposed: the starter-category picker (the assistant can
+    create each category) and anything the household settings own (the
+    household's budget month, default split).
+  - Tests: `src/lib/mcp/tools/budget.test.ts`,
+    `src/lib/mcp/tools/personal-budget.test.ts` and
+    `e2e/mcp-budget.spec.ts` (every area over HTTP, and a second member's
+    assistant that can't see or change the first's personal budget).
 
 ## Theming
 
