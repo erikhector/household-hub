@@ -147,10 +147,7 @@ any toggle, an e2e call in `e2e/mcp.spec.ts`).
       picks, copy week and fill empty days, templates
       (`recipe-actions.ts`, `cooking-actions.ts`, `prep-actions.ts`,
       `pick-actions.ts`, `planner-actions.ts`, `template-actions.ts`).
-- [ ] **MCP-7. Household coverage** (M) — notes board, calendar events,
-      notifications, household settings that a member may change. Not
-      account security (password, email, delete account): those stay
-      UI-only, as tokens can't mint tokens.
+
 ### State-of-the-art UI (2026-10-04 design audit)
 
 The owner wants the UI itself to be what sets Squirrel apart (benchmarks:

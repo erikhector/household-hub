@@ -9436,6 +9436,31 @@ BACKLOG.md's `MCP-` items cover the rest.
   against the tools, actions mocked) and `e2e/mcp-pantry.spec.ts` (each
   tool over HTTP against the real actions, and the edit seen on the item
   page).
+- **Household tools (MCP-7)**, in `src/lib/mcp/tools/household.ts`, each
+  write through the app's own action and its role check:
+  - notes board: `list_notes`, `add_note`, `set_note_pinned`, `delete_note`
+    (the board has no edit, so neither do the tools; the pin cap is the
+    action's);
+  - calendar: `list_events` (a date and up to 730 days, one row per
+    occurrence with repeats expanded, via `loadUpcomingEvents`),
+    `create_event`, `update_event` (fields left out keep their value;
+    edits the whole series), `delete_event`;
+  - notifications: `list_notifications` (the notification center's history,
+    with `read`), `mark_notification_read`, `mark_all_notifications_read`;
+  - the user's own choices: `get_notification_preferences`,
+    `set_notification_preferences` (the three morning pushes and the weekly
+    digest, as on Profile);
+  - `get_household_settings`, `update_household_settings`: only the
+    settings any member may change on the Household page (low-stock
+    auto-add, Acorn stash, the diet tags, the weekday themes, each saved a
+    day at a time as the planner does).
+
+  Left out on purpose: owner-only settings (rename, currency, budget month
+  start, inventory sync, the calendar feed's secret link), the shopping
+  expense category (a budget setting), invites and member management, and
+  the account itself (password, email, deleting it, tokens), so a token can
+  never let someone new in or outlive a password change. Tested in
+  `src/lib/mcp/tools/household.test.ts` and `e2e/mcp-household.spec.ts`.
 - **Tests**: `src/lib/agent-tokens.test.ts`, `src/lib/mcp/result.test.ts`,
   the agent cases in `src/lib/session.test.ts`,
   `src/app/dashboard/profile/agent-token-actions.test.ts`,
