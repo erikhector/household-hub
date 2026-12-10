@@ -9633,8 +9633,10 @@ card) as the connector URL and signs in when asked.
   a 1-hour access token in MCP-1's `sqr_` format and a `sqrr_` refresh
   token. Connecting the same client to the same household again replaces
   its earlier grant, so reconnecting doesn't eat into the 10-token limit;
-  the count runs under a per-user advisory lock, so two racing exchanges
-  can't both pass it. The code remembers the grant it became
+  the count runs under a per-user advisory lock
+  (`pg_advisory_xact_lock(hashtext(userId))`), which making a personal
+  token on the Profile page takes too, so neither two racing exchanges nor
+  an exchange racing a new personal token can pass it. The code remembers the grant it became
   (`agentTokenId`), and a second attempt to trade it ends that grant
   (OAuth 2.1 §4.1.3); a used code is kept until it expires and is swept.
   The loser of two exchanges racing with one code is only refused.
@@ -9648,15 +9650,22 @@ card) as the connector URL and signs in when asked.
   unregistered `client_id` gets `invalid_client` (401), limited to 60 per
   10 minutes per IP. Since a hosted connector sends every user's requests
   from a few shared IPs under one client_id, the other limits aren't per
-  IP alone: 10 per 10 minutes per credential (the code or refresh token
-  sent, each traded once), and 3000 per 10 minutes per client and IP as a
+  IP alone: 10 per 10 minutes per credential (the code for
+  `authorization_code`, the refresh token for `refresh_token`, each traded
+  once; picked by `grant_type`, so a stray extra `code` doesn't move a
+  refresh onto another key), and 3000 per 10 minutes per client and IP as a
   flood ceiling (about 18 000 active connections per connector IP at one
   refresh an hour).
 - **Revocation**: Revoke on the Profile page works as for any token. The
   list shows a connector's grant under its client's name with "Connected
   app · <household> · connected <date>" (its token prefix changes every
   hour, so it isn't shown). `POST /api/oauth/revoke` (RFC 7009) lets the
-  client end its own grant with either token; it always answers 200.
+  client end its own grant with either token; it answers 200 whether or
+  not anything matched. Its limits are keyed like the token endpoint's, so
+  a connector disconnecting many users from a few shared IPs isn't
+  refused: 3000 per 10 minutes per registered client and IP, and an
+  unregistered `client_id` gets `invalid_client` (401), limited to 60 per
+  10 minutes per IP.
 - Everything MCP-1 checks per request (membership, password change, rate
   limit, `notForAssistants`) applies unchanged, since an OAuth access token
   is an `AgentToken`; `findAgentPrincipal` also refuses one past its
@@ -9664,9 +9673,7 @@ card) as the connector URL and signs in when asked.
   connector grants with their tokens.
 - **Not done**: Client ID Metadata Documents (the spec's newer alternative
   to registration), scopes (a grant can do what its user can, like a
-  personal token). A personal token made on the Profile page at the same
-  moment as an OAuth exchange isn't under the advisory lock, so that pair
-  could still go one past the limit.
+  personal token).
 - **Tests**: `src/lib/oauth.test.ts`, the route tests under
   `src/app/api/oauth/` and `src/app/.well-known/`,
   `src/app/oauth/authorize/actions.test.ts`, `page.test.ts` beside it (no

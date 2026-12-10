@@ -2,18 +2,27 @@
 // (agent-token-actions.ts). Prisma, the session and next/cache are mocked.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const { requireHouseholdMock, countMock, createMock, deleteManyMock, revalidatePathMock } = vi.hoisted(() => ({
-  requireHouseholdMock: vi.fn(async () => ({ userId: "user1", household: { id: "h1" } })),
-  countMock: vi.fn(async () => 0),
-  createMock: vi.fn(async () => ({})),
-  deleteManyMock: vi.fn(async () => ({ count: 1 })),
-  revalidatePathMock: vi.fn(),
-}));
+const { requireHouseholdMock, countMock, createMock, deleteManyMock, queryRawMock, revalidatePathMock } = vi.hoisted(
+  () => ({
+    requireHouseholdMock: vi.fn(async () => ({ userId: "user1", household: { id: "h1" } })),
+    countMock: vi.fn(async () => 0),
+    createMock: vi.fn(async () => ({})),
+    deleteManyMock: vi.fn(async () => ({ count: 1 })),
+    queryRawMock: vi.fn(async () => []),
+    revalidatePathMock: vi.fn(),
+  }),
+);
 
 vi.mock("@/lib/session", () => ({ requireHousehold: requireHouseholdMock }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: { agentToken: { count: countMock, create: createMock, deleteMany: deleteManyMock } },
-}));
+vi.mock("@/lib/prisma", () => {
+  const agentToken = { count: countMock, create: createMock, deleteMany: deleteManyMock };
+  return {
+    prisma: {
+      agentToken,
+      $transaction: async (fn: (tx: object) => unknown) => fn({ agentToken, $queryRaw: queryRawMock }),
+    },
+  };
+});
 vi.mock("next/cache", () => ({ revalidatePath: revalidatePathMock }));
 vi.mock("@/lib/get-time-zone", () => ({ getTimeZone: async () => "Europe/Stockholm" }));
 vi.mock("@/lib/i18n/get-dictionary", async () => {
@@ -66,6 +75,27 @@ describe("createAgentTokenAction", () => {
     const result = await createAgentTokenAction({}, form("One more"));
     expect(result.error).toContain(String(MAX_AGENT_TOKENS_PER_USER));
     expect(createMock).not.toHaveBeenCalled();
+  });
+
+  it("counts and creates under the per-user lock the OAuth code exchange takes", async () => {
+    const order: string[] = [];
+    queryRawMock.mockImplementationOnce(async (...args: unknown[]) => {
+      order.push("lock");
+      // A tagged template: the SQL text, then the userId bound to it.
+      expect((args[0] as string[]).join("?")).toContain("pg_advisory_xact_lock(hashtext(?))");
+      expect(args[1]).toBe("user1");
+      return [];
+    });
+    countMock.mockImplementationOnce(async () => {
+      order.push("count");
+      return 0;
+    });
+    createMock.mockImplementationOnce(async () => {
+      order.push("create");
+      return {};
+    });
+    await createAgentTokenAction({}, form("Locked"));
+    expect(order).toEqual(["lock", "count", "create"]);
   });
 
   it("can't be used by an assistant to mint more tokens", async () => {
