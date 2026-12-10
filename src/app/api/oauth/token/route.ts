@@ -40,9 +40,9 @@ import {
 // requests from a few shared egress IPs under one client_id, so a plain
 // per-IP limit would refuse all of its users at once past a few hundred.
 // Instead:
-// - per credential (the code or refresh token sent): a client trades a
-//   code once and a refresh token once (rotation), so this only bites a
-//   client stuck retrying one;
+// - per credential (the code or refresh token, whichever the grant type
+//   uses): a client trades a code once and a refresh token once
+//   (rotation), so this only bites a client stuck retrying one;
 // - per registered client and IP: a flood ceiling. At one refresh an hour
 //   per connection, 3000 per 10 minutes is about 18 000 active connections
 //   per connector egress IP;
@@ -246,7 +246,16 @@ export async function POST(request: Request) {
   if (!(await checkRateLimit(`oauth-token:${clientId}:${ip}`, PER_CLIENT_IP_LIMIT, WINDOW_MS))) {
     return tooManyRequests();
   }
-  const credential = params.get("code") ?? params.get("refresh_token");
+  // The credential this grant type actually uses, not whichever was sent:
+  // a refresh request that also carried a junk code would otherwise be
+  // counted against that code and slip its refresh token's limit.
+  const grantType = params.get("grant_type");
+  const credential =
+    grantType === "authorization_code"
+      ? params.get("code")
+      : grantType === "refresh_token"
+        ? params.get("refresh_token")
+        : null;
   if (
     credential &&
     !(await checkRateLimit(`oauth-token-credential:${hashAgentToken(credential)}`, PER_CREDENTIAL_LIMIT, WINDOW_MS))
@@ -259,7 +268,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    switch (params.get("grant_type")) {
+    switch (grantType) {
       case "authorization_code":
         return await authorizationCodeGrant(params, clientId, client.name);
       case "refresh_token":

@@ -335,4 +335,18 @@ describe("rate limits", () => {
     // Another user's code, same client and IP: still answered.
     await expectError(await token({ ...exchange, code: generateAuthorizationCode().value }), "invalid_grant");
   });
+
+  it("counts the credential the grant type uses, so a junk code can't dodge a refresh token's limit", async () => {
+    const refresh = generateRefreshToken();
+    const params = { grant_type: "refresh_token", client_id: "client1", refresh_token: refresh.value };
+    mocks.tokenFindUnique.mockResolvedValue(null);
+    for (let i = 0; i < 10; i++) {
+      await token({ ...params, code: generateAuthorizationCode().value });
+    }
+    await expectError(
+      await token({ ...params, code: generateAuthorizationCode().value }),
+      "too_many_requests",
+      429,
+    );
+  });
 });
