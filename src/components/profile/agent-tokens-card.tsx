@@ -27,6 +27,8 @@ export type AgentTokenRow = {
   name: string;
   prefix: string;
   householdName: string;
+  /** MCP-2: issued to a connector through OAuth rather than made here. */
+  connected: boolean;
   created: string;
   lastUsed: string | null;
 };
@@ -58,6 +60,11 @@ export function AgentTokensCard({
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-muted-foreground">{dict.description}</p>
+      {/* MCP-2. [overflow-wrap:anywhere]: the URL is one unbroken run,
+          which must wrap rather than widen the page at 320 px (M1, M9). */}
+      <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+        {format(dict.connectorHint, { url: mcpUrl })}
+      </p>
 
       {state.token && command && (
         <div className="flex flex-col gap-3 rounded-md border border-warning/40 bg-warning/10 p-3">
@@ -137,7 +144,11 @@ export function AgentTokensCard({
                   {token.name}
                 </span>
                 <span className="text-sm text-muted-foreground break-words">
-                  {format(dict.meta, { prefix: token.prefix, household: token.householdName, created: token.created })}
+                  {/* A connector's access token changes every hour, so its
+                      prefix would tell the user nothing. */}
+                  {token.connected
+                    ? format(dict.connectedMeta, { household: token.householdName, created: token.created })
+                    : format(dict.meta, { prefix: token.prefix, household: token.householdName, created: token.created })}
                 </span>
                 <span className="text-sm text-muted-foreground">
                   {token.lastUsed ? format(dict.lastUsed, { date: token.lastUsed }) : dict.neverUsed}

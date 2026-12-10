@@ -198,6 +198,8 @@ export const en = {
     agentTokenLimit: "You can have up to {max} assistant tokens. Revoke one you no longer use first.",
     agentTokenNotFound: "That token no longer exists",
     notForAssistants: "This can only be done in the Squirrel app, not by an assistant",
+    oauthRequestInvalid: "This connection request no longer works. Go back to the app and connect again.",
+    oauthHouseholdChanged: "You switched household in another tab. Reload this page to see which one you're connecting.",
     tooManyAttemptsMinutes: "Too many attempts. Please wait a few minutes and try again.",
     unverifiedLogin:
       "Please verify your email before signing in. Check your inbox for the link, or resend it below.",
@@ -4637,6 +4639,10 @@ export const en = {
       listLabel: "Your access tokens",
       empty: "You have no access tokens.",
       meta: "{prefix}… · {household} · made {created}",
+      connectorHint:
+        "To add Squirrel as a connector in Claude or ChatGPT, give it the server URL {url} and sign in when it asks. The connection is listed here.",
+      connectedMeta: "Connected app · {household} · connected {created}",
+      unnamedClient: "An unnamed app",
       lastUsed: "Last used {date}",
       neverUsed: "Not used yet",
       revoke: "Revoke",
@@ -5047,6 +5053,23 @@ export const en = {
         },
       },
     },
+  },
+  oauthConsent: {
+    pageTitle: "Connect an app",
+    title: "Connect {client}?",
+    unnamedClient: "An unnamed app",
+    intro: "{client} wants to use Squirrel as you in {household}.",
+    canDo: "It will be able to see and change what you can there: shopping lists, pantry, meals, tasks and the budget.",
+    redirectNote: "When you answer, you'll go back to {host}.",
+    otherHousehold: "To connect another household, switch to it in Squirrel first, then connect again.",
+    warning: "Only allow this if you're connecting {client} yourself right now.",
+    allow: "Allow",
+    working: "One moment…",
+    deny: "Deny",
+    manageNote: "You can disconnect it at any time on your Profile, under AI assistants.",
+    returnTo: "Return to {host}",
+    invalidTitle: "This link doesn't work",
+    invalidBody: "The app that sent you here didn't send a valid connection request. Go back to it and try connecting again.",
   },
   // Short UI strings only (nav labels, footer, signup consent line) — the
   // Terms/Privacy page bodies themselves are long-form legal prose authored

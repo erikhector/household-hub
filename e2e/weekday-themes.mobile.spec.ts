@@ -10,7 +10,7 @@ import { dismissCookieNotice, expectHydrated, expectNoHorizontalOverflow, expect
 // says which theme it followed. Phone viewport only: the checks are the
 // settings rows and the preview row's room at 412 px. Each locale plans in its
 // own empty week in 2196 (not a past week, since Fill only proposes days that
-// haven't passed; clear of far-weeks.ts' 2036-2099 bands and of the 2197-2199
+// haven't passed; clear of far-weeks.ts' 2036-2105 bands and of the 2197-2199
 // weeks the other Fill specs use, so the cleanup by week can't wipe another
 // spec's plan). The worker's household may hold other vegetarian recipes, so
 // the check is that Monday's pick is one of them, and the spec adds one so

@@ -11,7 +11,7 @@ import {
 // ids, same meaning) whenever either changes, and bump LAST_UPDATED in both.
 // Human-only area (AUTOPILOT.md): the owner reviews the wording.
 
-const LAST_UPDATED = "24 november 2026";
+const LAST_UPDATED = "9 december 2026";
 
 const SECTIONS: LegalJumpItem[] = [
   { id: "overview", title: "1. Översikt" },
@@ -65,7 +65,8 @@ export function PrivacySv({ jumpListLabel }: { jumpListLabel: string }) {
           <li>Ditt lösenord – aldrig i klartext. Det hashas med bcrypt innan det sparas, så att vi kan kontrollera det vid inloggning men inte kan se eller återskapa ditt ursprungliga lösenord;</li>
           <li>Ditt visningsnamn;</li>
           <li>Ditt Swish-nummer, endast om du lägger till ett i din profil – det visas för medlemmarna i dina hushåll så att de kan betala tillbaka till dig med Swish, och du kan ta bort det där när som helst;</li>
-          <li>Vilka hushåll du tillhör och din roll i vart och ett (ägare eller medlem).</li>
+          <li>Vilka hushåll du tillhör och din roll i vart och ett (ägare eller medlem);</li>
+          <li>De åtkomstnycklar du skapar för AI-assistenter i din profil – sparade bara som en hash, så att vi kan kontrollera en nyckel när en assistent använder den men inte kan se eller återskapa den – med namnet du gav varje nyckel, dess första tecken, hushållet den gäller och när den skapades och senast användes. Du kan återkalla vilken som helst av dem där när som helst.</li>
         </ul>
         <p>Utöver ditt konto sparar Squirrel det innehåll du och ditt hushåll skriver in för att använda funktionerna:</p>
         <ul className="list-disc pl-5">

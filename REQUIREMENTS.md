@@ -2994,7 +2994,12 @@ Completing a shopping list (`completeShoppingListAction` in
 expense `Transaction` for that list, in the household's chosen shopping
 category ("Groceries" unless changed, see "Shopping expense category"
 above), on top of its existing
-job of link-fixing unlinked items and flipping the list to `COMPLETED`:
+job of link-fixing unlinked items and flipping the list to `COMPLETED`.
+The flip is a conditional write inside the same transaction
+(`updateMany` where the list is still `ACTIVE`), so two overlapping
+completes (a retry after a timeout, two members at once) log one expense:
+the second finds nothing to flip and returns as if the list were already
+done.
 
 - **What gets summed**: every item on the list where `purchased` is true
   and `estimatedPrice` is set (not `null`) — `estimatedPrice` is added
@@ -5038,6 +5043,10 @@ shape is deliberate:
   created, expiry and accepted dates), since UX-62 records who made each
   link. The `token` is left out: an unused one lets anyone join the
   household.
+- `agentTokens` (MCP-8): the user's AI-assistant access tokens (name,
+  display prefix, household name, created and last-used dates). The query
+  `select`s only those columns, so `tokenHash` is never read, let alone
+  exported.
 - The response sends `Cache-Control: private, no-store`, so no shared or
   browser cache keeps a copy.
 
@@ -9337,7 +9346,7 @@ app: "what's low in the pantry?", "add oat milk and eggs to the list",
 "plan tacos for Friday", "tick off the dishes", "log 450 kr on groceries".
 The goal is that anything a user does through the UI they can do by
 prompting an agent; MCP-1 ships the plumbing and the everyday actions, and
-BACKLOG.md's `MCP-` items cover the rest.
+MCP-2 to MCP-8 cover the rest, each area's tools listed below.
 
 - **Endpoint**: `POST /api/mcp` (`src/app/api/mcp/route.ts`), Streamable
   HTTP from `@modelcontextprotocol/sdk`, **stateless**: no MCP session id,
@@ -9355,7 +9364,9 @@ BACKLOG.md's `MCP-` items cover the rest.
   `claude mcp add --transport http …` command. Each has a name, a display
   prefix, the household it's for and a "last used" date (refreshed at most
   every 5 minutes). Up to 10 per user; any can be revoked at once. The
-  browser session alone never authorises `/api/mcp`.
+  browser session alone never authorises `/api/mcp`. MCP-8: the tokens are
+  listed (never the hash) in the Profile's "Export my data" JSON as
+  `agentTokens`, and the privacy policy's "What we collect" names them.
 - **Scope: one user in one household.** A token acts as its maker, with
   their own role, in the household that was active when it was made; the
   assistant can't pick another (no household id from the client, as
@@ -9399,12 +9410,331 @@ BACKLOG.md's `MCP-` items cover the rest.
   `list_budget_categories`, `list_transactions`, `add_transaction`,
   `delete_transaction`. Read-only tools carry `readOnlyHint`, deleting ones
   `destructiveHint`.
+- **Shopping lists (MCP-3)**, all in `src/lib/mcp/tools/shopping.ts` over
+  the list page's own actions. Lists: `create_shopping_list` also starts
+  from a template (`templateId`) or copies a list (`copyFromListId`,
+  unbought rows or all), as the New list sheet does; `rename_shopping_list`,
+  `complete_shopping_list` ("Done shopping": the amount to log, `null` for
+  none, and carry-over of unbought rows; a list already completed answers
+  `alreadyCompleted` rather than logging twice), `reopen_shopping_list`
+  (the Undo: with the returned `transactionId` and carried ids it removes
+  that expense and brings those rows back. Nothing links an expense to its
+  list, so a `transactionId` is refused unless it's this household's
+  expense in its shopping category, created within a minute of the list's
+  completion, with the description completion writes for this list's name
+  in either language, and no other list of that name completed in the same
+  minute; carried ids are refused unless they're rows on the household's
+  default list. A `Transaction.shoppingListId` link would make this exact
+  and is left to the owner as a schema change), `set_shopping_list_archived`
+  (a state-setter), `delete_shopping_list`, `announce_going_shopping`,
+  `add_low_stock_to_shopping_list` and `put_away_shopping_items` (given
+  rows with their amount, expiry, location, unit answer or pantry link, or
+  every waiting row at its listed amount, like "All done"). A named list
+  that isn't active gets its own error rather than "no such list" in the
+  tools that add to a list (smart add, low stock, a repurchase suggestion).
+  `get_shopping_list` now also gives each row's category and
+  `awaitingPutAway`, and whether the list has a share link. Rows:
+  `move_shopping_list_item`, `set_shopping_item_price`,
+  `set_shopping_item_category`, `link_shopping_item_to_pantry`,
+  `create_pantry_item_from_shopping_item` (unlinked rows only; smart add
+  has usually linked one already),
+  `unlink_shopping_item_from_pantry`. Templates:
+  `list_shopping_list_templates`, `save_shopping_list_as_template`,
+  `delete_shopping_list_template`. Also `get_repurchase_suggestions`,
+  `add_repurchase_suggestion`, `dismiss_repurchase_suggestion`,
+  `share_shopping_list`, `stop_sharing_shopping_list`, and receipts the
+  assistant read itself: `apply_receipt_to_shopping_list` (prices and
+  ticks matched rows) and `register_receipt` (a completed list and its
+  Groceries expense from the lines; sent again within 5 minutes with the
+  same lines, total, list name and store, it returns the earlier list with
+  `duplicate: true` instead of logging and counting it twice). Left UI-only: the receipt photo and
+  its on-device OCR, dragging store sections into order, the −/+ stepper
+  (`update_shopping_list_item` sets the amount), the paste/CSV import and
+  batch mapping dialogs (covered row by row), and the toasts' other Undos
+  (restore a deleted template, un-merge a move, remove auto-added rows,
+  un-dismiss a suggestion). Tests: `src/lib/mcp/tools/shopping.test.ts`
+  and `e2e/mcp-shopping.spec.ts` (a whole trip over HTTP, including the
+  shared page opening and then refusing once sharing stops).
+- **Meal planning (MCP-5)** covers what the planner and recipe pages do
+  (`meals.ts`, `meal-recipes.ts`, `meal-cooking.ts`, form building in
+  `meal-forms.ts`). Recipes: `create_recipe`, `update_recipe` (only the
+  fields given change; a kept ingredient keeps its pantry link),
+  `delete_recipe`, `duplicate_recipe`, `set_recipe_favorite`,
+  `set_recipe_cook_soon` (both state setters), `import_recipe_from_url`
+  (reads the page; saves only with `save: true`), Discover's
+  `search_recipe_catalog`, `get_catalog_recipe`, `add_catalog_recipe`, and
+  `list_cookable_recipes`; `list_recipes` and `get_recipe` now also return
+  Cook soon, meal types, nutrition, sub-recipes and each ingredient's
+  pantry item. An ingredient links to the item an `itemId` names, is
+  "Don't track" with `untracked`, or else links on an exact name match;
+  a tool never creates a pantry item. Planner: `update_planned_meal`,
+  `move_planned_meal`, `copy_meal_plan_week`, `fill_empty_days` (the
+  dialog's own proposal unless `picks` are given; `dryRun` only returns
+  it), `search_meal_plan`, `suggest_leftovers_day`; week picks:
+  `list_meal_picks`, `add_meal_picks`, `place_meal_pick`,
+  `remove_meal_pick`, `return_meals_to_picks`; templates:
+  `list_meal_plan_templates`, `save_week_as_meal_plan_template`,
+  `apply_meal_plan_template`, `delete_meal_plan_template`. Kitchen:
+  `preview_missing_ingredients` and `add_missing_ingredients_to_shopping_list`
+  (the plan's own amounts, as Home's one-tap button posts them),
+  `preview_cook`, `cook_meal`, `cook_recipe` ("I cooked this"), and meal
+  prep's `list_prepared_batches`, `preview_prep`, `record_prep`,
+  `assign_batch_portions`, `unassign_batch_portion`,
+  `discard_prepared_batch`. Cooking and prep take what to deduct as
+  `{ itemId, quantity }` rows; left out, they deduct the review checklist
+  as it opens (every previewed item at its suggested amount). Not
+  covered, on purpose: recipe photo and file import (uploads; an assistant
+  can read the file and call `create_recipe`), AI recipe ideas (the
+  assistant is the AI), the bulk planner edit and "Spread over the week"
+  (the single-meal tools repeated), the cook dialog's "Not counted" fixes
+  (link the ingredient with `update_recipe`) and the toasts' Undos (put
+  things back with the other tools). Tested in
+  `src/lib/mcp/tools/meals.test.ts` and `e2e/mcp-meals.spec.ts`.
+- **Pantry tools (MCP-4)**, in `src/lib/mcp/tools/inventory.ts`, cover the
+  inventory page, the item page and the item catalog. Reads:
+  `get_inventory_item` (the item page: every field, whether the expiry is
+  an estimate, opened/frozen, barcode, unit conversions, aliases, recipes
+  and pending list rows that use it, the stock history with who changed
+  it, recent prices), `find_inventory_item_issues` (the catalog's
+  duplicate groups with the suggested keeper first, never-stocked items,
+  recipe units with no conversion), `preview_inventory_merge`,
+  `lookup_barcode` (the household's linked item, else Open Food Facts).
+  Writes: `update_inventory_item` (the edit form; fields left out keep
+  their value, since the tool reads the item and posts the whole form
+  `updateInventoryItemAction` expects, and a new date lifts "doesn't
+  expire" as the bulk bar does), `add_inventory_items` (the batch add,
+  skipping names already in the pantry), `set_inventory_quantities`
+  (counted stock replaces what's on record), `set_inventory_items_field`
+  (the bulk bar's one field across many items),
+  `add_inventory_items_to_shopping_list`, `mark_inventory_item_opened`,
+  `freeze_inventory_item`, `change_inventory_item_unit`,
+  `save_inventory_unit_conversion`, `delete_inventory_unit_conversion`,
+  `remove_inventory_item_alias`, `dismiss_inventory_duplicates`,
+  `merge_inventory_items` and `link_barcode_to_inventory_item`. Writes
+  that can't be undone (merge, deleting a conversion or alias) carry
+  `destructiveHint`; the rest say `destructiveHint: false`. Not offered:
+  the toasts' Undo for opened, frozen and emptied (they need the snapshot
+  only the UI holds; `update_inventory_item` can set the fields back), the
+  starter kits (`add_inventory_items` does the same job), and whatever
+  needs a camera: barcode scanning, the AI shelf photo and receipt scans.
+  Tests: `src/lib/mcp/tools/inventory.test.ts` (an in-memory SDK client
+  against the tools, actions mocked) and `e2e/mcp-pantry.spec.ts` (each
+  tool over HTTP against the real actions, and the edit seen on the item
+  page).
+- **Household tools (MCP-7)**, in `src/lib/mcp/tools/household.ts`, each
+  write through the app's own action and its role check:
+  - notes board: `list_notes`, `add_note`, `set_note_pinned`, `delete_note`
+    (the board has no edit, so neither do the tools; the pin cap is the
+    action's);
+  - calendar: `list_events` (a date and up to 730 days, one row per
+    occurrence with repeats expanded, via `loadUpcomingEvents`),
+    `create_event`, `update_event` (fields left out keep their value;
+    edits the whole series), `delete_event`;
+  - notifications: `list_notifications` (the notification center's history,
+    with `read`), `mark_notification_read`, `mark_all_notifications_read`;
+  - the user's own choices: `get_notification_preferences`,
+    `set_notification_preferences` (the three morning pushes and the weekly
+    digest, as on Profile);
+  - `get_household_settings`, `update_household_settings`: only the
+    settings any member may change on the Household page (low-stock
+    auto-add, Acorn stash, the diet tags, the weekday themes, each saved a
+    day at a time as the planner does).
+
+  Left out on purpose: owner-only settings (rename, currency, budget month
+  start, inventory sync, the calendar feed's secret link), the shopping
+  expense category (a budget setting), invites and member management, and
+  the account itself (password, email, deleting it, tokens), so a token can
+  never let someone new in or outlive a password change. Tested in
+  `src/lib/mcp/tools/household.test.ts` and `e2e/mcp-household.spec.ts`.
 - **Tests**: `src/lib/agent-tokens.test.ts`, `src/lib/mcp/result.test.ts`,
   the agent cases in `src/lib/session.test.ts`,
   `src/app/dashboard/profile/agent-token-actions.test.ts`,
   `src/app/api/mcp/route.test.ts` (one real round trip through the SDK),
   and `e2e/mcp.spec.ts` (make a token in the UI, use every area's tools
   over HTTP, revoke it, see it refused).
+- **Budget coverage (MCP-6)**: an assistant can do what a member does on
+  the Budget and Personal Budget pages, except scanning a receipt and
+  importing a CSV (both need a camera or a file upload).
+  - **Household budget** (`src/lib/mcp/tools/budget.ts`): categories
+    (`create_budget_category`, `update_budget_category`,
+    `delete_budget_category`; `list_budget_categories` also gives rollover
+    and the savings goal); transactions (`add_transaction` also takes a
+    split, each member's share and what they paid, and a
+    `plannedExpenseId` to pay a planned bill; `update_transaction`;
+    `list_transactions` shows splits); `get_budget_summary` (the month's
+    totals per type and category, each limit against its spending and,
+    for the current month, safe to spend from `loadHouseholdSafeToSpend`);
+    recurring items (`list_recurring_items` with this period's
+    due/posted/acknowledged status from `computeTemplateStatuses`,
+    `create_recurring_item`, `update_recurring_item` (also pauses and
+    resumes), `delete_recurring_item`, `log_recurring_item`,
+    `set_recurring_item_handled`); planned bills and income
+    (`list_planned_bills`, `create_planned_bill`, `update_planned_bill`,
+    `delete_planned_bill`); who owes whom (`get_budget_balances`, from
+    `computeNetBalances`/`simplifyDebts` over the unsettled split bills, as
+    the Balances card does) and repayments (`record_repayment`,
+    `delete_repayment`).
+  - **Personal budget** (`src/lib/mcp/tools/personal-budget.ts`), scoped by
+    `requireUserId()` like the page's actions: the token maker's own rows
+    only, which no other member, or their assistant, can see or change.
+    `list_`/`create_`/`update_`/`delete_personal_budget_category`,
+    `list_`/`add_`/`update_`/`delete_personal_transaction`,
+    `get_personal_budget_summary` (from `loadPersonalBudgetPosition`, the
+    page's own loader, on the user's month start day),
+    `set_personal_budget_month_start_day`, the personal recurring items
+    (`list_`, `create_`, `update_`, `delete_`, `log_`,
+    `set_personal_recurring_item_handled`) and planned bills (`list_`,
+    `create_`, `update_`, `delete_personal_planned_bill`). Logging a shared
+    cost from the personal budget is `add_transaction` with a split, which
+    makes the same household rows.
+  - **Edits are patches.** The update actions replace every field, a split
+    included (an unsent split is deleted), so each `update_` tool reads the
+    stored row, scoped by household or user, and posts it back with only
+    the assistant's changes; `splits: []` stops splitting, `null` clears a
+    limit, goal, day or description.
+  - `create_budget_category`/`create_personal_budget_category` return the
+    new id (names are unique per household or user); the other create
+    actions return none, so the assistant finds the row with the `list_`
+    tool. Not exposed: the starter-category picker (the assistant can
+    create each category) and anything the household settings own (the
+    household's budget month, default split).
+  - Tests: `src/lib/mcp/tools/budget.test.ts`,
+    `src/lib/mcp/tools/personal-budget.test.ts` and
+    `e2e/mcp-budget.spec.ts` (every area over HTTP, and a second member's
+    assistant that can't see or change the first's personal budget).
+
+### OAuth for connectors (MCP-2)
+
+claude.ai's and ChatGPT's custom connectors can't be given a header to
+paste; they connect with OAuth. Squirrel is its own authorization server
+(`src/lib/oauth.ts`), following the MCP authorization spec the installed
+SDK targets (2025-11-25): OAuth 2.1, authorization code with PKCE (S256
+only), dynamic client registration, refresh tokens with rotation. The user
+pastes the server URL (`<APP_URL>/api/mcp`, also shown on the Profile
+card) as the connector URL and signs in when asked.
+
+- **Discovery**: `/api/mcp`'s 401 carries `WWW-Authenticate: Bearer
+  realm="squirrel", resource_metadata="<APP_URL>/.well-known/oauth-protected-resource/api/mcp"`
+  (plus `error="invalid_token"` when a token was sent, so a connector with
+  an expired one refreshes). `/.well-known/oauth-protected-resource` (bare
+  and `/api/mcp`-suffixed, RFC 9728) names the app as the authorization
+  server; `/.well-known/oauth-authorization-server` (RFC 8414) lists the
+  endpoints. All URLs come from `APP_URL`; **in production without
+  `APP_URL`, OAuth is off** (metadata 404, endpoints 503, no
+  `resource_metadata`) rather than build them from the Host header. CORS is
+  open on the metadata and OAuth endpoints (no cookies involved).
+- **Registration** (`POST /api/oauth/register`, RFC 7591, table
+  `OAuthClient`, migrations `20261209220000_mcp_oauth` and
+  `20261209230000_oauth_code_reuse`): anyone may
+  register, so a client grants nothing until a user allows it. Every client
+  is public (registered and answered as `token_endpoint_auth_method:
+  "none"`, whatever it asked for; no secret is ever issued). Only a cleaned
+  name (≤ 100 characters; control characters become spaces, and format
+  characters such as right-to-left overrides and zero-width spaces are
+  removed, so a name can't reorder or hide text) and 1–5 redirect URIs
+  (https, or http only on `localhost`/`127.0.0.1`/`[::1]`; no fragment, no
+  user:password; ≤ 512 characters) are kept; logo and other URLs are
+  ignored. Rate limit 300 per hour per IP (`x-forwarded-for`'s first
+  entry; a hosted connector registers for all its users from a few shared
+  IPs) and 2000 per hour overall, which is also the ceiling on new
+  connections an hour. A registration no user ever connected
+  (`OAuthClient.connectedAt`, set at its first code exchange; migration
+  `20261210090000_oauth_client_connected_at`) is deleted after 7 days, when
+  the next registration arrives. One that was connected is kept even after
+  its grant is revoked, replaced or lapses, since connectors cache their
+  client_id and reconnect with it. Bodies over 16 KB are
+  refused unread (413 here; 400 `invalid_request` on the token and
+  revocation endpoints).
+- **Consent page** (`/oauth/authorize`, outside `/dashboard`, no app
+  chrome): an unknown client or a redirect URI it didn't register (exact
+  string match) shows "This link doesn't work". Other problems (no
+  `response_type=code`, no S256 `code_challenge`, a `resource` other than
+  `/api/mcp`) show the same card with a "Return to <host>" link carrying
+  the OAuth error and `state`. The page never redirects to a client on its
+  own: anyone can register any https redirect URI, so an automatic error
+  redirect would make it an open redirector. Like every page, it can't be
+  framed (`X-Frame-Options: DENY`, `frame-ancestors 'none'`). Signed out, it sends the user to `/login?next=…`
+  (rebuilt with every parameter encoded, so loginAction's same-origin
+  `next` check accepts it) and they return to it after logging in. It
+  shows "Connect <client>?", "<client> wants to use Squirrel as you in
+  <household>" (the active household, as for a token made on the Profile
+  page), what it can do, the redirect URI's host ("you'll go back to …",
+  which the client can't fake, since its name is self-chosen), a hint to
+  switch household first when the user has several, and Allow / Deny. At
+  the 10-token limit only Deny is offered, with the reason. The Server
+  Action (`src/app/oauth/authorize/actions.ts`) re-validates the whole
+  request from the form, takes the household from the session (the form's
+  `household_id` is only compared, to catch a switch in another tab) and
+  then stores a one-time code (`OAuthAuthorizationCode`: SHA-256 only,
+  10 minutes, with the user, household, redirect URI, PKCE challenge and
+  the user's time zone) and redirects back with `code`, `state` and `iss`
+  (RFC 9207); Deny redirects with `error=access_denied`. A browser without
+  JavaScript can't complete it: the redirect to another origin after a
+  form post is blocked by the CSP's `form-action 'self'`.
+- **Tokens** (`POST /api/oauth/token`, form-encoded, `Cache-Control:
+  no-store`): `authorization_code`
+  marks the code used first (`usedAt`, a compare-and-swap, so it's single
+  use even under a race and a wrong verifier burns it), then checks
+  client, redirect URI, expiry and PKCE, and
+  re-checks that the user is still a member of the household and hasn't
+  changed password since consenting. The grant is one `AgentToken` row
+  (new columns `clientId`, `expiresAt`, `refreshTokenHash`,
+  `previousRefreshTokenHash`, `refreshExpiresAt`), named after the client:
+  a 1-hour access token in MCP-1's `sqr_` format and a `sqrr_` refresh
+  token. Connecting the same client to the same household again replaces
+  its earlier grant, so reconnecting doesn't eat into the 10-token limit;
+  the count runs under a per-user advisory lock
+  (`pg_advisory_xact_lock(hashtext(userId))`), which making a personal
+  token on the Profile page takes too, so neither two racing exchanges nor
+  an exchange racing a new personal token can pass it. The code remembers the grant it became
+  (`agentTokenId`), and a second attempt to trade it ends that grant
+  (OAuth 2.1 §4.1.3); a used code is kept until it expires and is swept.
+  The loser of two exchanges racing with one code is only refused.
+  `refresh_token` swaps both tokens with a compare-and-swap on the old
+  refresh token; the refresh token lapses after 30 days unused. Presenting
+  the refresh token from before the last rotation ends the grant (a sign
+  it was copied), unless it comes within 60 seconds of that rotation (a
+  client's own retry), when it's only refused. A refresh also ends the
+  grant if the user has since changed password or left the household.
+  Repeated parameters are refused; any `client_secret` is ignored. An
+  unregistered `client_id` gets `invalid_client` (401), limited to 60 per
+  10 minutes per IP. Since a hosted connector sends every user's requests
+  from a few shared IPs under one client_id, the other limits aren't per
+  IP alone: 10 per 10 minutes per credential (the code for
+  `authorization_code`, the refresh token for `refresh_token`, each traded
+  once; picked by `grant_type`, so a stray extra `code` doesn't move a
+  refresh onto another key), and 3000 per 10 minutes per client and IP as a
+  flood ceiling (about 18 000 active connections per connector IP at one
+  refresh an hour).
+- **Revocation**: Revoke on the Profile page works as for any token. The
+  list shows a connector's grant under its client's name with "Connected
+  app · <household> · connected <date>" (its token prefix changes every
+  hour, so it isn't shown). `POST /api/oauth/revoke` (RFC 7009) lets the
+  client end its own grant with either token; it answers 200 whether or
+  not anything matched. Its limits are keyed like the token endpoint's, so
+  a connector disconnecting many users from a few shared IPs isn't
+  refused: 3000 per 10 minutes per registered client and IP, and an
+  unregistered `client_id` gets `invalid_client` (401), limited to 60 per
+  10 minutes per IP.
+- Everything MCP-1 checks per request (membership, password change, rate
+  limit, `notForAssistants`) applies unchanged, since an OAuth access token
+  is an `AgentToken`; `findAgentPrincipal` also refuses one past its
+  `expiresAt`. `revokeDepartingMemberAccess` ends a leaving member's
+  connector grants with their tokens.
+- **Not done**: Client ID Metadata Documents (the spec's newer alternative
+  to registration), scopes (a grant can do what its user can, like a
+  personal token).
+- **Tests**: `src/lib/oauth.test.ts`, the route tests under
+  `src/app/api/oauth/` and `src/app/.well-known/`,
+  `src/app/oauth/authorize/actions.test.ts`, `page.test.ts` beside it (no
+  automatic redirect), the OAuth cases in
+  `src/app/api/mcp/route.test.ts` and `src/lib/agent-tokens.test.ts`, and
+  `e2e/mcp-oauth.spec.ts` (discover, register over HTTP, consent in the
+  browser, exchange, call `/api/mcp`, refresh, revoke on Profile, see 401;
+  a replayed code ending its grant; Deny; an unregistered redirect URI; a
+  broken request shown with a link back and no redirect, plus the
+  anti-framing headers; signed out through login and back).
+  The consent page is in `e2e/routes.ts` with a seeded client.
 
 ## Theming
 
@@ -12620,12 +12950,12 @@ UX-14's rapid ticks and the rollback toast.
   that wants a random far-off week takes it from `farDay()` in
   `e2e/far-weeks.ts`, never from an offset of its own: each such spec
   owns a fixed band of 300 weeks (the first starts on 2036-01-07, the
-  last ends in 2099), absolute rather than counted from today, so the
+  last ends in 2105), absolute rather than counted from today, so the
   bands never overlap each other or drift onto the weeks specs pick by
   hand, which all sit in 2019, 2030-2034 or 2199 (MAINT-117:
   `plan-leftovers.spec.ts`'s random 1-14 years ahead put a cooked dinner
   in `ux-19.mobile.spec.ts`'s 2031-06-02, and ux-19 timed out waiting for
-  "Add first dinner"). A new hand-picked week stays out of 2036-2099, and
+  "Add first dinner"). A new hand-picked week stays out of 2036-2105, and
   a new spec that needs a random far-off week adds its name to the list
   there. A spec that seeds a fixed week also clears that week's plan,
   scoped to its worker's household, *before* the insert as well as after:

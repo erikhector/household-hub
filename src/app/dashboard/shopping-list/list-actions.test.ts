@@ -14,6 +14,7 @@ const {
   shoppingListFindFirstMock,
   shoppingListUpdateManyMock,
   shoppingListUpdateMock,
+  txShoppingListUpdateManyMock,
   shoppingListDeleteManyMock,
   inventoryItemFindFirstMock,
   inventoryItemFindManyMock,
@@ -83,6 +84,7 @@ const {
   // (MAINT-5 logs it inside the transaction, where a malformed one would
   // roll the whole thing back); tests override with mock*Once.
   transactionCreateMock: vi.fn(async (): Promise<{ id?: string }> => ({ id: "txn-1" })),
+  txShoppingListUpdateManyMock: vi.fn(async () => ({ count: 1 })),
   transactionDeleteManyMock: vi.fn(),
   notificationFindFirstMock: vi.fn(),
   notificationCreateMock: vi.fn(),
@@ -108,6 +110,7 @@ const {
         create: shoppingListCreateMock,
         findUnique: shoppingListFindUniqueMock,
         update: shoppingListUpdateMock,
+        updateMany: txShoppingListUpdateManyMock,
       },
       // MAINT-5: the shopping expense is logged inside the transaction.
       transaction: { create: transactionCreateMock, deleteMany: transactionDeleteManyMock },
@@ -541,8 +544,8 @@ describe("completeShoppingListAction", () => {
     const result = await completeShoppingListAction("list-1");
 
     expect(result.error).toBeUndefined();
-    expect(shoppingListUpdateMock).toHaveBeenCalledWith({
-      where: { id: "list-1" },
+    expect(txShoppingListUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: "list-1", status: "ACTIVE" },
       data: expect.objectContaining({ status: "COMPLETED" }),
     });
     expect(result.unresolvedNotice).toBe("2 items weren't linked");
@@ -621,7 +624,7 @@ describe("completeShoppingListAction", () => {
 
       const result = await completeShoppingListAction("list-1", null);
 
-      expect(shoppingListUpdateMock).toHaveBeenCalled();
+      expect(txShoppingListUpdateManyMock).toHaveBeenCalled();
       expect(transactionCreateMock).not.toHaveBeenCalled();
       expect(result.expenseLoggedMessage).toBeUndefined();
     });
@@ -632,7 +635,7 @@ describe("completeShoppingListAction", () => {
       const result = await completeShoppingListAction("list-1", -5);
 
       expect(result.error).toBeTruthy();
-      expect(shoppingListUpdateMock).not.toHaveBeenCalled();
+      expect(txShoppingListUpdateManyMock).not.toHaveBeenCalled();
       expect(transactionCreateMock).not.toHaveBeenCalled();
     });
   });
@@ -655,22 +658,47 @@ describe("completeShoppingListAction", () => {
     shoppingListFindFirstMock.mockResolvedValue({ id: "list-1", name: "Next shop", isDefault: true, items: [] });
     shoppingListUpdateMock.mockResolvedValue({});
     getOrCreateDefaultShoppingListMock.mockResolvedValue({ id: "list-2", name: "Next shop" });
-    const txShoppingListUpdate = vi.fn();
+    const txShoppingListUpdate = vi.fn(async () => ({ count: 1 }));
     transactionMock.mockImplementationOnce(async (arg: unknown) =>
-      (arg as (tx: unknown) => unknown)({ shoppingList: { update: txShoppingListUpdate } }),
+      (arg as (tx: unknown) => unknown)({ shoppingList: { updateMany: txShoppingListUpdate } }),
     );
 
     const result = await completeShoppingListAction("list-1");
 
     expect(result.error).toBeUndefined();
     expect(txShoppingListUpdate).toHaveBeenCalledWith({
-      where: { id: "list-1" },
+      where: { id: "list-1", status: "ACTIVE" },
       data: expect.objectContaining({ status: "COMPLETED", isDefault: false }),
     });
     expect(getOrCreateDefaultShoppingListMock).toHaveBeenCalledWith(
-      expect.objectContaining({ shoppingList: { update: txShoppingListUpdate } }),
+      expect.objectContaining({ shoppingList: { updateMany: txShoppingListUpdate } }),
       "household-1",
     );
+  });
+
+  it("a second, overlapping complete logs no second expense and moves nothing", async () => {
+    // Both calls read the list as ACTIVE; the other one's write landed first.
+    shoppingListFindFirstMock.mockResolvedValue({
+      id: "list-1",
+      name: "This week",
+      isDefault: true,
+      items: [
+        { id: "a", inventoryItemId: "inv-1", purchased: true, estimatedPrice: 20 },
+        { id: "b", inventoryItemId: "inv-2", purchased: false, estimatedPrice: null },
+      ],
+    });
+    txShoppingListUpdateManyMock.mockResolvedValueOnce({ count: 0 });
+
+    const result = await completeShoppingListAction("list-1", undefined, true);
+
+    expect(result).toEqual({});
+    expect(txShoppingListUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "list-1", status: "ACTIVE" } }),
+    );
+    expect(transactionCreateMock).not.toHaveBeenCalled();
+    expect(getOrCreateDefaultShoppingListMock).not.toHaveBeenCalled();
+    expect(txShoppingListItemUpdateManyMock).not.toHaveBeenCalled();
+    expect(revalidatePathMock).not.toHaveBeenCalled();
   });
 
   it("completing an ordinary named list doesn't create a default list", async () => {

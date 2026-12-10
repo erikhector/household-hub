@@ -30,26 +30,28 @@ export async function createAgentTokenAction(
   const parsed = createSchema.safeParse({ name: formData.get("name") });
   if (!parsed.success) return await zodFail(parsed.error);
 
-  const count = await prisma.agentToken.count({ where: { userId } });
-  if (count >= MAX_AGENT_TOKENS_PER_USER) {
-    return await fail("agentTokenLimit", { max: MAX_AGENT_TOKENS_PER_USER });
-  }
-
   const { token, tokenHash, prefix } = generateAgentToken();
+  const timeZone = await getTimeZone();
+  let created: boolean;
   try {
-    await prisma.agentToken.create({
-      data: {
-        userId,
-        householdId: household.id,
-        name: parsed.data.name,
-        tokenHash,
-        prefix,
-        timeZone: await getTimeZone(),
-      },
+    created = await prisma.$transaction(async (tx) => {
+      // The same per-user lock the OAuth code exchange takes
+      // (/api/oauth/token), so a token made here at the moment a connector
+      // connects can't take the user past the limit: under read committed
+      // both would otherwise count first and both create. Released when
+      // the transaction ends.
+      await tx.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext(${userId}))) AS locked`;
+      const count = await tx.agentToken.count({ where: { userId } });
+      if (count >= MAX_AGENT_TOKENS_PER_USER) return false;
+      await tx.agentToken.create({
+        data: { userId, householdId: household.id, name: parsed.data.name, tokenHash, prefix, timeZone },
+      });
+      return true;
     });
   } catch (error) {
     return toFriendlyError(error);
   }
+  if (!created) return await fail("agentTokenLimit", { max: MAX_AGENT_TOKENS_PER_USER });
 
   revalidatePath("/dashboard/profile");
   // The only time the token itself leaves the server: the card shows it

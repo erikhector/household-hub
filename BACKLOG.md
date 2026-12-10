@@ -122,48 +122,6 @@ time. None open.
 
 ## Phase 3 — larger items, own PR each
 
-### MCP server (AI assistants)
-
-MCP-1 shipped the endpoint, tokens and the everyday tools (REQUIREMENTS.md,
-"MCP server"). The owner's goal is that anything a user does in the UI can
-be done by prompting an agent. Each item wraps the named Server Actions as
-tools the MCP-1 way (`src/lib/mcp/tools/`, a state-setting wrapper around
-any toggle, an e2e call in `e2e/mcp.spec.ts`).
-
-- [ ] **MCP-2. OAuth for remote connectors** (L) — claude.ai's and ChatGPT's
-      custom connectors can't send a bearer header; they need OAuth 2.1
-      with dynamic client registration and PKCE (the MCP authorization
-      spec). Add the protected-resource and authorization-server metadata,
-      a consent page ("Let <client> act as you in <household>") that issues
-      a token tied to `AgentToken`, and revocation from the same Profile
-      list. Human-only area (auth).
-- [ ] **MCP-3. Shopping-list coverage** (M) — complete/uncomplete, archive,
-      rename and delete a list, put away, "going shopping", generate from
-      low stock, templates, item moves, prices and categories
-      (`list-actions.ts`, `purchase-actions.ts`, `template-actions.ts`,
-      `item-actions.ts`).
-- [ ] **MCP-4. Pantry coverage** (M) — full edit (location, expiry,
-      threshold), set counted quantities, open/freeze, bulk edits, add to
-      the list, barcode lookup (`inventory/actions.ts`,
-      `inventory/items/actions.ts`).
-- [ ] **MCP-5. Meal-planning coverage** (L) — recipe create/edit/delete,
-      import from URL, cook (with its pantry deduction), prep batches,
-      picks, copy week and fill empty days, templates
-      (`recipe-actions.ts`, `cooking-actions.ts`, `prep-actions.ts`,
-      `pick-actions.ts`, `planner-actions.ts`, `template-actions.ts`).
-- [ ] **MCP-6. Budget coverage** (L) — categories, recurring items and
-      planned bills, splits and settlements, edits to a transaction, and
-      the personal budget (scoped to the user, not the household). Money:
-      human-only area.
-- [ ] **MCP-7. Household coverage** (M) — notes board, calendar events,
-      notifications, household settings that a member may change. Not
-      account security (password, email, delete account): those stay
-      UI-only, as tokens can't mint tokens.
-- [ ] **MCP-8. Tokens in the data export** (S) — list the user's tokens
-      (name, household, created, last used; never the hash) in the
-      Profile's JSON export and the privacy page's description of what's
-      stored.
-
 ### State-of-the-art UI (2026-10-04 design audit)
 
 The owner wants the UI itself to be what sets Squirrel apart (benchmarks:
