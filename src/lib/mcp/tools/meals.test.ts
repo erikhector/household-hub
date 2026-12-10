@@ -26,6 +26,7 @@ const m = vi.hoisted(() => ({
   addMissing: vi.fn(),
   previewPrep: vi.fn(),
   recordPrep: vi.fn(),
+  batchFindMany: vi.fn<(args: unknown) => Promise<unknown[]>>(async () => []),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -35,6 +36,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     recipe: { findFirst: m.recipeFindFirst, findMany: m.recipeFindMany },
     mealPlanEntry: { findFirst: m.entryFindFirst, findMany: m.entryFindMany },
+    preparedBatch: { findMany: m.batchFindMany },
   },
 }));
 vi.mock("@/lib/session", () => ({
@@ -439,6 +441,41 @@ describe("cook_recipe", () => {
     expect((await call("cook_recipe", { recipeId: "foreign" })).isError).toBe(true);
     expect(m.markRecipeCooked).not.toHaveBeenCalled();
   });
+
+  // A retry after a lost response would otherwise find no uncooked meal,
+  // make a second one and take the ingredients off again.
+  it("returns the meal a retry would repeat instead of cooking again", async () => {
+    m.recipeFindFirst.mockResolvedValue({ servings: 3 });
+    m.entryFindFirst.mockResolvedValueOnce({ id: "e7" });
+    const before = Date.now();
+    const { data } = await call("cook_recipe", { recipeId: "r1", date: "2026-12-08" });
+    expect(data).toEqual({ ok: true, duplicate: true, entryId: "e7" });
+    expect(m.markRecipeCooked).not.toHaveBeenCalled();
+    expect(m.previewRecipe).not.toHaveBeenCalled();
+    const { where } = m.entryFindFirst.mock.calls[0][0] as {
+      where: { consumedAt: { gte: Date } } & Record<string, unknown>;
+    };
+    expect(where).toMatchObject({
+      mealPlan: { householdId: "h1" },
+      recipeId: "r1",
+      date: new Date("2026-12-08T00:00:00.000Z"),
+      preparedBatchId: null,
+    });
+    // Only a cook from the last few minutes counts as the same call.
+    expect(where.consumedAt.gte.getTime()).toBeGreaterThanOrEqual(before - 5 * 60 * 1000);
+    expect(where.consumedAt.gte.getTime()).toBeLessThanOrEqual(Date.now() - 5 * 60 * 1000);
+  });
+
+  it("cooks again when no recent cook of the recipe that day is found", async () => {
+    m.recipeFindFirst.mockResolvedValue({ servings: 3 });
+    m.entryFindFirst.mockResolvedValueOnce(null);
+    m.previewRecipe.mockResolvedValue({ items: [] });
+    m.markRecipeCooked.mockResolvedValue({ entryId: "e8" });
+    const { data } = await call("cook_recipe", { recipeId: "r1" });
+    expect(m.entryFindFirst.mock.calls[0][0]).toMatchObject({ where: { date: new Date("2026-12-09T00:00:00.000Z") } });
+    expect(data).toMatchObject({ ok: true, entryId: "e8" });
+    expect(data.duplicate).toBeUndefined();
+  });
 });
 
 describe("record_prep", () => {
@@ -461,6 +498,54 @@ describe("record_prep", () => {
     expect(form.getAll("dishExpiry")).toEqual(["2026-12-12", ""]);
     expect(form.getAll("itemId")).toEqual(["i1"]);
     expect(data).toMatchObject({ ok: true, batchIds: ["b1", "b2"], portions: 10 });
+  });
+
+  const cookedAt = new Date();
+  const prepRow = (id: string, recipeId: string, totalPortions: number, expiry: string, at = cookedAt) => ({
+    id,
+    recipeId,
+    totalPortions,
+    cookedAt: at,
+    expiryDate: new Date(`${expiry}T00:00:00.000Z`),
+  });
+
+  it("returns the batches a retry would repeat instead of recording them again", async () => {
+    m.batchFindMany.mockResolvedValueOnce([
+      prepRow("b1", "r1", 6, "2026-12-12"),
+      prepRow("b2", "r2", 4, "2026-12-13"),
+    ]);
+    const before = Date.now();
+    const { data } = await call("record_prep", {
+      dishes: [
+        { recipeId: "r2", portions: 4 },
+        { recipeId: "r1", portions: 6, expiryDate: "2026-12-12" },
+      ],
+    });
+    expect(data).toEqual({ ok: true, duplicate: true, batchIds: ["b2", "b1"], portions: 10 });
+    expect(m.recordPrep).not.toHaveBeenCalled();
+    expect(m.previewPrep).not.toHaveBeenCalled();
+    const { where } = m.batchFindMany.mock.calls[0][0] as { where: { householdId: string; cookedAt: { gte: Date } } };
+    expect(where.householdId).toBe("h1");
+    expect(where.cookedAt.gte.getTime()).toBeGreaterThanOrEqual(before - 5 * 60 * 1000);
+    expect(where.cookedAt.gte.getTime()).toBeLessThanOrEqual(Date.now() - 5 * 60 * 1000);
+  });
+
+  it("records a prep that only looks like a recent one", async () => {
+    m.previewPrep.mockResolvedValue({ items: [] });
+    m.recordPrep.mockResolvedValue({ undo: { batchIds: ["b9"], rows: [] }, portions: 6 });
+    const recent = [
+      // Other portions, another eat-by date, or part of a bigger prep:
+      // none of these is the same prep as { r1, 6, 2026-12-12 }.
+      prepRow("b1", "r1", 5, "2026-12-12", new Date(cookedAt.getTime() - 1000)),
+      prepRow("b2", "r1", 6, "2026-12-14", new Date(cookedAt.getTime() - 2000)),
+      prepRow("b3", "r1", 6, "2026-12-12", new Date(cookedAt.getTime() - 3000)),
+      prepRow("b4", "r2", 2, "2026-12-12", new Date(cookedAt.getTime() - 3000)),
+    ];
+    m.batchFindMany.mockResolvedValueOnce(recent);
+    const { data } = await call("record_prep", { dishes: [{ recipeId: "r1", portions: 6, expiryDate: "2026-12-12" }] });
+    expect(m.recordPrep).toHaveBeenCalledTimes(1);
+    expect(data).toMatchObject({ ok: true, batchIds: ["b9"] });
+    expect(data.duplicate).toBeUndefined();
   });
 });
 

@@ -493,6 +493,10 @@ export async function previewCookedRecipeAction(
 // values (`fixes`, CookFixesUndo).
 export type CookedUndo = { taken: { itemId: string; quantity: number }[]; fixes?: CookFixesUndo };
 
+// Thrown inside markMealEntryCookedAction's transaction to roll it back
+// when another cook has already claimed the entry.
+class AlreadyCookedError extends Error {}
+
 export async function markMealEntryCookedAction(
   _prevState: ActionState,
   formData: FormData,
@@ -504,7 +508,10 @@ export async function markMealEntryCookedAction(
   if (!entry) return await fail("mealNotFound");
   // Idempotent no-op — a stale button re-click or a double-submit shouldn't
   // decrement inventory twice, mirroring RecurringTemplateAck's
-  // repeat-click idempotency elsewhere in this app.
+  // repeat-click idempotency elsewhere in this app. This early return only
+  // saves the work for the common, sequential case: two cooks in flight at
+  // once both get past it, so the transaction below claims the entry
+  // before it deducts anything.
   if (entry.consumedAt) return {};
 
   // GAP-49: a meal eaten from a prepared batch was cooked at prep time —
@@ -539,6 +546,18 @@ export async function markMealEntryCookedAction(
   let fixesUndo: CookFixesUndo | null = null;
   try {
     await prisma.$transaction(async (tx) => {
+      // The claim: only the cook that flips consumedAt from null deducts.
+      // A second cook in flight at the same time (a double tap, or an
+      // assistant retrying cook_meal after a lost response) waits on this
+      // row's lock, then matches nothing once the first commits, and rolls
+      // back without touching the pantry. First in the transaction, so the
+      // loser has written nothing yet.
+      const claimed = await tx.mealPlanEntry.updateMany({
+        where: { id: entry.id, consumedAt: null },
+        data: { consumedAt: new Date() },
+      });
+      if (claimed.count === 0) throw new AlreadyCookedError();
+
       if (fixes) fixesUndo = await applyCookFixes(tx, household.id, fixes);
       autoAdded.push(...(await deductCookedIngredients(tx, household.id, userId, rows, taken)));
 
@@ -567,14 +586,13 @@ export async function markMealEntryCookedAction(
         leftovers = { batchId: batch.id };
       }
 
-      await tx.mealPlanEntry.update({
-        where: { id: entry.id },
-        data: { consumedAt: new Date() },
-      });
       // GAP-51: cooked, so it's off the Cook soon shelf.
       await clearCookSoon(tx, household.id, entry.recipeId);
     });
   } catch (error) {
+    // Lost the claim: another cook got there first, so this one is the
+    // same no-op an already-cooked entry gets above.
+    if (error instanceof AlreadyCookedError) return {};
     return toFriendlyError(error);
   }
 
