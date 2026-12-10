@@ -39,6 +39,9 @@ import { applyReceiptScanAction, registerReceiptAction } from "@/app/dashboard/s
 import { loadRepurchaseSuggestions } from "@/lib/inventory/repurchase-suggestions";
 import { HOUSEHOLD_BASE_CURRENCY } from "@/lib/currency";
 import { dayKey } from "@/lib/mcp/context";
+import { locales } from "@/lib/i18n/locales";
+import { getDictionaryForLocale } from "@/lib/i18n/dictionaries";
+import { format } from "@/lib/i18n/format";
 
 // MCP-1: shopping-list tools. Writes go through the same Server Actions the
 // list page calls, so smart add's matching to pantry items, the household's
@@ -96,28 +99,119 @@ async function resolveListId(
 const COMPLETION_EXPENSE_WINDOW_MS = 60 * 1000;
 
 /**
- * Whether `transactionId` is the expense completing `list` logged. Nothing
- * links the two in the schema, so it's matched the way the completion
- * wrote it: this household's EXPENSE, in the household's shopping expense
- * category, created with the list's completion. Keeps reopen_shopping_list
- * from deleting an arbitrary transaction an assistant passes it.
+ * Whether `transactionId` is the expense completing `list` logged, and if
+ * not, why. Nothing links the two in the schema (a
+ * `Transaction.shoppingListId` would be the real fix), so it's matched the
+ * way completeShoppingListAction wrote it: this household's EXPENSE, in the
+ * household's shopping expense category, created with the list's
+ * completion, described as `From "<list name>"` in one of the app's
+ * languages. Another list of the same name completed in the same window
+ * makes it ambiguous, and that's refused too. Keeps reopen_shopping_list
+ * from deleting any other transaction an assistant passes it, including a
+ * second list's expense from the same minute.
  */
-async function isCompletionExpense(
+async function completionExpenseCheck(
   householdId: string,
-  list: { completedAt: Date | null },
+  list: { id: string; name: string; completedAt: Date | null },
   transactionId: string,
-): Promise<boolean> {
-  if (!list.completedAt) return false;
+): Promise<"ok" | "notThisList" | "ambiguous"> {
+  if (!list.completedAt) return "notThisList";
   const [household, transaction] = await Promise.all([
     prisma.household.findUnique({ where: { id: householdId }, select: { shoppingExpenseCategoryId: true } }),
     prisma.transaction.findFirst({
       where: { id: transactionId, householdId, type: "EXPENSE" },
-      select: { categoryId: true, createdAt: true },
+      select: { categoryId: true, createdAt: true, description: true },
     }),
   ]);
-  if (!transaction || !household?.shoppingExpenseCategoryId) return false;
-  if (transaction.categoryId !== household.shoppingExpenseCategoryId) return false;
-  return Math.abs(transaction.createdAt.getTime() - list.completedAt.getTime()) <= COMPLETION_EXPENSE_WINDOW_MS;
+  if (!transaction || !household?.shoppingExpenseCategoryId) return "notThisList";
+  if (transaction.categoryId !== household.shoppingExpenseCategoryId) return "notThisList";
+  const createdAt = transaction.createdAt.getTime();
+  if (Math.abs(createdAt - list.completedAt.getTime()) > COMPLETION_EXPENSE_WINDOW_MS) return "notThisList";
+  // The completer's language decided the wording, so any language's counts.
+  const descriptions = locales.map((locale) =>
+    format(getDictionaryForLocale(locale).shoppingList.expenseDescription, { name: list.name }),
+  );
+  if (!transaction.description || !descriptions.includes(transaction.description)) return "notThisList";
+  const twins = await prisma.shoppingList.count({
+    where: {
+      householdId,
+      id: { not: list.id },
+      name: list.name,
+      completedAt: {
+        gte: new Date(createdAt - COMPLETION_EXPENSE_WINDOW_MS),
+        lte: new Date(createdAt + COMPLETION_EXPENSE_WINDOW_MS),
+      },
+    },
+  });
+  return twins > 0 ? "ambiguous" : "ok";
+}
+
+/**
+ * Which of `itemIds` aren't rows complete_shopping_list could have carried
+ * over: those are moved to the household's active default list, so any id
+ * not on that list (a row on another list, another household's, a typo) is
+ * refused rather than handed to the action, which would pull it off
+ * whatever list of the household it's on. A row on the default list that
+ * someone has since bought is allowed through: the action leaves it there,
+ * as the toast's Undo does.
+ */
+async function foreignCarriedIds(householdId: string, itemIds: string[]): Promise<string[]> {
+  const unique = [...new Set(itemIds)];
+  const rows = await prisma.shoppingListItem.findMany({
+    where: { id: { in: unique }, shoppingList: { householdId, status: "ACTIVE", isDefault: true } },
+    select: { id: true },
+  });
+  const found = new Set(rows.map((row) => row.id));
+  return unique.filter((id) => !found.has(id));
+}
+
+// register_receipt's retry guard: a completed list this recent with the
+// same lines and total is taken to be the same receipt sent again.
+const RECEIPT_DUPLICATE_WINDOW_MS = 5 * 60 * 1000;
+
+type ReceiptLine = { name: string; quantity: number; price: number };
+
+/**
+ * A receipt list registered in the last few minutes with exactly these
+ * lines (names and quantities), the same total when it's in the base
+ * currency (what the rows store), the same list name when one was given,
+ * and the same store when one was given and a line was priced into the
+ * pantry (the only place the store is kept). Null when there's none.
+ */
+async function findRecentReceiptList(
+  householdId: string,
+  input: { listName?: string; currency: string; store?: string; items: ReceiptLine[] },
+): Promise<string | null> {
+  const since = new Date(Date.now() - RECEIPT_DUPLICATE_WINDOW_MS);
+  const listName = input.listName?.trim();
+  const candidates = await prisma.shoppingList.findMany({
+    where: { householdId, status: "COMPLETED", completedAt: { gte: since }, ...(listName ? { name: listName } : {}) },
+    orderBy: { completedAt: "desc" },
+    select: {
+      id: true,
+      items: { select: { name: true, quantity: true, estimatedPrice: true, purchased: true, inventoryItemId: true } },
+    },
+  });
+  const key = (line: { name: string; quantity: number }) => `${line.name.trim().toLowerCase()}|${line.quantity}`;
+  const wanted = input.items.map(key).sort().join("\n");
+  const wantedTotal = input.items.reduce((sum, line) => sum + line.price, 0);
+  const sameCurrency = input.currency.toUpperCase() === HOUSEHOLD_BASE_CURRENCY;
+  const store = input.store?.trim();
+  for (const candidate of candidates) {
+    if (candidate.items.some((row) => !row.purchased)) continue;
+    if (candidate.items.map(key).sort().join("\n") !== wanted) continue;
+    const total = candidate.items.reduce((sum, row) => sum + (row.estimatedPrice ?? 0), 0);
+    if (sameCurrency && Math.abs(total - wantedTotal) > 0.005) continue;
+    const linked = candidate.items.flatMap((row) => (row.inventoryItemId ? [row.inventoryItemId] : []));
+    if (store && linked.length > 0) {
+      const priced = await prisma.priceHistory.count({
+        where: { inventoryItemId: { in: linked }, inventoryItem: { householdId }, store, date: { gte: since } },
+      });
+      if (priced === 0) continue;
+    }
+    return candidate.id;
+  }
+  return null;
 }
 
 export function registerShoppingTools(server: McpServer) {
@@ -400,7 +494,7 @@ function registerListLifecycleTools(server: McpServer) {
     {
       title: "Reopen a completed shopping list",
       description:
-        'Puts a completed list back to active, like the Undo after "Done shopping". Pass the transactionId complete_shopping_list returned to also remove the Groceries expense it logged, and its carriedOver.itemIds as carriedItemIds to bring back the rows it moved (only those still unbought). Leave them out to keep the expense and the moved rows. Any other transactionId (one that isn\'t the shopping expense logged when this list was completed) is refused and nothing changes; delete other transactions with the budget tools.',
+        'Puts a completed list back to active, like the Undo after "Done shopping". Pass the transactionId complete_shopping_list returned to also remove the Groceries expense it logged, and its carriedOver.itemIds as carriedItemIds to bring back the rows it moved (only those still unbought come back). Leave them out to keep the expense and the moved rows. Nothing changes, with an error, when transactionId isn\'t the shopping expense logged when this list was completed (or can\'t be told apart from another same-named list completed at the same moment), or when a carriedItemIds entry isn\'t a row on the household\'s default list; delete other transactions with the budget tools.',
       inputSchema: {
         listId: z.string(),
         transactionId: z.string().optional(),
@@ -416,10 +510,28 @@ function registerListLifecycleTools(server: McpServer) {
         if (list.status === "ARCHIVED") return toolError(LIST_ARCHIVED);
         // The action deletes whatever household expense id it's handed (the
         // toast only ever passes its own); an assistant's id is checked first.
-        if (list.status === "COMPLETED" && transactionId && !(await isCompletionExpense(household.id, list, transactionId))) {
-          return toolError(
-            "That transactionId isn't the shopping expense logged when this list was completed. Leave it out to reopen the list and keep the expense.",
-          );
+        if (list.status === "COMPLETED" && transactionId) {
+          const check = await completionExpenseCheck(household.id, list, transactionId);
+          if (check === "notThisList") {
+            return toolError(
+              "That transactionId isn't the shopping expense logged when this list was completed. Leave it out to reopen the list and keep the expense.",
+            );
+          }
+          if (check === "ambiguous") {
+            return toolError(
+              "Another list with the same name was completed at the same moment, so that expense can't safely be matched to this list. Reopen without transactionId, then ask the user which expense to delete.",
+            );
+          }
+        }
+        // Likewise the carried rows: the action moves any household row it's
+        // handed back to this list.
+        if (list.status === "COMPLETED" && carriedItemIds && carriedItemIds.length > 0) {
+          const foreign = await foreignCarriedIds(household.id, carriedItemIds);
+          if (foreign.length > 0) {
+            return toolError(
+              `These carriedItemIds aren't rows on the household's default list, where completing carries rows to: ${foreign.join(", ")}. Pass only the carriedOver.itemIds complete_shopping_list returned.`,
+            );
+          }
         }
         return fromActionResult(await uncompleteShoppingListAction(list.id, transactionId, carriedItemIds), {
           ok: true,
@@ -859,7 +971,7 @@ function registerExtraTools(server: McpServer) {
     {
       title: "Register a receipt without a list",
       description:
-        'For a shop made without a list: creates a completed list from the receipt\'s lines, counts them into the pantry and logs the total as a Groceries expense, all in one step. Per line: name, quantity, unit, total price, and either inventoryItemId (from list_inventory) to count it as that pantry item or newItemCategory (may be "") to create a new pantry item; with neither it\'s matched by name and left unlinked when unsure. Returns the new listId.',
+        'For a shop made without a list: creates a completed list from the receipt\'s lines, counts them into the pantry and logs the total as a Groceries expense, all in one step. Per line: name, quantity, unit, total price, and either inventoryItemId (from list_inventory) to count it as that pantry item or newItemCategory (may be "") to create a new pantry item; with neither it\'s matched by name and left unlinked when unsure. Returns the new listId. Safe to retry: if the same receipt (same lines, total, list name and store) was registered in the last 5 minutes, nothing is created again and that list\'s listId comes back with duplicate: true.',
       inputSchema: {
         listName: z.string().max(120).optional(),
         currency: receiptCurrency,
@@ -881,9 +993,16 @@ function registerExtraTools(server: McpServer) {
     },
     ({ listName, currency, store, items }) =>
       runTool(async () => {
-        const result = await registerReceiptAction(listName, currency ?? HOUSEHOLD_BASE_CURRENCY, items, store);
+        // A retry (the answer timed out, the assistant sent it again) would
+        // log the expense and count the stock a second time.
+        const { household } = await requireHousehold();
+        const receiptCurrencyCode = currency ?? HOUSEHOLD_BASE_CURRENCY;
+        const earlier = await findRecentReceiptList(household.id, { listName, currency: receiptCurrencyCode, store, items });
+        if (earlier) return toolOk({ ok: true, duplicate: true, listId: earlier });
+        const result = await registerReceiptAction(listName, receiptCurrencyCode, items, store);
         return fromActionResult(result, {
           ok: true,
+          duplicate: false,
           listId: result.listId ?? null,
           itemsAdded: result.itemsAdded ?? 0,
           totalAmount: result.totalAmount ?? 0,

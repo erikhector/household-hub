@@ -49,6 +49,22 @@ test("an assistant can run a whole shopping trip over MCP", async ({ page }) => 
       [uniqueId("mcp-token"), E2E_USER.id, E2E_HOUSEHOLD.id, tokenName, createHash("sha256").update(token).digest("hex"), token.slice(0, 8)],
     ),
   );
+  // Completing with an amount logs into the household's shopping expense
+  // category, which would otherwise create "Groceries" in the worker's
+  // shared household. Point it at a category of this test's own instead, and
+  // put the setting back afterwards.
+  const categoryId = uniqueId("mcp-shop-cat");
+  const otherTransactionId = uniqueId("mcp-shop-tx");
+  const previousCategory = await withDb(async (db) => {
+    const { rows } = await db.query(`SELECT "shoppingExpenseCategoryId" FROM "Household" WHERE id = $1`, [E2E_HOUSEHOLD.id]);
+    await db.query(`INSERT INTO "BudgetCategory" (id, "householdId", name, type) VALUES ($1, $2, $3, 'EXPENSE')`, [
+      categoryId,
+      E2E_HOUSEHOLD.id,
+      unique("Food"),
+    ]);
+    await db.query(`UPDATE "Household" SET "shoppingExpenseCategoryId" = $1 WHERE id = $2`, [categoryId, E2E_HOUSEHOLD.id]);
+    return rows[0].shoppingExpenseCategoryId as string | null;
+  });
   const request = page.request;
   const listIds: string[] = [];
   const templateNames: string[] = [];
@@ -150,6 +166,38 @@ test("an assistant can run a whole shopping trip over MCP", async ({ page }) => 
     expect(await toolError(request, token, "add_low_stock_to_shopping_list", { listId: first.id })).toMatch(/isn't active/);
     await callTool(request, token, "reopen_shopping_list", { listId: first.id });
 
+    // The real round trip: finish with an amount, then undo it. Another
+    // expense in the same category, logged a moment ago, must survive a
+    // reopen that names it.
+    const finished = await callTool(request, token, "complete_shopping_list", { listId: first.id, amount: 42.5 });
+    expect(finished.transactionId).toBeTruthy();
+    await withDb((db) =>
+      db.query(
+        `INSERT INTO "Transaction" (id, "householdId", "categoryId", amount, type, description) VALUES ($1, $2, $3, 9, 'EXPENSE', 'Snacks')`,
+        [otherTransactionId, E2E_HOUSEHOLD.id, categoryId],
+      ),
+    );
+    for (const wrongId of [otherTransactionId, uniqueId("mcp-no-such-tx")]) {
+      expect(await toolError(request, token, "reopen_shopping_list", { listId: first.id, transactionId: wrongId })).toMatch(
+        /isn't the shopping expense/,
+      );
+    }
+    const expenses = () =>
+      withDb((db) =>
+        db.query(`SELECT id, amount FROM "Transaction" WHERE "householdId" = $1 AND "categoryId" = $2 ORDER BY amount`, [
+          E2E_HOUSEHOLD.id,
+          categoryId,
+        ]),
+      );
+    expect((await expenses()).rows.map((row) => [row.id, row.amount])).toEqual([
+      [otherTransactionId, 9],
+      [finished.transactionId, 42.5],
+    ]);
+    await callTool(request, token, "reopen_shopping_list", { listId: first.id, transactionId: finished.transactionId });
+    expect((await expenses()).rows.map((row) => row.id)).toEqual([otherTransactionId]);
+    lists = await callTool(request, token, "list_shopping_lists");
+    expect(lists.find((l: { id: string }) => l.id === first.id).status).toBe("ACTIVE");
+
     // Archive and back.
     await callTool(request, token, "set_shopping_list_archived", { listId: first.id, archived: true });
     lists = await callTool(request, token, "list_shopping_lists");
@@ -174,6 +222,9 @@ test("an assistant can run a whole shopping trip over MCP", async ({ page }) => 
       await db.query(`DELETE FROM "ShoppingListTemplate" WHERE name = ANY($1) AND "householdId" = $2`, [templateNames, E2E_HOUSEHOLD.id]);
       await db.query(`DELETE FROM "InventoryItem" WHERE name ILIKE $1 AND "householdId" = $2`, [pantryName, E2E_HOUSEHOLD.id]);
       await db.query(`DELETE FROM "AgentToken" WHERE "userId" = $1 AND name = $2`, [E2E_USER.id, tokenName]);
+      await db.query(`UPDATE "Household" SET "shoppingExpenseCategoryId" = $1 WHERE id = $2`, [previousCategory, E2E_HOUSEHOLD.id]);
+      await db.query(`DELETE FROM "Transaction" WHERE "categoryId" = $1 AND "householdId" = $2`, [categoryId, E2E_HOUSEHOLD.id]);
+      await db.query(`DELETE FROM "BudgetCategory" WHERE id = $1 AND "householdId" = $2`, [categoryId, E2E_HOUSEHOLD.id]);
     });
   }
 });

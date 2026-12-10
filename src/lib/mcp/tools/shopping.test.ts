@@ -14,6 +14,10 @@ const mocks = vi.hoisted(() => ({
   shareLinkFindMany: vi.fn(),
   templateFindFirst: vi.fn(),
   householdFindUnique: vi.fn(),
+  listFindMany: vi.fn(),
+  listCount: vi.fn(),
+  priceHistoryCount: vi.fn(),
+  registerReceiptAction: vi.fn(),
   transactionFindFirst: vi.fn(),
   addRepurchaseSuggestionAction: vi.fn(),
   completeShoppingListAction: vi.fn(),
@@ -34,7 +38,8 @@ vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn() } }));
 vi.mock("@/lib/session", () => ({ requireHousehold: mocks.requireHousehold }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    shoppingList: { findFirst: mocks.listFindFirst },
+    shoppingList: { findFirst: mocks.listFindFirst, findMany: mocks.listFindMany, count: mocks.listCount },
+    priceHistory: { count: mocks.priceHistoryCount },
     shoppingListItem: { findMany: mocks.itemFindMany, findFirst: mocks.itemFindFirst },
     shoppingListShareLink: { findMany: mocks.shareLinkFindMany },
     shoppingListTemplate: { findFirst: mocks.templateFindFirst, findMany: vi.fn() },
@@ -81,7 +86,7 @@ vi.mock("@/app/dashboard/shopping-list/share-actions", () => ({
 }));
 vi.mock("@/app/dashboard/shopping-list/receipt-actions", () => ({
   applyReceiptScanAction: mocks.applyReceiptScanAction,
-  registerReceiptAction: vi.fn(),
+  registerReceiptAction: mocks.registerReceiptAction,
 }));
 vi.mock("@/app/dashboard/shopping-list/smart-add-actions", () => ({ smartAddShoppingListItemsAction: vi.fn() }));
 vi.mock("@/lib/inventory/repurchase-suggestions", () => ({ loadRepurchaseSuggestions: vi.fn() }));
@@ -142,26 +147,44 @@ describe("complete_shopping_list", () => {
 describe("reopen_shopping_list", () => {
   const completedAt = new Date("2026-12-09T18:00:00Z");
   const completed = { id: "l1", name: "Weekly", status: "COMPLETED", completedAt };
+  // What completeShoppingListAction wrote for "Weekly", in either language.
+  const expense = { categoryId: "groceries", createdAt: new Date(completedAt.getTime() + 40), description: 'From "Weekly"' };
 
-  it("passes the completion's own expense and carried rows to undo", async () => {
+  beforeEach(() => {
     mocks.listFindFirst.mockResolvedValue(completed);
     mocks.householdFindUnique.mockResolvedValue({ shoppingExpenseCategoryId: "groceries" });
-    mocks.transactionFindFirst.mockResolvedValue({ categoryId: "groceries", createdAt: new Date(completedAt.getTime() + 40) });
+    mocks.listCount.mockResolvedValue(0);
     mocks.uncompleteShoppingListAction.mockResolvedValue({});
+  });
+
+  it("passes the completion's own expense and carried rows to undo", async () => {
+    mocks.transactionFindFirst.mockResolvedValue(expense);
+    mocks.itemFindMany.mockResolvedValue([{ id: "i1" }]);
     await call("reopen_shopping_list", { listId: "l1", transactionId: "tx1", carriedItemIds: ["i1"] });
     expect(mocks.transactionFindFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "tx1", householdId: "h1", type: "EXPENSE" } }),
     );
+    expect(mocks.itemFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: { in: ["i1"] }, shoppingList: { householdId: "h1", status: "ACTIVE", isDefault: true } },
+      }),
+    );
     expect(mocks.uncompleteShoppingListAction).toHaveBeenCalledWith("l1", "tx1", ["i1"]);
+  });
+
+  it("accepts the Swedish wording of the same expense", async () => {
+    mocks.transactionFindFirst.mockResolvedValue({ ...expense, description: 'Från "Weekly"' });
+    expect((await call("reopen_shopping_list", { listId: "l1", transactionId: "tx1" })).isError).toBe(false);
+    expect(mocks.uncompleteShoppingListAction).toHaveBeenCalledWith("l1", "tx1", undefined);
   });
 
   it.each([
     ["another household's, or no such transaction", null],
-    ["in another category", { categoryId: "rent", createdAt: completedAt }],
-    ["logged at another time", { categoryId: "groceries", createdAt: new Date("2026-11-01T12:00:00Z") }],
+    ["in another category", { ...expense, categoryId: "rent" }],
+    ["logged at another time", { ...expense, createdAt: new Date("2026-11-01T12:00:00Z") }],
+    ["another list's, completed in the same minute", { ...expense, description: 'From "Party"' }],
+    ["without a description", { ...expense, description: null }],
   ])("refuses a transactionId %s, changing nothing", async (_label, transaction) => {
-    mocks.listFindFirst.mockResolvedValue(completed);
-    mocks.householdFindUnique.mockResolvedValue({ shoppingExpenseCategoryId: "groceries" });
     mocks.transactionFindFirst.mockResolvedValue(transaction);
     const { isError, text } = await call("reopen_shopping_list", { listId: "l1", transactionId: "tx-other" });
     expect(isError).toBe(true);
@@ -169,12 +192,99 @@ describe("reopen_shopping_list", () => {
     expect(mocks.uncompleteShoppingListAction).not.toHaveBeenCalled();
   });
 
-  it("reopens without an expense id without looking one up", async () => {
-    mocks.listFindFirst.mockResolvedValue(completed);
-    mocks.uncompleteShoppingListAction.mockResolvedValue({});
+  it("refuses when another same-named list was completed in the same window", async () => {
+    // Lists A and B, both "Weekly", completed within the minute: the
+    // expense can't be told apart, so neither reopen may delete it.
+    mocks.transactionFindFirst.mockResolvedValue(expense);
+    mocks.listCount.mockResolvedValue(1);
+    const { isError, text } = await call("reopen_shopping_list", { listId: "l1", transactionId: "tx-b" });
+    expect(isError).toBe(true);
+    expect(text).toMatch(/same name/);
+    expect(mocks.listCount).toHaveBeenCalledWith({
+      where: {
+        householdId: "h1",
+        id: { not: "l1" },
+        name: "Weekly",
+        completedAt: { gte: new Date(expense.createdAt.getTime() - 60_000), lte: new Date(expense.createdAt.getTime() + 60_000) },
+      },
+    });
+    expect(mocks.uncompleteShoppingListAction).not.toHaveBeenCalled();
+  });
+
+  it("refuses carried ids that aren't rows on the default list, naming them", async () => {
+    mocks.itemFindMany.mockResolvedValue([{ id: "i1" }]);
+    const { isError, text } = await call("reopen_shopping_list", { listId: "l1", carriedItemIds: ["i1", "elsewhere"] });
+    expect(isError).toBe(true);
+    expect(text).toContain("elsewhere");
+    expect(text).not.toContain("i1,");
+    expect(mocks.uncompleteShoppingListAction).not.toHaveBeenCalled();
+  });
+
+  it("reopens without an expense id or carried rows without looking either up", async () => {
     await call("reopen_shopping_list", { listId: "l1" });
     expect(mocks.transactionFindFirst).not.toHaveBeenCalled();
+    expect(mocks.itemFindMany).not.toHaveBeenCalled();
     expect(mocks.uncompleteShoppingListAction).toHaveBeenCalledWith("l1", undefined, undefined);
+  });
+});
+
+describe("register_receipt", () => {
+  const items = [
+    { name: "Milk", quantity: 2, price: 30 },
+    { name: "Bread", quantity: 1, price: 25.5 },
+  ];
+
+  beforeEach(() => {
+    mocks.registerReceiptAction.mockResolvedValue({ listId: "new", itemsAdded: 2, totalAmount: 55.5 });
+    mocks.priceHistoryCount.mockResolvedValue(1);
+  });
+
+  it("returns the earlier list instead of registering the same receipt twice", async () => {
+    mocks.listFindMany.mockResolvedValue([
+      {
+        id: "earlier",
+        items: [
+          { name: "bread", quantity: 1, estimatedPrice: 25.5, purchased: true, inventoryItemId: null },
+          { name: "Milk", quantity: 2, estimatedPrice: 30, purchased: true, inventoryItemId: "inv-milk" },
+        ],
+      },
+    ]);
+    const { data } = await call("register_receipt", { items, store: "ICA" });
+    expect(data).toEqual({ ok: true, duplicate: true, listId: "earlier" });
+    expect(mocks.registerReceiptAction).not.toHaveBeenCalled();
+    expect(mocks.listFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ householdId: "h1", status: "COMPLETED", completedAt: { gte: expect.any(Date) } }),
+      }),
+    );
+    expect(mocks.priceHistoryCount).toHaveBeenCalledWith({
+      where: expect.objectContaining({ inventoryItemId: { in: ["inv-milk"] }, inventoryItem: { householdId: "h1" }, store: "ICA" }),
+    });
+  });
+
+  it.each([
+    ["a different total", [{ name: "Milk", quantity: 2, estimatedPrice: 31, purchased: true, inventoryItemId: null }, { name: "Bread", quantity: 1, estimatedPrice: 25.5, purchased: true, inventoryItemId: null }]],
+    ["different lines", [{ name: "Milk", quantity: 1, estimatedPrice: 30, purchased: true, inventoryItemId: null }, { name: "Bread", quantity: 1, estimatedPrice: 25.5, purchased: true, inventoryItemId: null }]],
+  ])("registers a recent list with %s as a new receipt", async (_label, rows) => {
+    mocks.listFindMany.mockResolvedValue([{ id: "earlier", items: rows }]);
+    const { data } = await call("register_receipt", { items });
+    expect(data).toMatchObject({ duplicate: false, listId: "new" });
+    expect(mocks.registerReceiptAction).toHaveBeenCalledWith(undefined, "SEK", items, undefined);
+  });
+
+  it("registers it when the earlier one was from another store", async () => {
+    mocks.listFindMany.mockResolvedValue([
+      {
+        id: "earlier",
+        items: [
+          { name: "Milk", quantity: 2, estimatedPrice: 30, purchased: true, inventoryItemId: "inv-milk" },
+          { name: "Bread", quantity: 1, estimatedPrice: 25.5, purchased: true, inventoryItemId: null },
+        ],
+      },
+    ]);
+    mocks.priceHistoryCount.mockResolvedValue(0);
+    expect((await call("register_receipt", { items, store: "Coop" })).data.duplicate).toBe(false);
+    expect(mocks.registerReceiptAction).toHaveBeenCalled();
   });
 });
 

@@ -2994,7 +2994,12 @@ Completing a shopping list (`completeShoppingListAction` in
 expense `Transaction` for that list, in the household's chosen shopping
 category ("Groceries" unless changed, see "Shopping expense category"
 above), on top of its existing
-job of link-fixing unlinked items and flipping the list to `COMPLETED`:
+job of link-fixing unlinked items and flipping the list to `COMPLETED`.
+The flip is a conditional write inside the same transaction
+(`updateMany` where the list is still `ACTIVE`), so two overlapping
+completes (a retry after a timeout, two members at once) log one expense:
+the second finds nothing to flip and returns as if the list were already
+done.
 
 - **What gets summed**: every item on the list where `purchased` is true
   and `estimatedPrice` is set (not `null`) — `estimatedPrice` is added
@@ -9413,9 +9418,14 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
   none, and carry-over of unbought rows; a list already completed answers
   `alreadyCompleted` rather than logging twice), `reopen_shopping_list`
   (the Undo: with the returned `transactionId` and carried ids it removes
-  that expense and brings those rows back; an id is refused unless it's this
-  household's expense in its shopping category, created with the list's
-  completion), `set_shopping_list_archived`
+  that expense and brings those rows back. Nothing links an expense to its
+  list, so a `transactionId` is refused unless it's this household's
+  expense in its shopping category, created within a minute of the list's
+  completion, with the description completion writes for this list's name
+  in either language, and no other list of that name completed in the same
+  minute; carried ids are refused unless they're rows on the household's
+  default list. A `Transaction.shoppingListId` link would make this exact
+  and is left to the owner as a schema change), `set_shopping_list_archived`
   (a state-setter), `delete_shopping_list`, `announce_going_shopping`,
   `add_low_stock_to_shopping_list` and `put_away_shopping_items` (given
   rows with their amount, expiry, location, unit answer or pantry link, or
@@ -9435,7 +9445,9 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
   `share_shopping_list`, `stop_sharing_shopping_list`, and receipts the
   assistant read itself: `apply_receipt_to_shopping_list` (prices and
   ticks matched rows) and `register_receipt` (a completed list and its
-  Groceries expense from the lines). Left UI-only: the receipt photo and
+  Groceries expense from the lines; sent again within 5 minutes with the
+  same lines, total, list name and store, it returns the earlier list with
+  `duplicate: true` instead of logging and counting it twice). Left UI-only: the receipt photo and
   its on-device OCR, dragging store sections into order, the −/+ stepper
   (`update_shopping_list_item` sets the amount), the paste/CSV import and
   batch mapping dialogs (covered row by row), and the toasts' other Undos

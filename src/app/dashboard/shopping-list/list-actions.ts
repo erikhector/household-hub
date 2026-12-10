@@ -349,6 +349,10 @@ export async function generateFromLowStockAction(
   return { added };
 }
 
+/** What completeShoppingListAction's transaction answers when another
+ * completion got there first (see the conditional write in it). */
+const ALREADY_COMPLETED = Symbol("already completed");
+
 /**
  * AUTO-9: folds one finished trip's check-off sequence into the household's
  * learned store order (see store-order.ts for the EMA itself). Only rows
@@ -472,14 +476,20 @@ export async function completeShoppingListAction(
 
   // Status change and expense commit together (MAINT-5), so a list is never
   // COMPLETED without the expense its prices add up to, or the other way round.
-  let expense: LoggedExpense | null;
+  let expense: LoggedExpense | null | typeof ALREADY_COMPLETED;
   let carriedOver: { itemIds: string[]; listId: string; listName: string } | undefined;
   try {
     expense = await prisma.$transaction(async (tx) => {
-      await tx.shoppingList.update({
-        where: { id: list.id },
+      // The status check is part of the write: the ACTIVE read above is
+      // outside this transaction, so two overlapping completes (a client
+      // retrying after a timeout, two members tapping at once) could both
+      // pass it. The second waits on the first's row lock, then matches
+      // nothing and stops here, before logging a second expense.
+      const { count } = await tx.shoppingList.updateMany({
+        where: { id: list.id, status: "ACTIVE" },
         data: { status: "COMPLETED", completedAt: new Date(), ...(list.isDefault ? { isDefault: false } : {}) },
       });
+      if (count === 0) return ALREADY_COMPLETED;
       const nextDefault = list.isDefault ? await getOrCreateDefaultShoppingList(tx, household.id) : null;
 
       const unbought = carryOver ? list.items.filter((item) => !item.purchased) : [];
@@ -514,6 +524,8 @@ export async function completeShoppingListAction(
   } catch (error) {
     return toFriendlyError(error);
   }
+  // Answered like a list that was no longer ACTIVE when first read.
+  if (expense === ALREADY_COMPLETED) return {};
 
   await learnStoreOrder(household.id, household.categoryOrderLearned, list.items);
 
