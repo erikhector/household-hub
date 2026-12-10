@@ -10474,6 +10474,21 @@ components directly.
   started free" sits inside the first screen (it was at ~y 885);
   `landing.spec.ts` asserts the button's bottom edge is within 720 px on
   `desktop`.
+- **AI band on the landing page**: between the feature cards and "How it
+  works", a tinted `primary` panel tells non-technical visitors that
+  Squirrel works with their AI assistant (the MCP server above): "Just ask
+  — Works with your AI assistant.", what it can do in plain words (Claude,
+  ChatGPT or another assistant; pantry, list, dinner, chores, spending, as
+  you, in your household), three connect steps that match the Profile's
+  "AI assistants" card and the consent page (open Profile → AI assistants,
+  add the link as a connector, sign in and Allow; disconnect any time),
+  and the word "MCP" only in one footnote for the technically minded.
+  Beside it from `lg` (under it on a phone) `AssistantChat`
+  (`src/components/landing/assistant-chat.tsx`) draws an example chat in
+  the app's tokens, one `role="img"` with a descriptive label like
+  `PhonePreview`. Copy is in `landing.ai`. Covered by `e2e/landing.spec.ts`
+  (the heading, the chat's label, the three steps, the footnote, no
+  horizontal overflow).
 - **404 and invalid-link titles (UX-65)**: `src/app/not-found.tsx` is a
   Server Component that checks the session. A logged-out visitor gets the
   `StatusCard` (brand mark, compass icon, "Page not found") with a "Go to

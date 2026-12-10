@@ -13,11 +13,15 @@ import {
   UserPlus,
   ClipboardList,
   Share2,
+  UserRound,
+  Link2,
+  ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LegalFooter } from "@/components/legal-footer";
 import { BrandBadge } from "@/components/brand/brand-badge";
 import { PhonePreview } from "@/components/landing/phone-preview";
+import { AssistantChat } from "@/components/landing/assistant-chat";
 import { ChoresNote, FridgeDoor, ReceiptNote, ShoppingNote } from "@/components/landing/fridge-door";
 import { handwriting } from "@/components/landing/handwriting";
 import { cn } from "@/lib/utils";
@@ -71,6 +75,14 @@ export default async function Home() {
     { icon: ClipboardList, ...landing.howItWorks.steps.stock },
     { icon: CalendarDays, ...landing.howItWorks.steps.plan },
     { icon: Share2, ...landing.howItWorks.steps.share },
+  ];
+
+  // The AI band's connect steps, in the words of the Profile's "AI
+  // assistants" card and the consent page they lead to (MCP-2).
+  const aiSteps = [
+    { icon: UserRound, text: landing.ai.steps.open },
+    { icon: Link2, text: landing.ai.steps.paste },
+    { icon: ShieldCheck, text: landing.ai.steps.allow },
   ];
 
   // The landing CTAs carry user text that can wrap in Swedish, so they opt
@@ -213,6 +225,47 @@ export default async function Home() {
               </li>
             ))}
           </ul>
+        </section>
+
+        {/* The AI band: the MCP server (MCP-1 to MCP-8) for people who've
+            never heard of MCP. It leads with what you can ask, shows a chat,
+            gives the three connect steps in plain words, and keeps the
+            jargon to one footnote. The chat sits under the text on a phone,
+            beside it from `lg`. */}
+        <section className="w-full px-4 pb-20 sm:pb-28">
+          <div className="mx-auto flex w-full max-w-6xl flex-col items-center gap-10 rounded-3xl bg-primary/10 px-5 py-12 ring-1 ring-primary/15 sm:px-10 sm:py-16 lg:flex-row lg:items-center lg:justify-between lg:gap-14">
+            <div className="flex w-full max-w-xl min-w-0 flex-col gap-5 break-words">
+              <p className={cn(handwriting.className, "-rotate-2 text-3xl font-bold text-primary")}>
+                {landing.ai.eyebrow}
+              </p>
+              <h2 className="font-heading text-4xl leading-none font-extrabold tracking-tight text-balance sm:text-5xl">
+                {landing.ai.titlePrefix}
+                <span className="text-primary">{landing.ai.titleHighlight}</span>
+              </h2>
+              <p className="text-pretty text-muted-foreground sm:text-lg">{landing.ai.description}</p>
+              <div className="flex flex-col gap-3">
+                <h3 className="font-heading text-base font-semibold">{landing.ai.stepsTitle}</h3>
+                <ol className="flex flex-col gap-3">
+                  {aiSteps.map(({ icon: Icon, text }, index) => (
+                    <li key={text} className="flex items-start gap-3">
+                      <span className="relative flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+                        <Icon aria-hidden="true" className="size-4" />
+                        <span
+                          aria-hidden="true"
+                          className="absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full bg-primary text-[0.65rem] font-bold text-primary-foreground"
+                        >
+                          {index + 1}
+                        </span>
+                      </span>
+                      <p className="pt-1.5 text-sm">{text}</p>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+              <p className="text-xs text-muted-foreground">{landing.ai.techNote}</p>
+            </div>
+            <AssistantChat dict={landing.ai.chat} label={landing.ai.chatLabel} className="rotate-1" />
+          </div>
         </section>
 
         <section className="flex w-full max-w-5xl flex-col gap-8 px-4 pb-20 sm:pb-28">

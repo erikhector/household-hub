@@ -5031,6 +5031,33 @@ export const en = {
           "Track household spending, split shared costs fairly, and keep a personal budget that's just for you.",
       },
     },
+    // The AI band: Squirrel's MCP server (MCP-1 to MCP-8) told for people
+    // who've never heard of MCP. The jargon is one footnote at the end.
+    ai: {
+      eyebrow: "Just ask —",
+      titlePrefix: "Works with your ",
+      titleHighlight: "AI assistant.",
+      description:
+        "Connect Squirrel to Claude, ChatGPT or another AI assistant once, then ask in plain words. It can check the pantry, fill the shopping list, plan dinner, tick off chores and log what you spent — as you, in your household.",
+      chatLabel:
+        "An example chat: you ask your AI assistant what's running low, and it adds it to your Squirrel shopping list and plans Friday's dinner.",
+      chat: {
+        you: "You",
+        assistant: "Assistant",
+        ask: "What's running low in the pantry?",
+        answer: "Oat milk and coffee are nearly out. Shall I put them on the shopping list?",
+        followUp: "Yes please — and plan tacos for Friday.",
+        done: "Done. Both are on the list, and tacos are on Friday.",
+      },
+      stepsTitle: "Connect in three steps",
+      steps: {
+        open: "In Squirrel, open your Profile and find AI assistants.",
+        paste: "Copy the link shown there and add it to your assistant as a connector.",
+        allow: "Sign in when it asks and choose Allow. You can disconnect it at any time.",
+      },
+      techNote:
+        "For the technically minded: Squirrel is an MCP server, so any assistant that supports the Model Context Protocol can connect.",
+    },
     howItWorks: {
       title: "How it works",
       subtitle: "Start with an empty household and fill it as you go — starter kits and scanning make it quick.",

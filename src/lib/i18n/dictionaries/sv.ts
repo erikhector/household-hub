@@ -4744,6 +4744,31 @@ export const sv = {
           "Håll koll på hushållets utgifter, dela gemensamma kostnader rättvist och ha en personlig budget som bara är din.",
       },
     },
+    ai: {
+      eyebrow: "Fråga bara —",
+      titlePrefix: "Fungerar med din ",
+      titleHighlight: "AI-assistent.",
+      description:
+        "Koppla Squirrel till Claude, ChatGPT eller en annan AI-assistent en gång och fråga sedan med vanliga ord. Den kan kolla skafferiet, fylla på inköpslistan, planera middagen, bocka av sysslor och föra in vad du har handlat för — som du, i ditt hushåll.",
+      chatLabel:
+        "Ett exempel på en chatt: du frågar din AI-assistent vad som håller på att ta slut, och den lägger det på din inköpslista i Squirrel och planerar fredagens middag.",
+      chat: {
+        you: "Du",
+        assistant: "Assistent",
+        ask: "Vad håller på att ta slut i skafferiet?",
+        answer: "Havremjölken och kaffet är nästan slut. Ska jag lägga dem på inköpslistan?",
+        followUp: "Ja tack — och planera tacos på fredag.",
+        done: "Klart. Båda ligger på listan, och tacos är planerat på fredag.",
+      },
+      stepsTitle: "Koppla in på tre steg",
+      steps: {
+        open: "Öppna din profil i Squirrel och leta upp AI-assistenter.",
+        paste: "Kopiera länken som visas där och lägg till den som en koppling (connector) i din assistent.",
+        allow: "Logga in när den frågar och välj Tillåt. Du kan koppla bort den när som helst.",
+      },
+      techNote:
+        "För den tekniskt nyfikna: Squirrel är en MCP-server, så alla assistenter som stöder Model Context Protocol kan kopplas in.",
+    },
     howItWorks: {
       title: "Så fungerar det",
       subtitle: "Börja med ett tomt hushåll och fyll på allt eftersom — startpaket och skanning gör det snabbt.",
