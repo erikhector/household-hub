@@ -9442,7 +9442,9 @@ BACKLOG.md's `MCP-` items cover the rest.
   day in the last 5 minutes (with `duplicate: true`) instead of cooking
   it again, and `record_prep` likewise returns the batches of an
   identical prep (same recipes, portions and any eat-by dates given)
-  recorded in the last 5 minutes. Not
+  recorded in the last 5 minutes. A cook's leftovers batch never counts
+  as an earlier prep: it's recognised by the cook of the same recipe
+  stamped in the same transaction. Not
   covered, on purpose: recipe photo and file import (uploads; an assistant
   can read the file and call `create_recipe`), AI recipe ideas (the
   assistant is the AI), the bulk planner edit and "Spread over the week"

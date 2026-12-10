@@ -3,7 +3,7 @@
 // these check what the tools add on top: what they post, the state-setting
 // wrappers, the defaults a dialog would fill in, and the household scoping
 // of their reads. Prisma is mocked; no database.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
@@ -479,6 +479,9 @@ describe("cook_recipe", () => {
 });
 
 describe("record_prep", () => {
+  // No cooks near these batches unless a test says so (see the leftovers case).
+  beforeEach(() => m.entryFindMany.mockResolvedValue([]));
+
   it("posts one dish row per dish and the suggested deductions", async () => {
     m.previewPrep.mockResolvedValue({ items: [{ inventoryItemId: "i1", suggestedQuantity: 4 }] });
     m.recordPrep.mockResolvedValue({ undo: { batchIds: ["b1", "b2"], rows: [] }, portions: 10 });
@@ -546,6 +549,22 @@ describe("record_prep", () => {
     expect(m.recordPrep).toHaveBeenCalledTimes(1);
     expect(data).toMatchObject({ ok: true, batchIds: ["b9"] });
     expect(data.duplicate).toBeUndefined();
+  });
+
+  it("doesn't take a cook's leftovers batch for an earlier run of this prep", async () => {
+    // A cook of r1 with 6 leftover servings made b1 in the same transaction
+    // that stamped its entry's consumedAt; a one-dish prep of r1 x 6 isn't
+    // a retry of it, so it's recorded (and deducted).
+    m.batchFindMany.mockResolvedValueOnce([prepRow("b1", "r1", 6, "2026-12-12")]);
+    m.entryFindMany.mockResolvedValueOnce([{ recipeId: "r1", consumedAt: new Date(cookedAt.getTime() - 3) }]);
+    m.previewPrep.mockResolvedValue({ items: [] });
+    m.recordPrep.mockResolvedValue({ undo: { batchIds: ["b9"], rows: [] }, portions: 6 });
+    const { data } = await call("record_prep", { dishes: [{ recipeId: "r1", portions: 6 }] });
+    expect(m.recordPrep).toHaveBeenCalledTimes(1);
+    expect(data).toMatchObject({ ok: true, batchIds: ["b9"] });
+    expect(data.duplicate).toBeUndefined();
+    const { where } = m.entryFindMany.mock.calls[0][0] as { where: { mealPlan: { householdId: string } } };
+    expect(where.mealPlan.householdId).toBe("h1");
   });
 });
 
