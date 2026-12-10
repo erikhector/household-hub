@@ -252,7 +252,7 @@ export default async function Home() {
                         <Icon aria-hidden="true" className="size-4" />
                         <span
                           aria-hidden="true"
-                          className="absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full bg-primary text-[0.65rem] font-bold text-primary-foreground"
+                          className="absolute -top-2 -right-2 flex size-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground"
                         >
                           {index + 1}
                         </span>
@@ -262,7 +262,7 @@ export default async function Home() {
                   ))}
                 </ol>
               </div>
-              <p className="text-xs text-muted-foreground">{landing.ai.techNote}</p>
+              <p className="text-sm text-muted-foreground">{landing.ai.techNote}</p>
             </div>
             <AssistantChat dict={landing.ai.chat} label={landing.ai.chatLabel} className="rotate-1" />
           </div>
