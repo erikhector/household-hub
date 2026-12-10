@@ -21,6 +21,7 @@ const {
   mealPlanPickFindManyMock,
   mealPlanEntryFindFirstMock,
   mealPlanEntryUpdateMock,
+  mealPlanEntryUpdateManyMock,
   recipeUpdateManyMock,
   shoppingListCreateMock,
   shoppingListFindFirstMock,
@@ -61,6 +62,8 @@ const {
   mealPlanPickFindManyMock: vi.fn(async () => [] as unknown[]),
   mealPlanEntryFindFirstMock: vi.fn(),
   mealPlanEntryUpdateMock: vi.fn(),
+  // The cook's claim on the entry: won unless a test says otherwise.
+  mealPlanEntryUpdateManyMock: vi.fn(async () => ({ count: 1 })),
   recipeUpdateManyMock: vi.fn(),
   shoppingListCreateMock: vi.fn(),
   shoppingListFindFirstMock: vi.fn(),
@@ -91,7 +94,11 @@ const txClient = {
     updateMany: inventoryItemUpdateManyMock,
     deleteMany: inventoryItemDeleteManyMock,
   },
-  mealPlanEntry: { update: mealPlanEntryUpdateMock, count: mealPlanEntryCountMock },
+  mealPlanEntry: {
+    update: mealPlanEntryUpdateMock,
+    updateMany: mealPlanEntryUpdateManyMock,
+    count: mealPlanEntryCountMock,
+  },
   recipe: { updateMany: recipeUpdateManyMock },
   preparedBatch: { create: preparedBatchCreateMock, deleteMany: preparedBatchDeleteManyMock },
   householdMember: { findUnique: householdMemberFindUniqueMock },
@@ -1064,6 +1071,81 @@ describe("undoMarkMealEntryCookedAction", () => {
   });
 });
 
+describe("markMealEntryCookedAction → two cooks at once", () => {
+  // Both read the entry as uncooked before either writes (a double tap, or
+  // an assistant retrying cook_meal after a lost response). The claim
+  // inside the transaction lets exactly one through: the database's row
+  // lock makes the second updateMany wait and then match nothing, which
+  // this mock plays out in order.
+  const uncooked = {
+    id: "entry-1",
+    recipeId: "recipe-1",
+    portions: 2,
+    consumedAt: null,
+    preparedBatchId: null,
+    recipe: { servings: 2 },
+  };
+  function cookForm() {
+    const fd = new FormData();
+    fd.set("entryId", "entry-1");
+    fd.set("leftoverServings", "2");
+    fd.append("itemId", "inv-1");
+    fd.append("itemQuantity", "3");
+    return fd;
+  }
+
+  it("deducts once and answers the loser as already cooked", async () => {
+    mealPlanEntryFindFirstMock.mockResolvedValue(uncooked);
+    inventoryItemFindManyMock.mockResolvedValue([{ id: "inv-1", quantity: 5, lowStockThreshold: null }]);
+    preparedBatchCreateMock.mockResolvedValue({ id: "batch-1" });
+    let claimed = false;
+    mealPlanEntryUpdateManyMock.mockImplementation(async () => {
+      await Promise.resolve();
+      if (claimed) return { count: 0 };
+      claimed = true;
+      return { count: 1 };
+    });
+
+    try {
+      const results = await Promise.all([
+        markMealEntryCookedAction({}, cookForm()),
+        markMealEntryCookedAction({}, cookForm()),
+      ]);
+
+      expect(results).toContainEqual({});
+      expect(results).toContainEqual(
+        expect.objectContaining({
+          undo: { taken: [{ itemId: "inv-1", quantity: 3 }] },
+          leftovers: { batchId: "batch-1" },
+        }),
+      );
+      expect(mealPlanEntryUpdateManyMock).toHaveBeenCalledTimes(2);
+      for (const [args] of mealPlanEntryUpdateManyMock.mock.calls as unknown as [{ where: object }][]) {
+        expect(args.where).toEqual({ id: "entry-1", consumedAt: null });
+      }
+      expect(inventoryItemFindManyMock).toHaveBeenCalledTimes(1);
+      expect(preparedBatchCreateMock).toHaveBeenCalledTimes(1);
+      expect(recipeUpdateManyMock).toHaveBeenCalledTimes(1);
+      // The claim is the cook's only write to consumedAt.
+      expect(mealPlanEntryUpdateMock).not.toHaveBeenCalled();
+    } finally {
+      mealPlanEntryUpdateManyMock.mockImplementation(async () => ({ count: 1 }));
+    }
+  });
+
+  it("writes nothing when the claim is lost", async () => {
+    mealPlanEntryFindFirstMock.mockResolvedValue(uncooked);
+    mealPlanEntryUpdateManyMock.mockResolvedValueOnce({ count: 0 });
+
+    expect(await markMealEntryCookedAction({}, cookForm())).toEqual({});
+    expect(inventoryItemFindManyMock).not.toHaveBeenCalled();
+    expect(inventoryItemUpdateMock).not.toHaveBeenCalled();
+    expect(preparedBatchCreateMock).not.toHaveBeenCalled();
+    expect(recipeUpdateManyMock).not.toHaveBeenCalled();
+    expect(revalidatePathMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("markMealEntryCookedAction → low-stock auto-add (AUTO-8)", () => {
   it("runs the auto-add for each decremented item inside the transaction and returns what it added", async () => {
     mealPlanEntryFindFirstMock.mockResolvedValue({
@@ -1204,7 +1286,7 @@ describe("markMealEntryCookedAction → leftovers (GAP-8)", () => {
 
     expect(preparedBatchCreateMock).not.toHaveBeenCalled();
     expect(inventoryItemCreateMock).not.toHaveBeenCalled();
-    expect(mealPlanEntryUpdateMock).toHaveBeenCalledTimes(3);
+    expect(mealPlanEntryUpdateManyMock).toHaveBeenCalledTimes(3);
   });
 
   it("rejects an invalid servings count before writing anything", async () => {
@@ -1248,8 +1330,8 @@ describe("markMealEntryCookedAction → leftovers (GAP-8)", () => {
     expect(inventoryItemFindFirstMock).not.toHaveBeenCalled();
     expect(inventoryItemCreateMock).not.toHaveBeenCalled();
     expect(transactionMock).toHaveBeenCalledTimes(1);
-    expect(mealPlanEntryUpdateMock).toHaveBeenCalledWith({
-      where: { id: "entry-1" },
+    expect(mealPlanEntryUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: "entry-1", consumedAt: null },
       data: { consumedAt: expect.any(Date) },
     });
   });
@@ -1277,8 +1359,8 @@ describe("markMealEntryCookedAction → leftovers (GAP-8)", () => {
     expect(inventoryItemFindManyMock).not.toHaveBeenCalled();
     expect(inventoryItemUpdateMock).not.toHaveBeenCalled();
     expect(preparedBatchCreateMock).not.toHaveBeenCalled();
-    expect(mealPlanEntryUpdateMock).toHaveBeenCalledWith({
-      where: { id: "entry-1" },
+    expect(mealPlanEntryUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: "entry-1", consumedAt: null },
       data: { consumedAt: expect.any(Date) },
     });
   });
@@ -1568,8 +1650,8 @@ describe("markRecipeCookedTodayAction (kitchen loop)", () => {
     expect(inventoryItemUpdateMock).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "inv-1" }, data: expect.objectContaining({ quantity: 2 }) }),
     );
-    expect(mealPlanEntryUpdateMock).toHaveBeenCalledWith({
-      where: { id: "entry-new" },
+    expect(mealPlanEntryUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: "entry-new", consumedAt: null },
       data: { consumedAt: expect.any(Date) },
     });
     expect(mealPlanEntryDeleteManyMock).not.toHaveBeenCalled();
@@ -1639,8 +1721,8 @@ describe("markRecipeCookedTodayAction → a meal already planned today (A7)", ()
       select: { id: true },
     });
     expect(mealPlanEntryCreateMock).not.toHaveBeenCalled();
-    expect(mealPlanEntryUpdateMock).toHaveBeenCalledWith({
-      where: { id: "entry-planned" },
+    expect(mealPlanEntryUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: "entry-planned", consumedAt: null },
       data: { consumedAt: expect.any(Date) },
     });
     // Undo then only un-cooks it (no entryCreated), never deletes it.

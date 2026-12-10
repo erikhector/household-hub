@@ -7132,7 +7132,11 @@ actually used, once they've cooked it.
 - **Idempotency**: `MealPlanEntry.consumedAt` (null until cooked) makes
   `markMealEntryCookedAction` a no-op on a repeat/stale submit, mirroring
   `RecurringTemplateAck`'s idempotent-acknowledgement pattern elsewhere in
-  this app. Once set, `MealEntryRow` swaps the button for a static
+  this app. The cook's transaction claims the entry first
+  (`updateMany` where `consumedAt` is still null) and deducts only if
+  that claim won, so two cooks in flight at once (a double tap, an
+  assistant's retry) take the ingredients off once; the loser rolls back
+  and gets the same empty answer as an already-cooked entry. Once set, `MealEntryRow` swaps the button for a static
   "Cooked" checkmark. Only entries with a linked `recipeId` get the
   button — a freeform entry has no ingredients to decrement.
 - **Preview**: opening the dialog calls `previewCookedIngredientsAction`
@@ -9482,7 +9486,16 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
   `assign_batch_portions`, `unassign_batch_portion`,
   `discard_prepared_batch`. Cooking and prep take what to deduct as
   `{ itemId, quantity }` rows; left out, they deduct the review checklist
-  as it opens (every previewed item at its suggested amount). Not
+  as it opens (every previewed item at its suggested amount). Retries are
+  safe: a second `cook_meal` finds the meal cooked and deducts nothing;
+  `cook_recipe` returns the meal of that recipe already cooked for that
+  day in the last 5 minutes (with `duplicate: true`) instead of cooking
+  it again, and `record_prep` likewise returns the batches of an
+  identical prep (same recipes, portions and any eat-by dates given)
+  recorded in the last 5 minutes. A cook's leftovers batch never counts
+  as an earlier prep: the cook stamps the entry and its batch with the
+  same timestamp, and only that exact match counts, so a real prep made
+  seconds after a cook of its recipe still knows its own retry. Not
   covered, on purpose: recipe photo and file import (uploads; an assistant
   can read the file and call `create_recipe`), AI recipe ideas (the
   assistant is the AI), the bulk planner edit and "Spread over the week"

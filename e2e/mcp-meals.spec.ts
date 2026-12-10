@@ -103,6 +103,9 @@ test("an assistant can plan, cook and prep meals over MCP", async ({ page }) => 
     expect(cooked.deducted).toEqual([{ itemId: item.id, quantity: 2 }]);
     expect((await callTool(request, token, "list_inventory", { search: itemName })).items[0].quantity).toBe(8);
     expect((await plan(weeks[0]))[0].cooked).toBe(true);
+    // A retry (say, after a lost response) takes nothing more off.
+    expect((await callTool(request, token, "cook_meal", { entryId: planned.id })).deducted).toEqual([]);
+    expect((await callTool(request, token, "list_inventory", { search: itemName })).items[0].quantity).toBe(8);
 
     // The planner shows what the assistant planned.
     await page.goto(`/dashboard/meal-planning?week=${key(weeks[0])}`);
@@ -156,6 +159,12 @@ test("an assistant can plan, cook and prep meals over MCP", async ({ page }) => 
       deductions: [],
     });
     const [batchId] = prep.batchIds;
+    // The same prep again straight away is a retry: the batch it made comes back.
+    const retried = await callTool(request, token, "record_prep", {
+      dishes: [{ recipeId: created.recipeId, portions: 4 }],
+      deductions: [],
+    });
+    expect(retried).toMatchObject({ duplicate: true, batchIds: [batchId] });
     await callTool(request, token, "assign_batch_portions", {
       batchId,
       slots: [{ date: key(plusDays(weeks[3], 1)), mealType: "DINNER", portions: 1 }],
@@ -167,6 +176,13 @@ test("an assistant can plan, cook and prep meals over MCP", async ({ page }) => 
     expect((await callTool(request, token, "list_prepared_batches")).map((b: { batchId: string }) => b.batchId)).not.toContain(batchId);
     expect((await plan(weeks[3]))[0].preparedBatchId).toBeNull();
     expect((await callTool(request, token, "list_inventory", { search: itemName })).items[0].quantity).toBe(8);
+
+    // "I cooked this", retried: the first call's meal comes back, no second one.
+    const cookDay = key(plusDays(weeks[0], 2));
+    const cookedNow = await callTool(request, token, "cook_recipe", { recipeId: created.recipeId, date: cookDay, deductions: [] });
+    const cookedAgain = await callTool(request, token, "cook_recipe", { recipeId: created.recipeId, date: cookDay, deductions: [] });
+    expect(cookedAgain).toMatchObject({ duplicate: true, entryId: cookedNow.entryId });
+    expect((await plan(weeks[0])).filter((e) => e.date === cookDay)).toHaveLength(1);
 
     // An action's refusal comes back as a tool error: a cooked meal can't move.
     const refused = await rpc(request, token, "tools/call", {

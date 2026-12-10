@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { requireHousehold } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
-import { todayKey } from "@/lib/mcp/context";
+import { dayKey, todayKey } from "@/lib/mcp/context";
 import { fromActionResult, runTool, toFormData, toolError, toolOk } from "@/lib/mcp/result";
 import {
   appendDeductions,
@@ -12,6 +12,7 @@ import {
   type Deduction,
 } from "@/lib/mcp/tools/meal-forms";
 import { MEAL_TYPES, NEW_SHOPPING_LIST_SENTINEL } from "@/app/dashboard/meal-planning/meal-types";
+import { parseDateKey } from "@/app/dashboard/meal-planning/date-utils";
 import {
   addMissingIngredientsToShoppingListAction,
   markMealEntryCookedAction,
@@ -207,7 +208,7 @@ export function registerCookingTools(server: McpServer) {
     {
       title: "I cooked this",
       description:
-        "Records cooking a recipe (an id from list_recipes) that may not be on the plan: puts it on the plan for the day (today by default) as cooked, or marks the same recipe already planned that day, and takes its ingredients out of the pantry.",
+        "Records cooking a recipe (an id from list_recipes) that may not be on the plan: puts it on the plan for the day (today by default) as cooked, or marks the same recipe already planned that day, and takes its ingredients out of the pantry. Safe to retry: if this recipe was already cooked for that day in the last few minutes, that meal is returned with duplicate: true and nothing more comes out of the pantry.",
       inputSchema: {
         recipeId: z.string(),
         portions: z.number().int().min(1).max(1000).optional().describe("Defaults to the recipe's servings."),
@@ -221,6 +222,9 @@ export function registerCookingTools(server: McpServer) {
       runTool(async () => {
         const servings = portions ?? (await servingsOf(recipeId));
         if (servings === null) return toolError(RECIPE_NOT_FOUND);
+        const day = date ?? (await todayKey());
+        const recent = await recentCook(recipeId, day);
+        if (recent) return toolOk({ ok: true, duplicate: true, entryId: recent.id });
         let rows: Deduction[] | undefined = deductions;
         if (!rows) {
           const preview = await previewCookedRecipeAction({ recipeId, portions: servings });
@@ -231,7 +235,7 @@ export function registerCookingTools(server: McpServer) {
           toFormData({
             recipeId,
             portions: servings,
-            date: date ?? (await todayKey()),
+            date: day,
             mealType: mealType ?? "DINNER",
             leftoverServings,
           }),
@@ -303,7 +307,7 @@ export function registerCookingTools(server: McpServer) {
     {
       title: "Record a meal-prep session",
       description:
-        "Records batch-cooking: one prepared batch per dish (portions to eat over the coming days, with an eat-by date) and the ingredients taken out of the pantry. Plan the portions with assign_batch_portions.",
+        "Records batch-cooking: one prepared batch per dish (portions to eat over the coming days, with an eat-by date) and the ingredients taken out of the pantry. Plan the portions with assign_batch_portions. Safe to retry: the same dishes (recipes, portions and eat-by dates) recorded in the last few minutes return those batches with duplicate: true and nothing more comes out of the pantry.",
       inputSchema: {
         dishes: z
           .array(
@@ -320,6 +324,15 @@ export function registerCookingTools(server: McpServer) {
     },
     ({ dishes, deductions }) =>
       runTool(async () => {
+        const recent = await recentPrep(dishes);
+        if (recent) {
+          return toolOk({
+            ok: true,
+            duplicate: true,
+            batchIds: recent,
+            portions: dishes.reduce((sum, dish) => sum + dish.portions, 0),
+          });
+        }
         let rows: Deduction[] | undefined = deductions;
         if (!rows) {
           const preview = await previewPrepIngredientsAction(dishes.map(({ recipeId, portions }) => ({ recipeId, portions })));
@@ -399,6 +412,96 @@ function cookResult(result: Awaited<ReturnType<typeof markMealEntryCookedAction>
 }
 
 const RECIPE_NOT_FOUND = "No such recipe. Look recipe ids up with list_recipes.";
+
+// How far back cook_recipe and record_prep look for the call they'd repeat.
+// An assistant that loses a response retries within seconds; a household
+// cooking the same recipe again on purpose does so hours later, not within
+// minutes. cook_meal needs no window: its entry is claimed once, for good,
+// inside markMealEntryCookedAction.
+const RETRY_WINDOW_MS = 5 * 60 * 1000;
+
+/** The meal a cook_recipe retry would repeat: this recipe, cooked for that
+ * day within the retry window. Not matched on the meal slot: the action
+ * cooks a meal of the recipe already planned that day whatever its slot, so
+ * the first call's meal can sit in a different one from the one asked. A
+ * meal eaten from a prep batch isn't a cook of the recipe. */
+async function recentCook(recipeId: string, day: string) {
+  const { household } = await requireHousehold();
+  return prisma.mealPlanEntry.findFirst({
+    where: {
+      mealPlan: { householdId: household.id },
+      recipeId,
+      date: parseDateKey(day),
+      preparedBatchId: null,
+      consumedAt: { gte: new Date(Date.now() - RETRY_WINDOW_MS) },
+    },
+    orderBy: { consumedAt: "desc" },
+    select: { id: true },
+  });
+}
+
+/** The batches of a record_prep this call would repeat, in dish order: a
+ * prep within the retry window (its batches share one cookedAt) with
+ * exactly these dishes, by recipe, portions and the eat-by date when one is
+ * given. Null when there's none. */
+async function recentPrep(
+  dishes: readonly { recipeId: string; portions: number; expiryDate?: string }[],
+): Promise<string[] | null> {
+  const { household } = await requireHousehold();
+  const batches = await prisma.preparedBatch.findMany({
+    where: { householdId: household.id, cookedAt: { gte: new Date(Date.now() - RETRY_WINDOW_MS) } },
+    orderBy: { cookedAt: "desc" },
+    select: { id: true, recipeId: true, totalPortions: true, cookedAt: true, expiryDate: true },
+  });
+  // A cook with leftovers (markMealEntryCookedAction, GAP-8) also makes a
+  // batch, which would otherwise look exactly like a one-dish prep and turn
+  // a real prep into a "duplicate" that deducts nothing. The cook stamps the
+  // entry's consumedAt and the batch's cookedAt with the very same Date
+  // (cooking-actions.ts), so only an exact match is leftovers. A window
+  // would also catch a real prep made seconds after a cook of its recipe,
+  // and turn its retry into a second prep.
+  const cooks = batches.length
+    ? await prisma.mealPlanEntry.findMany({
+        where: {
+          mealPlan: { householdId: household.id },
+          recipeId: { in: [...new Set(batches.map((batch) => batch.recipeId))] },
+          preparedBatchId: null,
+          consumedAt: { in: [...new Set(batches.map((batch) => batch.cookedAt.getTime()))].map((ms) => new Date(ms)) },
+        },
+        select: { recipeId: true, consumedAt: true },
+      })
+    : [];
+  const isLeftovers = (batch: (typeof batches)[number]) =>
+    cooks.some(
+      (cook) =>
+        cook.recipeId === batch.recipeId &&
+        cook.consumedAt?.getTime() === batch.cookedAt.getTime(),
+    );
+  const preps = new Map<number, typeof batches>();
+  for (const batch of batches) {
+    if (isLeftovers(batch)) continue;
+    const key = batch.cookedAt.getTime();
+    preps.set(key, [...(preps.get(key) ?? []), batch]);
+  }
+  for (const prep of preps.values()) {
+    if (prep.length !== dishes.length) continue;
+    const unused = [...prep];
+    const ids: string[] = [];
+    for (const dish of dishes) {
+      const i = unused.findIndex(
+        (batch) =>
+          batch.recipeId === dish.recipeId &&
+          batch.totalPortions === dish.portions &&
+          (!dish.expiryDate || dayKey(batch.expiryDate) === dish.expiryDate),
+      );
+      if (i === -1) break;
+      ids.push(unused[i].id);
+      unused.splice(i, 1);
+    }
+    if (ids.length === dishes.length) return ids;
+  }
+  return null;
+}
 
 /** A recipe's own servings, the portions a cook defaults to; null when it
  * isn't one of this household's recipes. */
