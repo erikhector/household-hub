@@ -10,7 +10,7 @@ import { dismissCookieNotice, expectHydrated, expectNoHorizontalOverflow, expect
 // ahead of the vegetarian curry by name (so without the diet rule it would
 // come first). Each project plans in its own week in 2197: not a past week
 // (Fill only proposes days that haven't passed), clear of far-weeks.ts'
-// 2036-2099 bands and of the 2198/2199 weeks other Fill specs use, so the
+// 2036-2105 bands and of the 2198/2199 weeks other Fill specs use, so the
 // cleanup by week can't wipe another spec's plan. The household's diet is
 // reset afterwards so the worker's other specs see no requirement.
 const weekFor = (project: string) => (project === "mobile" ? "2197-03-13" : "2197-03-06");

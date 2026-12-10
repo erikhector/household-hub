@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.171.0",
+    "date": "2026-12-09",
+    "pr": 2089,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "You can now connect an AI assistant such as Claude to Squirrel. Create an access token under Profile → AI assistants, and the assistant can check your pantry, add to the shopping list, plan meals, tick off chores and log expenses for you.",
+      "sv": "Nu kan du koppla en AI-assistent som Claude till Squirrel. Skapa en åtkomstnyckel under Profil → AI-assistenter, så kan assistenten kolla skafferiet, lägga till på inköpslistan, planera måltider, bocka av sysslor och föra in utgifter åt dig."
+    }
+  },
+  {
     "version": "0.170.4",
     "date": "2026-12-08",
     "pr": 2067,

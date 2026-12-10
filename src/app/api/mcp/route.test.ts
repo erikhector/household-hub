@@ -83,6 +83,32 @@ describe("POST /api/mcp", () => {
     expect((await rpc({ method: "tools/list" })).status).toBe(401);
   });
 
+  it("points a 401 at the OAuth metadata when APP_URL is set (MCP-2)", async () => {
+    vi.stubEnv("APP_URL", "https://squirrel.example/");
+    try {
+      const anonymous = await rpc({ method: "tools/list" }, null);
+      expect(anonymous.headers.get("WWW-Authenticate")).toBe(
+        'Bearer realm="squirrel", resource_metadata="https://squirrel.example/.well-known/oauth-protected-resource/api/mcp"',
+      );
+      agentTokenFindUniqueMock.mockResolvedValue(null);
+      const rejected = await rpc({ method: "tools/list" });
+      expect(rejected.headers.get("WWW-Authenticate")).toContain('error="invalid_token"');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("leaves resource_metadata out in production without APP_URL (MCP-2)", async () => {
+    vi.stubEnv("APP_URL", "");
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      const response = await rpc({ method: "tools/list" }, null);
+      expect(response.headers.get("WWW-Authenticate")).toBe('Bearer realm="squirrel"');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("lists the tools for a valid token", async () => {
     knownToken();
     const response = await rpc({ method: "tools/list" });
@@ -163,12 +189,19 @@ describe("POST /api/mcp", () => {
 
   it("rate-limits a token", async () => {
     knownToken();
-    let last = 200;
-    // ping, not tools/list: the limit is checked before the message is
-    // handled, and listing every tool's schema 301 times outgrew the
-    // test timeout as tools were added (MCP-3).
-    for (let i = 0; i < 301; i++) last = (await rpc({ method: "ping" })).status;
-    expect(last).toBe(429);
+    // Every request counts, a refused one too. Batches are refused before a
+    // server is built, which keeps 300 of them fast however many tools
+    // there are.
+    const batch = () =>
+      POST(
+        new Request("http://localhost/api/mcp", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: "[]",
+        }),
+      );
+    for (let i = 0; i < 300; i++) expect((await batch()).status).toBe(400);
+    expect((await rpc({ method: "tools/list" })).status).toBe(429);
   });
 });
 

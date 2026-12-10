@@ -41,7 +41,7 @@ export async function seed(workers: number) {
 }
 
 async function seedWorker(client: Client, data: ReturnType<typeof e2eWorkerData>, passwordHash: string) {
-  const { id, household, user, userSv, shoppingList, item } = data;
+  const { id, household, user, userSv, shoppingList, item, oauthClient } = data;
   // Household first: its members, lists, tasks etc. cascade with it.
   await client.query(`DELETE FROM "Household" WHERE id = $1`, [household.id]);
   for (const [u, locale] of [
@@ -130,4 +130,12 @@ async function seedWorker(client: Client, data: ReturnType<typeof e2eWorkerData>
             ($3, $1, 'crème fraiche', 'Dairy & eggs', 0, 'dl', now())`,
     [household.id, id("e2e-inv-creme"), id("e2e-inv-creme-dl")],
   );
+  // MCP-2: the consent page's client (e2e/routes.ts). Not tied to the
+  // household, so it's replaced on its own.
+  await client.query(`DELETE FROM "OAuthClient" WHERE id = $1`, [oauthClient.id]);
+  await client.query(`INSERT INTO "OAuthClient" (id, name, "redirectUris") VALUES ($1, $2, $3)`, [
+    oauthClient.id,
+    oauthClient.name,
+    [oauthClient.redirectUri],
+  ]);
 }

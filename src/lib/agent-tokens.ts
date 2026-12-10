@@ -60,11 +60,22 @@ export function bearerTokenFrom(header: string | null): string | null {
 export async function findAgentPrincipal(token: string): Promise<AgentPrincipal | null> {
   const row = await prisma.agentToken.findUnique({
     where: { tokenHash: hashAgentToken(token) },
-    select: { id: true, userId: true, householdId: true, timeZone: true, createdAt: true, lastUsedAt: true },
+    select: {
+      id: true,
+      userId: true,
+      householdId: true,
+      timeZone: true,
+      createdAt: true,
+      lastUsedAt: true,
+      expiresAt: true,
+    },
   });
   if (!row) return null;
 
   const now = new Date();
+  // MCP-2: an OAuth access token lasts an hour, after which the client
+  // refreshes it. A personal access token has no expiry.
+  if (row.expiresAt && row.expiresAt <= now) return null;
   if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() > LAST_USED_REFRESH_MS) {
     // Best effort: a failed stamp must never fail the request.
     await prisma.agentToken.update({ where: { id: row.id }, data: { lastUsedAt: now } }).catch(() => undefined);

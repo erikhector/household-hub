@@ -3,6 +3,7 @@ import { runAsAgent } from "@/lib/agent-context";
 import { bearerTokenFrom, findAgentPrincipal } from "@/lib/agent-tokens";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { createSquirrelMcpServer } from "@/lib/mcp/server";
+import { oauthUrls } from "@/lib/oauth";
 
 // MCP-1: Squirrel's MCP endpoint (Streamable HTTP). An AI assistant sends
 // `Authorization: Bearer <token>` with a token made on the Profile page;
@@ -31,19 +32,29 @@ function jsonRpcError(status: number, message: string, headers: Record<string, s
   );
 }
 
-function unauthorized() {
+async function unauthorized(tokenSent: boolean) {
   // The WWW-Authenticate header tells an MCP client this is bearer auth.
+  // MCP-2: resource_metadata (RFC 9728 §5.1) points a connector that can't
+  // take a pasted token at the OAuth sign-in instead (src/lib/oauth.ts), and
+  // invalid_token tells one whose access token has expired to refresh it.
+  const urls = await oauthUrls();
+  const challenge = [
+    'Bearer realm="squirrel"',
+    ...(tokenSent ? ['error="invalid_token"'] : []),
+    ...(urls ? [`resource_metadata="${urls.resourceMetadata}"`] : []),
+  ].join(", ");
   return jsonRpcError(401, "Missing or invalid access token. Create one on your Squirrel profile page.", {
-    "WWW-Authenticate": 'Bearer realm="squirrel"',
+    "WWW-Authenticate": challenge,
   });
 }
 
 export async function POST(request: Request) {
-  const token = bearerTokenFrom(request.headers.get("authorization"));
-  if (!token) return unauthorized();
+  const header = request.headers.get("authorization");
+  const token = bearerTokenFrom(header);
+  if (!token) return unauthorized(Boolean(header));
 
   const principal = await findAgentPrincipal(token);
-  if (!principal) return unauthorized();
+  if (!principal) return unauthorized(true);
 
   if (!(await checkRateLimit(`mcp:${principal.tokenId}`, MCP_RATE_LIMIT, MCP_RATE_LIMIT_WINDOW_MS))) {
     return jsonRpcError(429, "Too many requests. Wait a few minutes and try again.", { "Retry-After": "600" });

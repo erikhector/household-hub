@@ -58,6 +58,8 @@ export default async function ProfilePage({
         prefix: true,
         createdAt: true,
         lastUsedAt: true,
+        // MCP-2: set when a connector got it through OAuth.
+        clientId: true,
         household: { select: { name: true } },
       },
     }),
@@ -161,8 +163,9 @@ export default async function ProfilePage({
             <AgentTokensCard
               tokens={agentTokens.map((t) => ({
                 id: t.id,
-                name: t.name,
+                name: t.name || dict.profile.agentTokens.unnamedClient,
                 prefix: t.prefix,
+                connected: t.clientId !== null,
                 householdName: t.household.name,
                 created: tokenDate.format(t.createdAt),
                 lastUsed: t.lastUsedAt ? tokenDate.format(t.lastUsedAt) : null,

@@ -54,28 +54,70 @@ import { dayKey } from "@/lib/mcp/context";
 // sets the amount) and the toasts' short-lived Undo actions other than
 // reopening a completed list, which an assistant has a real use for.
 
-/** The list an assistant means when it names none: the household's default
- * list, else its oldest active one (the page opens on the same). */
 /** The household's list with this id, any status, or null. */
 async function findList(householdId: string, listId: string) {
   return prisma.shoppingList.findFirst({
     where: { id: listId, householdId },
-    select: { id: true, name: true, status: true },
+    select: { id: true, name: true, status: true, completedAt: true },
   });
 }
 
 const NO_SUCH_LIST = "No such shopping list. Use list_shopping_lists (includeDone: true for finished ones) to find its id.";
 const LIST_ARCHIVED = "That list is archived. Unarchive it first with set_shopping_list_archived.";
+const LIST_NOT_ACTIVE =
+  "That list isn't active. Reopen or unarchive it first, or leave listId out for the default list.";
+const NO_ACTIVE_LIST = "No active shopping list found. Create one first.";
 
-async function resolveListId(householdId: string, listId: string | undefined): Promise<string | null> {
+/** The list an assistant means when it names none: the household's default
+ * list, else its oldest active one (the page opens on the same). A named
+ * list must be active; a finished or archived one gets its own error, so
+ * the assistant isn't told a list it can see doesn't exist. */
+async function resolveListId(
+  householdId: string,
+  listId: string | undefined,
+): Promise<{ id: string } | { error: string }> {
+  if (listId) {
+    const list = await findList(householdId, listId);
+    if (!list) return { error: NO_SUCH_LIST };
+    if (list.status !== "ACTIVE") return { error: LIST_NOT_ACTIVE };
+    return { id: list.id };
+  }
   const list = await prisma.shoppingList.findFirst({
-    where: listId
-      ? { id: listId, householdId, status: "ACTIVE" }
-      : { householdId, status: "ACTIVE" },
+    where: { householdId, status: "ACTIVE" },
     orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
     select: { id: true },
   });
-  return list?.id ?? null;
+  return list ? { id: list.id } : { error: NO_ACTIVE_LIST };
+}
+
+// How far a Groceries expense's creation may sit from its list's
+// completedAt and still count as that completion's: both are written in
+// the same database transaction, so in practice they're milliseconds apart.
+const COMPLETION_EXPENSE_WINDOW_MS = 60 * 1000;
+
+/**
+ * Whether `transactionId` is the expense completing `list` logged. Nothing
+ * links the two in the schema, so it's matched the way the completion
+ * wrote it: this household's EXPENSE, in the household's shopping expense
+ * category, created with the list's completion. Keeps reopen_shopping_list
+ * from deleting an arbitrary transaction an assistant passes it.
+ */
+async function isCompletionExpense(
+  householdId: string,
+  list: { completedAt: Date | null },
+  transactionId: string,
+): Promise<boolean> {
+  if (!list.completedAt) return false;
+  const [household, transaction] = await Promise.all([
+    prisma.household.findUnique({ where: { id: householdId }, select: { shoppingExpenseCategoryId: true } }),
+    prisma.transaction.findFirst({
+      where: { id: transactionId, householdId, type: "EXPENSE" },
+      select: { categoryId: true, createdAt: true },
+    }),
+  ]);
+  if (!transaction || !household?.shoppingExpenseCategoryId) return false;
+  if (transaction.categoryId !== household.shoppingExpenseCategoryId) return false;
+  return Math.abs(transaction.createdAt.getTime() - list.completedAt.getTime()) <= COMPLETION_EXPENSE_WINDOW_MS;
 }
 
 export function registerShoppingTools(server: McpServer) {
@@ -183,8 +225,9 @@ export function registerShoppingTools(server: McpServer) {
     ({ listId, items }) =>
       runTool(async () => {
         const { household } = await requireHousehold();
-        const id = await resolveListId(household.id, listId);
-        if (!id) return toolError("No active shopping list found. Create one first.");
+        const target = await resolveListId(household.id, listId);
+        if ("error" in target) return toolError(target.error);
+        const { id } = target;
         const result = await smartAddShoppingListItemsAction(
           id,
           items.map((item) => ({ name: item.name, quantity: item.quantity ?? 1, unit: item.unit })),
@@ -357,7 +400,7 @@ function registerListLifecycleTools(server: McpServer) {
     {
       title: "Reopen a completed shopping list",
       description:
-        'Puts a completed list back to active, like the Undo after "Done shopping". Pass the transactionId complete_shopping_list returned to also remove the Groceries expense it logged, and its carriedOver.itemIds as carriedItemIds to bring back the rows it moved (only those still unbought). Leave them out to keep the expense and the moved rows.',
+        'Puts a completed list back to active, like the Undo after "Done shopping". Pass the transactionId complete_shopping_list returned to also remove the Groceries expense it logged, and its carriedOver.itemIds as carriedItemIds to bring back the rows it moved (only those still unbought). Leave them out to keep the expense and the moved rows. Any other transactionId (one that isn\'t the shopping expense logged when this list was completed) is refused and nothing changes; delete other transactions with the budget tools.',
       inputSchema: {
         listId: z.string(),
         transactionId: z.string().optional(),
@@ -371,6 +414,13 @@ function registerListLifecycleTools(server: McpServer) {
         const list = await findList(household.id, listId);
         if (!list) return toolError(NO_SUCH_LIST);
         if (list.status === "ARCHIVED") return toolError(LIST_ARCHIVED);
+        // The action deletes whatever household expense id it's handed (the
+        // toast only ever passes its own); an assistant's id is checked first.
+        if (list.status === "COMPLETED" && transactionId && !(await isCompletionExpense(household.id, list, transactionId))) {
+          return toolError(
+            "That transactionId isn't the shopping expense logged when this list was completed. Leave it out to reopen the list and keep the expense.",
+          );
+        }
         return fromActionResult(await uncompleteShoppingListAction(list.id, transactionId, carriedItemIds), {
           ok: true,
           status: "ACTIVE",
@@ -448,8 +498,9 @@ function registerListLifecycleTools(server: McpServer) {
     ({ listId }) =>
       runTool(async () => {
         const { household } = await requireHousehold();
-        const id = await resolveListId(household.id, listId);
-        if (!id) return toolError("No active shopping list found. Create one first.");
+        const target = await resolveListId(household.id, listId);
+        if ("error" in target) return toolError(target.error);
+        const { id } = target;
         const result = await generateFromLowStockAction(id);
         return fromActionResult(result, { ok: true, listId: id, added: result.added ?? 0 });
       }),
@@ -712,8 +763,9 @@ function registerExtraTools(server: McpServer) {
     ({ inventoryItemId, listId }) =>
       runTool(async () => {
         const { household } = await requireHousehold();
-        const id = await resolveListId(household.id, listId);
-        if (!id) return toolError("No active shopping list found. Create one first.");
+        const target = await resolveListId(household.id, listId);
+        if ("error" in target) return toolError(target.error);
+        const { id } = target;
         const result = await addRepurchaseSuggestionAction(id, inventoryItemId);
         return fromActionResult(result, { ok: true, listId: id, itemId: result.itemId ?? null });
       }),

@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
   createInventoryItemFromShoppingListItemAction: vi.fn(),
   shareLinkFindMany: vi.fn(),
   templateFindFirst: vi.fn(),
+  householdFindUnique: vi.fn(),
+  transactionFindFirst: vi.fn(),
+  addRepurchaseSuggestionAction: vi.fn(),
   completeShoppingListAction: vi.fn(),
   uncompleteShoppingListAction: vi.fn(),
   archiveShoppingListAction: vi.fn(),
@@ -35,6 +38,8 @@ vi.mock("@/lib/prisma", () => ({
     shoppingListItem: { findMany: mocks.itemFindMany, findFirst: mocks.itemFindFirst },
     shoppingListShareLink: { findMany: mocks.shareLinkFindMany },
     shoppingListTemplate: { findFirst: mocks.templateFindFirst, findMany: vi.fn() },
+    household: { findUnique: mocks.householdFindUnique },
+    transaction: { findFirst: mocks.transactionFindFirst },
   },
 }));
 vi.mock("@/app/dashboard/shopping-list/list-actions", () => ({
@@ -67,7 +72,7 @@ vi.mock("@/app/dashboard/shopping-list/template-actions", () => ({
   saveAsTemplateAction: mocks.saveAsTemplateAction,
 }));
 vi.mock("@/app/dashboard/shopping-list/repurchase-actions", () => ({
-  addRepurchaseSuggestionAction: vi.fn(),
+  addRepurchaseSuggestionAction: mocks.addRepurchaseSuggestionAction,
   dismissRepurchaseSuggestionAction: vi.fn(),
 }));
 vi.mock("@/app/dashboard/shopping-list/share-actions", () => ({
@@ -135,11 +140,63 @@ describe("complete_shopping_list", () => {
 });
 
 describe("reopen_shopping_list", () => {
-  it("passes the expense and carried rows to undo", async () => {
-    mocks.listFindFirst.mockResolvedValue({ id: "l1", name: "Weekly", status: "COMPLETED" });
+  const completedAt = new Date("2026-12-09T18:00:00Z");
+  const completed = { id: "l1", name: "Weekly", status: "COMPLETED", completedAt };
+
+  it("passes the completion's own expense and carried rows to undo", async () => {
+    mocks.listFindFirst.mockResolvedValue(completed);
+    mocks.householdFindUnique.mockResolvedValue({ shoppingExpenseCategoryId: "groceries" });
+    mocks.transactionFindFirst.mockResolvedValue({ categoryId: "groceries", createdAt: new Date(completedAt.getTime() + 40) });
     mocks.uncompleteShoppingListAction.mockResolvedValue({});
     await call("reopen_shopping_list", { listId: "l1", transactionId: "tx1", carriedItemIds: ["i1"] });
+    expect(mocks.transactionFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "tx1", householdId: "h1", type: "EXPENSE" } }),
+    );
     expect(mocks.uncompleteShoppingListAction).toHaveBeenCalledWith("l1", "tx1", ["i1"]);
+  });
+
+  it.each([
+    ["another household's, or no such transaction", null],
+    ["in another category", { categoryId: "rent", createdAt: completedAt }],
+    ["logged at another time", { categoryId: "groceries", createdAt: new Date("2026-11-01T12:00:00Z") }],
+  ])("refuses a transactionId %s, changing nothing", async (_label, transaction) => {
+    mocks.listFindFirst.mockResolvedValue(completed);
+    mocks.householdFindUnique.mockResolvedValue({ shoppingExpenseCategoryId: "groceries" });
+    mocks.transactionFindFirst.mockResolvedValue(transaction);
+    const { isError, text } = await call("reopen_shopping_list", { listId: "l1", transactionId: "tx-other" });
+    expect(isError).toBe(true);
+    expect(text).toMatch(/isn't the shopping expense/);
+    expect(mocks.uncompleteShoppingListAction).not.toHaveBeenCalled();
+  });
+
+  it("reopens without an expense id without looking one up", async () => {
+    mocks.listFindFirst.mockResolvedValue(completed);
+    mocks.uncompleteShoppingListAction.mockResolvedValue({});
+    await call("reopen_shopping_list", { listId: "l1" });
+    expect(mocks.transactionFindFirst).not.toHaveBeenCalled();
+    expect(mocks.uncompleteShoppingListAction).toHaveBeenCalledWith("l1", undefined, undefined);
+  });
+});
+
+describe("a named list that isn't active", () => {
+  it.each([
+    ["add_shopping_list_items", { items: [{ name: "Milk" }] }],
+    ["add_low_stock_to_shopping_list", {}],
+    ["add_repurchase_suggestion", { inventoryItemId: "inv1" }],
+  ])("%s says so instead of 'no such list'", async (tool, args) => {
+    mocks.listFindFirst.mockResolvedValue({ id: "l1", name: "Weekly", status: "COMPLETED", completedAt: null });
+    const { isError, text } = await call(tool, { listId: "l1", ...args });
+    expect(isError).toBe(true);
+    expect(text).toMatch(/isn't active/);
+    expect(mocks.listFindFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "l1", householdId: "h1" } }));
+    expect(mocks.generateFromLowStockAction).not.toHaveBeenCalled();
+    expect(mocks.addRepurchaseSuggestionAction).not.toHaveBeenCalled();
+  });
+
+  it("a list from another household (or none) is still 'no such list'", async () => {
+    mocks.listFindFirst.mockResolvedValue(null);
+    const { text } = await call("add_repurchase_suggestion", { listId: "other", inventoryItemId: "inv1" });
+    expect(text).toMatch(/No such shopping list/);
   });
 });
 

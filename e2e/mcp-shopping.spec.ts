@@ -143,6 +143,11 @@ test("an assistant can run a whole shopping trip over MCP", async ({ page }) => 
     expect(await callTool(request, token, "complete_shopping_list", { listId: first.id })).toEqual({ ok: true, alreadyCompleted: true });
     let lists = await callTool(request, token, "list_shopping_lists", { includeDone: true });
     expect(lists.find((l: { id: string }) => l.id === first.id).status).toBe("COMPLETED");
+    // An expense id that isn't this completion's is refused, and the list stays done.
+    expect(await toolError(request, token, "reopen_shopping_list", { listId: first.id, transactionId: "not-this-trip" })).toMatch(
+      /isn't the shopping expense/,
+    );
+    expect(await toolError(request, token, "add_low_stock_to_shopping_list", { listId: first.id })).toMatch(/isn't active/);
     await callTool(request, token, "reopen_shopping_list", { listId: first.id });
 
     // Archive and back.
