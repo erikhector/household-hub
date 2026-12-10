@@ -552,9 +552,14 @@ export async function markMealEntryCookedAction(
       // row's lock, then matches nothing once the first commits, and rolls
       // back without touching the pantry. First in the transaction, so the
       // loser has written nothing yet.
+      // One timestamp for the claim and any leftovers batch below: the
+      // MCP record_prep retry guard (recentPrep) recognises a cook's
+      // leftovers by exactly this match, so a real prep made seconds after
+      // a cook isn't mistaken for them.
+      const cookedAt = new Date();
       const claimed = await tx.mealPlanEntry.updateMany({
         where: { id: entry.id, consumedAt: null },
-        data: { consumedAt: new Date() },
+        data: { consumedAt: cookedAt },
       });
       if (claimed.count === 0) throw new AlreadyCookedError();
 
@@ -570,7 +575,6 @@ export async function markMealEntryCookedAction(
       // on the planner's batch list, instead of a "Leftovers: …" inventory
       // row nothing could plan from.
       if (leftoverServings > 0 && entry.recipeId) {
-        const cookedAt = new Date();
         const batch = await tx.preparedBatch.create({
           data: {
             householdId: household.id,
