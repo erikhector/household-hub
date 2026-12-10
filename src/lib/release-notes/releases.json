@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.173.0",
+    "date": "2026-12-10",
+    "pr": 2127,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "The home page now explains that Squirrel works with AI assistants like Claude and ChatGPT, and how to connect yours in three steps.",
+      "sv": "Startsidan berättar nu att Squirrel fungerar med AI-assistenter som Claude och ChatGPT, och hur du kopplar in din på tre steg."
+    }
+  },
+  {
     "version": "0.172.1",
     "date": "2026-12-10",
     "pr": 2115,
