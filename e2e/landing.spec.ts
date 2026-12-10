@@ -90,3 +90,19 @@ test("the phone preview follows the Swedish locale", async ({ page, context, bas
   await expect(page.getByRole("heading", { level: 1, name: "Ta ner allt från kylskåpet." })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
+
+// The AI band: the MCP server told in plain words. The chat is a picture
+// with one label, the three connect steps are a list, and "MCP" only shows
+// up in the footnote.
+test("the landing page says Squirrel works with an AI assistant", async ({ page }) => {
+  await page.goto("/");
+  const band = page
+    .getByRole("heading", { level: 2, name: "Works with your AI assistant." })
+    .locator("xpath=ancestor::section[1]");
+  await expect(band).toBeVisible();
+  await expect(band.getByRole("img", { name: /ask your AI assistant what's running low/ })).toBeVisible();
+  await expect(band.getByRole("listitem")).toHaveCount(3);
+  await expect(band.getByText(/open your Profile and find AI assistants/)).toBeVisible();
+  await expect(band.getByText(/Squirrel is an MCP server/)).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+});
