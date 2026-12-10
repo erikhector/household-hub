@@ -2994,7 +2994,12 @@ Completing a shopping list (`completeShoppingListAction` in
 expense `Transaction` for that list, in the household's chosen shopping
 category ("Groceries" unless changed, see "Shopping expense category"
 above), on top of its existing
-job of link-fixing unlinked items and flipping the list to `COMPLETED`:
+job of link-fixing unlinked items and flipping the list to `COMPLETED`.
+The flip is a conditional write inside the same transaction
+(`updateMany` where the list is still `ACTIVE`), so two overlapping
+completes (a retry after a timeout, two members at once) log one expense:
+the second finds nothing to flip and returns as if the list were already
+done.
 
 - **What gets summed**: every item on the list where `purchased` is true
   and `estimatedPrice` is set (not `null`) — `estimatedPrice` is added
@@ -9341,7 +9346,7 @@ app: "what's low in the pantry?", "add oat milk and eggs to the list",
 "plan tacos for Friday", "tick off the dishes", "log 450 kr on groceries".
 The goal is that anything a user does through the UI they can do by
 prompting an agent; MCP-1 ships the plumbing and the everyday actions, and
-BACKLOG.md's `MCP-` items cover the rest.
+MCP-2 to MCP-8 cover the rest, each area's tools listed below.
 
 - **Endpoint**: `POST /api/mcp` (`src/app/api/mcp/route.ts`), Streamable
   HTTP from `@modelcontextprotocol/sdk`, **stateless**: no MCP session id,
@@ -9405,6 +9410,51 @@ BACKLOG.md's `MCP-` items cover the rest.
   `list_budget_categories`, `list_transactions`, `add_transaction`,
   `delete_transaction`. Read-only tools carry `readOnlyHint`, deleting ones
   `destructiveHint`.
+- **Shopping lists (MCP-3)**, all in `src/lib/mcp/tools/shopping.ts` over
+  the list page's own actions. Lists: `create_shopping_list` also starts
+  from a template (`templateId`) or copies a list (`copyFromListId`,
+  unbought rows or all), as the New list sheet does; `rename_shopping_list`,
+  `complete_shopping_list` ("Done shopping": the amount to log, `null` for
+  none, and carry-over of unbought rows; a list already completed answers
+  `alreadyCompleted` rather than logging twice), `reopen_shopping_list`
+  (the Undo: with the returned `transactionId` and carried ids it removes
+  that expense and brings those rows back. Nothing links an expense to its
+  list, so a `transactionId` is refused unless it's this household's
+  expense in its shopping category, created within a minute of the list's
+  completion, with the description completion writes for this list's name
+  in either language, and no other list of that name completed in the same
+  minute; carried ids are refused unless they're rows on the household's
+  default list. A `Transaction.shoppingListId` link would make this exact
+  and is left to the owner as a schema change), `set_shopping_list_archived`
+  (a state-setter), `delete_shopping_list`, `announce_going_shopping`,
+  `add_low_stock_to_shopping_list` and `put_away_shopping_items` (given
+  rows with their amount, expiry, location, unit answer or pantry link, or
+  every waiting row at its listed amount, like "All done"). A named list
+  that isn't active gets its own error rather than "no such list" in the
+  tools that add to a list (smart add, low stock, a repurchase suggestion).
+  `get_shopping_list` now also gives each row's category and
+  `awaitingPutAway`, and whether the list has a share link. Rows:
+  `move_shopping_list_item`, `set_shopping_item_price`,
+  `set_shopping_item_category`, `link_shopping_item_to_pantry`,
+  `create_pantry_item_from_shopping_item` (unlinked rows only; smart add
+  has usually linked one already),
+  `unlink_shopping_item_from_pantry`. Templates:
+  `list_shopping_list_templates`, `save_shopping_list_as_template`,
+  `delete_shopping_list_template`. Also `get_repurchase_suggestions`,
+  `add_repurchase_suggestion`, `dismiss_repurchase_suggestion`,
+  `share_shopping_list`, `stop_sharing_shopping_list`, and receipts the
+  assistant read itself: `apply_receipt_to_shopping_list` (prices and
+  ticks matched rows) and `register_receipt` (a completed list and its
+  Groceries expense from the lines; sent again within 5 minutes with the
+  same lines, total, list name and store, it returns the earlier list with
+  `duplicate: true` instead of logging and counting it twice). Left UI-only: the receipt photo and
+  its on-device OCR, dragging store sections into order, the −/+ stepper
+  (`update_shopping_list_item` sets the amount), the paste/CSV import and
+  batch mapping dialogs (covered row by row), and the toasts' other Undos
+  (restore a deleted template, un-merge a move, remove auto-added rows,
+  un-dismiss a suggestion). Tests: `src/lib/mcp/tools/shopping.test.ts`
+  and `e2e/mcp-shopping.spec.ts` (a whole trip over HTTP, including the
+  shared page opening and then refusing once sharing stops).
 - **Meal planning (MCP-5)** covers what the planner and recipe pages do
   (`meals.ts`, `meal-recipes.ts`, `meal-cooking.ts`, form building in
   `meal-forms.ts`). Recipes: `create_recipe`, `update_recipe` (only the

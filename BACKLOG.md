@@ -122,20 +122,6 @@ time. None open.
 
 ## Phase 3 — larger items, own PR each
 
-### MCP server (AI assistants)
-
-MCP-1 shipped the endpoint, tokens and the everyday tools (REQUIREMENTS.md,
-"MCP server"). The owner's goal is that anything a user does in the UI can
-be done by prompting an agent. Each item wraps the named Server Actions as
-tools the MCP-1 way (`src/lib/mcp/tools/`, a state-setting wrapper around
-any toggle, an e2e call in `e2e/mcp.spec.ts`).
-
-- [ ] **MCP-3. Shopping-list coverage** (M) — complete/uncomplete, archive,
-      rename and delete a list, put away, "going shopping", generate from
-      low stock, templates, item moves, prices and categories
-      (`list-actions.ts`, `purchase-actions.ts`, `template-actions.ts`,
-      `item-actions.ts`).
-
 ### State-of-the-art UI (2026-10-04 design audit)
 
 The owner wants the UI itself to be what sets Squirrel apart (benchmarks:
