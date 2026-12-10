@@ -556,7 +556,7 @@ describe("record_prep", () => {
     // that stamped its entry's consumedAt; a one-dish prep of r1 x 6 isn't
     // a retry of it, so it's recorded (and deducted).
     m.batchFindMany.mockResolvedValueOnce([prepRow("b1", "r1", 6, "2026-12-12")]);
-    m.entryFindMany.mockResolvedValueOnce([{ recipeId: "r1", consumedAt: new Date(cookedAt.getTime() - 3) }]);
+    m.entryFindMany.mockResolvedValueOnce([{ recipeId: "r1", consumedAt: new Date(cookedAt) }]);
     m.previewPrep.mockResolvedValue({ items: [] });
     m.recordPrep.mockResolvedValue({ undo: { batchIds: ["b9"], rows: [] }, portions: 6 });
     const { data } = await call("record_prep", { dishes: [{ recipeId: "r1", portions: 6 }] });
@@ -565,6 +565,16 @@ describe("record_prep", () => {
     expect(data.duplicate).toBeUndefined();
     const { where } = m.entryFindMany.mock.calls[0][0] as { where: { mealPlan: { householdId: string } } };
     expect(where.mealPlan.householdId).toBe("h1");
+  });
+
+  it("still knows its own retry when a cook of the recipe came seconds before it", async () => {
+    // A cook of r1 at cookedAt - 2 s, then a prep of r1 x 4 (b1): the cook's
+    // stamp isn't b1's, so b1 is a prep, and this call is its retry.
+    m.batchFindMany.mockResolvedValueOnce([prepRow("b1", "r1", 4, "2026-12-12")]);
+    m.entryFindMany.mockResolvedValueOnce([{ recipeId: "r1", consumedAt: new Date(cookedAt.getTime() - 2000) }]);
+    const { data } = await call("record_prep", { dishes: [{ recipeId: "r1", portions: 4 }] });
+    expect(m.recordPrep).not.toHaveBeenCalled();
+    expect(data).toMatchObject({ ok: true, duplicate: true, batchIds: ["b1"] });
   });
 });
 

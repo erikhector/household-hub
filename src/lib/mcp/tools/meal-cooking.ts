@@ -419,9 +419,6 @@ const RECIPE_NOT_FOUND = "No such recipe. Look recipe ids up with list_recipes."
 // minutes. cook_meal needs no window: its entry is claimed once, for good,
 // inside markMealEntryCookedAction.
 const RETRY_WINDOW_MS = 5 * 60 * 1000;
-// How far apart a cook's consumedAt and its leftovers batch's cookedAt can
-// be: both are stamped in one transaction (cooking-actions.ts, GAP-8).
-const LEFTOVERS_STAMP_SLACK_MS = 5 * 1000;
 
 /** The meal a cook_recipe retry would repeat: this recipe, cooked for that
  * day within the retry window. Not matched on the meal slot: the action
@@ -459,15 +456,17 @@ async function recentPrep(
   // A cook with leftovers (markMealEntryCookedAction, GAP-8) also makes a
   // batch, which would otherwise look exactly like a one-dish prep and turn
   // a real prep into a "duplicate" that deducts nothing. The cook stamps the
-  // entry's consumedAt and the batch's cookedAt in the same transaction, a
-  // few ms apart, so a batch next to a cook of its recipe is leftovers.
+  // entry's consumedAt and the batch's cookedAt with the very same Date
+  // (cooking-actions.ts), so only an exact match is leftovers. A window
+  // would also catch a real prep made seconds after a cook of its recipe,
+  // and turn its retry into a second prep.
   const cooks = batches.length
     ? await prisma.mealPlanEntry.findMany({
         where: {
           mealPlan: { householdId: household.id },
           recipeId: { in: [...new Set(batches.map((batch) => batch.recipeId))] },
           preparedBatchId: null,
-          consumedAt: { gte: new Date(Date.now() - RETRY_WINDOW_MS - LEFTOVERS_STAMP_SLACK_MS) },
+          consumedAt: { in: [...new Set(batches.map((batch) => batch.cookedAt.getTime()))].map((ms) => new Date(ms)) },
         },
         select: { recipeId: true, consumedAt: true },
       })
@@ -476,8 +475,7 @@ async function recentPrep(
     cooks.some(
       (cook) =>
         cook.recipeId === batch.recipeId &&
-        cook.consumedAt !== null &&
-        Math.abs(cook.consumedAt.getTime() - batch.cookedAt.getTime()) <= LEFTOVERS_STAMP_SLACK_MS,
+        cook.consumedAt?.getTime() === batch.cookedAt.getTime(),
     );
   const preps = new Map<number, typeof batches>();
   for (const batch of batches) {

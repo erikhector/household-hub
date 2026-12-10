@@ -9493,8 +9493,9 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
   it again, and `record_prep` likewise returns the batches of an
   identical prep (same recipes, portions and any eat-by dates given)
   recorded in the last 5 minutes. A cook's leftovers batch never counts
-  as an earlier prep: it's recognised by the cook of the same recipe
-  stamped in the same transaction. Not
+  as an earlier prep: the cook stamps the entry and its batch with the
+  same timestamp, and only that exact match counts, so a real prep made
+  seconds after a cook of its recipe still knows its own retry. Not
   covered, on purpose: recipe photo and file import (uploads; an assistant
   can read the file and call `create_recipe`), AI recipe ideas (the
   assistant is the AI), the bulk planner edit and "Spread over the week"
