@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.172.1",
+    "date": "2026-12-10",
+    "pr": 2115,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Cooking a meal or recording meal prep can no longer take the ingredients out of your pantry twice, even if it gets confirmed twice or an assistant repeats the request.\n\nWhen an AI assistant cooks a recipe and then preps it again right after, a retried prep no longer records the batch twice.",
+      "sv": "Att laga en måltid eller registrera matlådor kan inte längre dra av ingredienserna från skafferiet två gånger, inte ens om det bekräftas två gånger eller en assistent upprepar begäran.\n\nNär en AI-assistent lagar ett recept och direkt därefter förbereder det igen, sparas ett omförsök av förberedelsen inte längre två gånger."
+    }
+  },
+  {
     "version": "0.172.0",
     "date": "2026-12-10",
     "pr": 2110,
