@@ -10132,10 +10132,16 @@ password guesses against any known email.
 findings (`mysql2`, `deepmerge-ts` via `@prisma/config`, tracked as SEC-12)
 cleared with Prisma's patched releases, and DEPS-2 cleared the transitive
 `fast-uri` and `source-map-js` findings with `npm audit fix`. One finding
-needs a pin rather than a fix: `@vercel/cli-config` (under
-`@vercel/functions` > `@vercel/oidc`) pins `zod` to 4.1.11, so
-`package.json` has an `overrides` entry that makes it use the app's `zod`.
-Drop the override once `@vercel/cli-config` ships a patched `zod`. Re-run the
+used to need a pin: `@vercel/cli-config` 0.4.0 (under `@vercel/functions` >
+`@vercel/oidc`) pinned `zod` to 4.1.11, so `package.json` had an
+`overrides` entry making it use the app's `zod`. DEPS-17 dropped that
+override with the `@vercel/functions` 4.0.0 upgrade: it brings
+`@vercel/oidc` 6 and `@vercel/cli-config` 0.5.1, which asks for
+`zod ^4.6.6` and so dedupes onto the app's copy unaided. 4.0.0's only
+breaking change is a Node 22 minimum (the app pins Node 24);
+`attachDatabasePool`'s signature and behaviour are unchanged, and its new
+optional peers (`ws`, `@aws-sdk/credential-provider-web-identity`) are only
+used by subpaths the app doesn't import, so neither is installed. Re-run the
 audit on dependency bumps: it was still clean after DEPS-9's grouped
 patch/minor bumps (`next` 16.4.6, `@playwright/test` 1.65.1, `@sentry/nextjs`
 11.12.0 and others) and DEPS-11's (`@sentry/nextjs` 11.17.0, `lucide-react`

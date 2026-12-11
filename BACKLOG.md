@@ -99,22 +99,6 @@ Parallel-safe except where noted.
 
 ### Dependencies
 
-- [ ] **DEPS-17. Upgrade `@vercel/functions` 3 → 4** (impact: low, effort: S, own PR — touches `package.json`/lockfile) —
-      4.0.0 shipped 2026-12-11. The app uses one export,
-      `attachDatabasePool` in `src/lib/prisma.ts:1` (PERF-10). The major
-      moves `@vercel/oidc` 5 → 6 (`@vercel/cli-config` 0.4.0 → 0.5.1,
-      which now wants `zod ^4.6.6`) and adds `ws` and
-      `@aws-sdk/credential-provider-web-identity` as peers; engines
-      `node >= 22` fits the Node 24 pin. Read the 4.0.0 changelog for any
-      change to `attachDatabasePool`'s signature or behaviour, bump,
-      and check the peers don't pull new packages into the bundle (knip,
-      `npm ls ws`). Update REQUIREMENTS.md's audit note about the
-      `@vercel/cli-config` zod pin if it no longer applies.
-      Acceptance: `@vercel/functions` is `^4`; `npm run check` and
-      `npm run build` pass; `npm audit --omit=dev` is no worse; the pool
-      is still attached on Vercel (owner checks one preview deploy's
-      logs for pg connection errors).
-
 ### Performance
 
 ### Maintainability
