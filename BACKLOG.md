@@ -99,17 +99,6 @@ Parallel-safe except where noted.
 
 ### Dependencies
 
-- [ ] **DEPS-16. Lift `minimatch` past its low cache-key advisory** (impact: low, effort: S, own PR — touches the lockfile) —
-      `npm audit --omit=dev` (2026-12-11) reports one low advisory,
-      GHSA-3924-r96c-gp9w (proto key bypasses cache-key weighting in
-      minimatch's shared matcher cache), in `minimatch` 11.0.9 under
-      `@sentry/nextjs` > `@sentry/bundler-plugins` > `glob@14`. Below CI's
-      `--audit-level=high`, so nothing is red, but it's fixable in range:
-      11.0.10+ is patched and `glob@^14` accepts it. Run `npm audit fix`
-      (no `overrides` needed); if Dependabot's open minor-and-patch PR
-      already moved it when this is picked up, just confirm and close.
-      Acceptance: `npm audit --omit=dev` reports 0 vulnerabilities;
-      `npm ls minimatch` shows no 11.0.6–11.0.9; `npm run check` passes.
 - [ ] **DEPS-17. Upgrade `@vercel/functions` 3 → 4** (impact: low, effort: S, own PR — touches `package.json`/lockfile) —
       4.0.0 shipped 2026-12-11. The app uses one export,
       `attachDatabasePool` in `src/lib/prisma.ts:1` (PERF-10). The major
