@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.173.1",
+    "date": "2026-12-11",
+    "pr": 2139,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Security update: a component the app is built with was updated to fix a reported vulnerability. Nothing changes in how Squirrel works.",
+      "sv": "Säkerhetsuppdatering: en komponent som appen byggs med har uppdaterats för att åtgärda en rapporterad sårbarhet. Inget ändras i hur Squirrel fungerar."
+    }
+  },
+  {
     "version": "0.173.0",
     "date": "2026-12-10",
     "pr": 2127,
