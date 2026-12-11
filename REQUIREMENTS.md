@@ -10153,6 +10153,17 @@ lockfile to 7.1.2 with no `overrides` entry. `npm audit fix` would also have
 cleared it, but it also bumped `typescript-eslint` (8.70 to 8.74) and the
 `minimatch` under it a major (10 to 11), so a targeted update is the
 smaller diff.
+DEPS-16 cleared a low `minimatch` advisory (GHSA-3924-r96c-gp9w, a proto
+key bypassing cache-key weighting in its shared matcher cache, fixed in
+11.0.10) in the 11.0.9 copies under `@sentry/nextjs` > `glob@14` and, in
+the dev tree, `shadcn` > `@ts-morph/common`. Both declare `^11`, so
+`npm update minimatch` moved both to 11.0.12 in the lockfile alone, with no
+`overrides` entry. The 3.x copy under ESLint and the 10.2.6 copy under
+`typescript-eslint` aren't in this advisory's range and were left alone.
+The full `npm audit` (dev included) still flags that 10.2.6 copy for two
+moderate advisories (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4); clearing
+them takes a `typescript-eslint` bump, it's lint-time only and never
+ships, and it stays below CI's `--audit-level=high`.
 
 ## Navigation & responsive layout
 
