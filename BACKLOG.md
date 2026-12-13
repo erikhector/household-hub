@@ -103,6 +103,23 @@ Parallel-safe except where noted.
 
 ### Maintainability
 
+- [ ] **MAINT-134. Flaky: invite sign-up's "couldn't send" message not shown in time (mobile, sv)** (high, S) —
+      `e2e/ux-195.spec.ts:95` ("after joining by invite: a 44 px Log in
+      with the email, and one message after a resend"), project `mobile`,
+      locale `sv`. Failed on both tries in the Nightly e2e run 48844456194
+      on `next`@f7b23d2 (2026-12-11); the same commit passed the nightly on
+      2026-12-12 and 2026-12-13, and `desktop` passed in the failing run.
+      The failing assertion is line 38,
+      `expect(page.getByRole("main").getByText(t.failed)).toBeVisible()`,
+      on Playwright's 5 s default right after the join form's submit: the
+      sign-up plus the failed verification send is a server round trip
+      that can outlast 5 s on a loaded runner. Check the run's trace before
+      deciding; then fix the test's waiting (AGENTS.md: a wait you write
+      yourself takes `timeout: 20_000`) or the app, never a loosened
+      assertion, a skip or a retry, and give the sibling `/signup` test
+      in the same file the same treatment.
+      Acceptance: `npx playwright test e2e/ux-195.spec.ts --project=mobile --repeat-each=30`
+      passes 30/30.
 - [ ] **MAINT-12. ESLint 10** (low, S, own PR — touches `package.json`/lockfile) `[!]` —
       the rest of MAINT-12 is done (REQUIREMENTS.md, "Migration drift and
       tooling pins"). Waiting on `eslint-config-next`'s plugins:
