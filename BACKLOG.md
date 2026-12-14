@@ -349,61 +349,6 @@ out to be a product-scope question rather than a scoped task should move to
       one-shot OS notifications). Worth deciding the mechanism before
       committing, rather than treating it as a routine feature slice.
 
-### 2026-09-26 scan
-
-- [ ] **GAP-37. Splitting an expense with someone outside the household** `[!]` —
-      needs a product decision. Splitwise's core model is splitting a bill
-      with any "friend," not just people who share your account.
-      `TransactionSplit` (`prisma/schema.prisma`) is keyed to
-      `HouseholdMember`, so every split participant must already be a full
-      household member — there's no way to record "the trip to Ikea, split
-      three ways with a friend who isn't on Squirrel." Supporting it breaks
-      the tenancy assumption every domain row here relies on (a split
-      party scoped by `householdId` via its member), and would need a real
-      design for a non-member participant's identity (a name-only row with
-      no login, most likely) before it's a scoped task rather than an
-      open-ended one.
-
-### 2026-09-27 scan
-
-- [ ] **GAP-38. Per-transaction currency for expenses paid in a different currency** `[!]` —
-      needs a product decision. Splitwise records each expense in whatever
-      currency it was actually paid in and offers currency conversion on
-      top; Squirrel's whole money model is one `Household.currencyCode`
-      (GAP-13, `src/lib/currency.ts`) that every `Transaction` and
-      `TransactionSplit` is assumed to be denominated in — there's no
-      per-transaction currency field or exchange rate anywhere in
-      `prisma/schema.prisma`. This bites hardest exactly where household
-      expense splitting is most useful (`TransactionSplit`/
-      `MemberSettlement`, `src/lib/settle-up-calc.ts`): a shared trip
-      abroad, where the bill was paid in a currency the household doesn't
-      use day to day, today has no honest way to be logged. Supporting it
-      means deciding whether to store a frozen FX rate at entry time or
-      convert live, and whether `computeBillPositions`/the settle-up
-      balances stay single-currency internally with only the display layer
-      converting — a currency-model change, not a UI tweak.
-
-### 2026-09-28 scan
-
-- [ ] **GAP-41. Itemized expense splitting (assign receipt lines, not just the total)** `[!]` —
-      needs a product decision. Splitwise's itemization lets a group split
-      a bill by who actually had which line item, not just an even or
-      fixed-share split of the total. `TransactionSplit`
-      (`prisma/schema.prisma`) only ever divides one flat
-      `Transaction.amount` per member (`amountOwed`/`amountPaid`) — there's
-      no link from a split row to the individual `PriceHistory` rows or
-      shopping-list items a receipt produced, so `SplitEditor`
-      (`src/components/budget/split-editor.tsx`) can't offer "Alex had the
-      wine, Sam had the snacks" today. This touches the money-computing
-      surface AUTOPILOT.md flags as human-only (`*split*`, `*transaction*`),
-      and needs decisions the flat-split feature didn't: whether
-      itemization only makes sense off the receipt-scan flow
-      (`applyReceiptScanAction`) where line items already exist, how it
-      reconciles with tax/fees that aren't tied to one item, and whether
-      per-item assignment replaces or layers on top of the existing
-      share/paid model — a schema and UX design question, not a routine
-      slice.
-
 ### 2026-10-31 scan
 
 - [ ] **GAP-68. Store loyalty-card numbers on a shopping store** `[!]` —
@@ -452,7 +397,7 @@ calendar").
 
 Checked Splitwise (its October 2026 Itemize release), Out of Milk,
 OurGroceries and FamilyWall. Nearly all of it is already here or already
-filed: itemized receipt splitting (GAP-41), percentage-free absolute
+filed: itemized receipt splitting (GAP-41, since dropped), percentage-free absolute
 shares with partial payments, simplified debts and Swish settle-up
 (GAP-7), a running shopping-list total (`sumEstimatedPendingTotal`),
 pantry lists, barcode scanning, voice assistants (GAP-10), the notes
