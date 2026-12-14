@@ -11,27 +11,28 @@ no until new evidence reopens it.
 
 ## Direction
 
-Squirrel covers its original scope, and the week since the last round
-shipped no features: performance fixes on the receipt and notification
-paths (PERF-38 to PERF-40), the Node 24 pin, a security patch and more
-flaky-spec fixes. The buildable backlog is empty apart from server
-caching, which waits on the owner's measurement (PERF-32b). The next
-month stays on the everyday loop (shopping list → receipt → pantry →
-meal plan → budget): less typing, mobile polish, correct money (refunds,
-GAP-90, are the open gap) and a stable e2e suite, plus paying down the
-duplicated budget and date code the 2026-12-07 code scan found, in small
-shared helpers rather than a new abstraction layer. Scouts should look
-for friction in that loop, not new areas. Not now: new areas, a second
-budgeting philosophy, location features, new paid infrastructure
-(hour-scale reminders, caching beyond the owner's measurement), native
-apps, or notifications without something actually being wrong.
+The week since the last round shipped Squirrel's AI-assistant connection:
+an MCP server with OAuth so claude.ai and ChatGPT can read and change the
+pantry, shopping lists, meal plan, budgets, notes and calendar (MCP-1 to
+MCP-8), plus fixes to double pantry deductions on a retried cook or prep,
+the code scan's budget and date helpers (MAINT-131 to MAINT-133) and
+dependency patches. The next month hardens that new surface (correct,
+scoped, rate-limited tools that fail in the user's language) and stays on
+the everyday loop (shopping list → receipt → pantry → meal plan → budget):
+less typing, mobile polish, correct money (refunds, GAP-90, are the open
+gap) and a stable e2e suite. Scouts should look for friction in that loop
+and in the assistant tools, not new areas. Not now: new areas, a second
+budgeting philosophy or Splitwise-style money features (outside-household
+splits, multi-currency, itemized splits), location features, new paid
+infrastructure, native apps, or notifications without something actually
+being wrong.
 
 ## Focus
 
 Builder picks these, in order, right after `UX-` items.
 
-None open: nothing buildable is waiting. Once the 2026-12-07 code scan
-(#2035) merges, its MAINT items are next.
+None open: nothing buildable is waiting. The 2026-12-14 code scan
+(#2190) is pending; once it merges, its items are next.
 
 ## Owner inbox
 
@@ -51,14 +52,15 @@ Decisions only the owner can make, each with a recommended answer.
 - `UX-43`: make screenshot baselines on the CI runner? Recommended yes,
   ~30 screens, owner adds the workflow (#1703).
 - `UX-66`: owner wants the "who we are" sentence; reply on #736 with the accurate wording.
-- `GAP-37`, `GAP-38`, `GAP-41`: recommended no for now (new data model
-  or money-math, no evidence of demand); later product runs decide them.
-  `GAP-20`/`GAP-26` wait for real usage.
+- `GAP-20`/`GAP-26` wait for real usage.
 
 ## Decision log
 
 | Date | ID | Decision | Why | Reversible? |
 |---|---|---|---|---|
+| 2026-12-14 | GAP-41 | Keep not doing itemized (per-line) expense splitting | A schema and money-math change on the human-only split surface for a Splitwise trip feature; household splits are mostly shared groceries, where the flat split fits. No sign of demand | Yes |
+| 2026-12-14 | GAP-38 | Keep not doing per-transaction currencies | Turns the one-currency money model (settle-up, Safe to spend, every total) into FX math for occasional trips abroad; logging the converted amount in a note covers it. No sign of demand | Yes |
+| 2026-12-14 | GAP-37 | Keep not doing splits with people outside the household | Breaks the member-scoped tenancy every split relies on and stores names of people who never joined; Splitwise does group trips better. No sign of demand | Yes |
 | 2026-12-07 | GAP-36 | Keep not doing zero-based ("give every dollar a job") budgeting | A second budgeting philosophy beside category limits and Safe to spend, which already subtracts what's still budgeted (UX-138); money math with no sign of demand | Yes |
 | 2026-12-07 | GAP-19 | Keep not doing a "you're near the store" geofence reminder | Would make Squirrel collect location for the first time; background geofencing is unreliable in a PWA without a native app (INFRA-3), and the always-on list (AUTO-8) and "going shopping" (GAP-89) cover the need | Yes |
 | 2026-12-07 | BUDGET-6 | Keep not doing a shared repository-style action layer for both budgets | A speculative abstraction over two separate models; the duplication worth removing is in small pure helpers (the 2026-12-07 code scan's MAINT-131), and MAINT-7 shipped without it | Yes |
