@@ -97,7 +97,28 @@ Parallel-safe except where noted.
 
 ### Bugs
 
-### Security
+### Dependencies
+
+### Performance
+
+### Maintainability
+
+- [ ] **MAINT-12. ESLint 10** (low, S, own PR — touches `package.json`/lockfile) `[!]` —
+      the rest of MAINT-12 is done (REQUIREMENTS.md, "Migration drift and
+      tooling pins"). Waiting on `eslint-config-next`'s plugins:
+      `eslint-plugin-react` 7.37.5, `eslint-plugin-import` 2.32.0 and
+      `eslint-plugin-jsx-a11y` 6.10.2 (still the latest on 2026-11-10)
+      declare `eslint` peers up to `^9`, so 10 only installs by overriding
+      them. When all three accept 10, bump `eslint` + `eslint-config-next`
+      and drop the `eslint` ignore in `.github/dependabot.yml`.
+
+---
+
+## Phase 2 — schema changes, one at a time
+
+Each item adds a migration (`npx prisma migrate dev --name <name>`, local
+only — production only ever runs `migrate deploy`), so land them one at a
+time.
 
 - [ ] **SEC-16. Store invitation tokens hashed, like reset and verify tokens** (impact: med, effort: S) —
       an unaccepted `Invitation.token` lets anyone who holds it join the
@@ -120,38 +141,17 @@ Parallel-safe except where noted.
       Hash before every lookup (`getValidInvitation`,
       `sendInviteEmailAction`), and build the emailed URL from the raw
       token that was passed in. Add a data-only migration
-      (`UPDATE "Invitation" SET token = encode(sha256(token::bytea), 'hex')
+      (`UPDATE "Invitation" SET token = encode(sha256(convert_to(token, 'UTF8')), 'hex')
       WHERE "acceptedAt" IS NULL`) so invites that are still pending keep
-      working. Update the SEC-8 paragraph in REQUIREMENTS.md.
+      working. Update the SEC-8 paragraph in REQUIREMENTS.md. The build
+      PR must list `prisma/migrations/` under "⚠️ Needs careful review",
+      since it's an auth-adjacent data migration in a human-only area.
       Acceptance: unit tests in `src/lib/actions/household.test.ts`
       assert that `invitation.create` receives a 64-character hex hash
       different from the returned token, and that `getValidInvitation`
       and `sendInviteEmailAction` query by the hash. The e2e invite flow
       (create a link → open `/join/<token>` → join) still passes on
       `desktop` and `mobile`.
-
-### Dependencies
-
-### Performance
-
-### Maintainability
-
-- [ ] **MAINT-12. ESLint 10** (low, S, own PR — touches `package.json`/lockfile) `[!]` —
-      the rest of MAINT-12 is done (REQUIREMENTS.md, "Migration drift and
-      tooling pins"). Waiting on `eslint-config-next`'s plugins:
-      `eslint-plugin-react` 7.37.5, `eslint-plugin-import` 2.32.0 and
-      `eslint-plugin-jsx-a11y` 6.10.2 (still the latest on 2026-11-10)
-      declare `eslint` peers up to `^9`, so 10 only installs by overriding
-      them. When all three accept 10, bump `eslint` + `eslint-config-next`
-      and drop the `eslint` ignore in `.github/dependabot.yml`.
-
----
-
-## Phase 2 — schema changes, one at a time
-
-Each item adds a migration (`npx prisma migrate dev --name <name>`, local
-only — production only ever runs `migrate deploy`), so land them one at a
-time. None open.
 
 ## Phase 3 — larger items, own PR each
 
