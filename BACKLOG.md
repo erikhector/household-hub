@@ -114,8 +114,8 @@ Parallel-safe except where noted.
       on Playwright's 5 s default right after the join form's submit: the
       sign-up plus the failed verification send is a server round trip
       that can outlast 5 s on a loaded runner. Check the run's trace before
-      deciding; then fix the test's waiting (AGENTS.md: a wait you write
-      yourself takes `timeout: 20_000`) or the app, never a loosened
+      deciding; then fix the test's waiting (`self-review` checklist: a wait
+      you write yourself takes `timeout: 20_000`) or the app, never a loosened
       assertion, a skip or a retry, and give the sibling `/signup` test
       in the same file the same treatment.
       Acceptance: `npx playwright test e2e/ux-195.spec.ts --project=mobile --repeat-each=30`
