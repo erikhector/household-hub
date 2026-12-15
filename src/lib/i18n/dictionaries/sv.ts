@@ -1146,6 +1146,8 @@ export const sv = {
       progress: "{done} av {total}",
       progressAriaLabel: "Hur långt du har kommit",
       nextUp: "Näst på tur",
+      hideNextUp: "Dölj Näst på tur",
+      showNextUp: "Visa Näst på tur",
       finishTrip: "Avsluta handlingen",
       tickAriaLabel: "{item}, i vagnen",
       // GAP-86: en brådskande rads dockknapp säger det också, inte bara märket.

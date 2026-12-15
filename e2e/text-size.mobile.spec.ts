@@ -261,7 +261,9 @@ for (const locale of LOCALES) {
       const collapsed = (await dock.getAttribute("data-collapsed")) !== null;
       if (collapsed) {
         await expect(dock.getByRole("progressbar")).toBeVisible();
-        await expect(dock.getByRole("button")).toHaveCount(0);
+        // No rows to tap: the one button left is the toggle that shows them.
+        await expect(dock.getByRole("button")).toHaveCount(1);
+        await expect(dock.getByRole("button")).toHaveAttribute("aria-expanded", "false");
       } else {
         expect(dockHeight * 3, "an expanded dock leaves two thirds of main").toBeLessThanOrEqual(mainHeight + 1);
       }

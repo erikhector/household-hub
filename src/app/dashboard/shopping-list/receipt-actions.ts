@@ -19,6 +19,7 @@ import { createCategoryResolver, scheduleAiCategoryFallback } from "@/lib/invent
 import { estimatedExpiryUpdate } from "@/lib/inventory/shelf-life";
 import { frozenResetOnArrival, openedResetOnArrival } from "@/lib/inventory/expiry";
 import { applyStockArrival, itemUnitPrice } from "@/lib/shopping/put-away";
+import { isPlaceholderAmount } from "@/lib/shopping/unit-price";
 import type { UncountedArrival } from "./purchase-actions";
 import { awaitsReceiptPrice, defersToPutAway } from "@/lib/shopping/put-away-calc";
 import type { InventoryItem } from "@/generated/prisma/client";
@@ -213,16 +214,19 @@ export async function applyReceiptScanAction(
         if (!row.inventoryItem) continue;
 
         const recordReceiptPrice = async (inventoryItemId: string) => {
+          // "1 g" for a pack's price is no amount to compare per unit
+          // (isPlaceholderAmount): kept as a price alone, like a pre-GAP-9 row.
+          const perUnit = !isPlaceholderAmount(priceQuantity, row.unit);
           const history = await tx.priceHistory.create({
             data: {
               inventoryItemId,
               price: convertedPrice,
-              quantity: priceQuantity,
-              unit: row.unit,
+              quantity: perUnit ? priceQuantity : null,
+              unit: perUnit ? row.unit : null,
               store: trimmedStore,
             },
           });
-          recordedPrices.push({
+          if (perUnit) recordedPrices.push({
             priceHistoryId: history.id,
             inventoryItemId,
             price: convertedPrice,

@@ -17,7 +17,7 @@ import { frozenResetOnArrival, openedResetOnArrival } from "@/lib/inventory/expi
 import { recordOutOfStockTransition, type RecordedPrice } from "@/lib/notifications";
 import { recordStockEvent } from "@/lib/inventory/stock-history";
 import { addToDefaultListOnLowStock, type AutoAddedItem } from "@/lib/shopping/default-list";
-import { unitPriceOf } from "@/lib/shopping/unit-price";
+import { isPlaceholderAmount, unitPriceOf } from "@/lib/shopping/unit-price";
 import { convertForItem, convertQuantity, type ItemUnitConversionLike } from "@/lib/units";
 
 /**
@@ -68,6 +68,8 @@ export async function itemUnitPrice(
   quantity: number,
   unit: string,
 ): Promise<number | null> {
+  // "1 g" for the price of a pack is no per-unit price (isPlaceholderAmount).
+  if (isPlaceholderAmount(quantity, unit)) return null;
   const converted = await stockQuantityFor(tx, item, quantity, unit);
   return converted === null ? null : unitPriceOf(price, converted);
 }
@@ -165,7 +167,16 @@ export async function applyStockArrival(
   }
   // Still in the row's unit, like `options.quantity`: PriceHistory records
   // what was paid for as it was listed.
-  const priceQuantity = options.priceQuantity ?? options.quantity;
+  // A placeholder listed amount ("1 g", what a row added by name alone gets)
+  // is no amount the price was paid for: the amount that came home is.
+  // When that is a placeholder too, the price is recorded without a
+  // per-unit price (isPlaceholderAmount in unit-price.ts).
+  const listedQuantity = options.priceQuantity ?? options.quantity;
+  const priceQuantity =
+    isPlaceholderAmount(listedQuantity, options.unit) && !isPlaceholderAmount(options.quantity, options.unit)
+      ? options.quantity
+      : listedQuantity;
+  const knowsUnitPrice = !isPlaceholderAmount(priceQuantity, options.unit);
   const nextQuantity = Math.max(0, previousQuantity + quantity);
 
   const openedReset = openedResetOnArrival(current, previousQuantity, nextQuantity);
@@ -183,7 +194,7 @@ export async function applyStockArrival(
     // recipe cost both scale it by an amount in the item's unit, so 30 kr for
     // "500 g" of an item counted in kg is 30 ÷ 0.5 = 60 per kg, not 0.06. The
     // same conversions converted the arrival, so this one can't be null.
-    ...(price != null
+    ...(price != null && knowsUnitPrice
       ? { lastKnownPrice: unitPriceOf(price, convertForItem(priceQuantity, options.unit, current, conversions) ?? priceQuantity) }
       : {}),
     ...(options.location ? { location: options.location } : {}),
@@ -210,16 +221,18 @@ export async function applyStockArrival(
     // unit later (see detectPriceSpike). In the row's own unit, not the
     // item's: the row records exactly what was paid for, and detectPriceSpike
     // converts between units itself.
+    // A placeholder amount is recorded without one, like a pre-GAP-9 row:
+    // the price is kept, but nothing compares or scales it per unit.
     const row = await tx.priceHistory.create({
       data: {
         inventoryItemId: current.id,
         price,
-        quantity: priceQuantity,
-        unit: options.unit,
+        quantity: knowsUnitPrice ? priceQuantity : null,
+        unit: knowsUnitPrice ? options.unit : null,
         ...(options.store !== undefined ? { store: options.store } : {}),
       },
     });
-    recordedPrice = {
+    if (knowsUnitPrice) recordedPrice = {
       priceHistoryId: row.id,
       inventoryItemId: current.id,
       price,

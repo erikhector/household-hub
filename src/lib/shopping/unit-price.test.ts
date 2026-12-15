@@ -1,5 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { defaultLineEstimate, itemLineEstimate, unitPriceOf } from "./unit-price";
+import { defaultLineEstimate, isPlaceholderAmount, itemLineEstimate, unitPriceOf } from "./unit-price";
+
+describe("isPlaceholderAmount", () => {
+  it("flags at most one gram or millilitre, in any weight or volume unit", () => {
+    expect(isPlaceholderAmount(1, "gram")).toBe(true);
+    expect(isPlaceholderAmount(1, "g")).toBe(true);
+    expect(isPlaceholderAmount(1, "ml")).toBe(true);
+    expect(isPlaceholderAmount(0.001, "kg")).toBe(true);
+  });
+
+  it("passes a real weighed amount and any count", () => {
+    expect(isPlaceholderAmount(500, "gram")).toBe(false);
+    expect(isPlaceholderAmount(1, "kg")).toBe(false);
+    expect(isPlaceholderAmount(1, "l")).toBe(false);
+    expect(isPlaceholderAmount(1, "pcs")).toBe(false);
+    expect(isPlaceholderAmount(1, "förpackning")).toBe(false);
+  });
+});
 
 describe("unitPriceOf", () => {
   it("divides the line price by the quantity it was paid for", () => {
