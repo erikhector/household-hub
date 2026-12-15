@@ -2,17 +2,19 @@ import { expect, test } from "@playwright/test";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { format } from "@/lib/i18n/format";
 import { hashToken } from "@/lib/token-hash";
-import { withDb } from "./db";
+import { uniqueId, withDb } from "./db";
 import { E2E_HOUSEHOLD } from "./seed";
-import { E2E_PASSWORD, E2E_WORKER } from "./seed-data";
-import { dismissCookieNotice, expectHydrated } from "./ui";
+import { E2E_PASSWORD } from "./seed-data";
+import { dismissCookieNotice, expectHydrated, expectRouterPatched } from "./ui";
 
 // SEC-16: the whole invite round trip, end to end. The owner makes a link in
 // the Invite dialog, the database keeps only sha256 of its token, and the
 // link still opens /join/<token> and lets someone join, because every lookup
 // hashes the token from the URL first.
-const stamp = `${E2E_WORKER}-${Date.now().toString(36)}`.toLowerCase();
-const email = `sec16-${stamp}@squirrel.test`;
+//
+// Joining adds this user to E2E_HOUSEHOLD (no household of its own), so
+// deleting the user is the whole cleanup besides the invite.
+const email = `${uniqueId("sec16")}@squirrel.test`;
 
 let rawToken: string | null = null;
 
@@ -38,6 +40,7 @@ test("an invite link made in the dialog is stored hashed and still lets someone 
   await page.goto("/dashboard/household");
   const inviteButton = page.getByRole("button", { name: invite.button });
   await expectHydrated(inviteButton);
+  await expectRouterPatched(page);
   await inviteButton.click();
   const field = page.getByRole("dialog").getByLabel(invite.linkAriaLabel);
   await expect(field).toHaveValue(/\/join\/[^/]+$/);
@@ -59,7 +62,7 @@ test("an invite link made in the dialog is stored hashed and still lets someone 
   await dismissCookieNotice(context, baseURL!);
   const join = en.auth.join;
   await page.goto(link.pathname);
-  await expect(page.getByText(join.invalidTitle)).toHaveCount(0);
+  await expect(page.getByRole("main").getByText(join.invalidTitle)).toHaveCount(0);
   const submit = page.getByRole("button", { name: join.submit });
   await expectHydrated(submit);
   await page.getByLabel(join.yourName).fill("Invited Sixteen");
@@ -83,5 +86,5 @@ test("an invite link made in the dialog is stored hashed and still lets someone 
 
   // The link is single-use: opening it again shows it as invalid.
   await page.goto(link.pathname);
-  await expect(page.getByText(join.invalidTitle)).toBeVisible();
+  await expect(page.getByRole("main").getByText(join.invalidTitle)).toBeVisible();
 });
