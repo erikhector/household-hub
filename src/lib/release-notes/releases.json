@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.173.3",
+    "date": "2026-12-15",
+    "pr": 2224,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Shopping lists read better on phones: item names get their own line and no longer break mid-word, nothing shows through the add bar as you scroll, and you can hide the Next up panel. Price estimates for items counted in grams are no longer wildly off (500 g of mince was showing over 40 000 kr).",
+      "sv": "Inköpslistor är lättare att läsa i mobilen: varornas namn får en egen rad och bryts inte mitt i ordet, inget syns igenom sökfältet när du scrollar, och du kan dölja panelen Näst på tur. Prisuppskattningar för varor som räknas i gram är inte längre helt fel (500 g färs visades som över 40 000 kr)."
+    }
+  },
+  {
     "version": "0.173.2",
     "date": "2026-12-15",
     "pr": 2211,
