@@ -1475,21 +1475,27 @@ every lookup the old one did.
   permission prompt, and nothing stored in the browser.
   - *A tool, not a list (UX-37)* — on an `ACTIVE` list:
     - *Large type, full-row targets*: unticked rows set the name at 16 px
-      (18 px on phones and touch screens) with a bigger checkbox and a 56 px
-      minimum height. The row's `<label>` reaches the whole row through an
+      (16 px, the same at every width since the name got its own line on
+      phones) with a bigger checkbox and a 56 px minimum height. The row's `<label>` reaches the whole row through an
       absolutely positioned `::after` (the row is `relative`), so a tap on
       its padding, note or hint ticks it, still through the native
       label/input pairing; the controls column (price, edit, delete) sits
-      above it at `z-10`.
-    - *One line per row on a phone (UX-79)*: an unticked row whose
-      controls are only price and ⋯ (no category chip, not unlinked) keeps
-      them on the name's line, 56 px tall instead of 118, so 6+ whole rows
-      of a 15-item list fit between the sticky add bar and the dock at
-      412×839. With no price set, "Add price" isn't on the row; the ⋯
-      menu carries it (Edit, Add price, Delete) and opens the same inline
-      editor. Once there is a price, the ≈ price button stays on the row.
-      Rows with a chip or the "Match item" badge keep the stacked second
-      line.
+      above it at `z-10`. The row is `isolate`, so that `z-10` stays inside
+      it: without it the controls painted over the sticky add bar (also
+      `z-10`, earlier in the page) as the list scrolled under it.
+    - *Compact two-line row on a phone (UX-79)*: the name has a line of its
+      own, the full width of the row, and the amount, price and ⋯ sit on a
+      short line under it, about 76 px in all (the ⋯'s 44 px target reaches
+      into the row's padding). The ⋯ is pinned to the row's right edge, so
+      every row's ⋯ lines up. UX-79 first kept the controls on the name's
+      line, which left a long name a sliver of the row: "Köttbullar" broke
+      mid-word over three lines. An unticked row whose controls are only
+      price and ⋯ (no category chip, not unlinked) has no "Add price" on
+      the row when no price is set; the ⋯ menu carries it (Edit, Add price,
+      Delete) and opens the same inline editor. Once there is a price, the
+      ≈ price button stays on the row. `e2e/ux-79.spec.ts` checks the name
+      stays on one line, the row height, the ⋯'s place and that no row
+      paints over the add bar.
     - *Price errors under the field (UX-202)*: the inline price editor's
       form is `noValidate`, so a negative or empty price never gets the
       browser's own bubble (in the browser's language, and under the dock
@@ -1523,7 +1529,14 @@ every lookup the old one did.
       shared list and the all-done moment; a real `progressbar` with that
       valuetext), the aisle the shopper is in now (the first pending group,
       `nextUp()` in `src/lib/shopping/shopping-progress.ts`, unit-tested)
-      and its next three items as 48 px full-width tap rows. Ticking one is
+      and its next three items as 48 px full-width tap rows. A chevron in
+      the dock's header ("Hide Next up" / "Show Next up", `aria-expanded`)
+      hides the rows, leaving the one line with the ring, the aisle and
+      the count, so the dock no longer covers a third of a phone screen
+      when the shopper would rather read the list. The choice is
+      remembered in localStorage (`shopping.nextUpDock`, listed in
+      `cookie-inventory.ts`); "shown" also overrides the large-text
+      auto-collapse below. Ticking one is
       the same optimistic tick; when an aisle is done the next aisle's items
       move in, so a whole trip can be ticked off from the dock. Phones pin
       it above the BottomNav (`fixed`, with a spacer the dock's measured
@@ -1731,9 +1744,8 @@ every lookup the old one did.
   itself still leaves it out, UX-86). The checkbox's accessible name keeps
   the whole "Milk × 2 l" (the amount stays in the label as `sr-only`
   text). On a desktop the amount sits between − and +; on a phone only
-  the amount shows, as a 44 px target, because a shopping-mode row has
-  room for the name, one more control and the ⋯ on its 56 px line
-  (UX-79). Tapping the amount (any width) opens a small sheet with −/+ at
+  the amount shows, as a 44 px target, because a shopping-mode row keeps
+  its control line under the name short (UX-79). Tapping the amount (any width) opens a small sheet with −/+ at
   full size, the current amount (read out as it changes) and chips for
   the unit's usual amounts (the inventory sheet's presets: 100/200/500 g,
   0.25/0.5/1 l, 1/2/5 pcs). Every tap saves at once, with no Save
@@ -3051,7 +3063,19 @@ multiplies by the new row's quantity converted the same way
 then the item's saved conversions where the path has them loaded): after 3
 cartons for 45 the item's `lastKnownPrice` is 15, and the next "Milk ×1"
 starts at 15 and a "Milk ×2" at 30 (BUG-3); 30 for "500 g" of mince
-counted in kg is 60, and the next "500 g" row starts at 30. A row whose
+counted in kg is 60, and the next "500 g" row starts at 30. A weighed or
+measured line of at most one gram or millilitre (`isPlaceholderAmount`) is
+no amount a price was paid for: it is the "1 g" a row gets when it's added
+by name alone and its item counts in grams. Dividing the pack's price by it
+made 89 kr of mince "89 kr per gram", and the next "500 g" row 44 500 kr.
+So `applyStockArrival` works the price out against the amount that came
+home instead (corrected at put-away), and when that's a placeholder too, it
+learns no unit price: the PriceHistory row keeps the price without a
+quantity or unit, like a pre-GAP-9 row, and no spike check runs on it.
+`itemUnitPrice` (receipts) returns null for one. Migration
+`20261215120000_clear_placeholder_unit_prices` cleared the unit prices
+already learned that way, the open rows' estimates scaled from them, and
+the placeholder amounts on PriceHistory. A row whose
 unit doesn't convert into the item's ("1 pack" of an item counted in g, no
 saved conversion) gets no estimate rather than a wrong one. The writers are
 `applyStockArrival` (tick, share-link tick, put-away: the price over

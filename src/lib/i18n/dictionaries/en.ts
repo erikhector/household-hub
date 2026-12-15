@@ -1236,6 +1236,8 @@ export const en = {
       progress: "{done} of {total}",
       progressAriaLabel: "Shopping progress",
       nextUp: "Next up",
+      hideNextUp: "Hide Next up",
+      showNextUp: "Show Next up",
       // UX-159: the dock's primary once every row is ticked.
       finishTrip: "Finish trip",
       // {item} is the row's own "Milk × 1 l", first so the button's name
