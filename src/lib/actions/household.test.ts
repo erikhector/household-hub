@@ -1791,3 +1791,55 @@ describe("invite inviter name (UX-62)", () => {
     expect(await getInvitationForDisplay("tok")).toBeNull();
   });
 });
+
+// SEC-16: like reset and verification tokens (SEC-8), an invite is stored
+// as sha256(token), so a read-only leak of the table can't be turned into
+// /join/<token> links. Only the link the inviter is shown carries the raw
+// token, and every lookup hashes what the URL or dialog sends back.
+describe("invite tokens are stored hashed (SEC-16)", () => {
+  it("createInviteAction stores a 64-character hex hash and returns the raw token", async () => {
+    requireHouseholdMock.mockResolvedValue({ userId: "user-1", household: { id: "household-1", name: "The Hectors" } });
+
+    const result = await createInviteAction();
+
+    const stored = (invitationCreateMock.mock.calls as unknown as Array<[{ data: { token: string } }]>)[0][0].data
+      .token;
+    expect(stored).toMatch(/^[0-9a-f]{64}$/);
+    expect(result.token).toBeDefined();
+    expect(stored).not.toBe(result.token);
+    expect(stored).toBe(hashToken(result.token!));
+    expect(result.url).toBe(`/join/${result.token}`);
+  });
+
+  it("getValidInvitation looks the invite up by the hash of the URL's token", async () => {
+    invitationFindUniqueMock.mockResolvedValue(null);
+
+    await getInvitationForDisplay("raw-invite-token");
+
+    expect(invitationFindUniqueMock.mock.calls.at(-1)?.[0]).toMatchObject({
+      where: { token: hashToken("raw-invite-token") },
+    });
+  });
+
+  it("sendInviteEmailAction queries by the hash and mails a link with the raw token", async () => {
+    process.env.APP_URL = "https://real-app.example.com";
+    requireHouseholdMock.mockResolvedValue({ userId: "user-1", household: { id: "household-1", name: "The Hectors" } });
+    invitationFindFirstMock.mockResolvedValue({
+      id: "invite-1",
+      token: hashToken("raw-invite-token"),
+      householdId: "household-1",
+      acceptedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+
+    const result = await sendInviteEmailAction("raw-invite-token", "friend@example.com");
+
+    expect(result.error).toBeUndefined();
+    expect(invitationFindFirstMock).toHaveBeenCalledWith({
+      where: { token: hashToken("raw-invite-token"), householdId: "household-1" },
+    });
+    expect(sendHouseholdInviteEmailMock).toHaveBeenCalledWith(
+      expect.objectContaining({ inviteUrl: "https://real-app.example.com/join/raw-invite-token" }),
+    );
+  });
+});

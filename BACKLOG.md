@@ -103,23 +103,6 @@ Parallel-safe except where noted.
 
 ### Maintainability
 
-- [ ] **MAINT-134. Flaky: invite sign-up's "couldn't send" message not shown in time (mobile, sv)** (high, S) —
-      `e2e/ux-195.spec.ts:95` ("after joining by invite: a 44 px Log in
-      with the email, and one message after a resend"), project `mobile`,
-      locale `sv`. Failed on both tries in the Nightly e2e run 48844456194
-      on `next`@f7b23d2 (2026-12-11); the same commit passed the nightly on
-      2026-12-12 and 2026-12-13, and `desktop` passed in the failing run.
-      The failing assertion is line 38,
-      `expect(page.getByRole("main").getByText(t.failed)).toBeVisible()`,
-      on Playwright's 5 s default right after the join form's submit: the
-      sign-up plus the failed verification send is a server round trip
-      that can outlast 5 s on a loaded runner. Check the run's trace before
-      deciding; then fix the test's waiting (`self-review` checklist: a wait
-      you write yourself takes `timeout: 20_000`) or the app, never a loosened
-      assertion, a skip or a retry, and give the sibling `/signup` test
-      in the same file the same treatment.
-      Acceptance: `npx playwright test e2e/ux-195.spec.ts --project=mobile --repeat-each=30`
-      passes 30/30.
 - [ ] **MAINT-12. ESLint 10** (low, S, own PR — touches `package.json`/lockfile) `[!]` —
       the rest of MAINT-12 is done (REQUIREMENTS.md, "Migration drift and
       tooling pins"). Waiting on `eslint-config-next`'s plugins:
@@ -135,40 +118,7 @@ Parallel-safe except where noted.
 
 Each item adds a migration (`npx prisma migrate dev --name <name>`, local
 only — production only ever runs `migrate deploy`), so land them one at a
-time.
-
-- [ ] **SEC-16. Store invitation tokens hashed, like reset and verify tokens** (impact: med, effort: S) —
-      an unaccepted `Invitation.token` lets anyone who holds it join the
-      household, with full access to its data. Unlike password-reset and
-      email-verification tokens (SEC-8, `src/lib/token-hash.ts`), it is
-      stored in the clear (`src/lib/actions/household.ts:52`), so a
-      read-only leak of the table (a backup, a replica, an injection) gives
-      someone a way into every household with a pending invite.
-      REQUIREMENTS.md ("Single-use tokens are single-use, and hashed (SEC-8)")
-      says this was kept because "the owner's invite dialog must show the
-      link again", and that's no longer true. The link is shown only once,
-      from `createInviteAction`'s return value, which is held in
-      `invite-button.tsx`'s state. The pending-invites list
-      (`src/app/dashboard/household/page.tsx:127`) and the data export
-      (`profile/export-data/route.ts:340`) no longer select `token`. The
-      one other reader is `sendInviteEmailAction`
-      (`household.ts:127`), which looks the invite up by the raw token
-      the client sends back and builds the URL from `invitation.token`.
-      Fix: write `hashToken(raw)` to the column and return the raw token.
-      Hash before every lookup (`getValidInvitation`,
-      `sendInviteEmailAction`), and build the emailed URL from the raw
-      token that was passed in. Add a data-only migration
-      (`UPDATE "Invitation" SET token = encode(sha256(convert_to(token, 'UTF8')), 'hex')
-      WHERE "acceptedAt" IS NULL`) so invites that are still pending keep
-      working. Update the SEC-8 paragraph in REQUIREMENTS.md. The build
-      PR must list `prisma/migrations/` under "⚠️ Needs careful review",
-      since it's an auth-adjacent data migration in a human-only area.
-      Acceptance: unit tests in `src/lib/actions/household.test.ts`
-      assert that `invitation.create` receives a 64-character hex hash
-      different from the returned token, and that `getValidInvitation`
-      and `sendInviteEmailAction` query by the hash. The e2e invite flow
-      (create a link → open `/join/<token>` → join) still passes on
-      `desktop` and `mobile`.
+time. None open.
 
 ## Phase 3 — larger items, own PR each
 

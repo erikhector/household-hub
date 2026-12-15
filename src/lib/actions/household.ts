@@ -43,13 +43,17 @@ const EMAIL_VERIFICATION_TOKEN_TTL_MS = 36 * 60 * 60 * 1000;
 export async function createInviteAction(): Promise<{ url?: string; token?: string; error?: string }> {
   const { household, userId } = await requireHousehold();
 
-  let invitation;
+  // SEC-16: like reset and verification tokens (SEC-8), only sha256(token)
+  // is stored. The raw token lives in this return value alone: InviteButton
+  // shows the link once and hands it back to sendInviteEmailAction, so
+  // nothing ever needs to read it from the table again.
+  const token = randomUUID();
   try {
-    invitation = await prisma.invitation.create({
+    await prisma.invitation.create({
       data: {
         householdId: household.id,
         invitedById: userId,
-        token: randomUUID(),
+        token: hashToken(token),
         expiresAt: new Date(Date.now() + INVITE_TTL_DAYS * 24 * 60 * 60 * 1000),
       },
     });
@@ -58,7 +62,7 @@ export async function createInviteAction(): Promise<{ url?: string; token?: stri
   }
 
   revalidatePath("/dashboard/household");
-  return { url: `/join/${invitation.token}`, token: invitation.token };
+  return { url: `/join/${token}`, token };
 }
 
 
@@ -124,13 +128,15 @@ export async function sendInviteEmailAction(token: string, email: string): Promi
   }
 
   const invitation = await prisma.invitation.findFirst({
-    where: { token: parsed.data.token, householdId: household.id },
+    where: { token: hashToken(parsed.data.token), householdId: household.id },
   });
   if (!invitation || invitation.acceptedAt || invitation.expiresAt < new Date()) {
     return await fail("inviteLinkInvalid");
   }
 
-  const inviteUrl = await absoluteAppUrl(`/join/${invitation.token}`);
+  // SEC-16: the column holds the hash, so the link is built from the raw
+  // token the inviter's dialog sent back, which the lookup above just proved.
+  const inviteUrl = await absoluteAppUrl(`/join/${parsed.data.token}`);
   // The invitee has no account/preference of their own yet — the inviter's
   // own locale (getLocale() reads their stored account preference, since
   // they're signed in here) is the best available signal.
@@ -147,9 +153,11 @@ export async function sendInviteEmailAction(token: string, email: string): Promi
   return {};
 }
 
+// Takes the raw token from the /join/<token> URL or form; the column stores
+// only its hash (SEC-16).
 async function getValidInvitation(token: string) {
   const invitation = await prisma.invitation.findUnique({
-    where: { token },
+    where: { token: hashToken(token) },
     include: { household: true, invitedBy: { select: { displayName: true } } },
   });
   if (!invitation || invitation.acceptedAt || invitation.expiresAt < new Date()) {

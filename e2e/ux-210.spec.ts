@@ -158,7 +158,7 @@ test("an invite sign-up sent offline says to check the connection and keeps the 
   await withDb((c) =>
     c.query(
       `INSERT INTO "Invitation" ("id", "householdId", "token", "expiresAt", "invitedById") VALUES ($1, $2, $3, now() + interval '1 day', $4)`,
-      [`inv-${token}`, E2E_HOUSEHOLD.id, token, E2E_USER.id],
+      [`inv-${token}`, E2E_HOUSEHOLD.id, hashToken(token), E2E_USER.id],
     ),
   );
   try {
@@ -179,6 +179,6 @@ test("an invite sign-up sent offline says to check the connection and keeps the 
     await expect(name).toHaveValue("Ux Twoten");
     await expect(email).toHaveValue(signupEmail);
   } finally {
-    await withDb((c) => c.query(`DELETE FROM "Invitation" WHERE "token" = $1`, [token]));
+    await withDb((c) => c.query(`DELETE FROM "Invitation" WHERE "token" = $1`, [hashToken(token)]));
   }
 });
