@@ -39,7 +39,7 @@ export function RowActionsMenu({
   label: string;
   editLabel: string;
   deleteLabel: string;
-  /** A shopping row (UX-79) with no room for "Add price" on its line: an
+  /** A shopping row (UX-79) that keeps "Add price" off its control line: an
    *  item that clicks the row's `data-price-edit` button. Omit for none. */
   priceLabel?: string;
   /** GAP-82: "Move to list…", shown with `onMove`. */

@@ -2,11 +2,12 @@ import { expect, test } from "@playwright/test";
 import { withDb } from "./db";
 import { E2E_HOUSEHOLD } from "./seed";
 import { E2E_WORKER } from "./seed-data";
-import { dismissCookieNotice, expectNoHorizontalOverflow } from "./ui";
+import { dismissCookieNotice, expectHydrated, expectNoHorizontalOverflow } from "./ui";
 
-// UX-79: an unticked row on an active list is one 56-64 px line on a phone
-// (name, then price and ⋯ on the same line), so a 15-item list shows at
-// least six whole rows above the Next up dock instead of two or three.
+// UX-79: an unticked row on an active list stays compact on a phone: the
+// name on a line of its own (a long one used to break mid-word beside the
+// controls), the amount and ⋯ on a short line under it, about 76 px in all.
+// The Next up dock can be hidden to its one line for more of the list.
 // Lists are written straight to Postgres, named uniquely and removed again
 // (only this worker's household's rows).
 const tag = () => `${Date.now().toString(36)}-w${E2E_WORKER}`;
@@ -53,7 +54,7 @@ test.afterAll(async () => {
   }
 });
 
-test("an active 15-item list shows six whole rows above the dock, each 56-64 px", async ({ page }) => {
+test("an active list's rows keep the name on a line of its own, under a sticky add bar nothing paints over", async ({ page }) => {
   test.skip(page.viewportSize()!.width >= 640, "the phone layout");
   const { path, names } = await seedList(tag(), 15);
   await page.goto(path);
@@ -84,15 +85,61 @@ test("an active 15-item list shows six whole rows above the dock, each 56-64 px"
     expect(Math.abs(await gapToField())).toBeLessThanOrEqual(1);
   }).toPass({ timeout: 10_000 });
 
-  const dock = (await page.getByRole("region", { name: "Next up" }).boundingBox())!;
-  const rows = [];
-  for (const name of names.slice(0, 6)) rows.push((await rowOf(name).boundingBox())!);
-  for (const box of rows) {
-    expect(box.height, "a row without a note").toBeGreaterThanOrEqual(56);
-    expect(box.height, "a row without a note").toBeLessThanOrEqual(64);
+  // The name has the row's width to itself: one line, never a word broken
+  // over several beside the controls. The amount and ⋯ sit on a short line
+  // under it.
+  for (const name of names.slice(0, 6)) {
+    const row = rowOf(name);
+    const nameBox = (await row.getByText(name).boundingBox())!;
+    expect(nameBox.height, "the name on one line").toBeLessThanOrEqual(28);
+    const box = (await row.boundingBox())!;
+    expect(box.height, "a row without a note").toBeLessThanOrEqual(80);
+    // Every row's ⋯ at the same place, the row's right edge.
+    const more = (await row.getByRole("button", { name: `More actions for ${name}` }).boundingBox())!;
+    expect(box.x + box.width - (more.x + more.width), "the ⋯ at the right edge").toBeLessThanOrEqual(20);
   }
-  expect(rows[5].y + rows[5].height, "sixth row clear of the dock").toBeLessThanOrEqual(dock.y);
+
+  // A row scrolled under the sticky add bar is painted under it: its
+  // controls (lifted above the row's own tap area) used to show through.
+  // So bring the first row's ⋯ under the field and see which is on top.
+  const f = (await field.boundingBox())!;
+  const more = rowOf(names[0]).getByRole("button", { name: `More actions for ${names[0]}` });
+  const m = (await more.boundingBox())!;
+  await main.evaluate((el, by) => el.scrollBy(0, by), m.y + m.height / 2 - (f.y + f.height / 2));
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const onTop = await page.evaluate(
+    ({ x, y }) => !!document.elementFromPoint(x, y)?.closest("[data-swipe-row]"),
+    { x: m.x + m.width / 2, y: f.y + f.height / 2 },
+  );
+  expect(onTop, "no row paints over the add bar").toBe(false);
   await expectNoHorizontalOverflow(page);
+});
+
+test("the Next up dock can be hidden to its one line, and stays hidden", async ({ page }) => {
+  const { path, names } = await seedList(tag(), 3);
+  await page.goto(path);
+  const dock = page.getByRole("region", { name: "Next up" });
+  const hide = dock.getByRole("button", { name: "Hide Next up" });
+  await expectHydrated(hide);
+  const dockRow = dock.getByRole("button", { name: new RegExp(`^${names[0]}.*into the cart$`) });
+  await expect(dockRow).toBeVisible();
+  const expanded = (await dock.boundingBox())!.height;
+
+  await hide.click();
+  await expect(dockRow).toBeHidden();
+  // The ring and the count stay, on one short line.
+  await expect(dock.getByRole("progressbar", { name: "Shopping progress" })).toBeVisible();
+  expect((await dock.boundingBox())!.height).toBeLessThan(expanded / 2);
+
+  await page.reload();
+  const show = dock.getByRole("button", { name: "Show Next up" });
+  await expectHydrated(show);
+  await expect(show).toHaveAttribute("aria-expanded", "false");
+  await expect(dockRow).toBeHidden();
+  await show.click();
+  await expect(dockRow).toBeVisible();
+  // Every row the dock hid is still in the list (M7).
+  await expect(page.getByRole("checkbox", { name: new RegExp(`^${names[0]}`) })).toBeVisible();
 });
 
 test("a row's price is added from the ⋯ on a phone, and the ⋯ stays a 44 px target", async ({ page }) => {

@@ -38,8 +38,11 @@ export type DismissedStorageKey =
 // "Mine / Everyone" filter). Same drift guard; the only key
 // useLocalPreference (src/components/shared/use-local-preference.ts) accepts.
 export const TASKS_FILTER_STORAGE_KEY = "tasks.filter";
+// The shopping list's "Next up" dock, hidden to its one-line summary by the
+// shopper (so it doesn't cover a third of a phone screen) or shown in full.
+export const NEXT_UP_DOCK_STORAGE_KEY = "shopping.nextUpDock";
 
-export type PreferenceStorageKey = typeof TASKS_FILTER_STORAGE_KEY;
+export type PreferenceStorageKey = typeof TASKS_FILTER_STORAGE_KEY | typeof NEXT_UP_DOCK_STORAGE_KEY;
 
 // UX-36: the service worker's Cache Storage bucket holding the shopping list
 // page you last opened, so it still opens in a dead zone. Declared here for
@@ -294,6 +297,15 @@ export const STORAGE_INVENTORY: readonly StorageEntry[] = [
     category: "preference",
     purpose: "Remembers whether the Tasks tab shows only your tasks or everyone's.",
     purposeSv: "Minns om fliken Uppgifter bara visar dina uppgifter eller allas.",
+    duration: "Until you clear site data",
+    durationSv: "Tills du rensar webbplatsdata",
+  },
+  {
+    name: NEXT_UP_DOCK_STORAGE_KEY,
+    kind: "localStorage",
+    category: "preference",
+    purpose: "Remembers whether the shopping list's Next up panel is hidden or shown.",
+    purposeSv: "Minns om inköpslistans panel Näst på tur är dold eller visas.",
     duration: "Until you clear site data",
     durationSv: "Tills du rensar webbplatsdata",
   },
