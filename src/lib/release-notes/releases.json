@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.173.2",
+    "date": "2026-12-15",
+    "pr": 2211,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Invite links are now stored more securely: the app keeps only a fingerprint of each link, so links you've already sent keep working but can't be read back from our database.",
+      "sv": "Inbjudningslänkar sparas nu säkrare: appen sparar bara ett fingeravtryck av varje länk, så länkar du redan har skickat fungerar som vanligt men kan inte läsas ut ur vår databas."
+    }
+  },
+  {
     "version": "0.173.1",
     "date": "2026-12-11",
     "pr": 2139,
