@@ -10541,7 +10541,12 @@ components directly.
   "couldn't send … try resending it below" text show only until "Resend
   verification email" has answered: after that the view shows the mail
   icon and the resend's message alone, never both. Covered by
-  `e2e/ux-195.spec.ts` (`en` and `sv`).
+  `e2e/ux-195.spec.ts` (`en` and `sv`). Submitting the form and pressing
+  Resend are each a server round trip (the sign-up's bcrypt hash and
+  transaction, then the failed send), so the spec waits up to 20 s for
+  each answer, not Playwright's 5 s default: a nightly `mobile` run in
+  `sv` once ran past the default on both tries right after the join
+  form's submit (MAINT-134).
 - **Signing in from the verification link (UX-135).** ⚠️ Auth. A visitor
   with no session who opens `/verify-email/<token>` is signed in by it and
   lands on `/dashboard?welcome=1`, where `WelcomeToast` shows "Welcome to
