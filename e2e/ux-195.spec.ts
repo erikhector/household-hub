@@ -1,4 +1,5 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { hashToken } from "@/lib/token-hash";
 import { withDb } from "./db";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { sv } from "@/lib/i18n/dictionaries/sv";
@@ -57,7 +58,7 @@ for (const locale of LOCALES) {
     async function cleanup() {
       await withDb(async (c) => {
         await c.query(`DELETE FROM "User" WHERE "email" = $1`, [email]);
-        await c.query(`DELETE FROM "Invitation" WHERE "token" = $1`, [token]);
+        await c.query(`DELETE FROM "Invitation" WHERE "token" = $1`, [hashToken(token)]);
       });
     }
 
@@ -99,7 +100,7 @@ for (const locale of LOCALES) {
       await withDb((c) =>
         c.query(
           `INSERT INTO "Invitation" ("id", "householdId", "token", "expiresAt") VALUES ($1, $2, $3, now() + interval '1 day')`,
-          [`inv-${token}`, E2E_HOUSEHOLD.id, token],
+          [`inv-${token}`, E2E_HOUSEHOLD.id, hashToken(token)],
         ),
       );
       await page.goto(`/join/${token}`);

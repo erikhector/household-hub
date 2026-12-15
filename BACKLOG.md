@@ -135,40 +135,7 @@ Parallel-safe except where noted.
 
 Each item adds a migration (`npx prisma migrate dev --name <name>`, local
 only — production only ever runs `migrate deploy`), so land them one at a
-time.
-
-- [ ] **SEC-16. Store invitation tokens hashed, like reset and verify tokens** (impact: med, effort: S) —
-      an unaccepted `Invitation.token` lets anyone who holds it join the
-      household, with full access to its data. Unlike password-reset and
-      email-verification tokens (SEC-8, `src/lib/token-hash.ts`), it is
-      stored in the clear (`src/lib/actions/household.ts:52`), so a
-      read-only leak of the table (a backup, a replica, an injection) gives
-      someone a way into every household with a pending invite.
-      REQUIREMENTS.md ("Single-use tokens are single-use, and hashed (SEC-8)")
-      says this was kept because "the owner's invite dialog must show the
-      link again", and that's no longer true. The link is shown only once,
-      from `createInviteAction`'s return value, which is held in
-      `invite-button.tsx`'s state. The pending-invites list
-      (`src/app/dashboard/household/page.tsx:127`) and the data export
-      (`profile/export-data/route.ts:340`) no longer select `token`. The
-      one other reader is `sendInviteEmailAction`
-      (`household.ts:127`), which looks the invite up by the raw token
-      the client sends back and builds the URL from `invitation.token`.
-      Fix: write `hashToken(raw)` to the column and return the raw token.
-      Hash before every lookup (`getValidInvitation`,
-      `sendInviteEmailAction`), and build the emailed URL from the raw
-      token that was passed in. Add a data-only migration
-      (`UPDATE "Invitation" SET token = encode(sha256(convert_to(token, 'UTF8')), 'hex')
-      WHERE "acceptedAt" IS NULL`) so invites that are still pending keep
-      working. Update the SEC-8 paragraph in REQUIREMENTS.md. The build
-      PR must list `prisma/migrations/` under "⚠️ Needs careful review",
-      since it's an auth-adjacent data migration in a human-only area.
-      Acceptance: unit tests in `src/lib/actions/household.test.ts`
-      assert that `invitation.create` receives a 64-character hex hash
-      different from the returned token, and that `getValidInvitation`
-      and `sendInviteEmailAction` query by the hash. The e2e invite flow
-      (create a link → open `/join/<token>` → join) still passes on
-      `desktop` and `mobile`.
+time. None open.
 
 ## Phase 3 — larger items, own PR each
 

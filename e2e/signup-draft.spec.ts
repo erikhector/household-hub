@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { hashToken } from "@/lib/token-hash";
 import { withDb } from "./db";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { SIGNUP_DRAFT_STORAGE_KEY } from "@/lib/cookie-inventory";
@@ -29,7 +30,7 @@ async function cleanup() {
       [email],
     );
     await c.query(`DELETE FROM "User" WHERE "email" = ANY($1)`, [[email, joinEmail]]);
-    await c.query(`DELETE FROM "Invitation" WHERE "token" = $1`, [token]);
+    await c.query(`DELETE FROM "Invitation" WHERE "token" = $1`, [hashToken(token)]);
   });
 }
 
@@ -82,7 +83,7 @@ test("a reload keeps the invite sign-up's name and email but not the password", 
   await withDb((c) =>
     c.query(
       `INSERT INTO "Invitation" ("id", "householdId", "token", "expiresAt") VALUES ($1, $2, $3, now() + interval '1 day')`,
-      [`inv-${token}`, E2E_HOUSEHOLD.id, token],
+      [`inv-${token}`, E2E_HOUSEHOLD.id, hashToken(token)],
     ),
   );
   await page.goto(`/join/${token}`);

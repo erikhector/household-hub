@@ -12428,10 +12428,20 @@ approximating them, so the email never disagrees with the app.
   concurrent requests can't both redeem it. Reset and verification tokens
   are stored as `sha256(token)` (`hashToken` in `src/lib/token-hash.ts`) in
   the existing `token` column; only the emailed link carries the raw UUID,
-  so a read-only DB leak can't be turned into a reset URL. Invitation tokens
-  stay in the clear because the owner's invite dialog must show the link
-  again. Tokens issued before this change stopped working (they lived an
-  hour, 36 hours for verification; users just request a new link).
+  so a read-only DB leak can't be turned into a reset URL. Reset and
+  verification tokens issued before this change stopped working (they lived
+  an hour, 36 hours for verification; users just request a new link).
+  Invitation tokens are hashed the same way (SEC-16): `createInviteAction`
+  writes `hashToken(raw)` and returns the raw token, which the invite dialog
+  shows once and hands back to `sendInviteEmailAction` for the email (the
+  pending-invites list and the data export never read the column).
+  `getValidInvitation` and `sendInviteEmailAction` hash the token before the
+  lookup, and the emailed URL is built from the raw token passed in. The
+  data migration `20261215030000_hash_invitation_tokens` hashed every
+  pending invite in place (`encode(sha256(convert_to(token, 'UTF8')),
+  'hex')`, the same value `hashToken` gives), so links already sent kept
+  working; accepted invites kept their old value, since they can't be
+  redeemed again.
 - Base UI's `<Select.Value>` (`SelectValue` in `src/components/ui/select.tsx`)
   renders the raw selected `value` as text by default — it does **not** look
   up the matching `SelectItem`'s label. Any `Select` whose `value`s aren't
