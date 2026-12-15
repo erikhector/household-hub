@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { hashToken } from "@/lib/token-hash";
 import { withDb } from "./db";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { sv } from "@/lib/i18n/dictionaries/sv";
@@ -96,11 +97,11 @@ for (const locale of ["en", "sv"] as const) {
       withDb((c) =>
         c.query(
           `INSERT INTO "Invitation" ("id", "householdId", "token", "expiresAt", "invitedById") VALUES ($1, $2, $3, now() + interval '1 day', $4)`,
-          [`inv-${token}`, E2E_HOUSEHOLD.id, token, E2E_USER.id],
+          [`inv-${token}`, E2E_HOUSEHOLD.id, hashToken(token), E2E_USER.id],
         ),
       ),
     );
-    test.afterAll(() => withDb((c) => c.query(`DELETE FROM "Invitation" WHERE "token" = $1`, [token])));
+    test.afterAll(() => withDb((c) => c.query(`DELETE FROM "Invitation" WHERE "token" = $1`, [hashToken(token)])));
     test.beforeEach(async ({ context, baseURL }) => {
       await setLocaleCookie(context, baseURL!, locale);
     });

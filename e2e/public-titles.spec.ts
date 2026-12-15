@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { hashToken } from "@/lib/token-hash";
 import { withDb } from "./db";
 import { PUBLIC_ROUTES } from "./routes";
 import { E2E_HOUSEHOLD } from "./seed";
@@ -16,7 +17,7 @@ const shareToken = `ux64-share-${stamp}`;
 
 async function cleanup() {
   await withDb(async (c) => {
-    await c.query(`DELETE FROM "Invitation" WHERE "token" = $1`, [inviteToken]);
+    await c.query(`DELETE FROM "Invitation" WHERE "token" = $1`, [hashToken(inviteToken)]);
     await c.query(`DELETE FROM "ShoppingListShareLink" WHERE "token" = $1`, [shareToken]);
   });
 }
@@ -26,7 +27,7 @@ test.beforeAll(async () => {
   await withDb(async (c) => {
     await c.query(
       `INSERT INTO "Invitation" ("id", "householdId", "token", "expiresAt") VALUES ($1, $2, $3, now() + interval '1 day')`,
-      [`inv-${inviteToken}`, E2E_HOUSEHOLD.id, inviteToken],
+      [`inv-${inviteToken}`, E2E_HOUSEHOLD.id, hashToken(inviteToken)],
     );
     await c.query(
       `INSERT INTO "ShoppingListShareLink" ("id", "shoppingListId", "token") VALUES ($1, $2, $3)`,

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { hashToken } from "@/lib/token-hash";
 import { withDb } from "./db";
 import { E2E_HOUSEHOLD, E2E_USER } from "./seed";
 import { E2E_WORKER } from "./seed-data";
@@ -15,7 +16,7 @@ const namedToken = `ux62-named-${stamp}`;
 const legacyToken = `ux62-legacy-${stamp}`;
 
 async function cleanup() {
-  await withDb((c) => c.query(`DELETE FROM "Invitation" WHERE "token" = ANY($1)`, [[namedToken, legacyToken]]));
+  await withDb((c) => c.query(`DELETE FROM "Invitation" WHERE "token" = ANY($1)`, [[hashToken(namedToken), hashToken(legacyToken)]]));
 }
 
 test.beforeAll(async () => {
@@ -23,12 +24,12 @@ test.beforeAll(async () => {
   await withDb(async (c) => {
     await c.query(
       `INSERT INTO "Invitation" ("id", "householdId", "token", "expiresAt", "invitedById") VALUES ($1, $2, $3, now() + interval '1 day', $4)`,
-      [`inv-${namedToken}`, E2E_HOUSEHOLD.id, namedToken, E2E_USER.id],
+      [`inv-${namedToken}`, E2E_HOUSEHOLD.id, hashToken(namedToken), E2E_USER.id],
     );
     // A link made before the inviter was recorded.
     await c.query(
       `INSERT INTO "Invitation" ("id", "householdId", "token", "expiresAt") VALUES ($1, $2, $3, now() + interval '1 day')`,
-      [`inv-${legacyToken}`, E2E_HOUSEHOLD.id, legacyToken],
+      [`inv-${legacyToken}`, E2E_HOUSEHOLD.id, hashToken(legacyToken)],
     );
   });
 });
