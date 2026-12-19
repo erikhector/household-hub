@@ -111,6 +111,12 @@ test.describe("on a phone", () => {
     // M3: the grabber button's visible pill is 16px tall, but its hit area
     // reaches 44px, down over the top of the sheet's body. The body paints
     // later, so this checks the button, not the body, wins a tap there.
+    // MAINT-135: first let the sheet finish sliding in. It's visible (and
+    // data-expanded) from its first frame, ~200px below where it rests, and
+    // climbs there over the 150ms open. Measured mid-slide, the grabber was
+    // read more than the hit area's 16px of slack below where it settled by
+    // the probe, so the probe landed on the body (null) under CI's load.
+    await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     const grabber = await grabberPoint(dialog);
     const hit = await page.evaluate(
       ({ x, y }) => document.elementFromPoint(x, y)?.closest("button")?.getAttribute("aria-label") ?? null,
