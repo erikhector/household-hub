@@ -99,20 +99,6 @@ Parallel-safe except where noted.
 
 ### Dependencies
 
-- [ ] **DEPS-18. Clear vite's critical RCE advisory so CI's audit gate passes** (impact: high, effort: S) —
-      `npm audit --omit=dev` reports GHSA-p4f5-76q4-ffq7 (critical, vite
-      8.3.0–8.3.6: a network-exposed dev server permits remote code
-      execution). vite 8.3.5 is in the shipped tree only as an
-      auto-installed peer of `@sentry/cloudflare` (under `@sentry/nextjs`
-      11.20.0, which declares `vite: ^6.1.0 || ^7.0.0 || ^8.0.0`), and
-      Squirrel never runs it, but `scripts/audit.ts` fails on any high or
-      critical advisory, so the fast CI job is red on every PR until it's
-      cleared. A patched vite exists (8.4.4), so this is a lockfile bump
-      (`npm audit fix`, or an `overrides` entry if that won't move it),
-      not an allowlist entry. Update the audit paragraph in
-      REQUIREMENTS.md if an override is added.
-      Acceptance: `npm audit --omit=dev --audit-level=high` exits 0 and
-      `node scripts/audit.ts` passes; `npm ls vite` shows ≥ 8.3.7.
 - [ ] **DEPS-19. Land the minor and patch bumps, through next 16.5.3** (impact: med, effort: S, own PR — touches `package.json`/lockfile; after DEPS-18) —
       `npm outdated`: next and eslint-config-next 16.4.6 → 16.5.3,
       @sentry/nextjs 11.20.0 → 11.28.0, lucide-react 1.82.0 → 1.94.0,
