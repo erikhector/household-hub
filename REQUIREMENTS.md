@@ -92,7 +92,10 @@ easy for AI coding agents to work in correctly:
   browser and device). `sentry-data-collection.test.ts` pins the opt-outs
   and that the server's `register()` passes them. Re-checked on DEPS-12's bump to
   11.20.0: Sentry's `DataCollection` options are unchanged since 11.17.0, so
-  the opt-outs still cover every category.
+  the opt-outs still cover every category. Re-checked on DEPS-19's bump to
+  11.28.0: the only key left at its default is `frameContextLines`, the
+  source lines around each stack frame, which is the app's own code and
+  not user data.
 - **Cache Components is on, with nothing cached yet (PERF-31).**
   `next.config.ts` sets `cacheComponents` and `partialPrefetching`, the
   prerequisite for `"use cache"` (PERF-32a on). The five route handlers
@@ -10207,6 +10210,31 @@ only other lockfile moves are what 8.4.4's own ranges require (`rolldown`
 its `source-map-js` 1.3.0). `npm audit --omit=dev` is left with one
 moderate `semver` ReDoS (GHSA-rfgr-cjwv-66j6) in the copy under `sharp`,
 below CI's `--audit-level=high`; DEPS-19's `next` bump clears it.
+DEPS-19 landed every minor and patch bump `npm outdated` showed in
+December 2026: `next` and `eslint-config-next` 16.5.3, `@sentry/nextjs`
+11.28.0, `@base-ui/react` 1.10.0, `lucide-react` 1.94.0, `resend` 6.50.0,
+`shadcn` 4.24.1, `knip` 6.57.0, `@playwright/test` 1.66.1,
+`tw-animate-css` 1.5.0, `@vercel/functions` 4.0.5, `barcode-detector`
+3.2.6, `@modelcontextprotocol/sdk` 1.32.3, and the `@types/react` and
+`@types/node` patches. `next` 16.5 takes `sharp` ^0.35.6, whose `semver`
+^7.8.6 clears GHSA-rfgr-cjwv-66j6, so `npm audit --omit=dev` is clean. A
+lockfile-only `npm audit fix` then moved `typescript-eslint` 8.70 to 8.76
+(and the `minimatch` under it from 10.2.6 to 11.0.19) and the dev-tree
+`semver` copies, which clears the two lint-time `minimatch` advisories
+DEPS-16 left, so the full `npm audit` is clean too. What `npm outdated`
+still lists is held back on purpose: ESLint 10, TypeScript 7, `@types/node`
+26 (Node is pinned to 24), Prisma's 8.0 RC, and `next-auth`'s `latest` tag,
+which points at v4. Two Sentry 11.27 changes to know about: the browser SDK
+catches global errors with `addEventListener` instead of patching
+`window.onerror` (the app never touched `window.onerror`, so nothing
+changes in code), and the proxy span is now named after the route
+(`middleware GET /dashboard/[x]`), so an alert in Sentry that matches the
+plain `middleware GET` name has to be renamed there. Playwright 1.66 asks
+for a newer Chromium build than the web sandbox ships, so the DEPS-4
+`executablePath` fallback moved from `playwright.config.ts` to
+`e2e/chromium-fallback.ts`, which both `playwright.config.ts` and the
+design-audit `playwright.audit.config.ts` import. The audit sweep had no
+fallback before and would have failed to launch a browser after this bump.
 
 ## Navigation & responsive layout
 
