@@ -103,6 +103,22 @@ Parallel-safe except where noted.
 
 ### Maintainability
 
+- [ ] **MAINT-135. Flaky: the grabber's hit area loses the tap to the sheet body on a phone** (medium, S) —
+      `e2e/native-sheets.spec.ts:100` ("a long form rests at half height
+      with Save still in reach, and the grabber steps through its sizes"),
+      `mobile` project. Failed once then passed on retry in GitHub's
+      `End-to-end shard 2/3` on the release PR #2293 (commit f7e6234,
+      2026-12-19); the local `ci:local` run and the nightly on 81db6c4
+      passed. Failing assertion, line 119:
+      `expect(hit).toBe(en.common.expandSheet)`: `elementFromPoint` 20px
+      below the grabber didn't return the Expand sheet button. Likely the
+      measurement runs before the sheet has settled at its snap point (the
+      grabber point is read while the sheet is still animating in), so
+      wait for the sheet to settle before probing. Fix the wait or the
+      app, never loosen the assertion. Done when
+      `npx playwright test e2e/native-sheets.spec.ts --project=mobile --repeat-each=30`
+      passes 30/30.
+
 - [ ] **MAINT-12. ESLint 10** (low, S, own PR — touches `package.json`/lockfile) `[!]` —
       the rest of MAINT-12 is done (REQUIREMENTS.md, "Migration drift and
       tooling pins"). Waiting on `eslint-config-next`'s plugins:
