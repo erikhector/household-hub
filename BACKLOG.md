@@ -113,7 +113,7 @@ Parallel-safe except where noted.
       REQUIREMENTS.md if an override is added.
       Acceptance: `npm audit --omit=dev --audit-level=high` exits 0 and
       `node scripts/audit.ts` passes; `npm ls vite` shows ≥ 8.3.7.
-- [ ] **DEPS-19. Land the minor and patch bumps, through next 16.5.3** (impact: med, effort: S) —
+- [ ] **DEPS-19. Land the minor and patch bumps, through next 16.5.3** (impact: med, effort: S, own PR — touches `package.json`/lockfile; after DEPS-18) —
       `npm outdated`: next and eslint-config-next 16.4.6 → 16.5.3,
       @sentry/nextjs 11.20.0 → 11.28.0, lucide-react 1.82.0 → 1.94.0,
       resend 6.41.0 → 6.48.0, shadcn 4.23.1 → 4.24.1, knip 6.48.0 →
