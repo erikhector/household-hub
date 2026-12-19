@@ -10920,6 +10920,14 @@ components directly.
   spec's `touchDrag` stamps CDP timestamps on its touch events so a
   flick's release velocity (Base UI dismisses at >= 0.5 px/ms) doesn't
   depend on how loaded the machine is.
+  Every test that measures or probes the sheet first waits for its
+  open animation to finish (`getAnimations()` on the dialog): the sheet
+  is visible, and `data-expanded`, from its first frame, about 200px
+  below where it rests, and climbs there over the 150ms open. The
+  grabber hit-area test read the grabber mid-slide and probed after the
+  sheet had settled more than the hit area's 16px of slack higher, so
+  the probe landed on the body on a loaded runner (MAINT-135, reproduced
+  by slowing animations to 0.2× over CDP).
 
 ### Command palette (UX-41a)
 
