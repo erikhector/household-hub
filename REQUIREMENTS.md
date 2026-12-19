@@ -10194,6 +10194,19 @@ The full `npm audit` (dev included) still flags that 10.2.6 copy for two
 moderate advisories (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4); clearing
 them takes a `typescript-eslint` bump, it's lint-time only and never
 ships, and it stays below CI's `--audit-level=high`.
+DEPS-18 cleared a critical `vite` advisory (GHSA-p4f5-76q4-ffq7, remote
+code execution through a network-exposed dev server, vite 8.3.0–8.3.6)
+that turned CI's audit step red on every PR. vite is in the shipped tree
+only as an auto-installed peer of `@sentry/cloudflare` (under
+`@sentry/nextjs`, which accepts `^8.0.0`) and in the dev tree under
+`vitest` and `vite-tsconfig-paths`; Squirrel never runs its dev server.
+Every dependent accepts 8.x, so `npm update vite` moved the single copy
+from 8.3.5 to 8.4.4 in the lockfile alone, with no `overrides` entry. The
+only other lockfile moves are what 8.4.4's own ranges require (`rolldown`
+1.5 and its platform bindings, `@oxc-project/types`, `postcss` 8.5.35 and
+its `source-map-js` 1.3.0). `npm audit --omit=dev` is left with one
+moderate `semver` ReDoS (GHSA-rfgr-cjwv-66j6) in the copy under `sharp`,
+below CI's `--audit-level=high`; DEPS-19's `next` bump clears it.
 
 ## Navigation & responsive layout
 
