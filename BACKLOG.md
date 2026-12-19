@@ -99,6 +99,43 @@ Parallel-safe except where noted.
 
 ### Dependencies
 
+- [ ] **DEPS-18. Clear vite's critical RCE advisory so CI's audit gate passes** (impact: high, effort: S) —
+      `npm audit --omit=dev` reports GHSA-p4f5-76q4-ffq7 (critical, vite
+      8.3.0–8.3.6: a network-exposed dev server permits remote code
+      execution). vite 8.3.5 is in the shipped tree only as an
+      auto-installed peer of `@sentry/cloudflare` (under `@sentry/nextjs`
+      11.20.0, which declares `vite: ^6.1.0 || ^7.0.0 || ^8.0.0`), and
+      Squirrel never runs it, but `scripts/audit.ts` fails on any high or
+      critical advisory, so the fast CI job is red on every PR until it's
+      cleared. A patched vite exists (8.4.4), so this is a lockfile bump
+      (`npm audit fix`, or an `overrides` entry if that won't move it),
+      not an allowlist entry. Update the audit paragraph in
+      REQUIREMENTS.md if an override is added.
+      Acceptance: `npm audit --omit=dev --audit-level=high` exits 0 and
+      `node scripts/audit.ts` passes; `npm ls vite` shows ≥ 8.3.7.
+- [ ] **DEPS-19. Land the minor and patch bumps, through next 16.5.3** (impact: med, effort: S, own PR — touches `package.json`/lockfile; after DEPS-18) —
+      `npm outdated`: next and eslint-config-next 16.4.6 → 16.5.3,
+      @sentry/nextjs 11.20.0 → 11.28.0, lucide-react 1.82.0 → 1.94.0,
+      resend 6.41.0 → 6.48.0, shadcn 4.23.1 → 4.24.1, knip 6.48.0 →
+      6.56.2, @playwright/test 1.65.1 → 1.66.1, tw-animate-css 1.4.0 →
+      1.5.0, @vercel/functions 4.0.0 → 4.0.4, barcode-detector 3.2.5 →
+      3.2.6, @modelcontextprotocol/sdk 1.32.2 → 1.32.3, @types/react and
+      @types/node patches. The next bump also clears the moderate semver
+      ReDoS (GHSA-rfgr-cjwv-66j6, semver 7.8.5 under `sharp` 0.35.5):
+      next 16.5.x takes sharp ^0.35.6, which takes semver ^7.8.6.
+      Dependabot's #2214 covers most of these at older versions; refresh
+      or supersede it rather than opening a second. Watch two Sentry
+      11.27 changes: global errors are now caught with `addEventListener`
+      instead of patching `window.onerror`, and the proxy span is named
+      after the route (`middleware GET /dashboard/[x]`), so any Sentry
+      alert matching plain `middleware GET` needs a rename (owner's
+      dashboard). The Playwright bump must keep the preinstalled browser
+      working (`executablePath` fallback in the playwright configs).
+      Acceptance: `npm outdated` lists only the majors held back on
+      purpose (ESLint, TypeScript, @types/node, Prisma RC, next-auth's
+      v4 `latest` tag); `npm audit --omit=dev` reports 0 advisories;
+      `npm run ci:local` is green.
+
 ### Performance
 
 ### Maintainability
