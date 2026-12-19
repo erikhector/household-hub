@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.173.4",
+    "date": "2026-12-19",
+    "pr": 2288,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "A behind-the-scenes security update to one of the tools Squirrel is built with. Nothing changes in how the app works.",
+      "sv": "En säkerhetsuppdatering bakom kulisserna av ett av verktygen Squirrel byggs med. Inget ändras i hur appen fungerar."
+    }
+  },
+  {
     "version": "0.173.3",
     "date": "2026-12-15",
     "pr": 2224,
