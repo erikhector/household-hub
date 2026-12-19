@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.173.5",
+    "date": "2026-12-19",
+    "pr": 2293,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Updated the app's underlying libraries, including a security fix in an image-processing dependency.",
+      "sv": "Appens underliggande bibliotek har uppdaterats, bland annat med en säkerhetsrättning i ett beroende för bildbehandling."
+    }
+  },
+  {
     "version": "0.173.4",
     "date": "2026-12-19",
     "pr": 2288,
