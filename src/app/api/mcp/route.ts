@@ -1,4 +1,5 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/sdk/types.js";
 import { runAsAgent } from "@/lib/agent-context";
 import { bearerTokenFrom, findAgentPrincipal } from "@/lib/agent-tokens";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -48,6 +49,26 @@ async function unauthorized(tokenSent: boolean) {
   });
 }
 
+// BUG-6: the SDK's transport 400s any MCP-Protocol-Version header it
+// doesn't list, and 1.32.3 (the latest release) stops at 2025-11-25. Clients
+// on the 2026-07-28 spec revision send that header on every request after
+// initialize, so without this they got a 400 (and Sentry an unhandled
+// error per connection) unless they fell back to an older version. A
+// version newer than the SDK's latest is answered as that latest, which
+// every tool here speaks. Versions are ISO dates, so string order is date
+// order; anything not shaped like one (or an older unknown date) is left
+// alone and still gets the spec's 400. Drop this once the SDK lists 2026-07-28 in SUPPORTED_PROTOCOL_VERSIONS.
+//
+// The transport gets a new body-less Request rather than a clone: the body
+// has already been read in POST, and the transport takes it as parsedBody.
+function withSupportedProtocolVersion(request: Request): Request {
+  const version = request.headers.get("mcp-protocol-version");
+  if (!version || !/^\d{4}-\d{2}-\d{2}$/.test(version) || version <= LATEST_PROTOCOL_VERSION) return request;
+  const headers = new Headers(request.headers);
+  headers.set("mcp-protocol-version", LATEST_PROTOCOL_VERSION);
+  return new Request(request.url, { method: request.method, headers });
+}
+
 export async function POST(request: Request) {
   const header = request.headers.get("authorization");
   const token = bearerTokenFrom(header);
@@ -82,7 +103,7 @@ export async function POST(request: Request) {
     });
     await server.connect(transport);
     try {
-      return await transport.handleRequest(request, { parsedBody: body });
+      return await transport.handleRequest(withSupportedProtocolVersion(request), { parsedBody: body });
     } finally {
       await server.close();
     }
