@@ -97,6 +97,28 @@ Parallel-safe except where noted.
 
 ### Bugs
 
+- [ ] **BUG-6. Accept MCP clients on protocol `2026-07-28` instead of a 400** (impact: high, effort: S) —
+      Sentry JAVASCRIPT-NEXTJS-6 (14 events since 2026-12-19 17:48 UTC,
+      escalating, release b701b11): `POST /api/mcp` throws "Unsupported
+      protocol version: 2026-07-28 (supported versions: 2025-11-25, …)" from
+      the SDK's `validateProtocolVersion`. The event lines up with an
+      assistant connector connecting, so clients on the new spec revision
+      get a 400 on their first request. They reach the tools only if they
+      fall back to an older version, and each connection logs an unhandled
+      error that buries real MCP failures. `@modelcontextprotocol/sdk`
+      1.32.3, the latest release, still caps at `2025-11-25`
+      (`SUPPORTED_PROTOCOL_VERSIONS`), so an upgrade alone can't fix it.
+      In `src/app/api/mcp/route.ts:51`, before `transport.handleRequest`,
+      map an `MCP-Protocol-Version` header newer than the SDK's
+      `LATEST_PROTOCOL_VERSION` to that version, which the tools all speak.
+      Do it on a cloned `Request`, and leave older unknown values alone so
+      they still get the spec's 400. Note in the comment that this should
+      be dropped once the SDK lists `2026-07-28`.
+      Acceptance: a route test (`src/app/api/mcp/route.test.ts`) shows a
+      `tools/list` POST with `MCP-Protocol-Version: 2026-07-28` and a valid
+      token gets 200 with the tool list, while `1999-01-01` still gets
+      400. No new JAVASCRIPT-NEXTJS-6 events once it ships.
+
 ### Dependencies
 
 ### Performance
