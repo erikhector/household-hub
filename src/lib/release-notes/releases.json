@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.173.6",
+    "date": "2026-12-20",
+    "pr": 2321,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "AI assistants that use the newest MCP protocol version can now connect to Squirrel on their first try.",
+      "sv": "AI-assistenter som använder den senaste versionen av MCP-protokollet kan nu ansluta till Squirrel direkt."
+    }
+  },
+  {
     "version": "0.173.5",
     "date": "2026-12-19",
     "pr": 2293,
