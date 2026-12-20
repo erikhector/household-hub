@@ -95,33 +95,6 @@ enough to trust.
 
 Parallel-safe except where noted.
 
-### Bugs
-
-- [ ] **BUG-6. Accept MCP clients on protocol `2026-07-28` instead of a 400** (impact: high, effort: S) —
-      Sentry JAVASCRIPT-NEXTJS-6 (14 events since 2026-12-19 17:48 UTC,
-      escalating, release b701b11): `POST /api/mcp` throws "Unsupported
-      protocol version: 2026-07-28 (supported versions: 2025-11-25, …)" from
-      the SDK's `validateProtocolVersion`. The event lines up with an
-      assistant connector connecting, so clients on the new spec revision
-      get a 400 on their first request. They reach the tools only if they
-      fall back to an older version, and each connection logs an unhandled
-      error that buries real MCP failures. `@modelcontextprotocol/sdk`
-      1.32.3, the latest release, still caps at `2025-11-25`
-      (`SUPPORTED_PROTOCOL_VERSIONS`), so an upgrade alone can't fix it.
-      In `src/app/api/mcp/route.ts`, just before `transport.handleRequest`,
-      map an `MCP-Protocol-Version` header newer than the SDK's
-      `LATEST_PROTOCOL_VERSION` to that version, which the tools all speak.
-      Pass the transport a new body-less `Request` built from
-      `request.url`, `request.method` and the rewritten headers. Don't
-      clone `request`: its body has already been read, and the transport
-      gets it as `parsedBody`. Leave older unknown values alone so they
-      still get the spec's 400. Note in the comment that this should
-      be dropped once the SDK lists `2026-07-28`.
-      Acceptance: a route test (`src/app/api/mcp/route.test.ts`) shows a
-      `tools/list` POST with `MCP-Protocol-Version: 2026-07-28` and a valid
-      token gets 200 with the tool list, while `1999-01-01` still gets
-      400. No new JAVASCRIPT-NEXTJS-6 events once it ships.
-
 ### Dependencies
 
 ### Performance
@@ -136,6 +109,23 @@ Parallel-safe except where noted.
       declare `eslint` peers up to `^9`, so 10 only installs by overriding
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
+
+- [ ] **MAINT-136. Flaky: the join page's submit button never hydrates after the invite link opens** (medium, S) —
+      `e2e/invite-join.spec.ts:33` ("an invite link made in the dialog is
+      stored hashed and still lets someone join"), `desktop` project. It
+      failed once and passed on retry in the Nightly e2e run 50600220797
+      (2026-12-20, `next` at b701b11). It passed on `mobile` in the same
+      run, and on both projects in the local `ci:local` release gate at
+      980b263. The failure: `expectHydrated(submit)` (spec line 67, at
+      `e2e/ui.ts:410`) times out after 20 s, with "Timeout 20000ms exceeded
+      while waiting on the predicate". This comes right after
+      `context.clearCookies()`, `dismissCookieNotice` and `page.goto(link.pathname)`.
+      Find out why the logged-out `/join` page sometimes doesn't hydrate within
+      20 s: a redirect or reload after the cookies are cleared, or a slow
+      first compile of the route. Fix it in the app or in the test's waiting,
+      never with a loosened assertion, a skip or a retry. Acceptance:
+      `npx playwright test e2e/invite-join.spec.ts --project=desktop --repeat-each=30`
+      passes 30/30.
 
 ---
 

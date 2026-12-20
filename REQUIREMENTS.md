@@ -9386,6 +9386,11 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
   connection to pin to an instance) and none of the tools streams. `GET`
   and `DELETE` answer 405, as the spec allows. Under `/api`, so
   `src/proxy.ts` never redirects it to the login page.
+- **Protocol versions** (BUG-6): an `MCP-Protocol-Version` header newer
+  than the SDK's `LATEST_PROTOCOL_VERSION` (e.g. `2026-07-28`, which SDK
+  1.32.3 doesn't list yet) is answered as that latest version, which every
+  tool speaks, instead of the SDK's 400. An older unknown value still gets
+  the spec's 400. To drop once the SDK lists the newer revision.
 - **Auth: personal access tokens** (`AgentToken`, migration
   `20261209193442_agent_tokens`). Made on the Profile page under "AI
   assistants" (Data & privacy section, `AgentTokensCard`), sent as

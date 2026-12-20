@@ -34,7 +34,7 @@ const { generateAgentToken } = await import("@/lib/agent-tokens");
 
 const { token } = generateAgentToken();
 
-function rpc(body: object, auth: string | null = `Bearer ${token}`) {
+function rpc(body: object, auth: string | null = `Bearer ${token}`, extraHeaders: Record<string, string> = {}) {
   return POST(
     new Request("http://localhost/api/mcp", {
       method: "POST",
@@ -42,6 +42,7 @@ function rpc(body: object, auth: string | null = `Bearer ${token}`) {
         ...(auth ? { Authorization: auth } : {}),
         Accept: "application/json, text/event-stream",
         "Content-Type": "application/json",
+        ...extraHeaders,
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, ...body }),
     }),
@@ -115,6 +116,22 @@ describe("POST /api/mcp", () => {
     expect(response.status).toBe(200);
     const names = (await response.json()).result.tools.map((t: { name: string }) => t.name);
     expect(names).toEqual(expect.arrayContaining(["get_household", "add_shopping_list_items", "add_transaction"]));
+  });
+
+  it("answers a client on a protocol newer than the SDK knows (BUG-6)", async () => {
+    knownToken();
+    const response = await rpc({ method: "tools/list" }, undefined, { "MCP-Protocol-Version": "2026-07-28" });
+    expect(response.status).toBe(200);
+    const names = (await response.json()).result.tools.map((t: { name: string }) => t.name);
+    expect(names).toEqual(expect.arrayContaining(["get_household", "add_shopping_list_items"]));
+  });
+
+  it("still 400s an older or malformed protocol version the SDK doesn't know (BUG-6)", async () => {
+    knownToken();
+    for (const version of ["1999-01-01", "banana"]) {
+      const response = await rpc({ method: "tools/list" }, undefined, { "MCP-Protocol-Version": version });
+      expect(response.status).toBe(400);
+    }
   });
 
   it("runs a tool as the token's user, in the token's household", async () => {
