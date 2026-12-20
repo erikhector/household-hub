@@ -169,6 +169,9 @@ a product call (new feature scope, pricing, third-party accounts) gets
 
 ## 4. Ship
 
+Run `npx vitest run src/app/backlog-format.test.ts` first and fix what it
+flags: docs-only PRs skip CI, so nothing else checks that a Phase 1 item
+adds no migration and marks a lockfile change `own PR`.
 Branch `autopilot/scout-<lens>-<date>`, commit only BACKLOG.md, open PR
 titled `docs(backlog): <lens> scan <date>` with label `autopilot` and a
 one-line summary per item. No release note (docs PRs don't release).
