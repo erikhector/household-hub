@@ -108,11 +108,14 @@ Parallel-safe except where noted.
       error that buries real MCP failures. `@modelcontextprotocol/sdk`
       1.32.3, the latest release, still caps at `2025-11-25`
       (`SUPPORTED_PROTOCOL_VERSIONS`), so an upgrade alone can't fix it.
-      In `src/app/api/mcp/route.ts:51`, before `transport.handleRequest`,
+      In `src/app/api/mcp/route.ts`, just before `transport.handleRequest`,
       map an `MCP-Protocol-Version` header newer than the SDK's
       `LATEST_PROTOCOL_VERSION` to that version, which the tools all speak.
-      Do it on a cloned `Request`, and leave older unknown values alone so
-      they still get the spec's 400. Note in the comment that this should
+      Pass the transport a new body-less `Request` built from
+      `request.url`, `request.method` and the rewritten headers. Don't
+      clone `request`: its body has already been read, and the transport
+      gets it as `parsedBody`. Leave older unknown values alone so they
+      still get the spec's 400. Note in the comment that this should
       be dropped once the SDK lists `2026-07-28`.
       Acceptance: a route test (`src/app/api/mcp/route.test.ts`) shows a
       `tools/list` POST with `MCP-Protocol-Version: 2026-07-28` and a valid
