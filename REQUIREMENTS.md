@@ -12524,7 +12524,14 @@ approximating them, so the email never disagrees with the app.
   pending invite in place (`encode(sha256(convert_to(token, 'UTF8')),
   'hex')`, the same value `hashToken` gives), so links already sent kept
   working; accepted invites kept their old value, since they can't be
-  redeemed again.
+  redeemed again. `e2e/invite-join.spec.ts` walks the round trip: the
+  owner makes the link, and the invitee opens it in a browser context of
+  its own with no session. Clearing the owner's cookies instead isn't a
+  logout: the household page's nav-link prefetches were still answering,
+  and every response re-sends the Auth.js session cookie, so one that
+  landed after the clear signed the owner back in and `/join` showed the
+  signed-in "Join household" form, not the signup (MAINT-136, reproduced
+  1 in 30 locally, the trace showing the prefetch's `Set-Cookie`).
 - Base UI's `<Select.Value>` (`SelectValue` in `src/components/ui/select.tsx`)
   renders the raw selected `value` as text by default — it does **not** look
   up the matching `SelectItem`'s label. Any `Select` whose `value`s aren't

@@ -110,23 +110,6 @@ Parallel-safe except where noted.
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
 
-- [ ] **MAINT-136. Flaky: the join page's submit button never hydrates after the invite link opens** (medium, S) —
-      `e2e/invite-join.spec.ts:33` ("an invite link made in the dialog is
-      stored hashed and still lets someone join"), `desktop` project. It
-      failed once and passed on retry in the Nightly e2e run 50600220797
-      (2026-12-20, `next` at b701b11). It passed on `mobile` in the same
-      run, and on both projects in the local `ci:local` release gate at
-      980b263. The failure: `expectHydrated(submit)` (spec line 67, at
-      `e2e/ui.ts:410`) times out after 20 s, with "Timeout 20000ms exceeded
-      while waiting on the predicate". This comes right after
-      `context.clearCookies()`, `dismissCookieNotice` and `page.goto(link.pathname)`.
-      Find out why the logged-out `/join` page sometimes doesn't hydrate within
-      20 s: a redirect or reload after the cookies are cleared, or a slow
-      first compile of the route. Fix it in the app or in the test's waiting,
-      never with a loosened assertion, a skip or a retry. Acceptance:
-      `npx playwright test e2e/invite-join.spec.ts --project=desktop --repeat-each=30`
-      passes 30/30.
-
 ---
 
 ## Phase 2 — schema changes, one at a time
