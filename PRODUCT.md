@@ -11,12 +11,11 @@ no until new evidence reopens it.
 
 ## Direction
 
-The week since the last round shipped Squirrel's AI-assistant connection:
-an MCP server with OAuth so claude.ai and ChatGPT can read and change the
-pantry, shopping lists, meal plan, budgets, notes and calendar (MCP-1 to
-MCP-8), plus fixes to double pantry deductions on a retried cook or prep,
-the code scan's budget and date helpers (MAINT-131 to MAINT-133) and
-dependency patches. The next month hardens that new surface (correct,
+The week since the last round finished the 2026-12-14 code scan (hashed
+invitation tokens, SEC-16; MCP clients on the newer protocol, BUG-6),
+made shopping rows readable on phones with sane price estimates, cleared
+dependency advisories (DEPS-16 to DEPS-19) and fixed three flaky specs
+(MAINT-134 to MAINT-136). The next month hardens the MCP surface (correct,
 scoped, rate-limited tools that fail in the user's language) and stays on
 the everyday loop (shopping list → receipt → pantry → meal plan → budget):
 less typing, mobile polish, correct money (refunds, GAP-90, are the open
@@ -31,8 +30,8 @@ being wrong.
 
 Builder picks these, in order, right after `UX-` items.
 
-None open: nothing buildable is waiting. The 2026-12-14 code scan
-(#2190) is pending; once it merges, its items are next.
+None open: nothing buildable is waiting. PERF-33 to PERF-36 wait on the
+owner's PERF-32b measurement; the next scout items come next.
 
 ## Owner inbox
 
@@ -46,7 +45,6 @@ Decisions only the owner can make, each with a recommended answer.
   PERF-36 wait on it.
 - `AUTO-13`: owner chose the inbound address (#399); waiting on the owner to
   enable Resend inbound and accept temporary storage of receipt content.
-- `PRICE-1`: wait; decide after AUTO-4 shows how much price data exists.
 - `GAP-68`: store loyalty cards? Recommended no (sensitive per-member card
   data; a wallet app does it better) (#2037).
 - `UX-43`: make screenshot baselines on the CI runner? Recommended yes,
@@ -58,6 +56,7 @@ Decisions only the owner can make, each with a recommended answer.
 
 | Date | ID | Decision | Why | Reversible? |
 |---|---|---|---|---|
+| 2026-12-21 | PRICE-1 | Keep not doing a price prompt when checking an item off | AUTO-4 shipped: rows prefill from `lastKnownPrice` and take an inline price edit (⋯ → Add price), and receipts price a whole trip; a field on the fastest, most repeated tap costs every shop for data those paths already collect | Yes |
 | 2026-12-14 | GAP-41 | Keep not doing itemized (per-line) expense splitting | A schema and money-math change on the human-only split surface for a Splitwise trip feature; household splits are mostly shared groceries, where the flat split fits. No sign of demand | Yes |
 | 2026-12-14 | GAP-38 | Keep not doing per-transaction currencies | Turns the one-currency money model (settle-up, Safe to spend, every total) into FX math for occasional trips abroad; logging the converted amount in a note covers it. No sign of demand | Yes |
 | 2026-12-14 | GAP-37 | Keep not doing splits with people outside the household | Breaks the member-scoped tenancy every split relies on and stores names of people who never joined; Splitwise does group trips better. No sign of demand | Yes |

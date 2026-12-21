@@ -436,22 +436,6 @@ GAP-96, since turned down (PRODUCT.md, Decision log, 2026-11-30).
       inbound and accepts temporary storage of receipt content; once they
       say that's done, it becomes a buildable Phase 3 item.
 
-- [ ] **PRICE-1. Should manual purchase-checking ever collect a price?** `[!]`
-      The cheap version has shipped (an honest empty-state hint in Cost
-      analyzer), and **AUTO-4 covers most of the need without a new field**:
-      prices prefill from `lastKnownPrice` and are tappable to correct. So
-      decide this only after AUTO-4 ships and there's a sense of whether
-      prefilled estimates plus receipt scanning populate enough cost data.
-      The bigger option: an optional, low-friction price field in the
-      everyday "check item off" interaction (not just receipt scan/barcode
-      lookup) so Cost analyzer and the Groceries auto-expense work for
-      households that shop the old-fashioned way. This is explicitly a
-      flow-design trade-off — every additional field on the fastest, most
-      repeated interaction in the app (checking off a shopping item) has a
-      real friction cost — so it needs a product decision on whether
-      "sometimes-populated cost data" is worth it, not just an engineering
-      estimate.
-
 - [ ] **GAP-88b. Hour-scale reminders for calendar events** `[!]` —
       the rest of GAP-88 (split 2026-11-25): "the dentist, an hour
       before". `/api/cron/sync-notifications` runs once a day (`0 6 * * *`
