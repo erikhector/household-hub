@@ -99,6 +99,70 @@ Parallel-safe except where noted.
 
 ### Performance
 
+- [ ] **PERF-41. Bound the bell's unread read on every dashboard navigation**
+      (impact: med, effort: S) — `getActiveNotifications`
+      (`src/lib/notifications.ts:1106`) reads every undismissed row for the
+      household with its three relations, no `take`, and
+      `src/app/dashboard/layout.tsx:71` runs it on every navigation inside
+      `/dashboard`. Alerts are "cleared only by dismissal"
+      (`prisma/schema.prisma:545`), and the cron adds a MEAL_NOT_LOGGED row
+      for each past meal that wasn't logged, so a household that plans but
+      never ticks "cooked" (or never opens the bell) gains one or two rows
+      a day. They are all serialized into the shell's RSC payload and
+      rendered in the bell, forever. Retired RESTOCKED rows are also
+      fetched and then dropped in JS (`schema.prisma:539-542`) instead of
+      filtered in SQL. Fix: cap the query (`take` ~100, newest first) and
+      give the badge a separate `count()` so it can still show the true
+      total (the badge shows the raw count today, so add a "99+" cap), add `kind: { not: "RESTOCKED" }` to the `where`.
+      The notification center page keeps its own 200-row history read.
+      Acceptance: a unit test for `getActiveNotifications` asserts the
+      `findMany` carries a `take` and excludes RESTOCKED; an e2e test in
+      the `mobile` project seeds 150 undismissed rows for the worker
+      household and asserts the bell badge reads "99+" and the panel opens
+      with at most the capped number of rows.
+- [ ] **PERF-42. Load a recipe's instructions and notes when it's opened,
+      not with the meal-planning page** (impact: med, effort: M) —
+      `getMealPlanningCoreData` (`src/app/dashboard/meal-planning/page.tsx:69`)
+      reads every recipe with all columns and all ingredients, and
+      `recipeRows` (`page.tsx:143-170`) copies each recipe's full
+      `instructions`, `notes` and every ingredient's `rawText`/`note` into
+      the props of all four tabs (`page.tsx:328`, `541`, `594`, `636`).
+      All four tabs render on every load (`meal-planning-view.tsx:82-85`),
+      so `/dashboard/meal-planning` ships the full text of the whole
+      recipe library even when the user only looks at this week. URL
+      imports bring instructions of a few KB each, so a household with
+      100 imported recipes sends a few hundred KB of text no one asked
+      for, on every visit and every action that re-renders the page.
+      Only the recipe detail, the edit form and cook mode
+      (`recipe-manager.tsx`, `recipe-form-dialog.tsx`,
+      `cook-mode-dialog.tsx`) read them. Fix: drop the long text columns
+      from `recipeRows` and fetch them by id (household-scoped) when one of
+      those views opens, with a pending state and the shell's failed-load
+      toast, the way the lazy dialogs handle a failed chunk. Acceptance: the
+      HTML/RSC response of `/dashboard/meal-planning` no longer contains a
+      seeded recipe's instruction text, and an e2e test (`desktop` and
+      `mobile`) opens that recipe's detail and its cook mode and sees the
+      instructions.
+- [ ] **PERF-43. Read only recent purchases for the recipe cost line**
+      (impact: low, effort: S) — the Recipes tab's cost estimate
+      (`src/app/dashboard/meal-planning/page.tsx:479-490`) reads every
+      purchased, priced `ShoppingListItem` the household has ever bought
+      for any item a recipe uses, with no `take` or date window, on every
+      meal-planning load (the tab renders even when hidden). The table only
+      grows (completed lists are kept), so a weekly shopper's milk alone
+      adds 50 rows a year, while `unitPriceFromLastPurchase`
+      (`recipe-cost.ts:107-137`) walks them newest first and stops at the
+      first line that matches `lastKnownPrice`, which is almost always one
+      of the last few. Fix: read the newest few lines per item (a
+      `ROW_NUMBER() OVER (PARTITION BY "inventoryItemId")` raw query capped
+      at, say, 5, still household-scoped through the list), and treat no
+      match within them as "unpriced", as today's no-match does.
+      Acceptance: a unit test in `recipe-cost.test.ts` or a new loader
+      test asserts at most N purchases per item are passed in and the cost
+      for a recipe is unchanged; a new e2e check in the `desktop` project
+      seeds a priced purchase and sees the recipe's cost line on the
+      Recipes tab (none covers it today).
+
 ### Maintainability
 
 - [ ] **MAINT-12. ESLint 10** (low, S, own PR — touches `package.json`/lockfile) `[!]` —
