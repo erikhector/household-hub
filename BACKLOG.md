@@ -111,21 +111,26 @@ Parallel-safe except where noted.
       a day. They are all serialized into the shell's RSC payload and
       rendered in the bell, forever. Retired RESTOCKED rows are also
       fetched and then dropped in JS (`schema.prisma:539-542`) instead of
-      filtered in SQL. Fix: cap the query (`take` ~100, newest first) and
-      give the badge a separate `count()` so it can still show the true
-      total (the badge shows the raw count today, so add a "99+" cap), add `kind: { not: "RESTOCKED" }` to the `where`.
-      The notification center page keeps its own 200-row history read.
-      Acceptance: a unit test for `getActiveNotifications` asserts the
-      `findMany` carries a `take` and excludes RESTOCKED; an e2e test in
-      the `mobile` project seeds 150 undismissed rows for the worker
-      household and asserts the bell badge reads "99+" and the panel opens
-      with at most the capped number of rows.
+      filtered in SQL. Fix: cap the query (`take: 100`, newest first) and
+      add `kind: { not: "RESTOCKED" }` to its `where`. The badge needs no
+      change and no `count()` of its own: `NotificationCountBadge`
+      (`notification-bell.tsx:98`, used by the sidebar bell, the phone's
+      More button and its Notifications row) already shows "9+" above 9.
+      "Dismiss all" already clears every unread row in the database, not just
+      the listed ones. The notification center page keeps its own 200-row
+      history read. Acceptance: a unit test for `getActiveNotifications`
+      asserts the `findMany` carries the `take` and excludes RESTOCKED; an
+      e2e test (`desktop` and `mobile`) seeds 150 undismissed rows for the
+      worker household and asserts the badge still reads "9+" and the panel
+      lists at most 100 alerts, then deletes those rows in an `afterEach`
+      scoped to their ids and `E2E_HOUSEHOLD` (as `e2e/ux-189.spec.ts`
+      does), so they don't stay in the bell for the worker's later specs.
 - [ ] **PERF-42. Load a recipe's instructions and notes when it's opened,
       not with the meal-planning page** (impact: med, effort: M) —
       `getMealPlanningCoreData` (`src/app/dashboard/meal-planning/page.tsx:69`)
       reads every recipe with all columns and all ingredients, and
       `recipeRows` (`page.tsx:143-170`) copies each recipe's full
-      `instructions`, `notes` and every ingredient's `rawText`/`note` into
+      `instructions` and `notes` and every ingredient's `rawText` into
       the props of all four tabs (`page.tsx:328`, `541`, `594`, `636`).
       All four tabs render on every load (`meal-planning-view.tsx:82-85`),
       so `/dashboard/meal-planning` ships the full text of the whole
@@ -133,35 +138,62 @@ Parallel-safe except where noted.
       imports bring instructions of a few KB each, so a household with
       100 imported recipes sends a few hundred KB of text no one asked
       for, on every visit and every action that re-renders the page.
-      Only the recipe detail, the edit form and cook mode
-      (`recipe-manager.tsx`, `recipe-form-dialog.tsx`,
-      `cook-mode-dialog.tsx`) read them. Fix: drop the long text columns
-      from `recipeRows` and fetch them by id (household-scoped) when one of
-      those views opens, with a pending state and the shell's failed-load
-      toast, the way the lazy dialogs handle a failed chunk. Acceptance: the
-      HTML/RSC response of `/dashboard/meal-planning` no longer contains a
-      seeded recipe's instruction text, and an e2e test (`desktop` and
-      `mobile`) opens that recipe's detail and its cook mode and sees the
-      instructions.
-- [ ] **PERF-43. Read only recent purchases for the recipe cost line**
+      Fix: drop those three fields from `recipeRows`, add a
+      `hasInstructions: boolean` computed there (non-blank after a trim),
+      and fetch the text by recipe id (household-scoped) when a view that
+      shows it opens, with a pending state and the shell's failed-load
+      toast, the way the lazy dialogs handle a failed chunk. The
+      ingredients' short prep `note` stays in the rows. Every reader today:
+      - *Only asks whether there are steps, before anything is opened* (use
+        `hasInstructions`): the planner row's Cook action
+        (`meal-entry-row.tsx:86`), and in `recipe-manager.tsx` `canCook`
+        (`:744`, also behind Home's `&cook=1` link), the sheet's Cook
+        button (`:1039`) and the cook mode host (`:1064`).
+      - *Shows the text* (fetch it): the recipe sheet's steps and notes and
+        its "Copy as text" (`recipe-manager.tsx:700`, `:925`, `:609`), cook
+        mode from both the sheet and the planner row
+        (`cook-mode-dialog.tsx:173`, `:417`), and the edit form
+        (`recipe-form-dialog.tsx`), which also opens from "Review
+        ingredient matches" and straight after Duplicate.
+
+      The edit form seeds its fields when it opens and
+      `updateRecipeAction` replaces them wholesale, so it must not open or
+      be savable before the text has arrived (or if the fetch failed):
+      saving would erase the recipe's instructions and notes. Text fetched
+      before a save must not be reused after it. Acceptance: the HTML/RSC
+      response of `/dashboard/meal-planning` no longer contains a seeded
+      recipe's instruction text; e2e tests (`desktop` and `mobile`) open
+      that recipe's sheet and its cook mode and see the instructions, see
+      that a planner entry linked to it still offers Cook and that one
+      linked to a recipe without instructions doesn't, and rename the
+      recipe in the edit form and find its instructions and notes intact
+      after a reload; a unit test covers the new read's household scoping.
+- [ ] **PERF-43. Read each distinct purchase once for the recipe cost line**
       (impact: low, effort: S) — the Recipes tab's cost estimate
       (`src/app/dashboard/meal-planning/page.tsx:479-490`) reads every
       purchased, priced `ShoppingListItem` the household has ever bought
-      for any item a recipe uses, with no `take` or date window, on every
-      meal-planning load (the tab renders even when hidden). The table only
-      grows (completed lists are kept), so a weekly shopper's milk alone
-      adds 50 rows a year, while `unitPriceFromLastPurchase`
-      (`recipe-cost.ts:107-137`) walks them newest first and stops at the
-      first line that matches `lastKnownPrice`, which is almost always one
-      of the last few. Fix: read the newest few lines per item (a
-      `ROW_NUMBER() OVER (PARTITION BY "inventoryItemId")` raw query capped
-      at, say, 5, still household-scoped through the list), and treat no
-      match within them as "unpriced", as today's no-match does.
-      Acceptance: a unit test in `recipe-cost.test.ts` or a new loader
-      test asserts at most N purchases per item are passed in and the cost
-      for a recipe is unchanged; a new e2e check in the `desktop` project
-      seeds a priced purchase and sees the recipe's cost line on the
-      Recipes tab (none covers it today).
+      for any item a recipe uses, on every meal-planning load (the tab
+      renders even when hidden). The table only grows (completed lists are
+      kept), so a weekly shopper's milk alone adds 50 rows a year, most of
+      them the same quantity, unit and price. Don't cap it by count or
+      date: `unitPriceFromLastPurchase` (`recipe-cost.ts:107`) looks for
+      the line that set `lastKnownPrice`, and `createdAt` isn't purchase
+      order (the comment above it), so a cap can drop that line and turn
+      the ingredient unpriced. Its match depends only on a line's quantity,
+      unit and price, though, so repeats never change the answer. Fix:
+      replace the `findMany` with a `shoppingListItem.groupBy` on
+      `inventoryItemId`, `quantity`, `unit` and `estimatedPrice` with the
+      same household-scoped `where`, ordered by `_max.createdAt`
+      descending, moved into a small loader next to `recipe-cost.ts`. The
+      cost is the same as today for every recipe, and the rows the database
+      returns grow with the number of different prices paid, not of
+      purchases.
+      Acceptance: a loader unit test asserts the `groupBy`'s keys,
+      household scope and order; a new e2e check (`desktop` and `mobile`)
+      seeds an item whose price-setting line was created before six newer
+      lines at other prices (some repeated), and sees the recipe's cost in
+      its sheet on the Recipes tab (no spec covers the cost line today),
+      then deletes its rows, scoped to `E2E_HOUSEHOLD`.
 
 ### Maintainability
 
