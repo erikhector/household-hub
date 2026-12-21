@@ -15,7 +15,7 @@ The week since the last round finished the 2026-12-14 code scan (hashed
 invitation tokens, SEC-16; MCP clients on the newer protocol, BUG-6),
 made shopping rows readable on phones with sane price estimates, cleared
 dependency advisories (DEPS-16 to DEPS-19) and fixed three flaky specs
-(MAINT-134 to MAINT-136). The next month hardens that new surface (correct,
+(MAINT-134 to MAINT-136). The next month hardens the MCP surface (correct,
 scoped, rate-limited tools that fail in the user's language) and stays on
 the everyday loop (shopping list → receipt → pantry → meal plan → budget):
 less typing, mobile polish, correct money (refunds, GAP-90, are the open
