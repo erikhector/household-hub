@@ -11589,7 +11589,11 @@ dismissing a second out-of-stock alert while already on
   shell — also calls `getActiveNotifications(household.id)` once per request
   (a pure read, no syncing — see above) and passes the resulting list down
   into both `Sidebar` and `BottomNav` as a `notifications` prop, the same
-  pattern used for `dict`/`locale`.
+  pattern used for `dict`/`locale`. The read is capped at the newest 100
+  unread alerts and skips retired `RESTOCKED` rows in the query (PERF-41),
+  since it runs on every dashboard navigation and an alert only clears by
+  dismissal. The badge shows "9+" above 9 either way, and "Dismiss all"
+  clears every unread row, listed or not. Covered by `e2e/perf-41.spec.ts`.
 - **UI**: `src/components/notifications/notification-bell.tsx` exports two
   presentational shapes sharing one alert-list renderer: `NotificationBell`
   (a standalone `DropdownMenu` for the sidebar, styled like the theme/language

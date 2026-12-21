@@ -99,32 +99,6 @@ Parallel-safe except where noted.
 
 ### Performance
 
-- [ ] **PERF-41. Bound the bell's unread read on every dashboard navigation**
-      (impact: med, effort: S) — `getActiveNotifications`
-      (`src/lib/notifications.ts:1106`) reads every undismissed row for the
-      household with its three relations, no `take`, and
-      `src/app/dashboard/layout.tsx:71` runs it on every navigation inside
-      `/dashboard`. Alerts are "cleared only by dismissal"
-      (`prisma/schema.prisma:545`), and the cron adds a MEAL_NOT_LOGGED row
-      for each past meal that wasn't logged, so a household that plans but
-      never ticks "cooked" (or never opens the bell) gains one or two rows
-      a day. They are all serialized into the shell's RSC payload and
-      rendered in the bell, forever. Retired RESTOCKED rows are also
-      fetched and then dropped in JS (`schema.prisma:539-542`) instead of
-      filtered in SQL. Fix: cap the query (`take: 100`, newest first) and
-      add `kind: { not: "RESTOCKED" }` to its `where`. The badge needs no
-      change and no `count()` of its own: `NotificationCountBadge`
-      (`notification-bell.tsx:98`, used by the sidebar bell, the phone's
-      More button and its Notifications row) already shows "9+" above 9.
-      "Dismiss all" already clears every unread row in the database, not just
-      the listed ones. The notification center page keeps its own 200-row
-      history read. Acceptance: a unit test for `getActiveNotifications`
-      asserts the `findMany` carries the `take` and excludes RESTOCKED; an
-      e2e test (`desktop` and `mobile`) seeds 150 undismissed rows for the
-      worker household and asserts the badge still reads "9+" and the panel
-      lists at most 100 alerts, then deletes those rows in an `afterEach`
-      scoped to their ids and `E2E_HOUSEHOLD` (as `e2e/ux-189.spec.ts`
-      does), so they don't stay in the bell for the worker's later specs.
 - [ ] **PERF-42. Load a recipe's instructions and notes when it's opened,
       not with the meal-planning page** (impact: med, effort: M) —
       `getMealPlanningCoreData` (`src/app/dashboard/meal-planning/page.tsx:69`)

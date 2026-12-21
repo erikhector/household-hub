@@ -1098,15 +1098,26 @@ export async function findHouseholdIdsWithSyncCandidates(now: Date = new Date())
   ];
 }
 
+const ACTIVE_NOTIFICATIONS_LIMIT = 100;
+
 // The bell's data source (src/app/dashboard/layout.tsx) — a pure read, no
 // writes or push sends. The MEAL_NOT_LOGGED/EXPIRING_SOON background syncs
 // that used to run inline here on every call now run only from
 // `/api/cron/sync-notifications` on a schedule; see this file's top doc
 // comment for why, including the resulting user-facing delay.
+//
+// Capped at the newest ACTIVE_NOTIFICATIONS_LIMIT (PERF-41): this runs on
+// every dashboard navigation and the result travels in the shell's payload,
+// while alerts clear only by dismissal, so a household that never opens the
+// bell would otherwise carry a list that only grows. The badge says "9+"
+// long before the cap, and "Dismiss all" clears every unread row in the
+// database, not just the ones listed. RESTOCKED is filtered in the query
+// rather than left to toNotificationItem so retired rows can't use up the cap.
 export async function getActiveNotifications(householdId: string): Promise<NotificationItem[]> {
   const rows = await prisma.notification.findMany({
-    where: { householdId, dismissedAt: null },
+    where: { householdId, dismissedAt: null, kind: { not: "RESTOCKED" } },
     orderBy: { createdAt: "desc" },
+    take: ACTIVE_NOTIFICATIONS_LIMIT,
     include: notificationRowInclude,
   });
 
