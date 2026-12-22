@@ -1,8 +1,8 @@
 // GAP-15: a rough "what does this recipe cost to make" estimate, joining
 // each RecipeIngredient to the price data AUTO-4 already keeps on its
 // linked InventoryItem (`lastKnownPrice`). Pure and Prisma-free, same split
-// as missing-ingredients.ts — page.tsx does the queries and hands this
-// module plain rows, so it's unit-testable without mocking anything; see
+// as missing-ingredients.ts — page.tsx (with recipe-cost-purchases.ts) does
+// the queries and hands this module plain rows, so it's unit-testable without mocking anything; see
 // recipe-cost.test.ts.
 //
 // Before BUG-3, `lastKnownPrice` was NOT the price of one of the item's own
@@ -61,8 +61,9 @@ export type RecipeCostIngredient = {
   // linked item's unit below, see schema.prisma.
   unit: string;
   // The linked InventoryItem's unit and price, plus its purchased lines
-  // newest-first (by createdAt), or null when the ingredient isn't linked
-  // to one (a free-typed name that never resolved).
+  // newest-first (by createdAt, exact repeats left out: PERF-43), or null
+  // when the ingredient isn't linked to one (a free-typed name that never
+  // resolved).
   inventoryItem: {
     unit: string;
     lastKnownPrice: number | null;

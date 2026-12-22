@@ -99,33 +99,6 @@ Parallel-safe except where noted.
 
 ### Performance
 
-- [ ] **PERF-43. Read each distinct purchase once for the recipe cost line**
-      (impact: low, effort: S) — the Recipes tab's cost estimate
-      (`src/app/dashboard/meal-planning/page.tsx:479-490`) reads every
-      purchased, priced `ShoppingListItem` the household has ever bought
-      for any item a recipe uses, on every meal-planning load (the tab
-      renders even when hidden). The table only grows (completed lists are
-      kept), so a weekly shopper's milk alone adds 50 rows a year, most of
-      them the same quantity, unit and price. Don't cap it by count or
-      date: `unitPriceFromLastPurchase` (`recipe-cost.ts:107`) looks for
-      the line that set `lastKnownPrice`, and `createdAt` isn't purchase
-      order (the comment above it), so a cap can drop that line and turn
-      the ingredient unpriced. Its match depends only on a line's quantity,
-      unit and price, though, so repeats never change the answer. Fix:
-      replace the `findMany` with a `shoppingListItem.groupBy` on
-      `inventoryItemId`, `quantity`, `unit` and `estimatedPrice` with the
-      same household-scoped `where`, ordered by `_max.createdAt`
-      descending, moved into a small loader next to `recipe-cost.ts`. The
-      cost is the same as today for every recipe, and the rows the database
-      returns grow with the number of different prices paid, not of
-      purchases.
-      Acceptance: a loader unit test asserts the `groupBy`'s keys,
-      household scope and order; a new e2e check (`desktop` and `mobile`)
-      seeds an item whose price-setting line was created before six newer
-      lines at other prices (some repeated), and sees the recipe's cost in
-      its sheet on the Recipes tab (no spec covers the cost line today),
-      then deletes its rows, scoped to `E2E_HOUSEHOLD`.
-
 ### Maintainability
 
 - [ ] **MAINT-12. ESLint 10** (low, S, own PR — touches `package.json`/lockfile) `[!]` —
