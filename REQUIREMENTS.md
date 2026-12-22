@@ -12882,11 +12882,26 @@ runs after every commit of a list:
   rounding: at 1e-3 the tail of the ease back (0.99934) was taken as no
   scale, and every row from the seventh down glided over half a pixel at
   the next tick (MAINT-116).
-- A new row rises in.
+- A new row rises in. Until it has, it takes no presses: it's laid out at
+  its final place at once, which can be over a row that is still drawn there
+  ("In the cart" on a trip's first tick, over the last row).
 - A removed row's node is put back in its list, absolutely positioned and
   inert, to fade where it was (not table rows, which don't lay out alone).
 - Section labels, inventory group rows and the task list itself (below the
   recap) are keyed too.
+- The rows hold still under a press (UX-218). A press takes 80 ms or so,
+  and a row that kept gliding under it was released somewhere else: a mouse
+  ticked nothing, a touch could tick the next row. From `pointerdown` on the
+  list every glide pauses where it's drawn, and plays on once the press's
+  click has been sent, or 150 ms after the release if none comes. A list
+  that changes meanwhile (the ticked row leaving, another member's change)
+  keeps its rows where they're drawn and glides them from there afterwards,
+  and what it adds rises in only then.
+  A scroll or a native drag ends the press (`pointercancel`), as do a long
+  press's menu and the window losing focus. The next change after the
+  release still starts a row from its laid-out place, as above. Under
+  `prefers-reduced-motion` there is no glide to hold: rows jump, and a press
+  held across that jump can still miss.
 - A new view of the list doesn't animate: inventory passes its search,
   filters and grouping as the hook's `view`, and when that changes the rows
   are re-measured without playing anything (hidden rows haven't gone
@@ -12913,10 +12928,9 @@ at its own place, with the rows rising into it painted over it), so the
 aisle closes up with a
 glide at tap time, inside the 500 ms the layout-shift metric forgives;
 dropping the row from the DOM after the 250 ms moves nothing (MAINT-39). Since it animates the real element and not
-a snapshot, a tap made in an instant reaches a row at the place it's drawn
-while it moves. A press held while the row moves can still miss it (UX-218
-in BACKLOG.md). A view transition, which
-this first used, makes an animating element untappable, and that's the row
+a snapshot, a tap reaches a row at the place it's drawn while it moves, and
+the list holds still until the press ends (UX-218, above). A view
+transition, which this first used, makes an animating element untappable, and that's the row
 the thumb goes to next. Used on the shopping list, the shopping lists
 overview, tasks, and inventory (table rows and phone cards).
 
@@ -12981,8 +12995,9 @@ delay to 0. Every change happens at once.
 - With every save held at the server well past 500 ms
   (`holdServerActions`, now shared in `e2e/ui.ts`), a shopping tick moves
   the row to "Purchased" before the save answers, the rows below glide, the
-  row that slid up takes a tap mid-glide (made in one step in the page, see
-  MAINT-137 below), and a delete removes and fades the row. CLS is strictly
+  row that slid up takes a tap mid-glide (made in one step in the page;
+  `ux-218.spec.ts`, below, makes a real press), and a delete removes and
+  fades the row. CLS is strictly
   0, an added row rises in, and a reload shows it all saved.
 - A task completed with its save held moves to "Completed" at once.
 - Both morphs and the tab fade animate (each navigation retried up to three
@@ -13034,12 +13049,20 @@ row still gliding can slide out from under the pointer in between: the
 press lands on the checkbox, the release beside it, and the browser never
 clicks the box. That left the third of three quick shopping ticks undone
 in 2 of 196 loaded runs, both pressed mid-glide on a hydrated row; with
-the wait, none of 140 loaded runs failed. A real mouse press can miss the
-same way, and a touch can tick the next row instead: that is the app's to
-fix, tracked as UX-218. `motion.spec.ts` is the deliberate exception to
-the wait: it taps a row mid-glide on purpose, finding what is drawn at the
-checkbox's centre and clicking it in one step in the page, so there is no
-gap for the row to move in. The two "a failed tick rolls back at once"
+the wait, none of 140 loaded runs failed. The app has since stopped rows
+gliding under a press (UX-218, above); the waits stay, so those specs
+test one thing each. Two specs press mid-glide on purpose. `motion.spec.ts`
+finds what is drawn at the checkbox's centre and clicks it in one step in
+the page. `e2e/ux-218.spec.ts` ticks one shopping item, presses the next
+row's checkbox where it's drawn as its glide starts, holds for 80 ms and
+releases, and presses it before the rows move and holds it through the
+move: the pressed row, and no other, joins the first in "In the cart". On a
+two-item list it also presses the last row through the first tick, where "In
+the cart" enters over it, and releases during that entrance; and again with
+another member's new row entering there, held past its entrance. It stops the rows between finding that place and the press landing there, since
+a press sent from the test arrives a few frames late, when another row may be
+there. It uses the mouse on both projects and emulated touch on `mobile`; WebKit and
+real phones aren't covered. The two "a failed tick rolls back at once"
 tests hold the failing save until the second tick shows, not for a fixed
 second, so the wait can't outlast it.
 
