@@ -1,10 +1,10 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { withDb } from "./db";
 import { en } from "../src/lib/i18n/dictionaries/en";
 import { format } from "../src/lib/i18n/format";
 import { E2E_HOUSEHOLD } from "./seed";
 import { E2E_ITEM, E2E_WORKER } from "./seed-data";
-import { dismissCookieNotice, expectHydrated } from "./ui";
+import { dismissCookieNotice, openBell } from "./ui";
 
 // UX-189: the bell's panel (More → Notifications on a phone, the sidebar's
 // bell on desktop). Each row is a link plus a ✕ that clears the alert in
@@ -37,23 +37,6 @@ test.afterEach(async () => {
   // specs that look the nav up by its label.
   await sql(`DELETE FROM "Notification" WHERE id = ANY($1) AND "householdId" = $2`, [IDS, E2E_HOUSEHOLD.id]);
 });
-
-// Opens the bell's panel and returns the control that opened it.
-async function openBell(page: Page, isMobile: boolean) {
-  await page.goto("/dashboard/inventory");
-  if (!isMobile) {
-    const bell = page.getByRole("complementary").getByRole("button", { name: new RegExp(t.title) });
-    await expectHydrated(bell);
-    await bell.click();
-    return bell;
-  }
-  const more = page.getByRole("navigation").getByRole("button", { name: new RegExp(`${en.nav.more}$`) });
-  await expectHydrated(more);
-  await more.click();
-  const trigger = page.getByRole("menuitem", { name: new RegExp(`^${t.title}`) });
-  await trigger.click();
-  return trigger;
-}
 
 test("the bell's Dismiss clears an alert in place, with a phone-sized target", async ({ page, isMobile }) => {
   const opener = await openBell(page, isMobile);
