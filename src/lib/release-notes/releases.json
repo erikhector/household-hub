@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.173.8",
+    "date": "2026-12-22",
+    "pr": 2358,
+    "kind": "perf",
+    "breaking": false,
+    "notes": {
+      "en": "Meal planning has less to load when your household has a long shopping history. Recipe cost estimates are the same as before.",
+      "sv": "Måltidsplaneringen har mindre att läsa in när hushållet har en lång inköpshistorik. Kostnadsuppskattningarna för recept är desamma som tidigare."
+    }
+  },
+  {
     "version": "0.173.7",
     "date": "2026-12-22",
     "pr": 2352,
