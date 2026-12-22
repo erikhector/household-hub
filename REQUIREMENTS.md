@@ -10281,6 +10281,19 @@ for a newer Chromium build than the web sandbox ships, so the DEPS-4
 `e2e/chromium-fallback.ts`, which both `playwright.config.ts` and the
 design-audit `playwright.audit.config.ts` import. The audit sweep had no
 fallback before and would have failed to launch a browser after this bump.
+DEPS-20 cleared a high `mysql2` advisory (GHSA-f763-mv98-7rv9, SQL injection
+through `?` placeholders when the MySQL server runs in
+`NO_BACKSLASH_ESCAPES` mode, fixed in 3.25.0) that turned CI's audit step red
+on every PR. Squirrel was never exposed: it runs on Postgres, and `mysql2` is
+only there because the Prisma CLI loads it for `prisma studio` against a
+MySQL database. `prisma` 7.10.1, the latest 7.x, pins `mysql2` to exactly
+3.24.4, so a lockfile update can't move it and npm's own suggestion is a
+downgrade to Prisma 6. `package.json` therefore has an `overrides` entry
+giving `prisma` `mysql2 ^3.25.0`, which resolves to 3.27.0. The only other
+lockfile moves are what that release's own ranges require (`sql-escaper`
+1.10.5, and `named-placeholders` dropped). Remove the override once the
+installed `prisma` asks for `mysql2` 3.25.0 or newer by itself.
+`npm audit --omit=dev` is clean again.
 
 ## Navigation & responsive layout
 
@@ -11630,7 +11643,11 @@ dismissing a second out-of-stock alert while already on
   shell — also calls `getActiveNotifications(household.id)` once per request
   (a pure read, no syncing — see above) and passes the resulting list down
   into both `Sidebar` and `BottomNav` as a `notifications` prop, the same
-  pattern used for `dict`/`locale`.
+  pattern used for `dict`/`locale`. The read is capped at the newest 100
+  unread alerts and skips retired `RESTOCKED` rows in the query (PERF-41),
+  since it runs on every dashboard navigation and an alert only clears by
+  dismissal. The badge shows "9+" above 9 either way, and "Dismiss all"
+  clears every unread row, listed or not. Covered by `e2e/perf-41.spec.ts`.
 - **UI**: `src/components/notifications/notification-bell.tsx` exports two
   presentational shapes sharing one alert-list renderer: `NotificationBell`
   (a standalone `DropdownMenu` for the sidebar, styled like the theme/language

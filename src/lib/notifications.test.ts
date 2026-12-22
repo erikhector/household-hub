@@ -912,7 +912,23 @@ describe("getActiveNotifications", () => {
     await getActiveNotifications("household-42");
 
     expect(notificationFindManyMock).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { householdId: "household-42", dismissedAt: null } }),
+      expect.objectContaining({
+        where: { householdId: "household-42", dismissedAt: null, kind: { not: "RESTOCKED" } },
+      }),
+    );
+  });
+
+  // PERF-41: this read runs on every dashboard navigation, and unread rows
+  // only ever clear by dismissal.
+  it("reads at most the newest 100 rows and leaves retired RESTOCKED rows out of the query", async () => {
+    await getActiveNotifications("household-1");
+
+    expect(notificationFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ kind: { not: "RESTOCKED" } }),
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      }),
     );
   });
 
