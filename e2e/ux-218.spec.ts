@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { uniqueId, uniqueTag, withDb } from "./db";
+import { en } from "@/lib/i18n/dictionaries/en";
+import { unique, uniqueId, uniqueTag, withDb } from "./db";
 import { E2E_HOUSEHOLD } from "./seed";
 import { E2E_WORKER } from "./seed-data";
 import { dismissCookieNotice, expectHydrated, holdServerActions } from "./ui";
@@ -28,10 +29,10 @@ test.afterAll(async () => {
   );
 });
 
-/** Opens a list of four items, in this order, all in the "Other" aisle. */
-async function openList(page: Page) {
+/** Opens a list of these items, in this order, all in the "Other" aisle. */
+async function openList(page: Page, items = ["Qux", "Zap", "Yak", "Vim"]) {
   const t = uniqueTag();
-  const names = ["Qux", "Zap", "Yak", "Vim"].map((name) => `${name} ${t}`);
+  const names = items.map((name) => `${name} ${t}`);
   const listId = uniqueId(LIST_PREFIX);
   await withDb(async (client) => {
     await client.query(`INSERT INTO "ShoppingList" (id, "householdId", name) VALUES ($1, $2, $3)`, [
@@ -142,32 +143,96 @@ async function pressAsGlideStarts(page: Page, press: Press) {
   throw new Error("no press landed on the row while it glided");
 }
 
+const centre = (box: Locator) =>
+  box.evaluate((el) => {
+    const { left, top, width, height } = el.getBoundingClientRect();
+    return { x: left + width / 2, y: top + height / 2 };
+  });
+
 /** The press is already down when the ticked row leaves, and stays down past
  * the list's next change (that row's drop-out ending), so the rows have to
  * be held through both and then still glide home. */
 async function pressBeforeGlide(page: Page, press: Press) {
   const boxes = await openList(page);
   const [first, second, third] = boxes;
-  const at = (box: Locator) =>
-    box.evaluate((el) => {
-      const { left, top, width, height } = el.getBoundingClientRect();
-      return { x: left + width / 2, y: top + height / 2 };
-    });
-  const pressedAt = await at(second);
-  const thirdAt = await at(third);
+  const pressedAt = await centre(second);
+  const thirdAt = await centre(third);
   // One step in the page, so the press lands inside the 200 ms the ticked
   // box fills for, before any row moves.
   await first.evaluate((el: HTMLElement) => el.click());
   await press.down(pressedAt.x, pressedAt.y);
   await expect(first).toHaveCount(0);
   await page.waitForTimeout(400);
-  expect(await at(second), "the pressed row stays under the press").toEqual(pressedAt);
+  expect(await centre(second), "the pressed row stays under the press").toEqual(pressedAt);
   await press.up();
   // Let go, the list moves on: the third row ends up two rows higher, where
   // the first one was.
-  await expect.poll(async () => (await at(third)).y).toBeLessThan(pressedAt.y);
+  await expect.poll(async () => (await centre(third)).y).toBeLessThan(pressedAt.y);
   expect(thirdAt.y).toBeGreaterThan(pressedAt.y);
   await expectInCart(page, boxes, [first, second]);
+}
+
+/** Where an element is laid out: without the 8 px its entrance rises from. */
+const laidOut = (locator: Locator) =>
+  locator.evaluate((el) => {
+    const { top, bottom } = el.getBoundingClientRect();
+    const risenFrom = Number.parseFloat(getComputedStyle(el).translate.split(" ")[1] ?? "0");
+    return { top: top - risenFrom, bottom: bottom - risenFrom };
+  });
+
+/** Presses the last of two rows as the first is ticked, and returns once
+ * "In the cart" has entered below it, with the press still down. `y` is where
+ * it's pressed: low on the checkbox, since on a phone the button lands from
+ * the checkbox's middle down. */
+async function pressLastRowOnFirstTick(page: Page, press: Press, [first, last]: Locator[]) {
+  const { x, y } = await last.evaluate((el) => {
+    const { left, bottom, width } = el.getBoundingClientRect();
+    return { x: left + width / 2, y: bottom - 2 };
+  });
+  const cart = page.getByRole("button", { name: new RegExp(`^${en.shoppingList.shoppingMode.inCart}`) });
+  await expect(cart).toHaveCount(0);
+  await first.evaluate((el: HTMLElement) => el.click());
+  await press.down(x, y);
+  await cart.waitFor({ state: "attached", timeout: 20_000 });
+  return { cart, y };
+}
+
+async function pressUnderEnteringCart(page: Page, press: Press) {
+  const boxes = await openList(page, ["Qux", "Zap"]);
+  const { cart, y } = await pressLastRowOnFirstTick(page, press, boxes);
+  // Released before the button's 200 ms entrance ends.
+  await page.waitForTimeout(120);
+  const button = await laidOut(cart);
+  expect(button.top, "the button lands over the pressed checkbox").toBeLessThan(y);
+  expect(button.bottom).toBeGreaterThan(y);
+  await press.up();
+  // Both ticked is a finished list. A press that opened the cart instead, or
+  // did nothing, leaves one to buy.
+  await expect(page.getByRole("main").getByText(en.shoppingList.clearedTitle, { exact: true })).toBeVisible();
+}
+
+/** Another member's item comes with the first tick's save, into the place the
+ * pressed row is still drawn at, and the list changes again after that. */
+async function pressUnderEnteringRow(page: Page, press: Press) {
+  const boxes = await openList(page, ["Qux", "Zap"]);
+  const path = new URL(page.url()).pathname;
+  const added = unique("Yak");
+  await withDb((client) =>
+    client.query(
+      `INSERT INTO "ShoppingListItem" (id, "shoppingListId", name, "createdAt") VALUES ($1, $2, $3, now() + interval '1 minute')`,
+      [uniqueId("e2e-ux218-item"), path.split("/").pop(), added],
+    ),
+  );
+  const { y } = await pressLastRowOnFirstTick(page, press, boxes);
+  const newBox = page.getByRole("checkbox", { name: new RegExp(`^${added}\\b`) });
+  await newBox.waitFor({ state: "attached", timeout: 20_000 });
+  // Past the ticked row's drop-out and the new row's own entrance.
+  await page.waitForTimeout(400);
+  const newRow = await laidOut(page.locator("[data-flip-key]").filter({ has: newBox }).last());
+  expect(newRow.top, "the new row lands over the pressed checkbox").toBeLessThan(y);
+  expect(newRow.bottom).toBeGreaterThan(y);
+  await press.up();
+  await expectInCart(page, [...boxes, newBox], boxes);
 }
 
 test("a mouse press on a gliding row ticks that row", async ({ page }) => {
@@ -186,4 +251,22 @@ test("a touch on a gliding row ticks that row", async ({ page, hasTouch }) => {
 test("a touch held while the rows start to move ticks the row it started on", async ({ page, hasTouch }) => {
   test.skip(!hasTouch, "touch is a phone's input");
   await pressBeforeGlide(page, await touch(page));
+});
+
+test('a mouse press on the last row ticks it as "In the cart" enters over it', async ({ page }) => {
+  await pressUnderEnteringCart(page, mouse(page));
+});
+
+test("a mouse press held while a new row enters over it ticks the row it started on", async ({ page }) => {
+  await pressUnderEnteringRow(page, mouse(page));
+});
+
+test('a touch on the last row ticks it as "In the cart" enters over it', async ({ page, hasTouch }) => {
+  test.skip(!hasTouch, "touch is a phone's input");
+  await pressUnderEnteringCart(page, await touch(page));
+});
+
+test("a touch held while a new row enters over it ticks the row it started on", async ({ page, hasTouch }) => {
+  test.skip(!hasTouch, "touch is a phone's input");
+  await pressUnderEnteringRow(page, await touch(page));
 });

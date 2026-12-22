@@ -22,7 +22,10 @@
 // glides hold still from `pointerdown` until the press ends, and then play
 // on. A list that changes during the press keeps every row where it's drawn
 // and glides it from there afterwards. A scroll ends the press
-// (`pointercancel`), so it holds nothing up. What this can't hold is a move
+// (`pointercancel`), so it holds nothing up. A new element is laid out at
+// its final place at once, which can be where a row is still drawn ("In the
+// cart" on a trip's first tick), so it takes no presses until it has risen
+// in, and a press holds that up too. What this can't hold is a move
 // that isn't a glide: with reduced motion rows jump to their new place.
 //
 // Rows opt in with `data-flip-key` (unique within the list, stable for the
@@ -207,10 +210,14 @@ export function useFlipList<T extends HTMLElement>(view?: string) {
     // A row still gliding from the last change starts over from its new
     // place rather than being measured mid-flight. During a press that would
     // jump it out from under the finger, so how far off it's drawn is kept.
+    // An element still rising in goes on from the same point, since cutting
+    // that short would let it take the press.
     const drawnOff = new Map<Element, { x: number; y: number }>();
+    const rising = new Map<Element, Animation["currentTime"]>();
     for (const animation of flipAnimations(container)) {
       const el = holding.current && (animation.effect as KeyframeEffect).target;
-      if (el) drawnOff.set(el, translateOffset(getComputedStyle(el).translate));
+      if (el && animation.id === "flip-enter") rising.set(el, animation.currentTime);
+      else if (el) drawnOff.set(el, translateOffset(getComputedStyle(el).translate));
       animation.cancel();
     }
 
@@ -260,13 +267,19 @@ export function useFlipList<T extends HTMLElement>(view?: string) {
 
     for (const [key, now] of current) {
       const was = before.get(key);
-      if (!was) {
-        play(now.el, [{ opacity: 0, translate: "0 8px" }, { opacity: 1, translate: "0 0" }], {
-          id: "flip-enter",
-          duration: baseMs,
-          easing: easeOut,
-          fill: "backwards",
-        });
+      if (!was || rising.has(now.el)) {
+        // `pointerEvents` is part of the animation, not set on the element, so
+        // it's back however the animation ends, with nothing to clean up.
+        const enter = play(
+          now.el,
+          [
+            { opacity: 0, translate: "0 8px", pointerEvents: "none" },
+            { opacity: 1, translate: "0 0", pointerEvents: "none" },
+          ],
+          { id: "flip-enter", duration: baseMs, easing: easeOut, fill: "backwards" },
+        );
+        if (rising.has(now.el)) enter.currentTime = rising.get(now.el)!;
+        if (holding.current) hold(enter);
         continue;
       }
       const sameParent = was.parent === now.parent;

@@ -12882,7 +12882,9 @@ runs after every commit of a list:
   rounding: at 1e-3 the tail of the ease back (0.99934) was taken as no
   scale, and every row from the seventh down glided over half a pixel at
   the next tick (MAINT-116).
-- A new row rises in.
+- A new row rises in. Until it has, it takes no presses: it's laid out at
+  its final place at once, which can be over a row that is still drawn there
+  ("In the cart" on a trip's first tick, over the last row).
 - A removed row's node is put back in its list, absolutely positioned and
   inert, to fade where it was (not table rows, which don't lay out alone).
 - Section labels, inventory group rows and the task list itself (below the
@@ -12893,7 +12895,8 @@ runs after every commit of a list:
   list every glide pauses where it's drawn, and plays on once the press's
   click has been sent, or 150 ms after the release if none comes. A list
   that changes meanwhile (the ticked row leaving, another member's change)
-  keeps its rows where they're drawn and glides them from there afterwards.
+  keeps its rows where they're drawn and glides them from there afterwards,
+  and what it adds rises in only then.
   A scroll or a native drag ends the press (`pointercancel`), as do a long
   press's menu and the window losing focus. The next change after the
   release still starts a row from its laid-out place, as above. Under
@@ -13053,8 +13056,10 @@ finds what is drawn at the checkbox's centre and clicks it in one step in
 the page. `e2e/ux-218.spec.ts` ticks one shopping item, presses the next
 row's checkbox where it's drawn as its glide starts, holds for 80 ms and
 releases, and presses it before the rows move and holds it through the
-move: the pressed row, and no other, joins the first in "In the cart". It
-stops the rows between finding that place and the press landing there, since
+move: the pressed row, and no other, joins the first in "In the cart". On a
+two-item list it also presses the last row through the first tick, where "In
+the cart" enters over it, and releases during that entrance; and again with
+another member's new row entering there, held past its entrance. It stops the rows between finding that place and the press landing there, since
 a press sent from the test arrives a few frames late, when another row may be
 there. It uses the mouse on both projects and emulated touch on `mobile`; WebKit and
 real phones aren't covered. The two "a failed tick rolls back at once"
