@@ -8151,7 +8151,8 @@ answers "what's for dinner?" without opening Cook or Edit.
 
 - **Instructions**: when the recipe has any, the steps appear as a numbered
   list under the ingredients (`splitSteps`, the same one-step-per-line split
-  Cook mode uses). A recipe without instructions shows no section.
+  Cook mode uses). A recipe without instructions shows no section. They and
+  the notes are read when the sheet opens (see "Recipe text loads on open").
 - **Add to plan**: the first button in the sheet's action list. It closes the
   sheet and opens the same `AddToPlanDialog` the Cook now tab uses (date,
   meal type, portions defaulting to the recipe's servings), controlled by the
@@ -8259,6 +8260,42 @@ is a full-screen read view for cooking from a phone.
   UX-94 adds the close prompt (ticked step and running timer), Next step
   with ingredient ticking, and Done from a planned meal opening the
   mark-as-cooked review.
+
+### Recipe text loads on open (PERF-42)
+
+The meal-planning page sends every recipe to all four tabs, on every load
+and every action that re-renders it. Those rows carry no long text.
+
+- **Page rows**: `toRecipeRow` (`src/app/dashboard/meal-planning/recipe-rows.ts`)
+  builds the `RecipeData` props field by field, without `instructions`,
+  `notes` or an ingredient's `rawText`. `hasInstructions` and `hasNotes`
+  (non-blank after a trim) stand in for them: every Cook button uses the
+  first, and the sheet's loading placeholder uses both. The ingredients'
+  short prep `note` stays.
+- **Reading it**: `getRecipeDetailAction(recipeId)` returns one recipe of the
+  caller's household as `RecipeDetail`, text included. It returns the whole
+  recipe rather than only the text, because a save recreates the ingredient
+  rows: imported lines matched by id onto rows the page loaded earlier could
+  miss, and the next save would blank them.
+- **Who reads it** (`src/components/meal-planning/use-recipe-detail.ts`):
+  the recipe's sheet on every open (`useRecipeText`), for its steps, notes
+  and "Copy as text"; and cook mode and the edit form before they open
+  (`useOpenWithRecipe`), including "Review ingredient matches", a fresh
+  duplicate and Home's "Start cooking" link. The button that asked is
+  disabled with a spinner until then, and closing the sheet calls it off.
+  Cook from a recipe's sheet uses what the sheet has already read.
+- **The edit form never opens without the text**: a save replaces every
+  field, so a pending or failed read opens nothing. `RecipeFormDialog`'s
+  `recipe` is typed `RecipeDetail`, so a page row can't be passed to it.
+  Nothing is cached between opens, so a form opened after a save starts from
+  what was saved.
+- **A failed read** shows the same toast as a dialog chunk that fails to load
+  (`useLazyDialogErrorMessage`); the sheet also says so in place, with "Try
+  again".
+- **Tests**: `recipe-rows.test.ts` (no text in a page row),
+  `recipe-actions.test.ts` (household scoping), `e2e/recipe-text.spec.ts`
+  (the HTML and RSC responses, sheet, cook mode, planner row, rename keeps
+  the text, second edit without a reload, failed and pending reads).
 
 ### Copy a recipe as text (GAP-43)
 

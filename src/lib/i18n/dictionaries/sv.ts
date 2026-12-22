@@ -2659,6 +2659,8 @@ export const sv = {
       confirming: "Slutar…",
     },
     // GAP-43: copies the recipe as plain text to the clipboard.
+    recipeTextLoading: "Laddar instruktioner och anteckningar…",
+    recipeTextFailed: "Kunde inte ladda instruktionerna och anteckningarna.",
     copyRecipeText: "Kopiera som text",
     copyRecipeTextToast: "Receptet kopierades som text",
     copyRecipeTextFailedToast: "Det gick inte att kopiera receptet",

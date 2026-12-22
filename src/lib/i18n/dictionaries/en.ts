@@ -2823,6 +2823,8 @@ export const en = {
       confirming: "Stopping…",
     },
     // GAP-43: copies the recipe as plain text to the clipboard.
+    recipeTextLoading: "Loading instructions and notes…",
+    recipeTextFailed: "Couldn't load the instructions and notes.",
     copyRecipeText: "Copy as text",
     copyRecipeTextToast: "Recipe copied as text",
     copyRecipeTextFailedToast: "Couldn't copy the recipe",
