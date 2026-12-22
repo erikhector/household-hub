@@ -44,7 +44,7 @@ import {
   type ReviewRow,
   type ReviewState,
 } from "@/components/meal-planning/ingredient-review-step";
-import type { RecipeData } from "@/components/meal-planning/types";
+import type { RecipeData, RecipeDetail } from "@/components/meal-planning/types";
 import { rowUnitChoice } from "@/lib/recipes/unit-choice";
 import { newUid } from "@/lib/uid";
 import {
@@ -76,7 +76,7 @@ type MealPlanningDict = Dictionary["mealPlanning"];
 const initialState: ActionState = {};
 const initialImportState: ImportRecipeState = {};
 
-function rowsFromRecipe(recipe: RecipeData | undefined): IngredientRow[] {
+function rowsFromRecipe(recipe: RecipeDetail | undefined): IngredientRow[] {
   if (!recipe || recipe.ingredients.length === 0) return [blankRow()];
   return recipe.ingredients.map((ingredient) => ({
     uid: ingredient.id,
@@ -164,7 +164,7 @@ function appendDecisions(formData: FormData, rows: IngredientRow[], review: Revi
 
 type ComponentRow = { uid: string; componentRecipeId: string; quantity: string };
 
-function componentRowsFromRecipe(recipe: RecipeData | undefined): ComponentRow[] {
+function componentRowsFromRecipe(recipe: RecipeDetail | undefined): ComponentRow[] {
   if (!recipe) return [];
   return recipe.components.map((component) => ({
     uid: component.id,
@@ -198,7 +198,10 @@ export function RecipeFormDialog({
 }: {
   dict: MealPlanningDict;
   mode: "create" | "edit";
-  recipe?: RecipeData;
+  /** Edit mode: the recipe as just read from the server, text included. A
+   * save replaces every field, so it is never the page's own row, which has
+   * no instructions or notes (PERF-42, useOpenWithRecipe). */
+  recipe?: RecipeDetail;
   allRecipes: RecipeData[];
   ingredientNames: string[];
   ingredientUnits: Record<string, string>;
@@ -266,7 +269,7 @@ export function RecipeFormDialog({
       return next;
     });
   const [importUrl, setImportUrl] = useState(initialImportUrl);
-  const hasNutrition = (r: RecipeData | undefined) =>
+  const hasNutrition = (r: RecipeDetail | undefined) =>
     r != null &&
     (r.caloriesPerServing != null ||
       r.proteinGramsPerServing != null ||

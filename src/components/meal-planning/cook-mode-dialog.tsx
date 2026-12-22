@@ -25,7 +25,7 @@ import {
 import { useScreenWakeLock } from "@/lib/shopping/use-screen-wake-lock";
 import { format, plural } from "@/lib/i18n/format";
 import { cn } from "@/lib/utils";
-import type { RecipeData } from "@/components/meal-planning/types";
+import type { RecipeDetail } from "@/components/meal-planning/types";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import type { Locale } from "@/lib/i18n/locales";
 import { useUnitLabel } from "@/components/units-provider";
@@ -63,7 +63,7 @@ export function CookModeDialog({
 }: {
   dict: MealPlanningDict;
   locale: Locale;
-  recipe: RecipeData;
+  recipe: RecipeDetail;
   portions?: number | null;
   /** GAP-81: the planned meal's note ("double it for lunch boxes"), shown
    * under the title. The recipe list has no meal, so no note. */
@@ -159,7 +159,7 @@ function CookModeContent({
 }: {
   dict: MealPlanningDict;
   locale: Locale;
-  recipe: RecipeData;
+  recipe: RecipeDetail;
   portions: number | null;
   note: string | null;
   onProgress: (doneSteps: number, runningTimers: number) => void;

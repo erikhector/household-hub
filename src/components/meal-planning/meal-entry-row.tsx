@@ -29,6 +29,7 @@ import {
   loadMealEntryDialog,
   loadMoveMealDialog,
 } from "@/components/meal-planning/lazy-dialogs";
+import { useOpenWithRecipe } from "@/components/meal-planning/use-recipe-detail";
 import type { PlanLeftoversRequest } from "@/components/meal-planning/mark-cooked-dialog";
 import { mealTypeDictKey, type MealPlanningDict } from "@/components/meal-planning/week-planner-helpers";
 import { deleteMealEntryAction } from "@/app/dashboard/meal-planning/planner-actions";
@@ -83,7 +84,7 @@ export function MealEntryRow({
   const label = entry.recipeName ?? entry.freeformName ?? "";
   const slotLabel = dict[mealTypeDictKey[entry.mealType]];
   const linkedRecipe = entry.recipeId ? recipes.find((recipe) => recipe.id === entry.recipeId) : undefined;
-  const cookRecipe = linkedRecipe?.instructions?.trim() ? linkedRecipe : null;
+  const cookRecipe = linkedRecipe?.hasInstructions ? linkedRecipe : null;
   // Portions only mean something next to a linked recipe — a freeform entry
   // has nothing to scale (see MealPlanEntryData.portions' doc comment).
   const portionsLabel = entry.recipeId
@@ -108,10 +109,18 @@ export function MealEntryRow({
     move: createDialogHandle(),
   }));
 
+  // PERF-42: cook mode reads the recipe's steps before it opens. The sheet
+  // stays up with the button pending until then; closing it calls that off.
+  const { opened, pending: cookPending, openWithRecipe, cancel: cancelCook } = useOpenWithRecipe(entry.recipeId ?? "");
+  function handleSheetOpenChange(next: boolean) {
+    if (!next) cancelCook();
+    setSheetOpen(next);
+  }
+
   // The sheet closes as the chosen action's dialog opens over the page, so
   // closing that dialog lands back on the planner, not on a stale sheet.
   function openFromSheet(handle: DialogHandle) {
-    setSheetOpen(false);
+    handleSheetOpenChange(false);
     openLazyDialog(handle);
   }
 
@@ -206,7 +215,7 @@ export function MealEntryRow({
 
   return (
     <>
-      <Dialog open={sheetOpen} onOpenChange={setSheetOpen}>
+      <Dialog open={sheetOpen} onOpenChange={handleSheetOpenChange}>
         <DialogTrigger
           render={
             <button
@@ -259,9 +268,10 @@ export function MealEntryRow({
                 type="button"
                 variant="outline"
                 className="justify-start"
-                onClick={() => openFromSheet(dialogs.cook)}
+                disabled={cookPending !== null}
+                onClick={() => openWithRecipe(dialogs.cook, () => setSheetOpen(false))}
               >
-                <CookingPot className="size-4" />
+                {cookPending ? <Loader2 className="size-4 animate-spin" /> : <CookingPot className="size-4" />}
                 {dict.cookModeButton}
               </Button>
             )}
@@ -299,7 +309,7 @@ export function MealEntryRow({
                 variant="outline"
                 className="justify-start"
                 onClick={() => {
-                  setSheetOpen(false);
+                  handleSheetOpenChange(false);
                   requestAnimationFrame(() => onBackToPicks?.(entry, label));
                 }}
               >
@@ -331,7 +341,7 @@ export function MealEntryRow({
               variant="destructive"
               className="w-full justify-start"
               onClick={() => {
-                setSheetOpen(false);
+                handleSheetOpenChange(false);
                 // After the sheet has closed, so it unmounts shut.
                 requestAnimationFrame(remove);
               }}
@@ -346,17 +356,19 @@ export function MealEntryRow({
       {/* PERF-26: each row's dialogs load on first use. */}
       {cookRecipe && (
         <LazyDialog loader={loadCookModeDialog} handle={dialogs.cook}>
-          {(CookMode) => (
-            <CookMode
-              dict={dict}
-              locale={locale}
-              recipe={cookRecipe}
-              portions={entry.portions}
-              note={entry.note}
-              handle={dialogs.cook}
-              onDone={!cooked && entry.recipeId ? () => openLazyDialog(dialogs.markCooked) : undefined}
-            />
-          )}
+          {(CookMode) =>
+            opened && (
+              <CookMode
+                dict={dict}
+                locale={locale}
+                recipe={opened.recipe}
+                portions={entry.portions}
+                note={entry.note}
+                handle={dialogs.cook}
+                onDone={!cooked && entry.recipeId ? () => openLazyDialog(dialogs.markCooked) : undefined}
+              />
+            )
+          }
         </LazyDialog>
       )}
       {!cooked && entry.recipeId && (

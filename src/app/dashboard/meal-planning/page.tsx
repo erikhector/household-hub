@@ -20,7 +20,7 @@ import { MAX_PREP_DISHES } from "@/app/dashboard/meal-planning/prepared-batch-ca
 import { computeRecipeCost, type RecipeCost, type RecipeCostPurchase } from "@/app/dashboard/meal-planning/recipe-cost";
 import { getExpiryStatus } from "@/lib/inventory/expiry";
 import { getStockStatus } from "@/lib/stock-status";
-import { parseMealTypes } from "@/app/dashboard/meal-planning/meal-types";
+import { toRecipeRow } from "@/app/dashboard/meal-planning/recipe-rows";
 import { parseRecipeTags, parseWeekdayTags, type RecipeTag } from "@/lib/recipe-tags";
 import { computeUseItUpSuggestions, type FlaggedInventoryItem } from "@/lib/inventory/use-it-up-calc";
 import { RECIPE_CATALOG } from "@/lib/recipe-catalog/data";
@@ -69,7 +69,7 @@ const getMealPlanningCoreData = cache(async (householdId: string, weekStartKey: 
     prisma.recipe.findMany({
       where: { householdId },
       include: {
-        ingredients: true,
+        ingredients: { omit: { rawText: true } },
         components: { include: { componentRecipe: { select: { id: true, name: true } } } },
       },
       orderBy: { name: "asc" },
@@ -138,43 +138,10 @@ const getMealPlanningCoreData = cache(async (householdId: string, weekStartKey: 
     }),
   ]);
 
-  // Display shape shared by all three tabs — computed once here rather than
-  // in each Suspense-isolated section below.
-  const recipeRows = recipes.map((recipe) => ({
-    id: recipe.id,
-    name: recipe.name,
-    instructions: recipe.instructions,
-    sourceUrl: recipe.sourceUrl,
-    notes: recipe.notes,
-    servings: recipe.servings,
-    caloriesPerServing: recipe.caloriesPerServing,
-    proteinGramsPerServing: recipe.proteinGramsPerServing,
-    carbsGramsPerServing: recipe.carbsGramsPerServing,
-    fatGramsPerServing: recipe.fatGramsPerServing,
-    isFavorite: recipe.isFavorite,
-    cookSoonAt: recipe.cookSoonAt ? recipe.cookSoonAt.toISOString() : null,
-    createdAt: recipe.createdAt.toISOString(),
-    // GAP-29: re-parsed on read too, so a key since removed from
-    // RECIPE_TAGS is dropped here instead of rendering as a raw key.
-    tags: parseRecipeTags(recipe.tags),
-    mealTypes: parseMealTypes(recipe.mealTypes),
-    ingredients: recipe.ingredients.map((ingredient) => ({
-      id: ingredient.id,
-      name: ingredient.name,
-      quantity: ingredient.quantity,
-      unit: ingredient.unit,
-      inventoryItemId: ingredient.inventoryItemId,
-      untracked: ingredient.untracked,
-      rawText: ingredient.rawText,
-      note: ingredient.note,
-    })),
-    components: recipe.components.map((component) => ({
-      id: component.id,
-      componentRecipeId: component.componentRecipeId,
-      componentRecipeName: component.componentRecipe.name,
-      quantity: component.quantity,
-    })),
-  }));
+  // Display shape shared by all four tabs — computed once here rather than
+  // in each Suspense-isolated section below. PERF-42: without the recipes'
+  // text, which a view reads when it opens (getRecipeDetailAction).
+  const recipeRows = recipes.map(toRecipeRow);
 
   const entries = (mealPlan?.entries ?? []).map((entry) => ({
     id: entry.id,

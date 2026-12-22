@@ -24,6 +24,8 @@ import { invalidateHome } from "@/lib/household-cache";
 // matter what the client posts.
 import { parseRecipeTags, type RecipeTag } from "@/lib/recipe-tags";
 import { parseMealTypes } from "@/app/dashboard/meal-planning/meal-types";
+import { toRecipeDetail } from "@/app/dashboard/meal-planning/recipe-rows";
+import type { RecipeDetail } from "@/components/meal-planning/types";
 import { wouldCreateCycle } from "@/app/dashboard/meal-planning/recipe-components";
 import { createCategoryResolver, scheduleAiCategoryFallback } from "@/lib/inventory/category-resolver";
 import { normalizeItemName } from "@/lib/item-matching";
@@ -680,6 +682,26 @@ async function parseComponentRows(
   }
 
   return { data: rows };
+}
+
+// PERF-42: one recipe with the text the meal-planning page leaves out, read
+// when its sheet, cook mode or edit form opens. A read, so nothing is
+// revalidated. Scoped to the caller's household like every write here, so a
+// foreign id is "not found".
+export async function getRecipeDetailAction(
+  recipeId: string,
+): Promise<ActionState & { recipe?: RecipeDetail }> {
+  const { household } = await requireHousehold();
+
+  const recipe = await prisma.recipe.findFirst({
+    where: { id: recipeId, householdId: household.id },
+    include: {
+      ingredients: true,
+      components: { include: { componentRecipe: { select: { name: true } } } },
+    },
+  });
+  if (!recipe) return await fail("recipeNotFound");
+  return { recipe: toRecipeDetail(recipe) };
 }
 
 export async function createRecipeAction(

@@ -141,6 +141,7 @@ const {
   toggleRecipeFavoriteAction,
   toggleRecipeCookSoonAction,
   duplicateRecipeAction,
+  getRecipeDetailAction,
   importRecipeFromUrlAction,
 } = await import("@/app/dashboard/meal-planning/recipe-actions");
 
@@ -1715,6 +1716,69 @@ describe("toggleRecipeCookSoonAction", () => {
     requireHouseholdMock.mockRejectedValueOnce(new Error("NEXT_REDIRECT"));
 
     await expect(toggleRecipeCookSoonAction("recipe-1")).rejects.toThrow("NEXT_REDIRECT");
+    expect(recipeFindFirstMock).not.toHaveBeenCalled();
+  });
+});
+
+// PERF-42: the text the meal-planning page leaves out, read by recipe id.
+describe("getRecipeDetailAction", () => {
+  it("doesn't return a recipe outside the caller's household (IDOR guard)", async () => {
+    recipeFindFirstMock.mockResolvedValue(null);
+
+    const result = await getRecipeDetailAction("someone-elses-recipe");
+
+    expect(result).toEqual({ error: "Recipe not found" });
+    expect(recipeFindFirstMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "someone-elses-recipe", householdId: "household-1" } }),
+    );
+  });
+
+  it("returns the instructions, notes and imported ingredient lines", async () => {
+    recipeFindFirstMock.mockResolvedValue({
+      id: "recipe-1",
+      householdId: "household-1",
+      name: "Lasagne",
+      instructions: "Layer it",
+      sourceUrl: null,
+      notes: "Less salt",
+      servings: 6,
+      caloriesPerServing: null,
+      proteinGramsPerServing: null,
+      carbsGramsPerServing: null,
+      fatGramsPerServing: null,
+      isFavorite: false,
+      cookSoonAt: null,
+      createdAt: new Date("2026-01-01T00:00:00.000Z"),
+      tags: [],
+      mealTypes: [],
+      ingredients: [
+        {
+          id: "ing-1",
+          recipeId: "recipe-1",
+          inventoryItemId: null,
+          name: "Pasta",
+          quantity: 300,
+          unit: "g",
+          untracked: false,
+          rawText: "300 g fresh pasta",
+          note: "fresh",
+        },
+      ],
+      components: [],
+    });
+
+    const { recipe } = await getRecipeDetailAction("recipe-1");
+
+    expect(recipe).toMatchObject({ id: "recipe-1", instructions: "Layer it", notes: "Less salt" });
+    expect(recipe?.ingredients).toMatchObject([{ id: "ing-1", rawText: "300 g fresh pasta", note: "fresh" }]);
+    // A read: re-rendering the page would send every recipe again.
+    expect(revalidatePathMock).not.toHaveBeenCalled();
+  });
+
+  it("requires a household session", async () => {
+    requireHouseholdMock.mockRejectedValueOnce(new Error("NEXT_REDIRECT"));
+
+    await expect(getRecipeDetailAction("recipe-1")).rejects.toThrow("NEXT_REDIRECT");
     expect(recipeFindFirstMock).not.toHaveBeenCalled();
   });
 });

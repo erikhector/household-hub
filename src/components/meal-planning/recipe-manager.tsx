@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTr
 import Link from "next/link";
 import { SHARE_URL_PARAM } from "@/lib/share-target";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Bookmark, CalendarPlus, ChefHat, ChevronRight, Compass, CookingPot, Copy, CopyPlus, Layers, ListChecks, ListPlus, Pencil, Plus, Star, Upload } from "lucide-react";
+import { Bookmark, CalendarPlus, ChefHat, ChevronRight, Compass, CookingPot, Copy, CopyPlus, Layers, ListChecks, ListPlus, Loader2, Pencil, Plus, Star, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/search-input";
@@ -37,6 +37,7 @@ import {
   loadRecipeFileImportDialog,
   loadRecipeFormDialog,
 } from "@/components/meal-planning/lazy-dialogs";
+import { useOpenWithRecipe, useRecipeText } from "@/components/meal-planning/use-recipe-detail";
 import { UseItUpSuggestions } from "@/components/meal-planning/use-it-up-suggestions";
 import {
   deleteRecipeAction,
@@ -544,6 +545,19 @@ function RecipeRow({
   activeShoppingLists: ActiveShoppingListOption[];
 }) {
   const [isPending, startTransition] = useTransition();
+  // PERF-42: the sheet's instructions and notes, read when it opens, and the
+  // dialogs that need the whole recipe (Cook, Edit, Review matches), which
+  // open once it has been read.
+  const { text, load: loadText, reset: resetText, cancel: cancelText } = useRecipeText(recipe.id);
+  const {
+    opened,
+    pending: openPending,
+    openWithRecipe,
+    openWhenRead,
+    openLoaded,
+    cancel: cancelOpen,
+  } = useOpenWithRecipe(recipe.id);
+  const hasText = recipe.hasInstructions || recipe.hasNotes;
   const componentSummary = recipe.components.map((component) => component.componentRecipeName).join(", ");
   // Only shown when at least one nutrition field was filled in — see
   // Recipe's doc comment in schema.prisma. Empty recipes (the vast
@@ -607,10 +621,21 @@ function RecipeRow({
   // page is unfocused or permission is denied), same as CopyLinkButton.
   const unitLabel = useUnitLabel();
   const handleCopyText = async () => {
-    const text = formatRecipeText(
-      recipe,
+    // PERF-42: the button waits for the sheet's text, so this only reads
+    // again after a failed load (which has toasted when it fails again). A
+    // recipe with no text needs no read: Safari can refuse the clipboard
+    // when a request comes between the tap and the write.
+    const detail =
+      text.status === "ready"
+        ? text.recipe
+        : hasText
+          ? await loadText()
+          : { ...recipe, instructions: null, notes: null };
+    if (!detail) return;
+    const copy = formatRecipeText(
+      detail,
       {
-        servings: format(plural(recipe.servings, dict.servingsCount), { count: recipe.servings }),
+        servings: format(plural(detail.servings, dict.servingsCount), { count: detail.servings }),
         ingredients: dict.ingredientsLabel,
         instructions: dict.instructionsLabel,
         notes: dict.recipeNotesLabel,
@@ -620,7 +645,7 @@ function RecipeRow({
       unitLabel,
     );
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(copy);
       toast.success(dict.copyRecipeTextToast);
     } catch {
       toast.error(dict.copyRecipeTextFailedToast);
@@ -632,7 +657,7 @@ function RecipeRow({
   // copy again through the ordinary delete action, which refuses (with its
   // own error) if the copy has meanwhile become someone's sub-recipe.
   const handleDuplicate = () => {
-    setSheetOpen(false);
+    handleSheetOpenChange(false);
     startTransition(async () => {
       const result = await duplicateRecipeAction(recipe.id);
       if (result.error || !result.recipeId) {
@@ -697,7 +722,8 @@ function RecipeRow({
     });
   };
 
-  const instructionSteps = splitSteps(recipe.instructions);
+  const instructionSteps = text.status === "ready" ? splitSteps(text.recipe.instructions) : [];
+  const notes = text.status === "ready" ? text.recipe.notes?.trim() : undefined;
   // Re-checked on the way out: only an http(s) address ever reaches an href.
   const sourceHref = recipe.sourceUrl ? normalizeSourceUrl(recipe.sourceUrl) : null;
   const sourceHostName = recipe.sourceUrl ? sourceHost(recipe.sourceUrl) : null;
@@ -714,6 +740,15 @@ function RecipeRow({
     .join(" · ");
 
   const [sheetOpen, setSheetOpen] = useState(false);
+  function handleSheetOpenChange(next: boolean) {
+    setSheetOpen(next);
+    // Closed, by whatever means: a dialog still waiting for the recipe must
+    // not open over what the user went on to.
+    cancelOpen();
+    if (!next) cancelText();
+    else if (hasText) void loadText();
+    else resetText();
+  }
   // UX-92: AddToPlanDialog is controlled, like the planner's toast-opened
   // one: the sheet closes as the picker opens, so closing it lands back on
   // the list.
@@ -737,25 +772,50 @@ function RecipeRow({
   // chosen action's dialog opens, so closing that lands back on the list.
   useEffect(() => {
     if (!openEditOnMount) return;
-    openLazyDialog(dialogs.edit);
+    void openWithRecipe(dialogs.edit);
     onEditOpened();
-  }, [openEditOnMount, dialogs, onEditOpened]);
+  }, [openEditOnMount, dialogs, onEditOpened, openWithRecipe]);
   // Only a recipe with steps has a cook mode (the sheet's Cook button below).
-  const canCook = !!recipe.instructions?.trim();
+  const canCook = recipe.hasInstructions;
   useEffect(() => {
     if (!openCookOnMount) return;
-    if (canCook) openLazyDialog(dialogs.cook);
+    if (canCook) void openWithRecipe(dialogs.cook);
     onCookOpened();
-  }, [openCookOnMount, canCook, dialogs, onCookOpened]);
+  }, [openCookOnMount, canCook, dialogs, onCookOpened, openWithRecipe]);
   function openFromSheet(handle: DialogHandle) {
-    setSheetOpen(false);
+    handleSheetOpenChange(false);
     openLazyDialog(handle);
+  }
+  // The sheet stays up, the button pending, until the recipe is there.
+  function openRecipeFromSheet(handle: DialogHandle) {
+    void openWithRecipe(handle, () => handleSheetOpenChange(false));
+  }
+  // Cook shows what the sheet already read, so it opens at once (and with no
+  // connection in the kitchen), or waits for that same read.
+  function cookFromSheet() {
+    if (text.status === "loading") {
+      void openWhenRead(dialogs.cook, text.reading, () => handleSheetOpenChange(false));
+      return;
+    }
+    if (text.status !== "ready") return openRecipeFromSheet(dialogs.cook);
+    handleSheetOpenChange(false);
+    openLoaded(dialogs.cook, text.recipe);
   }
 
   if (hidden) return null;
 
+  // Work with no sheet on screen to show it: a duplicate being made, or the
+  // copy's edit form or Home's "Start cooking" waiting for the recipe (M5).
+  const openingFromRow = openPending !== null && !sheetOpen;
+  const rowBusy = isPending || openingFromRow;
+
   return (
     <div className="flex items-center gap-1 px-1 py-1">
+      {openingFromRow && (
+        <span role="status" className="sr-only">
+          {dict.recipeTextLoading}
+        </span>
+      )}
       <Button
         type="button"
         variant="ghost"
@@ -772,11 +832,12 @@ function RecipeRow({
       >
         <Star className={cn("size-3.5", optimisticFavorite && "fill-current")} />
       </Button>
-      <Dialog open={sheetOpen} onOpenChange={setSheetOpen}>
+      <Dialog open={sheetOpen} onOpenChange={handleSheetOpenChange}>
         <DialogTrigger
           render={
             <button
               type="button"
+              aria-busy={rowBusy || undefined}
               className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left transition-[background-color,scale] outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.98]"
             />
           }
@@ -785,7 +846,11 @@ function RecipeRow({
             <span className="line-clamp-2 break-words font-medium">{recipe.name}</span>{" "}
             <span className="truncate text-sm text-muted-foreground">{metaLine}</span>
           </span>
-          <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          {rowBusy ? (
+            <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" aria-hidden="true" />
+          ) : (
+            <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          )}
         </DialogTrigger>
         <DialogContent initialFocus={sheetTitleRef}>
           <DialogHeader>
@@ -905,6 +970,23 @@ function RecipeRow({
               )}
             </div>
           )}
+          {text.status === "loading" && hasText && (
+            // PERF-42: a few lines where the text will be (M8).
+            <div role="status" className="flex animate-pulse flex-col gap-2 motion-reduce:animate-none">
+              <span className="sr-only">{dict.recipeTextLoading}</span>
+              {Array.from({ length: 3 }).map((_, i) => (
+                <div key={i} aria-hidden="true" className="h-5 rounded bg-muted" />
+              ))}
+            </div>
+          )}
+          {text.status === "failed" && hasText && (
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm text-muted-foreground">{dict.recipeTextFailed}</p>
+              <Button type="button" variant="outline" onClick={() => void loadText()}>
+                {dict.prepRetry}
+              </Button>
+            </div>
+          )}
           {/* UX-92: the steps are plain text, one per line (splitSteps), the
               same split Cook mode reads; shown here so "what's for dinner?"
               doesn't need Cook or Edit just to see the method. */}
@@ -922,10 +1004,10 @@ function RecipeRow({
           )}
           {/* GAP-70: the household's own notes sit under the method; the link
               is a plain external one, shown as its host name. */}
-          {recipe.notes?.trim() && (
+          {notes && (
             <section className="flex flex-col gap-1">
               <h3 className="font-medium">{dict.recipeNotesLabel}</h3>
-              <p className="break-words whitespace-pre-line">{recipe.notes}</p>
+              <p className="break-words whitespace-pre-line">{notes}</p>
             </section>
           )}
           {sourceHref && sourceHostName && (
@@ -948,7 +1030,7 @@ function RecipeRow({
               variant="outline"
               className="justify-start"
               onClick={() => {
-                setSheetOpen(false);
+                handleSheetOpenChange(false);
                 setPlanOpen(true);
               }}
             >
@@ -967,7 +1049,7 @@ function RecipeRow({
                 className="justify-start"
                 aria-haspopup="dialog"
                 onClick={() => {
-                  setSheetOpen(false);
+                  handleSheetOpenChange(false);
                   setMissingOpen(true);
                 }}
                 {...preloadOnIntent(loadMissingIngredientsDialog)}
@@ -1002,14 +1084,25 @@ function RecipeRow({
                 type="button"
                 variant="outline"
                 className="justify-start"
-                onClick={() => openFromSheet(dialogs.review)}
+                disabled={openPending !== null}
+                onClick={() => openRecipeFromSheet(dialogs.review)}
               >
-                <ListChecks className="size-4" />
+                {openPending === dialogs.review ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <ListChecks className="size-4" />
+                )}
                 {dict.reviewMatchesAriaLabel}
               </Button>
             )}
             {/* GAP-43: stays in the sheet; the toast says it worked. */}
-            <Button type="button" variant="outline" className="justify-start" onClick={handleCopyText}>
+            <Button
+              type="button"
+              variant="outline"
+              className="justify-start"
+              disabled={text.status === "loading"}
+              onClick={handleCopyText}
+            >
               <Copy className="size-4" />
               {dict.copyRecipeText}
             </Button>
@@ -1032,13 +1125,26 @@ function RecipeRow({
               under it instead of pushing it out of view. UX-165: Delete is
               not on this sheet at all; it's in the Edit form. */}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => openFromSheet(dialogs.edit)}>
-              <Pencil className="size-4" />
+            <Button
+              type="button"
+              variant="outline"
+              disabled={openPending !== null}
+              onClick={() => openRecipeFromSheet(dialogs.edit)}
+            >
+              {openPending === dialogs.edit ? <Loader2 className="size-4 animate-spin" /> : <Pencil className="size-4" />}
               {dict.editAriaLabel}
             </Button>
-            {recipe.instructions?.trim() && (
-              <Button type="button" onClick={() => openFromSheet(dialogs.cook)}>
-                <CookingPot className="size-4" />
+            {canCook && (
+              <Button
+                type="button"
+                disabled={openPending !== null}
+                onClick={cookFromSheet}
+              >
+                {openPending === dialogs.cook ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <CookingPot className="size-4" />
+                )}
                 {dict.cookModeButton}
               </Button>
             )}
@@ -1061,18 +1167,20 @@ function RecipeRow({
           />
         )}
       </LazyDialog>
-      {recipe.instructions?.trim() && (
+      {canCook && (
         <LazyDialog loader={loadCookModeDialog} handle={dialogs.cook}>
-          {(CookMode) => (
-            <CookMode
-              dict={dict}
-              locale={locale}
-              recipe={recipe}
-              handle={dialogs.cook}
-              // Kitchen loop: finishing the steps ends in "I cooked this".
-              onDone={() => openLazyDialog(dialogs.cooked)}
-            />
-          )}
+          {(CookMode) =>
+            opened && (
+              <CookMode
+                dict={dict}
+                locale={locale}
+                recipe={opened.recipe}
+                handle={dialogs.cook}
+                // Kitchen loop: finishing the steps ends in "I cooked this".
+                onDone={() => openLazyDialog(dialogs.cooked)}
+              />
+            )
+          }
         </LazyDialog>
       )}
       <LazyDialog loader={loadMarkCookedDialog} handle={dialogs.cooked}>
@@ -1097,34 +1205,38 @@ function RecipeRow({
         }
       </LazyDialog>
       <LazyDialog loader={loadRecipeFormDialog} handle={dialogs.edit}>
-        {(RecipeForm) => (
-          <RecipeForm
-            dict={dict}
-            mode="edit"
-            recipe={recipe}
-            allRecipes={allRecipes}
-            ingredientNames={ingredientNames}
-            ingredientUnits={ingredientUnits}
-            handle={dialogs.edit}
-            photoImportConfigured={photoImportConfigured}
-            onDelete={handleDelete}
-          />
-        )}
-      </LazyDialog>
-      {recipe.ingredients.length > 0 && (
-        <LazyDialog loader={loadRecipeFormDialog} handle={dialogs.review}>
-          {(RecipeForm) => (
+        {(RecipeForm) =>
+          opened && (
             <RecipeForm
               dict={dict}
               mode="edit"
-              recipe={recipe}
+              recipe={opened.recipe}
               allRecipes={allRecipes}
               ingredientNames={ingredientNames}
               ingredientUnits={ingredientUnits}
-              startAtReview
-              handle={dialogs.review}
+              handle={dialogs.edit}
+              photoImportConfigured={photoImportConfigured}
+              onDelete={handleDelete}
             />
-          )}
+          )
+        }
+      </LazyDialog>
+      {recipe.ingredients.length > 0 && (
+        <LazyDialog loader={loadRecipeFormDialog} handle={dialogs.review}>
+          {(RecipeForm) =>
+            opened && (
+              <RecipeForm
+                dict={dict}
+                mode="edit"
+                recipe={opened.recipe}
+                allRecipes={allRecipes}
+                ingredientNames={ingredientNames}
+                ingredientUnits={ingredientUnits}
+                startAtReview
+                handle={dialogs.review}
+              />
+            )
+          }
         </LazyDialog>
       )}
     </div>
