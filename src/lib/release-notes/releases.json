@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.173.7",
+    "date": "2026-12-22",
+    "pr": 2352,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Updated a third-party component behind the scenes to a version with a security fix. Squirrel wasn't affected by the problem, and nothing changes in how the app works.\n\nMoving between pages stays quick even if you have a lot of unread notifications. The bell now lists your 100 newest ones.\n\nMeal planning loads less data, so it opens faster when you have many recipes. A recipe's instructions and notes now load when you open it.",
+      "sv": "Uppdaterade en tredjepartskomponent bakom kulisserna till en version med en säkerhetsfix. Squirrel påverkades inte av problemet, och appen fungerar precis som förut.\n\nDet går fortsatt snabbt att byta sida även om du har många olästa notiser. Klockan visar nu de 100 senaste.\n\nMåltidsplaneringen laddar mindre data och öppnas därför snabbare när du har många recept. Ett recepts instruktioner och anteckningar laddas nu när du öppnar det."
+    }
+  },
+  {
     "version": "0.173.6",
     "date": "2026-12-20",
     "pr": 2321,
