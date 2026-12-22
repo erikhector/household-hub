@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.173.9",
+    "date": "2026-12-22",
+    "pr": 2367,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Ticking items quickly is more reliable: if you press a row while the list is still moving, that row is the one that gets ticked.",
+      "sv": "Det går säkrare att bocka av snabbt: om du trycker på en rad medan listan fortfarande rör sig är det den raden som bockas av."
+    }
+  },
+  {
     "version": "0.173.8",
     "date": "2026-12-22",
     "pr": 2358,
