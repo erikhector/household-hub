@@ -137,6 +137,39 @@ Parallel-safe except where noted.
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
 
+### UX
+
+- [ ] **UX-218. A press on a gliding list row ticks the row it started on** (impact: high, effort: M) —
+      ticking a shopping item makes the rows below glide up
+      (`src/components/shared/use-flip-list.ts`). A press on one of those rows
+      that is held while it moves is released somewhere else, so the row
+      pressed isn't ticked and nothing says so. Found while fixing MAINT-137
+      (#2359), with 80 ms presses:
+      - Playwright's `click({ delay: 80 })` on three items in a row lost a tick
+        in 4 of 30 runs on `desktop` and 1 of 30 on `mobile` (which also
+        clicks with a mouse). A later rerun lost none in 60: it depends on
+        when the press lands.
+      - A mouse pressed on the row 17-67 ms into its glide lost the tick every
+        time (8 of 8 on `desktop`, 10 of 10 on `mobile`).
+      - Emulated touch (Chromium's `Input.dispatchTouchEvent`, `mobile`),
+        pressed 33 ms in: the *next* row was ticked instead, 10 of 10. Pressed
+        117-133 ms in: no tick, 10 of 10. Touch was not tested on a real
+        phone or in WebKit.
+
+      Breaks DESIGN.md M5 ("A user must never wonder whether a tap
+      registered") and its Motion section's "a moving row can still be
+      tapped". Tasks, the lists overview and inventory use the same hook;
+      they weren't measured. One option: hold the list's glides still
+      from `pointerdown` until the press ends. Scrolling and swiping a row
+      must keep working.
+      Acceptance: a new e2e spec (`desktop` and `mobile`) ticks one shopping
+      item, presses the next row's checkbox where it's drawn as its glide
+      starts, holds 80 ms and releases, with the mouse on both projects and
+      with touch on `mobile`. The pressed row, and no other, ends up in "In
+      the cart". It fails without the fix and passes 30/30 with
+      `--repeat-each=30`. REQUIREMENTS.md's motion section and the comment in
+      `use-flip-list.ts` then say what holds.
+
 ---
 
 ## Phase 2 — schema changes, one at a time

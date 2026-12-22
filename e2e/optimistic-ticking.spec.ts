@@ -103,6 +103,34 @@ test("ticking three shopping items shows all three before any save answers", asy
   for (const box of boxes) await expect(box).toBeChecked();
 });
 
+// The test above lets each row settle, so its ticks never overlap. Here all
+// three land inside one TICK_MS (the 200 ms a tick waits before its row
+// moves), and none may be dropped. The clicks go to the boxes from inside the
+// page in one step, so no row can glide out from under them (MAINT-137).
+test("three shopping items ticked at the same moment all count before any save answers", async ({ page }) => {
+  const t = tag();
+  const names = [`Apples ${t}`, `Butter ${t}`, `Coffee ${t}`];
+  const listId = await seedList(t, names);
+  const path = `/dashboard/shopping-list/${listId}`;
+  await page.goto(path);
+  const held = await holdServerActions(page, path);
+
+  const boxes = names.map((name) => page.getByRole("checkbox", { name: new RegExp(`^${name}\\b`) }));
+  for (const box of boxes) await expectHydrated(box);
+  const handles = await Promise.all(boxes.map((box) => box.elementHandle()));
+  await page.evaluate((els) => els.forEach((el) => (el as HTMLElement).click()), handles);
+
+  const cart = page.getByRole("button", { name: /^In the cart/ });
+  await expect(cart).toContainText("3");
+  expect(held.answered()).toBe(0);
+
+  held.release();
+  await expect.poll(held.answered).toBe(3);
+  await page.reload();
+  await cart.click();
+  for (const box of boxes) await expect(box).toBeChecked();
+});
+
 // MAINT-19: a ticked row fades out of its aisle for a moment while the
 // optimistic overlay already lists it in "In the cart". The fading copy is
 // inert and aria-hidden, so the item is exposed once (a screen reader hears one checkbox).
