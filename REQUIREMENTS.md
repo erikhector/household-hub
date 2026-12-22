@@ -8151,7 +8151,8 @@ answers "what's for dinner?" without opening Cook or Edit.
 
 - **Instructions**: when the recipe has any, the steps appear as a numbered
   list under the ingredients (`splitSteps`, the same one-step-per-line split
-  Cook mode uses). A recipe without instructions shows no section.
+  Cook mode uses). A recipe without instructions shows no section. They and
+  the notes are read when the sheet opens (see "Recipe text loads on open").
 - **Add to plan**: the first button in the sheet's action list. It closes the
   sheet and opens the same `AddToPlanDialog` the Cook now tab uses (date,
   meal type, portions defaulting to the recipe's servings), controlled by the
@@ -8259,6 +8260,46 @@ is a full-screen read view for cooking from a phone.
   UX-94 adds the close prompt (ticked step and running timer), Next step
   with ingredient ticking, and Done from a planned meal opening the
   mark-as-cooked review.
+
+### Recipe text loads on open (PERF-42)
+
+The meal-planning page sends every recipe to all four tabs, on every load
+and every action that re-renders it. Those rows carry no long text.
+
+- **Page rows**: `toRecipeRow` (`src/app/dashboard/meal-planning/recipe-rows.ts`)
+  builds the `RecipeData` props field by field, without `instructions`,
+  `notes` or an ingredient's `rawText`. `hasInstructions` and `hasNotes`
+  (non-blank after a trim) stand in for them: every Cook button uses the
+  first, and the sheet's loading placeholder uses both. The ingredients'
+  short prep `note` stays.
+- **Reading it**: `getRecipeDetailAction(recipeId)` returns one recipe of the
+  caller's household as `RecipeDetail`, text included. It returns the whole
+  recipe rather than only the text, because a save recreates the ingredient
+  rows: imported lines matched by id onto rows the page loaded earlier could
+  miss, and the next save would blank them.
+- **Who reads it** (`src/components/meal-planning/use-recipe-detail.ts`):
+  the recipe's sheet on every open (`useRecipeText`), for its steps, notes
+  and "Copy as text", unless the row says the recipe has neither; and cook mode and the edit form before they open
+  (`useOpenWithRecipe`), including "Review ingredient matches", a fresh
+  duplicate and Home's "Start cooking" link. A button in a sheet
+  is disabled with a spinner until then, and closing the sheet calls it off.
+  A fresh duplicate and "Start cooking" have no sheet, so the recipe's row
+  shows the spinner in place of its chevron (as it does while the duplicate
+  is being made). Cook from a recipe's sheet uses the sheet's own read,
+  waiting for it if it's still on its way; Edit and Review always read again.
+- **The edit form never opens without the text**: a save replaces every
+  field, so a pending or failed read opens nothing. `RecipeFormDialog`'s
+  `recipe` is typed `RecipeDetail`, so a page row can't be passed to it.
+  Nothing is cached between opens, so a form opened after a save starts from
+  what was saved.
+- **A failed read** shows the same toast as a dialog chunk that fails to load
+  (`useLazyDialogErrorMessage`); the sheet also says so in place, with "Try
+  again".
+- **Tests**: `recipe-rows.test.ts` (no text in a page row),
+  `recipe-actions.test.ts` (household scoping), `e2e/recipe-text.spec.ts`
+  (the HTML and RSC responses, sheet, cook mode, planner row, rename keeps
+  the text, second edit without a reload, deleted text, failed and pending
+  reads, Cook sharing the sheet's read, and the row's pending state).
 
 ### Copy a recipe as text (GAP-43)
 
@@ -10240,6 +10281,19 @@ for a newer Chromium build than the web sandbox ships, so the DEPS-4
 `e2e/chromium-fallback.ts`, which both `playwright.config.ts` and the
 design-audit `playwright.audit.config.ts` import. The audit sweep had no
 fallback before and would have failed to launch a browser after this bump.
+DEPS-20 cleared a high `mysql2` advisory (GHSA-f763-mv98-7rv9, SQL injection
+through `?` placeholders when the MySQL server runs in
+`NO_BACKSLASH_ESCAPES` mode, fixed in 3.25.0) that turned CI's audit step red
+on every PR. Squirrel was never exposed: it runs on Postgres, and `mysql2` is
+only there because the Prisma CLI loads it for `prisma studio` against a
+MySQL database. `prisma` 7.10.1, the latest 7.x, pins `mysql2` to exactly
+3.24.4, so a lockfile update can't move it and npm's own suggestion is a
+downgrade to Prisma 6. `package.json` therefore has an `overrides` entry
+giving `prisma` `mysql2 ^3.25.0`, which resolves to 3.27.0. The only other
+lockfile moves are what that release's own ranges require (`sql-escaper`
+1.10.5, and `named-placeholders` dropped). Remove the override once the
+installed `prisma` asks for `mysql2` 3.25.0 or newer by itself.
+`npm audit --omit=dev` is clean again.
 
 ## Navigation & responsive layout
 
@@ -11589,7 +11643,11 @@ dismissing a second out-of-stock alert while already on
   shell — also calls `getActiveNotifications(household.id)` once per request
   (a pure read, no syncing — see above) and passes the resulting list down
   into both `Sidebar` and `BottomNav` as a `notifications` prop, the same
-  pattern used for `dict`/`locale`.
+  pattern used for `dict`/`locale`. The read is capped at the newest 100
+  unread alerts and skips retired `RESTOCKED` rows in the query (PERF-41),
+  since it runs on every dashboard navigation and an alert only clears by
+  dismissal. The badge shows "9+" above 9 either way, and "Dismiss all"
+  clears every unread row, listed or not. Covered by `e2e/perf-41.spec.ts`.
 - **UI**: `src/components/notifications/notification-bell.tsx` exports two
   presentational shapes sharing one alert-list renderer: `NotificationBell`
   (a standalone `DropdownMenu` for the sidebar, styled like the theme/language

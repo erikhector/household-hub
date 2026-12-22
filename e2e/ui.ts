@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, type BrowserContext, type Locator, type Page, type Request, type Route, type TestInfo } from "@playwright/test";
 import { DIALOG_BACK_PENDING_ATTR } from "@/components/ui/dialog-history";
 import { COOKIE_NOTICE_COOKIE } from "@/lib/cookie-inventory";
+import { en } from "@/lib/i18n/dictionaries/en";
 import type { UiRoute } from "./routes";
 
 // Shared checks for the UI suites (smoke.spec.ts, public.spec.ts). Each
@@ -637,4 +638,24 @@ export async function openItemUnits(page: Page) {
     await details.locator("summary").click();
   }
   await expect(details).toHaveAttribute("open", "");
+}
+
+// Opens the notification bell's panel (the sidebar's bell on desktop, More →
+// Notifications on a phone) and returns the control that opened it, which
+// carries the unread count.
+export async function openBell(page: Page, isMobile: boolean) {
+  const { title } = en.notifications;
+  await page.goto("/dashboard/inventory");
+  if (!isMobile) {
+    const bell = page.getByRole("complementary").getByRole("button", { name: new RegExp(title) });
+    await expectHydrated(bell);
+    await bell.click();
+    return bell;
+  }
+  const more = page.getByRole("navigation").getByRole("button", { name: new RegExp(`${en.nav.more}$`) });
+  await expectHydrated(more);
+  await more.click();
+  const trigger = page.getByRole("menuitem", { name: new RegExp(`^${title}`) });
+  await trigger.click();
+  return trigger;
 }

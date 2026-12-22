@@ -103,6 +103,12 @@ export function LazyDialogErrorMessage({ message, children }: { message: string;
   return <LoadErrorContext.Provider value={message}>{children}</LoadErrorContext.Provider>
 }
 
+/** The same message, for an opener that also has to fetch what the dialog
+ * shows (PERF-42), so both failures read alike. Null outside a provider. */
+export function useLazyDialogErrorMessage() {
+  return React.useContext(LoadErrorContext)
+}
+
 /**
  * Loads a dialog's chunk and reports the outcome: `onLoaded` on success,
  * `onFailed` on a failed import. A failure leaves the loader empty, so asking
@@ -180,7 +186,7 @@ export function LazyDialog<C extends Component>({
   const openWhenMounted = React.useRef(false)
   const mounted = React.useRef(false)
 
-  const errorMessage = React.useContext(LoadErrorContext)
+  const errorMessage = useLazyDialogErrorMessage()
   // Latest values for the async failure path, which outlives the render.
   const onFailureRef = React.useRef({ errorMessage, onLoadError })
   React.useEffect(() => {
