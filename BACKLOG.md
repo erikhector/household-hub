@@ -110,23 +110,38 @@ Parallel-safe except where noted.
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
 
-- [ ] **MAINT-137. Flaky: one of three quick shopping ticks doesn't reach "In the cart"** (medium, S) —
-      `e2e/optimistic-ticking.spec.ts:68` ("ticking three shopping items
-      shows all three before any save answers"), `mobile` project. It
-      failed once in a full `ci:local` run at 5942079b (2026-12-22, #2350,
-      a dependency-only PR), then passed in the full rerun of the same
-      commit and in 8 repeats of the spec on `desktop` and `mobile`. It
-      also passed in that day's full runs of #2346 and #2347. The failure:
-      `await expect(cart).toContainText("3")` (spec line 81) saw 2. The
-      likely cause, not proven: the test clicks right after `page.goto`
-      with no `expectHydrated`, so a tap can land before React listens.
-      The three-tasks test in the same file does wait (line 180); check the
-      other tests there that click after `goto`. First rule out the app
-      dropping a tap when several come in a row. Fix it in the app or in
-      the test's waiting, never with a loosened assertion, a skip or a
-      retry. Acceptance:
-      `npx playwright test e2e/optimistic-ticking.spec.ts --project=mobile --repeat-each=30`
-      passes 30/30.
+### UX
+
+- [ ] **UX-218. A press on a gliding list row ticks the row it started on** (impact: high, effort: M) —
+      ticking a shopping item makes the rows below glide up
+      (`src/components/shared/use-flip-list.ts`). A press on one of those rows
+      that is held while it moves is released somewhere else, so the row
+      pressed isn't ticked and nothing says so. Found while fixing MAINT-137
+      (#2359), with 80 ms presses:
+      - Playwright's `click({ delay: 80 })` on three items in a row lost a tick
+        in 4 of 30 runs on `desktop` and 1 of 30 on `mobile` (which also
+        clicks with a mouse). A later rerun lost none in 60: it depends on
+        when the press lands.
+      - A mouse pressed on the row 17-67 ms into its glide lost the tick every
+        time (8 of 8 on `desktop`, 10 of 10 on `mobile`).
+      - Emulated touch (Chromium's `Input.dispatchTouchEvent`, `mobile`),
+        pressed 33 ms in: the *next* row was ticked instead, 10 of 10. Pressed
+        117-133 ms in: no tick, 10 of 10. Touch was not tested on a real
+        phone or in WebKit.
+
+      Breaks DESIGN.md M5 ("A user must never wonder whether a tap
+      registered") and its Motion section's "a moving row can still be
+      tapped". Tasks, the lists overview and inventory use the same hook;
+      they weren't measured. One option: hold the list's glides still
+      from `pointerdown` until the press ends. Scrolling and swiping a row
+      must keep working.
+      Acceptance: a new e2e spec (`desktop` and `mobile`) ticks one shopping
+      item, presses the next row's checkbox where it's drawn as its glide
+      starts, holds 80 ms and releases, with the mouse on both projects and
+      with touch on `mobile`. The pressed row, and no other, ends up in "In
+      the cart". It fails without the fix and passes 30/30 with
+      `--repeat-each=30`. REQUIREMENTS.md's motion section and the comment in
+      `use-flip-list.ts` then say what holds.
 
 ---
 

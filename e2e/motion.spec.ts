@@ -210,18 +210,35 @@ test("adding, ticking and removing shopping items glide, with no layout shift", 
   // it's still moving.
   await resetRecording(page);
   const held = await holdServerActions(page, path);
-  const zapKey = await page
-    .getByRole("checkbox", { name: /motion zap/ })
-    .locator("xpath=ancestor::*[@data-swipe-row]")
-    .getAttribute("data-flip-key");
-  await page.getByRole("checkbox", { name: /motion qux/ }).click();
   const cart = page.getByRole("button", { name: new RegExp(`^${en.shoppingList.shoppingMode.inCart}`) });
-  await expect(cart).toContainText("1");
+  const zap = page.getByRole("checkbox", { name: /motion zap/ });
+  const zapKey = await zap.locator("xpath=ancestor::*[@data-swipe-row]").getAttribute("data-flip-key");
+  // That tap is one step in the page, set up before the tick and made in the
+  // first frame that draws the row gliding. Playwright's click can't make it:
+  // it waits for a row to be still, and presses and releases the mouse
+  // separately, so a row that moves in between loses the tap (MAINT-137; a
+  // real mouse press can miss the same way, UX-218). It taps the box only if
+  // what is drawn at the box's centre in that frame is its own row.
+  const midGlideTap = zap.evaluate(async (box: HTMLInputElement, inCart) => {
+    const row = box.closest("[data-flip-key]");
+    const gliding = () => row?.getAnimations().some((animation) => animation.id === "flip-move" && animation.playState === "running");
+    const giveUp = performance.now() + 20_000;
+    while (!gliding()) {
+      if (performance.now() > giveUp) return { drawnAtBox: "never seen gliding", cart: "" };
+      await new Promise(requestAnimationFrame);
+    }
+    const cart = [...document.querySelectorAll("button")].find((button) => button.textContent.startsWith(inCart))?.textContent ?? "";
+    const { left, top, width, height } = box.getBoundingClientRect();
+    const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+    if (!hit || !box.closest("label")?.contains(hit)) return { drawnAtBox: hit?.outerHTML.slice(0, 160) ?? "nothing", cart };
+    box.click();
+    return { drawnAtBox: "its own row", cart };
+  }, en.shoppingList.shoppingMode.inCart);
+  await page.getByRole("checkbox", { name: /motion qux/ }).click();
+  // The first tick already showed in the cart when the second one landed.
+  expect(await midGlideTap).toEqual({ drawnAtBox: "its own row", cart: expect.stringContaining("1") });
+  expect((await flips(page)).filter((flip) => flip.id === "flip-move").map((flip) => flip.key)).toContain(zapKey);
   await expect(page.getByRole("checkbox", { name: /motion qux/ })).toHaveCount(0);
-  await expect
-    .poll(async () => (await flips(page)).filter((flip) => flip.id === "flip-move").map((flip) => flip.key))
-    .toContain(zapKey);
-  await page.getByRole("checkbox", { name: /motion zap/ }).click();
   await expect(cart).toContainText("2");
   await page.waitForTimeout(800);
   expect(held.answered()).toBe(0);

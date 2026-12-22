@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { withDb } from "./db";
 import { E2E_HOUSEHOLD } from "./seed";
 import { E2E_WORKER } from "./seed-data";
-import { dismissCookieNotice, expectHydrated, holdServerActions } from "./ui";
+import { dismissCookieNotice, expectHydrated, expectRouterPatched, holdServerActions, waitForGlidesDone } from "./ui";
 
 // UX-14: ticking is instant. A shopping row, a share-page row, a task and an
 // inventory +/- all change on tap, before the server answers, and one
@@ -74,16 +74,54 @@ test("ticking three shopping items shows all three before any save answers", asy
   const held = await holdServerActions(page, path);
 
   const boxes = names.map((name) => page.getByRole("checkbox", { name: new RegExp(`^${name}\\b`) }));
-  for (const box of boxes) await box.click();
+  for (const box of boxes) await expectHydrated(box);
   // UX-37: ticked rows move at once into the collapsed "In the cart"
   // section, still before any save answers; open it to see them.
   const cart = page.getByRole("button", { name: /^In the cart/ });
-  await expect(cart).toContainText("3");
+  // Each tick makes the rows below it glide up. Playwright presses and
+  // releases the mouse in two steps, and on a loaded run a row that is still
+  // gliding can slide out from under the pointer in between: the press lands
+  // on the checkbox, the release on the row's edge or the next row, and the
+  // browser sends no click to the box, so the item is never ticked
+  // (MAINT-137). So let each tick show and its glide end before the next.
+  for (const [i, box] of boxes.entries()) {
+    await box.click();
+    await expect(cart).toContainText(String(i + 1));
+    await waitForGlidesDone(page);
+  }
   await cart.click();
   for (const box of boxes) {
     await expect(box).toBeChecked();
     await expect(box).toBeEnabled();
   }
+  expect(held.answered()).toBe(0);
+
+  held.release();
+  await expect.poll(held.answered).toBe(3);
+  await page.reload();
+  await cart.click();
+  for (const box of boxes) await expect(box).toBeChecked();
+});
+
+// The test above lets each row settle, so its ticks never overlap. Here all
+// three land inside one TICK_MS (the 200 ms a tick waits before its row
+// moves), and none may be dropped. The clicks go to the boxes from inside the
+// page in one step, so no row can glide out from under them (MAINT-137).
+test("three shopping items ticked at the same moment all count before any save answers", async ({ page }) => {
+  const t = tag();
+  const names = [`Apples ${t}`, `Butter ${t}`, `Coffee ${t}`];
+  const listId = await seedList(t, names);
+  const path = `/dashboard/shopping-list/${listId}`;
+  await page.goto(path);
+  const held = await holdServerActions(page, path);
+
+  const boxes = names.map((name) => page.getByRole("checkbox", { name: new RegExp(`^${name}\\b`) }));
+  for (const box of boxes) await expectHydrated(box);
+  const handles = await Promise.all(boxes.map((box) => box.elementHandle()));
+  await page.evaluate((els) => els.forEach((el) => (el as HTMLElement).click()), handles);
+
+  const cart = page.getByRole("button", { name: /^In the cart/ });
+  await expect(cart).toContainText("3");
   expect(held.answered()).toBe(0);
 
   held.release();
@@ -105,6 +143,7 @@ test("a ticked shopping item is exposed once while its row fades out", async ({ 
   const held = await holdServerActions(page, path);
 
   const box = page.getByRole("checkbox", { name: new RegExp(`^${name}\\b`) });
+  await expectHydrated(box);
   await box.click();
   const cart = page.getByRole("button", { name: /^In the cart/ });
   await expect(cart).toContainText("1");
@@ -128,6 +167,7 @@ test("a tick that can't reach the server rolls back with a toast", async ({ page
   );
 
   const box = page.getByRole("checkbox", { name: new RegExp(`^${name}\\b`) });
+  await expectHydrated(box);
   await box.click();
   await expect(page.getByText("Couldn't save that. Check your connection and try again.")).toBeVisible();
   await expect(box).not.toBeChecked();
@@ -148,6 +188,7 @@ test("ticking three items on a share link shows all three before any save answer
   const held = await holdServerActions(page, path);
 
   const boxes = names.map((name) => page.getByRole("checkbox", { name: new RegExp(`^${name}\\b`) }));
+  for (const box of boxes) await expectHydrated(box);
   for (const box of boxes) await box.click();
   for (const box of boxes) await expect(box).toBeChecked();
   expect(held.answered()).toBe(0);
@@ -182,11 +223,12 @@ test("ticking three tasks shows all three done before any save answers", async (
   const done = titles.map((title) => page.getByRole("checkbox", { name: `Mark ${title} as not done` }));
   // Each tick moves its row (and the rows below it) to the Completed list,
   // animated. A tap that follows straight away can land on a row that is
-  // still sliding, so a tap is only made once the one before has shown, as
-  // a person taps down a list. No save has answered at any point.
+  // still sliding, so a tap is only made once the one before has shown and
+  // its glide has ended (MAINT-137, above). No save has answered at any point.
   for (const [i, box] of open.entries()) {
     await box.click();
     await expect(done[i]).toBeChecked();
+    await waitForGlidesDone(page);
   }
   for (const box of done) await expect(box).toBeChecked();
   expect(held.answered()).toBe(0);
@@ -217,6 +259,8 @@ test("a failed task tick rolls back at once while another tick is still saving",
   const path = "/dashboard/tasks";
   await page.goto(path);
 
+  let failNow!: () => void;
+  const failHeld = new Promise<void>((resolve) => (failNow = resolve));
   let releaseSlow!: () => void;
   const slowHeld = new Promise<void>((resolve) => (releaseSlow = resolve));
   let slowAnswered = false;
@@ -227,8 +271,8 @@ test("a failed task tick rolls back at once while another tick is still saving",
       const body = request.postData() ?? "";
       if (request.method() !== "POST" || !("next-action" in request.headers())) return route.continue();
       if (body.includes(failId)) {
-        // Long enough for the second tap to start its own save behind this one.
-        await new Promise((resolve) => setTimeout(resolve, 1000));
+        // Until the second tap has started its own save behind this one.
+        await failHeld;
         return route.abort("failed");
       }
       if (body.includes(slowId)) {
@@ -249,16 +293,22 @@ test("a failed task tick rolls back at once while another tick is still saving",
   });
 
   // Failing one first: Next sends a page's Server Actions one at a time, so
-  // its request goes (and fails after a second) while the slow one, tapped
+  // its request goes (and is held, then fails) while the slow one, tapped
   // right after, waits behind it and is then held. Both are in flight when
   // the first one fails. Wait for the failing save to leave the page before
   // tapping the slow one (as shopping-mode.spec.ts does): otherwise the slow
   // request can go first and be held, and the failing one queues behind it
   // and never fails.
   const failSent = page.waitForRequest((request) => request.method() === "POST" && (request.postData() ?? "").includes(failId));
-  await page.getByRole("checkbox", { name: `Mark ${failTitle} as done` }).click();
+  const failing = page.getByRole("checkbox", { name: `Mark ${failTitle} as done` });
+  await expectHydrated(failing);
+  await failing.click();
   await failSent;
+  // The first tick's glide may carry the slow row along (MAINT-137, above).
+  await waitForGlidesDone(page);
   await page.getByRole("checkbox", { name: `Mark ${slowTitle} as done` }).click();
+  await expect(page.getByRole("checkbox", { name: `Mark ${slowTitle} as not done` })).toBeChecked();
+  failNow();
 
   await expect(page.getByRole("checkbox", { name: `Mark ${failTitle} as done` })).not.toBeChecked();
   await expect(page.getByText("Couldn't save that. Check your connection and try again.")).toBeVisible();
@@ -293,9 +343,14 @@ test("a task delete that can't reach the server brings the row back", async ({ p
   // UX-106: a phone task row has no trash icon or ⋯; the edit sheet (a tap
   // on the title) carries Delete, which removes the row with the same Undo toast as the icon.
   if ((page.viewportSize()?.width ?? 1280) >= 640) {
-    await page.getByRole("button", { name: `Delete ${title}`, exact: true }).click();
+    const remove = page.getByRole("button", { name: `Delete ${title}`, exact: true });
+    await expectHydrated(remove);
+    await remove.click();
   } else {
-    await page.getByRole("main").getByRole("button", { name: title, exact: true }).click();
+    const row = page.getByRole("main").getByRole("button", { name: title, exact: true });
+    await expectHydrated(row);
+    await expectRouterPatched(page);
+    await row.click();
     await page.getByRole("dialog", { name: `Edit "${title}"` }).getByRole("button", { name: "Delete", exact: true }).click();
   }
   // UX-49: no confirm; the delete goes out when the Undo toast closes.
@@ -325,6 +380,7 @@ test("three taps on an inventory stepper all show before any save answers", asyn
   const decrease = page.getByRole("button", { name: `Decrease ${name}` });
   await expect(decrease).toBeVisible();
   const stepper = increase.locator("..");
+  await expectHydrated(increase);
   for (let i = 0; i < 3; i++) await increase.click();
   await expect(stepper).toContainText("5 pcs");
   await expect(increase).toBeEnabled();

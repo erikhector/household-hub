@@ -12913,7 +12913,9 @@ at its own place, with the rows rising into it painted over it), so the
 aisle closes up with a
 glide at tap time, inside the 500 ms the layout-shift metric forgives;
 dropping the row from the DOM after the 250 ms moves nothing (MAINT-39). Since it animates the real element and not
-a snapshot, a row stays tappable at the place it's drawn while it moves. A view transition, which
+a snapshot, a tap made in an instant reaches a row at the place it's drawn
+while it moves. A press held while the row moves can still miss it (UX-218
+in BACKLOG.md). A view transition, which
 this first used, makes an animating element untappable, and that's the row
 the thumb goes to next. Used on the shopping list, the shopping lists
 overview, tasks, and inventory (table rows and phone cards).
@@ -12979,9 +12981,9 @@ delay to 0. Every change happens at once.
 - With every save held at the server well past 500 ms
   (`holdServerActions`, now shared in `e2e/ui.ts`), a shopping tick moves
   the row to "Purchased" before the save answers, the rows below glide, the
-  row that slid up takes a tap mid-glide, and a delete removes and fades
-  the row. CLS is strictly 0, an added row rises in, and a reload shows it
-  all saved.
+  row that slid up takes a tap mid-glide (made in one step in the page, see
+  MAINT-137 below), and a delete removes and fades the row. CLS is strictly
+  0, an added row rises in, and a reload shows it all saved.
 - A task completed with its save held moves to "Completed" at once.
 - Both morphs and the tab fade animate (each navigation retried up to three
   times from where it started, for the reason above).
@@ -13017,8 +13019,29 @@ all-caught-up test closes the household's other open tasks one at a time,
 each save awaited, and counts only those, never its own row.
 
 Unit tests cover `applyLocalRowChanges`, `withLocalTick` and
-`withLocalCompletion`. `e2e/optimistic-ticking.spec.ts` still covers
-UX-14's rapid ticks and the rollback toast.
+`withLocalCompletion`. `e2e/optimistic-ticking.spec.ts` covers the rollback
+toast and UX-14's rapid ticks: three shopping items clicked in the same
+instant, from inside the page, all count before any save answers, and
+share-link rows and the inventory stepper, which don't move a row, are
+tapped in quick succession. Its other shopping test and its tasks test
+tick row by row, with every save held.
+
+Those two, the failed task tick beside them, and the tests in
+`shopping-mode`, `shopping-offline`, `shopping-urgent-item` and
+`task-tick-undo` that tap a row just after its list changed, let the glide
+end (`waitForGlidesDone`) before the next tap (MAINT-137). Playwright presses and releases the mouse in two steps, and a
+row still gliding can slide out from under the pointer in between: the
+press lands on the checkbox, the release beside it, and the browser never
+clicks the box. That left the third of three quick shopping ticks undone
+in 2 of 196 loaded runs, both pressed mid-glide on a hydrated row; with
+the wait, none of 140 loaded runs failed. A real mouse press can miss the
+same way, and a touch can tick the next row instead: that is the app's to
+fix, tracked as UX-218. `motion.spec.ts` is the deliberate exception to
+the wait: it taps a row mid-glide on purpose, finding what is drawn at the
+checkbox's centre and clicking it in one step in the page, so there is no
+gap for the row to move in. The two "a failed tick rolls back at once"
+tests hold the failing save until the second tick shows, not for a fixed
+second, so the wait can't outlast it.
 
 ## Testing
 
