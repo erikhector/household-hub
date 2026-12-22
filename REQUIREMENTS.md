@@ -12926,8 +12926,8 @@ aisle closes up with a
 glide at tap time, inside the 500 ms the layout-shift metric forgives;
 dropping the row from the DOM after the 250 ms moves nothing (MAINT-39). Since it animates the real element and not
 a snapshot, a tap reaches a row at the place it's drawn while it moves, and
-the list holds still until the press ends (UX-218, above). A view transition,
-which this first used, makes an animating element untappable, and that's the row
+the list holds still until the press ends (UX-218, above). A view
+transition, which this first used, makes an animating element untappable, and that's the row
 the thumb goes to next. Used on the shopping list, the shopping lists
 overview, tasks, and inventory (table rows and phone cards).
 
@@ -12993,7 +12993,8 @@ delay to 0. Every change happens at once.
   (`holdServerActions`, now shared in `e2e/ui.ts`), a shopping tick moves
   the row to "Purchased" before the save answers, the rows below glide, the
   row that slid up takes a tap mid-glide (made in one step in the page;
-  `ux-218.spec.ts`, below, makes a real press), and a delete removes and fades the row. CLS is strictly
+  `ux-218.spec.ts`, below, makes a real press), and a delete removes and
+  fades the row. CLS is strictly
   0, an added row rises in, and a reload shows it all saved.
 - A task completed with its save held moves to "Completed" at once.
 - Both morphs and the tab fade animate (each navigation retried up to three
@@ -13052,11 +13053,10 @@ finds what is drawn at the checkbox's centre and clicks it in one step in
 the page. `e2e/ux-218.spec.ts` ticks one shopping item, presses the next
 row's checkbox where it's drawn as its glide starts, holds for 80 ms and
 releases, and presses it before the rows move and holds it through the
-move: the pressed row, and no other, joins the first in "In the cart". It stops
-the rows between finding that place and the press landing there, since a
-press sent from the test arrives a few frames late, when another row may be
-there. It
-uses the mouse on both projects and emulated touch on `mobile`; WebKit and
+move: the pressed row, and no other, joins the first in "In the cart". It
+stops the rows between finding that place and the press landing there, since
+a press sent from the test arrives a few frames late, when another row may be
+there. It uses the mouse on both projects and emulated touch on `mobile`; WebKit and
 real phones aren't covered. The two "a failed tick rolls back at once"
 tests hold the failing save until the second tick shows, not for a fixed
 second, so the wait can't outlast it.

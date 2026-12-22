@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { uniqueId, uniqueTag, withDb } from "./db";
 import { E2E_HOUSEHOLD } from "./seed";
 import { E2E_WORKER } from "./seed-data";
-import { dismissCookieNotice, expectHydrated } from "./ui";
+import { dismissCookieNotice, expectHydrated, holdServerActions } from "./ui";
 
 // UX-218: ticking an item makes the rows below it glide up, and a press on
 // one of those rows used to be released somewhere else: a mouse ticked
@@ -121,14 +121,22 @@ async function pressAsGlideStarts(page: Page, press: Press) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const boxes = await openList(page);
     const [first, second] = boxes;
+    // The list also changes when a save answers, which ends the glide: hold
+    // the saves until the press is over.
+    const held = await holdServerActions(page, new URL(page.url()).pathname);
     const stopped = stopAtGlideStart(second);
     await first.click();
     const { x, y, landed } = await stopped;
     await press.down(x, y);
     await page.waitForTimeout(HOLD_MS);
     await press.up();
-    if (!(await landed())) continue;
+    if (!(await landed())) {
+      held.release();
+      continue;
+    }
     await expectInCart(page, boxes, [first, second]);
+    held.release();
+    await expect.poll(held.answered).toBe(2);
     return;
   }
   throw new Error("no press landed on the row while it glided");
