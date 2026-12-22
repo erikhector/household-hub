@@ -548,8 +548,16 @@ function RecipeRow({
   // PERF-42: the sheet's instructions and notes, read when it opens, and the
   // dialogs that need the whole recipe (Cook, Edit, Review matches), which
   // open once it has been read.
-  const { text, load: loadText, cancel: cancelText } = useRecipeText(recipe.id);
-  const { opened, pending: openPending, openWithRecipe, openLoaded, cancel: cancelOpen } = useOpenWithRecipe(recipe.id);
+  const { text, load: loadText, reset: resetText, cancel: cancelText } = useRecipeText(recipe.id);
+  const {
+    opened,
+    pending: openPending,
+    openWithRecipe,
+    openWhenRead,
+    openLoaded,
+    cancel: cancelOpen,
+  } = useOpenWithRecipe(recipe.id);
+  const hasText = recipe.hasInstructions || recipe.hasNotes;
   const componentSummary = recipe.components.map((component) => component.componentRecipeName).join(", ");
   // Only shown when at least one nutrition field was filled in — see
   // Recipe's doc comment in schema.prisma. Empty recipes (the vast
@@ -614,8 +622,15 @@ function RecipeRow({
   const unitLabel = useUnitLabel();
   const handleCopyText = async () => {
     // PERF-42: the button waits for the sheet's text, so this only reads
-    // again after a failed load (which has toasted when it fails again).
-    const detail = text.status === "ready" ? text.recipe : await loadText();
+    // again after a failed load (which has toasted when it fails again). A
+    // recipe with no text needs no read: Safari can refuse the clipboard
+    // when a request comes between the tap and the write.
+    const detail =
+      text.status === "ready"
+        ? text.recipe
+        : hasText
+          ? await loadText()
+          : { ...recipe, instructions: null, notes: null };
     if (!detail) return;
     const copy = formatRecipeText(
       detail,
@@ -730,8 +745,9 @@ function RecipeRow({
     // Closed, by whatever means: a dialog still waiting for the recipe must
     // not open over what the user went on to.
     cancelOpen();
-    if (next) void loadText();
-    else cancelText();
+    if (!next) cancelText();
+    else if (hasText) void loadText();
+    else resetText();
   }
   // UX-92: AddToPlanDialog is controlled, like the planner's toast-opened
   // one: the sheet closes as the picker opens, so closing it lands back on
@@ -775,8 +791,12 @@ function RecipeRow({
     void openWithRecipe(handle, () => handleSheetOpenChange(false));
   }
   // Cook shows what the sheet already read, so it opens at once (and with no
-  // connection in the kitchen).
+  // connection in the kitchen), or waits for that same read.
   function cookFromSheet() {
+    if (text.status === "loading") {
+      void openWhenRead(dialogs.cook, text.reading, () => handleSheetOpenChange(false));
+      return;
+    }
     if (text.status !== "ready") return openRecipeFromSheet(dialogs.cook);
     handleSheetOpenChange(false);
     openLoaded(dialogs.cook, text.recipe);
@@ -784,8 +804,18 @@ function RecipeRow({
 
   if (hidden) return null;
 
+  // Work with no sheet on screen to show it: a duplicate being made, or the
+  // copy's edit form or Home's "Start cooking" waiting for the recipe (M5).
+  const openingFromRow = openPending !== null && !sheetOpen;
+  const rowBusy = isPending || openingFromRow;
+
   return (
     <div className="flex items-center gap-1 px-1 py-1">
+      {openingFromRow && (
+        <span role="status" className="sr-only">
+          {dict.recipeTextLoading}
+        </span>
+      )}
       <Button
         type="button"
         variant="ghost"
@@ -807,6 +837,7 @@ function RecipeRow({
           render={
             <button
               type="button"
+              aria-busy={rowBusy || undefined}
               className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left transition-[background-color,scale] outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.98]"
             />
           }
@@ -815,7 +846,11 @@ function RecipeRow({
             <span className="line-clamp-2 break-words font-medium">{recipe.name}</span>{" "}
             <span className="truncate text-sm text-muted-foreground">{metaLine}</span>
           </span>
-          <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          {rowBusy ? (
+            <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" aria-hidden="true" />
+          ) : (
+            <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          )}
         </DialogTrigger>
         <DialogContent initialFocus={sheetTitleRef}>
           <DialogHeader>
@@ -935,7 +970,7 @@ function RecipeRow({
               )}
             </div>
           )}
-          {text.status === "loading" && (recipe.hasInstructions || recipe.hasNotes) && (
+          {text.status === "loading" && hasText && (
             // PERF-42: a few lines where the text will be (M8).
             <div role="status" className="flex animate-pulse flex-col gap-2 motion-reduce:animate-none">
               <span className="sr-only">{dict.recipeTextLoading}</span>
@@ -944,7 +979,7 @@ function RecipeRow({
               ))}
             </div>
           )}
-          {text.status === "failed" && (
+          {text.status === "failed" && hasText && (
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-sm text-muted-foreground">{dict.recipeTextFailed}</p>
               <Button type="button" variant="outline" onClick={() => void loadText()}>

@@ -30,31 +30,43 @@ async function fetchRecipeDetail(
   return null;
 }
 
-type RecipeText = { status: "idle" | "loading" | "failed" } | { status: "ready"; recipe: RecipeDetail };
+type RecipeText =
+  | { status: "idle" | "failed" }
+  // `reading` lets Cook wait for the read already on its way.
+  | { status: "loading"; reading: Promise<RecipeDetail | null> }
+  | { status: "ready"; recipe: RecipeDetail };
 
 /** The text a recipe's sheet shows inline. `load` on every open (and to
- * retry), which first drops the previous read; `cancel` on close, which
- * leaves the text in place while the sheet animates out. */
+ * retry), which first drops the previous read, or `reset` when the recipe has
+ * no text to read; `cancel` on close, which leaves the text in place while
+ * the sheet animates out. */
 export function useRecipeText(recipeId: string) {
   const [text, setText] = useState<RecipeText>({ status: "idle" });
   const request = useRef(0);
   const errorMessage = useLazyDialogErrorMessage();
 
-  const load = useCallback(async (): Promise<RecipeDetail | null> => {
+  const load = useCallback((): Promise<RecipeDetail | null> => {
     const id = ++request.current;
     const isCurrent = () => id === request.current;
-    setText({ status: "loading" });
-    const recipe = await fetchRecipeDetail(recipeId, errorMessage, isCurrent);
-    if (!isCurrent()) return null;
-    setText(recipe ? { status: "ready", recipe } : { status: "failed" });
-    return recipe;
+    const reading = fetchRecipeDetail(recipeId, errorMessage, isCurrent).then((recipe) => {
+      if (!isCurrent()) return null;
+      setText(recipe ? { status: "ready", recipe } : { status: "failed" });
+      return recipe;
+    });
+    setText({ status: "loading", reading });
+    return reading;
   }, [recipeId, errorMessage]);
   const cancel = useCallback(() => {
     request.current++;
   }, []);
   useEffect(() => cancel, [cancel]);
+  // Without it, a recipe whose text was just deleted would show the old read.
+  const reset = useCallback(() => {
+    cancel();
+    setText({ status: "idle" });
+  }, [cancel]);
 
-  return { text, load, cancel };
+  return { text, load, reset, cancel };
 }
 
 /**
@@ -88,25 +100,44 @@ export function useOpenWithRecipe(recipeId: string) {
   // Unmounted (the row was deleted or the page left): nothing may open or toast.
   useEffect(() => cancel, [cancel]);
 
-  /** `onReady` runs as the dialog opens, to close the sheet that asked. */
-  const openWithRecipe = useCallback(
-    async (handle: DialogHandle, onReady?: () => void) => {
+  const openAfter = useCallback(
+    async (
+      handle: DialogHandle,
+      read: (isCurrent: () => boolean) => Promise<RecipeDetail | null>,
+      onReady?: () => void,
+    ) => {
       const id = ++request.current;
       const isCurrent = () => id === request.current;
       setPending(handle);
-      const recipe = await fetchRecipeDetail(recipeId, errorMessage, isCurrent);
+      const recipe = await read(isCurrent);
       if (!isCurrent()) return;
       setPending(null);
       if (!recipe) return;
       onReady?.();
       setOpened({ handle, recipe });
     },
-    [recipeId, errorMessage],
+    [],
   );
 
-  /** For a recipe the caller has just read itself (the open sheet's), so
-   * there is nothing to wait for. Reading only: the edit form always goes
-   * through `openWithRecipe`, for the text as it is now. */
+  /** `onReady` runs as the dialog opens, to close the sheet that asked. */
+  const openWithRecipe = useCallback(
+    (handle: DialogHandle, onReady?: () => void) =>
+      openAfter(handle, (isCurrent) => fetchRecipeDetail(recipeId, errorMessage, isCurrent), onReady),
+    [openAfter, recipeId, errorMessage],
+  );
+
+  // For Cook only, which shows the text and saves nothing: these two use the
+  // open sheet's read. The edit form always goes through `openWithRecipe`,
+  // for the text as it is now.
+
+  /** Waits for a read already on its way. Next sends actions one at a time,
+   * so a second read would double the wait. */
+  const openWhenRead = useCallback(
+    (handle: DialogHandle, reading: Promise<RecipeDetail | null>, onReady?: () => void) =>
+      openAfter(handle, () => reading, onReady),
+    [openAfter],
+  );
+  /** Already read: opens at once. */
   const openLoaded = useCallback(
     (handle: DialogHandle, recipe: RecipeDetail) => {
       cancel();
@@ -115,5 +146,5 @@ export function useOpenWithRecipe(recipeId: string) {
     [cancel],
   );
 
-  return { opened, pending, openWithRecipe, openLoaded, cancel };
+  return { opened, pending, openWithRecipe, openWhenRead, openLoaded, cancel };
 }

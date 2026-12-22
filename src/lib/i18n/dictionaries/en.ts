@@ -2822,9 +2822,10 @@ export const en = {
       confirm: "Stop cooking",
       confirming: "Stopping…",
     },
-    // GAP-43: copies the recipe as plain text to the clipboard.
+    // PERF-42: a recipe's text is read when a view that shows it opens.
     recipeTextLoading: "Loading instructions and notes…",
     recipeTextFailed: "Couldn't load the instructions and notes.",
+    // GAP-43: copies the recipe as plain text to the clipboard.
     copyRecipeText: "Copy as text",
     copyRecipeTextToast: "Recipe copied as text",
     copyRecipeTextFailedToast: "Couldn't copy the recipe",

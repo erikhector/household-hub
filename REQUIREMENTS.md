@@ -8279,11 +8279,14 @@ and every action that re-renders it. Those rows carry no long text.
   miss, and the next save would blank them.
 - **Who reads it** (`src/components/meal-planning/use-recipe-detail.ts`):
   the recipe's sheet on every open (`useRecipeText`), for its steps, notes
-  and "Copy as text"; and cook mode and the edit form before they open
+  and "Copy as text", unless the row says the recipe has neither; and cook mode and the edit form before they open
   (`useOpenWithRecipe`), including "Review ingredient matches", a fresh
-  duplicate and Home's "Start cooking" link. The button that asked is
-  disabled with a spinner until then, and closing the sheet calls it off.
-  Cook from a recipe's sheet uses what the sheet has already read.
+  duplicate and Home's "Start cooking" link. A button in a sheet
+  is disabled with a spinner until then, and closing the sheet calls it off.
+  A fresh duplicate and "Start cooking" have no sheet, so the recipe's row
+  shows the spinner in place of its chevron (as it does while the duplicate
+  is being made). Cook from a recipe's sheet uses the sheet's own read,
+  waiting for it if it's still on its way; Edit and Review always read again.
 - **The edit form never opens without the text**: a save replaces every
   field, so a pending or failed read opens nothing. `RecipeFormDialog`'s
   `recipe` is typed `RecipeDetail`, so a page row can't be passed to it.
@@ -8295,7 +8298,8 @@ and every action that re-renders it. Those rows carry no long text.
 - **Tests**: `recipe-rows.test.ts` (no text in a page row),
   `recipe-actions.test.ts` (household scoping), `e2e/recipe-text.spec.ts`
   (the HTML and RSC responses, sheet, cook mode, planner row, rename keeps
-  the text, second edit without a reload, failed and pending reads).
+  the text, second edit without a reload, deleted text, failed and pending
+  reads, Cook sharing the sheet's read, and the row's pending state).
 
 ### Copy a recipe as text (GAP-43)
 

@@ -159,6 +159,24 @@ test("renaming a recipe keeps its text, and the next edit starts from what was s
   await expect(edit.getByLabel(t.recipeNotesLabel)).toHaveValue(notes);
 });
 
+test("deleting the text clears the sheet the next time it opens", async ({ page }) => {
+  await page.goto(`${PATH}?tab=recipes`);
+  const sheet = await openRowSheet(page, name);
+  await expect(sheet.getByText(step)).toBeVisible();
+  await sheet.getByRole("button", { name: t.editAriaLabel, exact: true }).click();
+  const edit = editDialog(page);
+  await edit.getByLabel(t.instructionsLabel).fill("");
+  await edit.getByLabel(t.recipeNotesLabel).fill("");
+  await edit.getByRole("button", { name: t.save, exact: true }).click();
+  await waitForDialogHistory(page);
+
+  // No reload: the sheet read the old text a moment ago.
+  await openRowSheet(page, name);
+  await expect(sheet.getByRole("button", { name: t.cookModeButton, exact: true })).toHaveCount(0);
+  await expect(sheet.getByText(step)).toHaveCount(0);
+  await expect(sheet.getByText(notes)).toHaveCount(0);
+});
+
 test.describe("when the text can't be read yet", () => {
   // page.route() can't see requests a service worker handles (#766).
   test.use({ serviceWorkers: "block" });
@@ -207,5 +225,83 @@ test.describe("when the text can't be read yet", () => {
     const reopened = await openRowSheet(page, name);
     await expect(reopened.getByText(step)).toBeVisible();
     await expect(editDialog(page)).toHaveCount(0);
+  });
+
+  test("a recipe with no text reads nothing, so it can't fail to load", async ({ page }) => {
+    await page.goto(`${PATH}?tab=recipes`);
+    let reads = 0;
+    await page.route(
+      (url) => url.pathname === PATH,
+      (route) => {
+        if (!("next-action" in route.request().headers())) return route.continue();
+        reads++;
+        return route.abort();
+      },
+    );
+    const sheet = await openRowSheet(page, plainName);
+    await expect(sheet.getByRole("button", { name: t.copyRecipeText, exact: true })).toBeEnabled();
+    await expect(sheet.getByText(t.recipeTextFailed)).toHaveCount(0);
+    await expect(page.getByText(en.errors.generic)).toHaveCount(0);
+    expect(reads).toBe(0);
+  });
+
+  test("Cook tapped while the sheet loads opens from the sheet's own read", async ({ page }) => {
+    await page.goto(`${PATH}?tab=recipes`);
+    const actions = await holdServerActions(page, PATH);
+    const sheet = await openRowSheet(page, name);
+    const cookButton = sheet.getByRole("button", { name: t.cookModeButton, exact: true });
+    await cookButton.click();
+    await expect(cookButton).toBeDisabled();
+
+    actions.release();
+    const cook = page.getByRole("dialog", { name: `Cooking ${name}` });
+    await expect(cook.getByRole("button", { name: step })).toBeVisible();
+    expect(actions.answered()).toBe(1);
+  });
+
+  test("Home's Start cooking link shows the row pending until cook mode opens", async ({ page }) => {
+    const actions = await holdServerActions(page, PATH);
+    await page.goto(`${PATH}?tab=recipes&recipe=${recipeId}&cook=1`);
+    const main = page.getByRole("main");
+    await expect(main.getByText(t.recipeTextLoading)).toBeAttached({ timeout: 20_000 });
+    await expect(main.getByRole("button", { name: new RegExp(`^${name}`) })).toHaveAttribute("aria-busy", "true");
+
+    actions.release();
+    const cook = page.getByRole("dialog", { name: `Cooking ${name}` });
+    await expect(cook.getByRole("button", { name: step })).toBeVisible();
+    await expect(page.getByText(t.recipeTextLoading)).toHaveCount(0);
+  });
+
+  test("a fresh duplicate's row is pending until its edit form opens", async ({ page }) => {
+    const copyName = `${name} (copy)`;
+    try {
+      await page.goto(`${PATH}?tab=recipes`);
+      const sheet = await openRowSheet(page, name);
+      await expect(sheet.getByText(step)).toBeVisible();
+      // The duplicate itself goes through; the copy's read is held.
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let actions = 0;
+      await page.route(
+        (url) => url.pathname === PATH,
+        async (route) => {
+          if ("next-action" in route.request().headers() && ++actions > 1) await gate;
+          await route.continue();
+        },
+      );
+      await sheet.getByRole("button", { name: t.duplicateRecipe, exact: true }).click();
+      const main = page.getByRole("main");
+      await expect(main.getByText(t.recipeTextLoading)).toBeAttached();
+      await expect(main.locator("button[aria-busy=true]")).toContainText(copyName);
+      await expect(editDialog(page)).toHaveCount(0);
+
+      release();
+      await expect(editDialog(page).getByLabel(t.instructionsLabel)).toHaveValue(`Chop the onion\n${step}`);
+      await expect(editDialog(page).getByLabel(t.recipeNotesLabel)).toHaveValue(notes);
+    } finally {
+      await withDb((client) =>
+        client.query(`DELETE FROM "Recipe" WHERE name = $1 AND "householdId" = $2`, [copyName, E2E_HOUSEHOLD.id]),
+      );
+    }
   });
 });

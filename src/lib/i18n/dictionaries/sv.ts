@@ -2658,9 +2658,10 @@ export const sv = {
       confirm: "Sluta laga",
       confirming: "Slutar…",
     },
-    // GAP-43: copies the recipe as plain text to the clipboard.
+    // PERF-42: a recipe's text is read when a view that shows it opens.
     recipeTextLoading: "Laddar instruktioner och anteckningar…",
     recipeTextFailed: "Kunde inte ladda instruktionerna och anteckningarna.",
+    // GAP-43: copies the recipe as plain text to the clipboard.
     copyRecipeText: "Kopiera som text",
     copyRecipeTextToast: "Receptet kopierades som text",
     copyRecipeTextFailedToast: "Det gick inte att kopiera receptet",
