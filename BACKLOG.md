@@ -206,6 +206,24 @@ Parallel-safe except where noted.
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
 
+- [ ] **MAINT-137. Flaky: one of three quick shopping ticks doesn't reach "In the cart"** (medium, S) —
+      `e2e/optimistic-ticking.spec.ts:68` ("ticking three shopping items
+      shows all three before any save answers"), `mobile` project. It
+      failed once in a full `ci:local` run at 5942079b (2026-12-22, #2350,
+      a dependency-only PR), then passed in the full rerun of the same
+      commit and in 8 repeats of the spec on `desktop` and `mobile`. It
+      also passed in that day's full runs of #2346 and #2347. The failure:
+      `await expect(cart).toContainText("3")` (spec line 81) saw 2. The
+      likely cause, not proven: the test clicks right after `page.goto`
+      with no `expectHydrated`, so a tap can land before React listens.
+      The three-tasks test in the same file does wait (line 180); check the
+      other tests there that click after `goto`. First rule out the app
+      dropping a tap when several come in a row. Fix it in the app or in
+      the test's waiting, never with a loosened assertion, a skip or a
+      retry. Acceptance:
+      `npx playwright test e2e/optimistic-ticking.spec.ts --project=mobile --repeat-each=30`
+      passes 30/30.
+
 ---
 
 ## Phase 2 — schema changes, one at a time
