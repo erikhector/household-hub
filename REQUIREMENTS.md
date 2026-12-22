@@ -6500,9 +6500,15 @@ meal-plan → shopping-list bridge uses.
   aren't added in, matching how the nutrition line is per recipe.
 - **Data flow**: `RecipesTabSection` (`meal-planning/page.tsx`) computes a
   `recipeCosts` map keyed by recipe id from the already-cached core fetch
-  (`lastKnownPrice` was added to its inventory `select`) plus one extra
-  query on this tab only: the household's purchased, priced shopping-list
-  lines for the inventory items some recipe links to, newest first. It
+  (`lastKnownPrice` was added to its inventory `select`) plus, on this tab
+  only, the household's purchased, priced shopping-list lines for the
+  inventory items some recipe links to, newest first
+  (`getRecipeCostPurchases` in `recipe-cost-purchases.ts`). PERF-43: that is
+  a `groupBy` returning each distinct quantity, unit and price once per item,
+  placed by its newest line, so the rows grow with the different prices paid
+  rather than with every shop. The match reads only those three fields, so
+  the repeats never change a cost. It isn't capped by count or date, since
+  that could drop the line that set the price. The section
   passes the map with the `locale` to `RecipeManager`. Amounts use the app's
   `createMoneyFormat` convention (locale-aware, 2 decimals, with the
   household's GAP-13 currency symbol when one is set), prefixed with "~" to mark them as estimates; the line's tooltip

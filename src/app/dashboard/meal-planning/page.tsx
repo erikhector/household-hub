@@ -17,7 +17,8 @@ import { getRecipeCookedStats } from "@/app/dashboard/meal-planning/recipe-cooke
 import { getRecipePlannedDates } from "@/app/dashboard/meal-planning/recipe-planned-dates";
 import { getActiveBatches } from "@/app/dashboard/meal-planning/prepared-batches";
 import { MAX_PREP_DISHES } from "@/app/dashboard/meal-planning/prepared-batch-calc";
-import { computeRecipeCost, type RecipeCost, type RecipeCostPurchase } from "@/app/dashboard/meal-planning/recipe-cost";
+import { computeRecipeCost, type RecipeCost } from "@/app/dashboard/meal-planning/recipe-cost";
+import { getRecipeCostPurchases } from "@/app/dashboard/meal-planning/recipe-cost-purchases";
 import { getExpiryStatus } from "@/lib/inventory/expiry";
 import { getStockStatus } from "@/lib/stock-status";
 import { toRecipeRow } from "@/app/dashboard/meal-planning/recipe-rows";
@@ -422,11 +423,10 @@ async function RecipesTabSection({
   // Cook tabs would pay for too). lastKnownPrice is the price of one of
   // the item's unit (BUG-3), but older rows hold other meanings, so
   // computeRecipeCost also needs the purchased lines themselves to tell
-  // which one it is — see its doc comment. That's the one extra query here, only
-  // run on this tab, and narrowed to the inventory items some recipe
-  // actually links to (and that have a price at all) so it doesn't pull
-  // the household's whole purchase history. Newest-first so
-  // unitPriceFromLastPurchase picks the most recent matching line.
+  // which one it is — see its doc comment. getRecipeCostPurchases reads
+  // those, only on this tab, and narrowed to the inventory items some
+  // recipe actually links to (and that have a price at all) so it doesn't
+  // pull the household's whole purchase history.
   // Keyed by recipe id and only holding recipes where at least one
   // ingredient could be priced, so RecipeManager simply shows nothing for
   // the rest. Only a recipe's own ingredients count, not its sub-recipes',
@@ -443,37 +443,20 @@ async function RecipesTabSection({
   ];
   // MATCH-3: the same priced items' saved unit conversions, fetched once
   // alongside, so "300 g" of flour counted in pcs can still be priced.
-  const [purchasedLines, unitConversions] =
+  const [purchasesByItemId, unitConversions] = await Promise.all([
+    getRecipeCostPurchases(householdId, pricedLinkedItemIds),
     pricedLinkedItemIds.length > 0
-      ? await Promise.all([
-          prisma.shoppingListItem.findMany({
-            where: {
-              shoppingList: { householdId },
-              inventoryItemId: { in: pricedLinkedItemIds },
-              purchased: true,
-              estimatedPrice: { not: null },
-            },
-            select: { inventoryItemId: true, quantity: true, unit: true, estimatedPrice: true },
-            orderBy: { createdAt: "desc" },
-          }),
-          prisma.itemUnitConversion.findMany({
-            where: { inventoryItemId: { in: pricedLinkedItemIds }, inventoryItem: { householdId } },
-            select: { inventoryItemId: true, fromUnit: true, factor: true },
-          }),
-        ])
-      : [[], []];
+      ? prisma.itemUnitConversion.findMany({
+          where: { inventoryItemId: { in: pricedLinkedItemIds }, inventoryItem: { householdId } },
+          select: { inventoryItemId: true, fromUnit: true, factor: true },
+        })
+      : [],
+  ]);
   const conversionsByItemId = new Map<string, ItemUnitConversionLike[]>();
   for (const conversion of unitConversions) {
     const list = conversionsByItemId.get(conversion.inventoryItemId) ?? [];
     list.push(conversion);
     conversionsByItemId.set(conversion.inventoryItemId, list);
-  }
-  const purchasesByItemId = new Map<string, RecipeCostPurchase[]>();
-  for (const line of purchasedLines) {
-    if (line.inventoryItemId === null || line.estimatedPrice === null) continue;
-    const list = purchasesByItemId.get(line.inventoryItemId) ?? [];
-    list.push({ quantity: line.quantity, unit: line.unit, price: line.estimatedPrice });
-    purchasesByItemId.set(line.inventoryItemId, list);
   }
 
   const recipeCosts: Record<string, RecipeCost> = {};
