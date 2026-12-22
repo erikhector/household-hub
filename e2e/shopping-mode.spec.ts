@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { withDb } from "./db";
 import { E2E_HOUSEHOLD, STORAGE_STATE_SV } from "./seed";
 import { E2E_WORKER } from "./seed-data";
-import { collectErrors, dismissCookieNotice, expectNoHorizontalOverflow } from "./ui";
+import { collectErrors, dismissCookieNotice, expectNoHorizontalOverflow, waitForGlidesDone } from "./ui";
 
 // UX-37: shopping mode as a tool. A whole shop can be ticked off with the
 // thumb from the "Next up" dock (sticky in the bottom half of the screen)
@@ -218,6 +218,9 @@ test("ticked rows collapse into In the cart, and the whole row is the target", a
   await cart.click();
   await expect(cart).toHaveAttribute("aria-expanded", "true");
   await expect(box).toBeChecked();
+  // The row rises into place as the section opens; tap it once it's still
+  // (MAINT-137).
+  await waitForGlidesDone(page);
   const unticked = saved();
   await box.click();
   await expect(box).not.toBeChecked();
@@ -260,6 +263,8 @@ test("a failed tick rolls back at once while another tick is still saving", asyn
 
   const failItemId = `e2e-ux37-item-${t}-1`;
   const slowItemId = `e2e-ux37-item-${t}-0`;
+  let failNow!: () => void;
+  const failHeld = new Promise<void>((resolve) => (failNow = resolve));
   let releaseSlow!: () => void;
   const slowHeld = new Promise<void>((resolve) => (releaseSlow = resolve));
   let slowAnswered = false;
@@ -268,8 +273,8 @@ test("a failed tick rolls back at once while another tick is still saving", asyn
     const body = request.postData() ?? "";
     if (request.method() !== "POST" || !("next-action" in request.headers())) return route.continue();
     if (body.includes(failItemId)) {
-      // Long enough for the second tap to start its own save behind this one.
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      // Until the second tap has started its own save behind this one.
+      await failHeld;
       return route.abort("failed");
     }
     if (body.includes(slowItemId)) {
@@ -292,7 +297,7 @@ test("a failed tick rolls back at once while another tick is still saving", asyn
   const slow = page.getByRole("checkbox", { name: new RegExp(`^${slowName}\\b`) });
   const failing = page.getByRole("checkbox", { name: new RegExp(`^${failName}\\b`) });
   // Failing one first: Next.js sends a page's Server Actions one at a time,
-  // so its request goes (and fails after a second) while the slow one,
+  // so its request goes (and is held, then fails) while the slow one,
   // tapped right after, waits behind it and is then held below. Both saves
   // are in flight when the first one fails.
   // Wait for the failing save to actually leave the page before tapping the
@@ -301,7 +306,12 @@ test("a failed tick rolls back at once while another tick is still saving", asyn
   const failSent = page.waitForRequest((request) => request.method() === "POST" && (request.postData() ?? "").includes(failItemId));
   await failing.click();
   await failSent;
+  // The rows around a ticked one glide; tap the next once they're still
+  // (MAINT-137).
+  await waitForGlidesDone(page);
   await slow.click();
+  await expect(slow).toBeHidden();
+  failNow();
 
   // The failed one is back in its aisle, unticked, with the save-failed
   // toast, while the slow save is still being held.

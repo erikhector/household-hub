@@ -4,7 +4,7 @@ import { format } from "@/lib/i18n/format";
 import { unique, uniqueId, withDb } from "./db";
 import { E2E_HOUSEHOLD } from "./seed";
 import { E2E_WORKER } from "./seed-data";
-import { dismissCookieNotice, expectHydrated, expectNoHorizontalOverflow, expectRouterPatched, waitForDialogHistory } from "./ui";
+import { dismissCookieNotice, expectHydrated, expectNoHorizontalOverflow, expectRouterPatched, waitForDialogHistory, waitForGlidesDone } from "./ui";
 
 // GAP-86: a row can be flagged "Urgent" from its ⋯ menu or its edit dialog.
 // An unticked urgent row carries the badge and leads its aisle on the list
@@ -117,6 +117,8 @@ test("an item marked urgent leads its aisle and the dock until it's ticked", asy
   await expect(rowOf(page, second)).toBeChecked();
   await expect(rowOf(page, second)).not.toHaveAccessibleName(new RegExp(t.urgentBadge));
 
+  // The row rises into place as the section opens (MAINT-137).
+  await waitForGlidesDone(page);
   await rowOf(page, second).click();
   await expect.poll(async () => (await stored(listId, second))?.purchased).toBe(false);
   await page.reload();
