@@ -78,12 +78,10 @@ test("ticking three shopping items shows all three before any save answers", asy
   // UX-37: ticked rows move at once into the collapsed "In the cart"
   // section, still before any save answers; open it to see them.
   const cart = page.getByRole("button", { name: /^In the cart/ });
-  // Each tick makes the rows below it glide up. Playwright presses and
-  // releases the mouse in two steps, and on a loaded run a row that is still
-  // gliding can slide out from under the pointer in between: the press lands
-  // on the checkbox, the release on the row's edge or the next row, and the
-  // browser sends no click to the box, so the item is never ticked
-  // (MAINT-137). So let each tick show and its glide end before the next.
+  // Each tick makes the rows below it glide up. A press on a gliding row has
+  // its own test (ux-218.spec.ts), and lost ticks here before the app held
+  // rows still for it (MAINT-137). So let each tick show and its glide end
+  // before the next.
   for (const [i, box] of boxes.entries()) {
     await box.click();
     await expect(cart).toContainText(String(i + 1));
@@ -106,7 +104,7 @@ test("ticking three shopping items shows all three before any save answers", asy
 // The test above lets each row settle, so its ticks never overlap. Here all
 // three land inside one TICK_MS (the 200 ms a tick waits before its row
 // moves), and none may be dropped. The clicks go to the boxes from inside the
-// page in one step, so no row can glide out from under them (MAINT-137).
+// page in one step, so they all land before any row moves.
 test("three shopping items ticked at the same moment all count before any save answers", async ({ page }) => {
   const t = tag();
   const names = [`Apples ${t}`, `Butter ${t}`, `Coffee ${t}`];

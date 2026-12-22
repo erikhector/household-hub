@@ -216,8 +216,7 @@ test("adding, ticking and removing shopping items glide, with no layout shift", 
   // That tap is one step in the page, set up before the tick and made in the
   // first frame that draws the row gliding. Playwright's click can't make it:
   // it waits for a row to be still, and presses and releases the mouse
-  // separately, so a row that moves in between loses the tap (MAINT-137; a
-  // real mouse press can miss the same way, UX-218). It taps the box only if
+  // separately (ux-218.spec.ts covers a real press). It taps the box only if
   // what is drawn at the box's centre in that frame is its own row.
   const midGlideTap = zap.evaluate(async (box: HTMLInputElement, inCart) => {
     const row = box.closest("[data-flip-key]");

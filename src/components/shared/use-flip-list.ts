@@ -16,12 +16,21 @@
 // way a view transition does, a row stays tappable while it moves, at the
 // place it's drawn.
 //
+// UX-218: a real press takes time (80 ms or so), and a row that kept gliding
+// under it was released somewhere else: the browser then sent the click to
+// no row (a mouse) or to the one that had slid in (touch). So the list's
+// glides hold still from `pointerdown` until the press ends, and then play
+// on. A list that changes during the press keeps every row where it's drawn
+// and glides it from there afterwards. A scroll ends the press
+// (`pointercancel`), so it holds nothing up. What this can't hold is a move
+// that isn't a glide: with reduced motion rows jump to their new place.
+//
 // Rows opt in with `data-flip-key` (unique within the list, stable for the
 // row: its id, or "label:..." for a section label). Keys pair across
 // sections, so a ticked row that leaves "To buy" and appears under
 // "Purchased" glides from one to the other.
 
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 // Where a row was: against its parent (what a move inside one list is
 // measured in, unaffected by the page or a table scrolling) and against
@@ -41,6 +50,12 @@ type Box = {
 // A change this big (a search narrowing the inventory, a whole list
 // completed) is a different list, not a few rows moving: no animation.
 const BULK_CHANGE = 20;
+
+// How long after a finger or button lifts the rows stay held for the click
+// that belongs to it. For touch that click is a later event, aimed at what is
+// drawn under the finger by then. A press that turns out not to be a click
+// (a swipe, a drag off the row) never sends one, hence a limit.
+const CLICK_WAIT_MS = 150;
 
 function cssToken(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -80,6 +95,25 @@ export function renderedScale(renderedWidth: number, layoutWidth: number): numbe
   return Math.abs(scale - 1) < 1e-4 ? 1 : scale;
 }
 
+/** The pixels a computed `translate` ("none", "4px" or "4px -52px") moves an
+ * element by. The glides only ever use px. */
+export function translateOffset(translate: string): { x: number; y: number } {
+  const [x, y] = translate.split(" ").map((part) => Number.parseFloat(part));
+  return { x: x || 0, y: y || 0 };
+}
+
+function flipAnimations(container: HTMLElement): Animation[] {
+  return container.getAnimations({ subtree: true }).filter((animation) => animation.id.startsWith("flip-"));
+}
+
+function hold(animation: Animation) {
+  animation.pause();
+  // pause() alone takes effect a frame later, by which time the row has moved
+  // on from where the press found it. Setting the time makes it stop here.
+  const now = animation.currentTime;
+  animation.currentTime = now;
+}
+
 function play(el: HTMLElement, keyframes: Keyframe[], options: KeyframeAnimationOptions): Animation {
   try {
     return el.animate(keyframes, options);
@@ -102,6 +136,68 @@ export function useFlipList<T extends HTMLElement>(view?: string) {
   const containerRef = useRef<T>(null);
   const previous = useRef<Map<string, Box> | null>(null);
   const previousView = useRef(view);
+  // True from a press on the list until its click has been sent (UX-218).
+  const holding = useRef(false);
+
+  // On the document, in the capture phase: a press can end outside the list,
+  // and the list's own element can come and go with what the page shows.
+  useEffect(() => {
+    // Every finger that is down on the list, so lifting one of two thumbs
+    // doesn't set the rows moving under the other.
+    const pressed = new Set<number>();
+    let clickWait: ReturnType<typeof setTimeout> | undefined;
+
+    const letGo = () => {
+      if (pressed.size > 0 || !holding.current) return;
+      clearTimeout(clickWait);
+      holding.current = false;
+      if (!containerRef.current) return;
+      for (const animation of flipAnimations(containerRef.current)) {
+        if (animation.playState === "paused") animation.play();
+      }
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      const container = containerRef.current;
+      if (event.button !== 0 || !container?.contains(event.target as Node)) return;
+      clearTimeout(clickWait);
+      pressed.add(event.pointerId);
+      holding.current = true;
+      for (const animation of flipAnimations(container)) {
+        // A removed row's fading copy doesn't move and can't be pressed.
+        if (animation.id !== "flip-exit" && animation.playState === "running") hold(animation);
+      }
+    };
+    const onPointerUp = (event: PointerEvent) => {
+      if (!pressed.delete(event.pointerId) || pressed.size > 0) return;
+      clickWait = setTimeout(letGo, CLICK_WAIT_MS);
+    };
+    // The browser took the press over (a scroll, a native drag): no click.
+    const onPointerCancel = (event: PointerEvent) => {
+      if (pressed.delete(event.pointerId)) letGo();
+    };
+    // A long press's menu or another window can swallow the pointerup.
+    const onInterrupted = () => {
+      pressed.clear();
+      letGo();
+    };
+
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("pointerup", onPointerUp, true);
+    document.addEventListener("pointercancel", onPointerCancel, true);
+    document.addEventListener("click", letGo, true);
+    document.addEventListener("contextmenu", onInterrupted, true);
+    window.addEventListener("blur", onInterrupted);
+    return () => {
+      clearTimeout(clickWait);
+      holding.current = false;
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("pointerup", onPointerUp, true);
+      document.removeEventListener("pointercancel", onPointerCancel, true);
+      document.removeEventListener("click", letGo, true);
+      document.removeEventListener("contextmenu", onInterrupted, true);
+      window.removeEventListener("blur", onInterrupted);
+    };
+  }, []);
 
   // No dependency list on purpose: every commit of the list can move rows.
   useLayoutEffect(() => {
@@ -109,9 +205,13 @@ export function useFlipList<T extends HTMLElement>(view?: string) {
     if (!container) return;
 
     // A row still gliding from the last change starts over from its new
-    // place rather than being measured mid-flight.
-    for (const animation of container.getAnimations({ subtree: true })) {
-      if (animation.id.startsWith("flip-")) animation.cancel();
+    // place rather than being measured mid-flight. During a press that would
+    // jump it out from under the finger, so how far off it's drawn is kept.
+    const drawnOff = new Map<Element, { x: number; y: number }>();
+    for (const animation of flipAnimations(container)) {
+      const el = holding.current && (animation.effect as KeyframeEffect).target;
+      if (el) drawnOff.set(el, translateOffset(getComputedStyle(el).translate));
+      animation.cancel();
     }
 
     // The computed width is the laid-out one whatever is transformed above
@@ -170,14 +270,16 @@ export function useFlipList<T extends HTMLElement>(view?: string) {
         continue;
       }
       const sameParent = was.parent === now.parent;
-      const dx = sameParent ? was.left - now.left : was.listLeft - now.listLeft;
-      const dy = sameParent ? was.top - now.top : was.listTop - now.listTop;
+      const off = drawnOff.get(was.el) ?? { x: 0, y: 0 };
+      const dx = off.x + (sameParent ? was.left - now.left : was.listLeft - now.listLeft);
+      const dy = off.y + (sameParent ? was.top - now.top : was.listTop - now.listTop);
       if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
-      play(now.el, [{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }], {
+      const move = play(now.el, [{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }], {
         id: "flip-move",
         duration: spring,
         easing: springEase,
       });
+      if (holding.current) hold(move);
     }
 
     // A removed row is already out of the DOM. Its node is put back in its

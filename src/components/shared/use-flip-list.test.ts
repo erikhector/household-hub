@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderedScale } from "./use-flip-list";
+import { renderedScale, translateOffset } from "./use-flip-list";
 
 describe("renderedScale", () => {
   it("is the ratio of the drawn width to the laid-out one", () => {
@@ -26,5 +26,19 @@ describe("renderedScale", () => {
     expect(renderedScale(0, 380)).toBe(1);
     expect(renderedScale(380, 0)).toBe(1);
     expect(renderedScale(380, Number.NaN)).toBe(1);
+  });
+});
+
+describe("translateOffset (UX-218)", () => {
+  it("reads both axes of a glide caught mid-flight", () => {
+    expect(translateOffset("4.5px -52.25px")).toEqual({ x: 4.5, y: -52.25 });
+  });
+
+  it("reads a computed value that leaves out a zero y", () => {
+    expect(translateOffset("4px")).toEqual({ x: 4, y: 0 });
+  });
+
+  it("is no offset for a row at rest", () => {
+    expect(translateOffset("none")).toEqual({ x: 0, y: 0 });
   });
 });
