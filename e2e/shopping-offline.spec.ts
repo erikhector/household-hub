@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { unique } from "./db";
-import { dismissCookieNotice, expectHydrated } from "./ui";
+import { dismissCookieNotice, expectHydrated, waitForGlidesDone } from "./ui";
 
 // UX-36: the shopping list survives a dead zone. A tick made offline joins a
 // queue with a "N changes waiting" chip, and is saved when the connection is
@@ -49,7 +49,9 @@ test("a tick made offline waits in a queue and is saved when the connection is b
   await cart.click();
   await expect(oatBox).toBeChecked();
 
-  // A second tick joins the first; the chip counts both.
+  // A second tick joins the first; the chip counts both. Its row glides as
+  // the first one leaves, so let it come to rest before the tap (MAINT-137).
+  await waitForGlidesDone(page);
   await page.getByRole("checkbox", { name: new RegExp(`^${rye}\\b`, "i") }).click();
   await expect(page.getByRole("status").filter({ hasText: "2 changes waiting to sync" })).toBeVisible();
 

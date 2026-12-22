@@ -13014,6 +13014,17 @@ Unit tests cover `applyLocalRowChanges`, `withLocalTick` and
 `withLocalCompletion`. `e2e/optimistic-ticking.spec.ts` still covers
 UX-14's rapid ticks and the rollback toast.
 
+A spec that taps one row after another lets the tick show and its glide
+end (`waitForGlidesDone`) before the next tap (MAINT-137). Playwright
+presses and releases the mouse in two steps, and on a loaded run a row
+still gliding can slide out from under the pointer in between: the press
+lands on the checkbox, the release beside it, and the browser never
+clicks the box. That left the third of three quick shopping ticks undone
+in 2 of 196 loaded runs, both pressed mid-glide on a hydrated row;
+with the wait, none of 140 loaded runs failed. The two "a failed tick rolls back
+at once" tests hold the failing save until the second tick shows, not for a fixed second, so
+the wait can't outlast it.
+
 ## Testing
 
 - **Stack**: **Vitest** — confirmed as the appropriate pick by checking
