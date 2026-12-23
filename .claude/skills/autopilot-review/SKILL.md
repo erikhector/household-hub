@@ -154,7 +154,10 @@ don't merge. Follow Markers above, then:
 5. Post **one** comment review: one inline comment per real finding
    (file:line, what's wrong, the concrete fix), most severe first. No
    style nits the linter would catch, no praise, no diff summary. A
-   finding you're unsure about is a question, not a blocker by itself.
+   doubt the code can settle (does this fix instruction work, does this
+   clash with another item) gets checked before you post, so it goes up
+   as must-fix or not at all; a question is only for what the code
+   can't answer, and isn't a blocker by itself.
    Verdict `changes` if any blocking or must-fix finding or open thread
    remains, else `approved`. If the PR changes a file under AUTOPILOT.md's
    `never_merge_paths`, say in the review body that a human merges it

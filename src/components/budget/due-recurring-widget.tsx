@@ -213,21 +213,25 @@ export function DueRecurringWidget({
           </div>
         ) : (
           <div className="flex flex-col gap-2">
-            {/* Phone pass (Oct 2026), P4: one line per item — name, then
+            {/* Phone pass (Oct 2026), P4: one compact row per item — name, then
                 amount and category in caption size, with one "Log" and a
                 "More" menu for the two rarer actions. Three buttons in a
-                row used to wrap each item to ~370 px on a phone. */}
+                row used to wrap each item to ~370 px on a phone.
+                UX-216 (DESIGN.md M9): names and categories wrap in full in
+                every row below, as on the Setup tab. No clamp and no
+                `title`: touch can't open a tooltip, and the row itself
+                doesn't lead anywhere that shows the rest. */}
             {templates.map((template) => (
               <div key={template.id} className="flex items-center gap-2 rounded-md border py-1.5 pr-1.5 pl-3">
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="truncate font-medium" title={template.name}>
-                    {template.name}
-                  </span>
-                  <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                    <span className="shrink-0 tabular-nums">{numberFormat.format(template.amount)}</span>
-                    <span aria-hidden>·</span>
-                    <span className="min-w-0 truncate" title={template.categoryName}>
-                      {template.categoryName}
+                  <span className="break-words font-medium">{template.name}</span>
+                  <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+                    {/* One run of text, so a long category wraps after the
+                        amount instead of leaving it and the dot alone. */}
+                    <span className="min-w-0 max-w-full break-words">
+                      <span className="tabular-nums">{numberFormat.format(template.amount)}</span>
+                      <span aria-hidden>{" · "}</span>
+                      <span>{template.categoryName}</span>
                     </span>
                     {template.splits.length > 0 && (
                       <Badge variant="secondary">{dict.recurring.split?.splitBadge}</Badge>
@@ -300,17 +304,15 @@ export function DueRecurringWidget({
                 </DropdownMenu>
               </div>
             ))}
-            {/* Same one-line shape as the recurring items above: name and
+            {/* Same shape as the recurring items above: name and
                 category, then amount and due date in caption size, with the
                 one action at the end. */}
             {plannedDue.map((bill) => (
               <div key={bill.id} className="flex items-center gap-2 rounded-md border py-1.5 pr-1.5 pl-3">
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="flex min-w-0 items-baseline gap-1.5">
-                    <span className="min-w-0 truncate font-medium" title={bill.name}>
-                      {bill.name}
-                    </span>
-                    <span className="min-w-0 shrink-[2] truncate text-xs text-muted-foreground" title={bill.categoryName}>
+                  <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+                    <span className="min-w-0 max-w-full break-words font-medium">{bill.name}</span>
+                    <span className="min-w-0 max-w-full break-words text-xs text-muted-foreground">
                       {bill.categoryName}
                     </span>
                   </span>
@@ -346,11 +348,11 @@ export function DueRecurringWidget({
                 className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2"
               >
                 <div className="flex min-w-0 flex-col gap-0.5">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="min-w-0 truncate font-medium" title={row.name}>
-                      {row.name}
-                    </span>
-                    <Badge variant="secondary" className="max-w-[10rem] truncate" title={row.categoryName}>
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="min-w-0 max-w-full break-words font-medium">{row.name}</span>
+                    {/* The badge is one line by default; a long category
+                        grows it instead of being cut. */}
+                    <Badge variant="secondary" className="h-auto min-w-0 max-w-full whitespace-normal wrap-anywhere">
                       {row.categoryName}
                     </Badge>
                     <Badge variant="outline" className="gap-1">
@@ -358,12 +360,14 @@ export function DueRecurringWidget({
                       {dict.shared?.sharedBadge}
                     </Badge>
                   </div>
-                  <p className="text-xs text-muted-foreground tabular-nums">
+                  <p className="wrap-anywhere text-xs text-muted-foreground tabular-nums">
                     {dict.shared?.yourShare}: {numberFormat.format(row.amount)}
                     {showHouseholdName ? ` · ${row.householdName}` : ""}
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-3">
+                {/* The link names the household, so it wraps like the bill's
+                    name rather than running out of the card. */}
+                <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
                   {logSharedDialogDict &&
                     row.logPrefill &&
                     sharedExpenseHouseholds.some((h) => h.id === row.logPrefill!.householdId) && (
@@ -382,7 +386,7 @@ export function DueRecurringWidget({
                     )}
                   <Link
                     href={`/dashboard/budget?month=${monthKey}&household=${row.householdId}`}
-                    className="touch-target shrink-0 text-sm font-medium text-primary hover:underline"
+                    className="touch-target min-w-0 max-w-full wrap-anywhere text-sm font-medium text-primary hover:underline"
                   >
                     {format(dict.shared?.viewInHouseholdBudget ?? "", { household: row.householdName })}
                   </Link>

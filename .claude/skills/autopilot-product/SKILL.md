@@ -150,7 +150,8 @@ writes those.
 ## 5. Ship
 
 Nothing decided and the direction unchanged: reply "no product changes"
-and stop, no PR (decision issues are still opened or refreshed). Otherwise branch `autopilot/product-<date>`, commit only
+and stop, no PR (decision issues are still opened or refreshed). Otherwise run `npx vitest run src/app/backlog-format.test.ts` and fix
+what it flags (docs-only PRs skip CI), then branch `autopilot/product-<date>`, commit only
 BACKLOG.md and PRODUCT.md, and open a PR titled
 `docs(backlog): product decisions <date>`, label `autopilot`. The body
 lists each decision as one line (ID, choice, why, reversible?) and then
