@@ -33,7 +33,8 @@ import {
 } from "@/components/budget/household-balances";
 import { PeriodSummary } from "@/components/budget/period-summary";
 import { MonthAtAGlance } from "@/components/budget/month-at-a-glance";
-import { previousCutoff, standOuts, totalsOf } from "@/lib/month-comparison";
+import { IncomeVsExpenses } from "@/components/budget/income-vs-expenses";
+import { monthlyTotalsOf, previousCutoff, standOuts, totalsOf } from "@/lib/month-comparison";
 import { SavingsGoals } from "@/components/budget/savings-goals";
 import { savingsGoalRows } from "@/lib/savings-goal-calc";
 import { categoriesNearLimit, categoryEnvelopes, withCategoryLimits } from "@/lib/budget-category-limit";
@@ -775,6 +776,10 @@ async function BudgetTabsSection({
     />
   );
 
+  // GAP-98: everything logged in the 6 months ending at the viewed one, from
+  // the same lookback window.
+  const incomeVsExpenses = monthlyTotalsOf(recurringLookbackTransactions, { monthKey, startDay });
+
   // Selected month's income/expense/savings breakdown, on Insights. It used
   // to sit on Overview too, where it repeated Safe to spend's totals as four
   // more stat cards (phone pass, Oct 2026).
@@ -849,6 +854,15 @@ async function BudgetTabsSection({
     <div className="flex flex-col gap-6">
       {glance}
       {periodSummary}
+      <IncomeVsExpenses
+        points={incomeVsExpenses}
+        monthKey={monthKey}
+        basePath="/dashboard/budget"
+        householdParam={householdParam}
+        dict={dict.budget.incomeVsExpenses}
+        locale={locale}
+        currencyCode={currencyCode}
+      />
       <FixedBudgetSummary
         monthlyIncome={fixedMonthlySummary.monthlyIncome}
         monthlyExpense={fixedMonthlySummary.monthlyExpense}

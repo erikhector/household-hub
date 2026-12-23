@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { amountChangeOf, changeOf, previousCutoff, standOuts, totalsOf } from "@/lib/month-comparison";
+import {
+  amountChangeOf,
+  changeOf,
+  hasMonthsToCompare,
+  monthlyTotalsOf,
+  previousCutoff,
+  standOuts,
+  totalsOf,
+} from "@/lib/month-comparison";
 
 describe("totalsOf", () => {
   it("sums each type and what's left of the income", () => {
@@ -11,6 +19,81 @@ describe("totalsOf", () => {
         { type: "SAVINGS", amount: 100 },
       ]),
     ).toEqual({ income: 1000, expense: 500, savings: 100, left: 400 });
+  });
+});
+
+describe("monthlyTotalsOf", () => {
+  const entry = (type: "INCOME" | "EXPENSE" | "SAVINGS", amount: number, date: Date) => ({ type, amount, date });
+
+  it("gives every month up to the viewed one, oldest first, across a year change", () => {
+    const points = monthlyTotalsOf([], { monthKey: "2026-02", startDay: 1 });
+    expect(points.map((p) => p.month)).toEqual(["2025-09", "2025-10", "2025-11", "2025-12", "2026-01", "2026-02"]);
+    expect(points[0]).toEqual({ month: "2025-09", income: 0, expense: 0, savings: 0, left: 0 });
+  });
+
+  it("cuts calendar months at midnight on the 1st and ignores what's outside the window", () => {
+    const points = monthlyTotalsOf(
+      [
+        entry("EXPENSE", 1, new Date(2026, 3, 30, 23, 59)), // the month before the window
+        entry("EXPENSE", 10, new Date(2026, 4, 1)), // its first moment
+        entry("EXPENSE", 100, new Date(2026, 9, 31, 23, 59)), // its last
+        entry("EXPENSE", 1000, new Date(2026, 10, 1)), // the month after
+      ],
+      { monthKey: "2026-10", startDay: 1 },
+    );
+    expect(points.map((p) => p.expense)).toEqual([10, 0, 0, 0, 0, 100]);
+  });
+
+  it("cuts months at the budget month start day", () => {
+    // Day 25: October is 25 Sep to 24 Oct, so pay on 25 Sep is October's.
+    const points = monthlyTotalsOf(
+      [
+        entry("EXPENSE", 1, new Date(2026, 7, 24)), // the 24th is still August
+        entry("EXPENSE", 200, new Date(2026, 8, 24)),
+        entry("INCOME", 3000, new Date(2026, 8, 25)),
+        entry("EXPENSE", 400, new Date(2026, 9, 24)),
+        entry("INCOME", 9999, new Date(2026, 9, 25)), // November's
+      ],
+      { monthKey: "2026-10", startDay: 25, months: 2 },
+    );
+    expect(points).toEqual([
+      { month: "2026-09", income: 0, expense: 200, savings: 0, left: -200 },
+      { month: "2026-10", income: 3000, expense: 400, savings: 0, left: 2600 },
+    ]);
+  });
+
+  it("keeps a month with income only", () => {
+    const points = monthlyTotalsOf([entry("INCOME", 500, new Date(2026, 8, 10))], {
+      monthKey: "2026-10",
+      startDay: 1,
+      months: 2,
+    });
+    expect(points[0]).toEqual({ month: "2026-09", income: 500, expense: 0, savings: 0, left: 500 });
+  });
+
+  it("doesn't count savings as expenses, only out of what's left", () => {
+    const points = monthlyTotalsOf(
+      [
+        entry("INCOME", 1000, new Date(2026, 9, 1)),
+        entry("EXPENSE", 300, new Date(2026, 9, 2)),
+        entry("SAVINGS", 200, new Date(2026, 9, 3)),
+      ],
+      { monthKey: "2026-10", startDay: 1, months: 1 },
+    );
+    expect(points).toEqual([{ month: "2026-10", income: 1000, expense: 300, savings: 200, left: 500 }]);
+  });
+});
+
+describe("hasMonthsToCompare", () => {
+  const month = (income: number, expense: number, savings = 0) => ({ income, expense, savings, left: income - expense - savings });
+
+  it("needs two months with income or expenses", () => {
+    expect(hasMonthsToCompare([month(0, 0), month(100, 50)])).toBe(false);
+    expect(hasMonthsToCompare([month(100, 0), month(0, 0), month(0, 50)])).toBe(true);
+  });
+
+  it("doesn't count a month with only savings", () => {
+    expect(hasMonthsToCompare([month(0, 0, 200), month(100, 50)])).toBe(false);
   });
 });
 

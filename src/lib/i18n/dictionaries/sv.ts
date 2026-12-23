@@ -3728,6 +3728,17 @@ export const sv = {
       deletedToast: "{name} borttagen.",
       overdueBadge: "Inte mottagen",
     },
+    incomeVsExpenses: {
+      title: "Inkomster mot utgifter",
+      subtitle: "Allt som loggats varje månad, även enstaka inkomster och köp.",
+      chartCaption: "Inkomster och utgifter per månad",
+      chartMonth: "Månad",
+      income: "Inkomster",
+      expenses: "Utgifter",
+      left: "Varken spenderat eller sparat",
+      // {month} is short, as under the bars ("Nov 26").
+      seeMonth: "Visa {month}",
+    },
     fixedSummary: {
       title: "Fasta inkomster & utgifter",
       headline: "Planerat varje månad: {income} in och {costs} ut, så {net} blir över.",
@@ -4194,6 +4205,17 @@ export const sv = {
       savedToast: "{name} sparad.",
       deletedToast: "{name} borttagen.",
       overdueBadge: "Inte mottagen",
+    },
+    incomeVsExpenses: {
+      title: "Inkomster mot utgifter",
+      subtitle: "Allt som loggats varje månad, även engångsposter och din del av delade räkningar.",
+      chartCaption: "Inkomster och utgifter per månad",
+      chartMonth: "Månad",
+      income: "Inkomster",
+      expenses: "Utgifter",
+      left: "Varken spenderat eller sparat",
+      // {month} is short, as under the bars ("Nov 26").
+      seeMonth: "Visa {month}",
     },
     fixedSummary: {
       title: "Fasta inkomster & utgifter",

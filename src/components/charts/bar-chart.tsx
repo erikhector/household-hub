@@ -1,8 +1,8 @@
 "use client";
 
 // UX-39: the one bar chart behind every per-month chart in both budgets —
-// CostAnalyzer's grocery spend (one series) and FixedBudgetSummary's
-// income / costs / savings (three series side by side). It replaced two
+// CostAnalyzer's grocery spend (one series), IncomeVsExpenses (two side by
+// side) and FixedBudgetSummary's income (stacked, below). It replaced two
 // hand-rolled copies whose values lived in a hover-only `title`.
 //
 // - **Tap to read.** Each month is one button the full height of the chart
@@ -38,8 +38,11 @@
 //   whole the readout names first (`totalLabel` and each group's `total`):
 //   FixedBudgetSummary's income, split into costs, savings and what's left.
 //   A part at or below zero draws nothing; the readout still says its value.
+// - **Beside the readout** (`aside`, GAP-98): a card with more to say about a
+//   month is told which one the readout shows and which is picked, and puts
+//   it there. The two differ only while a mouse previews another month.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { chartFill } from "@/components/charts/chart-colors";
 import { barHeightPercent, niceCeiling, trimLeadingEmpty } from "@/lib/chart-calc";
 import { HIDDEN_AMOUNT } from "@/lib/currency";
@@ -73,6 +76,7 @@ export function BarChart({
   currencyCode,
   stacked = false,
   totalLabel,
+  aside,
 }: {
   /** What the chart shows — the hidden table's caption. */
   caption: string;
@@ -87,6 +91,10 @@ export function BarChart({
   stacked?: boolean;
   /** What each group's `total` is ("Income"), shown first in the readout. */
   totalLabel?: string;
+  /** Shown beside the readout, or under it where there's no room. Gets the
+   * keys of the group in the readout and of the picked one (the last group
+   * until somebody picks). */
+  aside?: (keys: { shown: string; selected: string }) => ReactNode;
 }) {
   const numberFormat = useBudgetMoneyFormat(locale, currencyCode);
   const { hidden } = useHideAmounts();
@@ -131,31 +139,34 @@ export function BarChart({
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      {shown && (
-        // The readout is also the legend: each series' swatch and name sit
-        // beside its value, so colour is never the only key (≥ 2 series).
-        // Not a live region: it follows the pointer and focus, and a screen
-        // reader reading out every month the mouse crosses is chatter. The
-        // buttons' names carry the values; the status below announces a pick.
-        <div className="flex min-h-11 flex-wrap items-baseline gap-x-4 gap-y-1">
-          <span className="text-sm font-semibold text-foreground">{shown.label}</span>
-          {hasTotal && (
-            <span className="flex items-center gap-1.5 text-sm">
-              <span className="text-muted-foreground">{totalLabel}</span>
-              <span className="font-semibold tabular-nums">{numberFormat.format(shown.total ?? 0)}</span>
-            </span>
-          )}
-          {series.map((s, i) => (
-            <span key={s.key} className="flex items-center gap-1.5 text-sm">
-              <span aria-hidden className={`size-2.5 shrink-0 rounded-[3px] ${fillOf(s, i)}`} />
-              {multi && <span className="text-muted-foreground">{s.label}</span>}
-              <span className="font-semibold tabular-nums">
-                {numberFormat.format(shown.values[i] ?? 0)}
+      <div className="flex min-w-0 flex-col gap-x-6 gap-y-1 lg:flex-row lg:items-center lg:justify-between">
+        {shown && (
+          // The readout is also the legend: each series' swatch and name sit
+          // beside its value, so colour is never the only key (≥ 2 series).
+          // Not a live region: it follows the pointer and focus, and a screen
+          // reader reading out every month the mouse crosses is chatter. The
+          // buttons' names carry the values; the status below announces a pick.
+          <div className="flex min-h-11 flex-wrap items-baseline gap-x-4 gap-y-1">
+            <span className="text-sm font-semibold text-foreground">{shown.label}</span>
+            {hasTotal && (
+              <span className="flex items-center gap-1.5 text-sm">
+                <span className="text-muted-foreground">{totalLabel}</span>
+                <span className="font-semibold tabular-nums">{numberFormat.format(shown.total ?? 0)}</span>
               </span>
-            </span>
-          ))}
-        </div>
-      )}
+            )}
+            {series.map((s, i) => (
+              <span key={s.key} className="flex items-center gap-1.5 text-sm">
+                <span aria-hidden className={`size-2.5 shrink-0 rounded-[3px] ${fillOf(s, i)}`} />
+                {multi && <span className="text-muted-foreground">{s.label}</span>}
+                <span className="font-semibold tabular-nums">
+                  {numberFormat.format(shown.values[i] ?? 0)}
+                </span>
+              </span>
+            ))}
+          </div>
+        )}
+        {shown && selected && aside?.({ shown: shown.key, selected: selected.key })}
+      </div>
       {/* Announced only when a month is picked (selectedKey starts null, so
           the opening month isn't read out on load). */}
       <p role="status" className="sr-only">

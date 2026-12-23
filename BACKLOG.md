@@ -427,46 +427,8 @@ filtered by category, pantry/fridge/freezer locations with expiry alerts,
 CSV export, and shared task lists. Todoist's per-person completion
 insights stay out ("Household tasks" rules out counts and leaderboards
 outside the opt-in Acorn stash). That left two gaps in the budget,
-one since built (GAP-97, see REQUIREMENTS.md, "Hide amounts"):
-
-- [ ] **GAP-98. Income vs expenses over the last months on Insights** (impact: med, effort: M) —
-      YNAB brought its income-vs-spending report to mobile, and Monarch
-      shipped mobile reports in June 2026. Both answer "are we spending
-      more than we earn, month after month?" Squirrel's Insights tab
-      (`src/components/budget/budget-tabs.tsx:304`) answers it only in part:
-      `month-at-a-glance.tsx` compares the selected month with the one
-      before, and `FixedBudgetSummary` charts income per month split into
-      costs, savings and what's left, but only for what was logged against
-      the recurring items. The gap is the same view for everything logged,
-      one-off income and spending included. Proposed: a card on Insights,
-      for both the household and the personal budget, covering the last 6
-      months ending at the selected month. It sits beside the fixed-budget
-      chart, which stays, and its title and subtitle say it counts
-      everything logged, so the two can't be confused. It reuses the shared
-      `BarChart` (`src/components/charts/bar-chart.tsx`), which already has
-      the tap targets, scale, hidden table and phone scrolling, with two
-      series side by side: expenses in `FLOW_FILL.spent` and income in the
-      neutral `CONTEXT_FILL` (`chart-colors.ts`). Not green, which means
-      unspent money, and not `chart-4`, which marks the item in focus on
-      this same tab. Tapping a month selects it, as in every `BarChart`;
-      beside the readout, the card shows what was left that month and a link
-      to it (`?month=YYYY-MM`), so `BarChart` has to report its selected
-      month. The sums come from `totalsOf` (`src/lib/month-comparison.ts`),
-      over months cut by the budget month start day (UX-134). On the
-      personal budget they must include the user's shares of shared
-      household bills, which aren't in `lookbackTransactions`, so load those
-      for all 6 months or the card won't match the page's own totals. The
-      card is hidden when fewer than 2 months have data (UX-114), and
-      doesn't widen the page at 320 px.
-      Acceptance: a unit test for the grouping into months (month-start-day
-      boundaries, a month with income only, savings not counted as
-      expenses); an `e2e/` test on `mobile` seeds one-off income and
-      expenses in two months, opens Insights, finds the "Income vs expenses"
-      card whose accessible text gives both months' totals, taps the earlier
-      month, sees its values in the readout, and follows the link beside it
-      to Insights for that `?month=`; en and sv. A personal-budget case
-      includes a shared household expense and asserts the user's share is in
-      the month's total.
+since built (GAP-97 and GAP-98, see REQUIREMENTS.md, "Hide amounts" and
+"Income vs expenses").
 
 ## Needs a decision before building
 
