@@ -52,7 +52,7 @@ test("an owner reaches Transfer and Remove from one Member actions menu", async 
       await expect(page.getByRole("button", { name: `Make ${longName} the owner` })).toHaveCount(0);
 
       // The full name, on at most two lines, with nothing pushed off screen.
-      const name = page.getByText(longName, { exact: true });
+      const name = page.getByRole("tabpanel", { name: "Members" }).getByText(longName, { exact: true });
       await expect(name).toBeVisible();
       const box = await name.boundingBox();
       const lineHeight = await name.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));

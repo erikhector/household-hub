@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isSessionRevoked, SESSION_EXPIRED_PATH } from "@/lib/session-revocation";
+import { AgentAccessError, getAgentPrincipal, type AgentPrincipal } from "@/lib/agent-context";
 
 export const ACTIVE_HOUSEHOLD_COOKIE = "active_household";
 
@@ -28,6 +29,10 @@ export const NO_HOUSEHOLD_PATH = "/no-household";
 // change (SCALE-H, see src/lib/session-revocation.ts). That's the one DB
 // read this function does — a JWT alone can't know the password changed.
 export const requireUserId = cache(async () => {
+  // MCP-1: an AI assistant's request carries a verified token, not a cookie.
+  const agent = getAgentPrincipal();
+  if (agent) return (await requireAgentMembership(agent)).userId;
+
   // PERF-31: say "per request" before auth(), which can reach
   // crypto.getRandomValues() for a visitor with no session cookie. Next logs
   // that as an unstable value read while prerendering (Cache Components).
@@ -63,6 +68,9 @@ export async function requireUserWithoutHousehold() {
 }
 
 export const requireHousehold = cache(async () => {
+  const agent = getAgentPrincipal();
+  if (agent) return requireAgentMembership(agent);
+
   // PERF-31: say "per request" before auth(), which can reach
   // crypto.getRandomValues() for a visitor with no session cookie. Next logs
   // that as an unstable value read while prerendering (Cache Components).
@@ -119,3 +127,47 @@ export const requireHousehold = cache(async () => {
     })),
   };
 });
+
+/**
+ * MCP-1: requireHousehold() for an AI assistant's request (see
+ * src/lib/agent-context.ts). Re-checks on every request what the token was
+ * made under, so revoking access anywhere else also ends the token: a
+ * password change since it was made ends it (as for a browser session,
+ * SCALE-H), and so does leaving or being removed from its household. The
+ * household is always the token's own; there's no active-household cookie
+ * to switch it, and nothing from the request can pick another.
+ *
+ * Throws AgentAccessError rather than redirecting: /api/mcp turns that into
+ * an error the assistant can show.
+ */
+async function requireAgentMembership(agent: AgentPrincipal) {
+  const user = await prisma.user.findUnique({
+    where: { id: agent.userId },
+    select: {
+      passwordChangedAt: true,
+      memberships: {
+        include: { household: true },
+        orderBy: { createdAt: "asc" },
+      },
+    },
+  });
+  if (!user || (user.passwordChangedAt && user.passwordChangedAt > agent.createdAt)) {
+    throw new AgentAccessError("This access token is no longer valid. Create a new one on your Squirrel profile page.");
+  }
+  const active = user.memberships.find((m) => m.householdId === agent.householdId);
+  if (!active) {
+    throw new AgentAccessError("You're no longer a member of the household this access token was made for.");
+  }
+  return {
+    userId: agent.userId,
+    household: active.household,
+    role: active.role,
+    households: user.memberships.map((m) => ({
+      id: m.household.id,
+      name: m.household.name,
+      role: m.role,
+      currencyCode: m.household.currencyCode,
+      budgetMonthStartDay: m.household.budgetMonthStartDay,
+    })),
+  };
+}

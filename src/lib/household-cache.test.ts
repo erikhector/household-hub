@@ -1,11 +1,12 @@
 // PERF-32a: the tag helper and the flag that gates every cache call.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ updateTag: vi.fn() }));
-vi.mock("next/cache", () => ({ updateTag: m.updateTag }));
+const m = vi.hoisted(() => ({ updateTag: vi.fn(), revalidateTag: vi.fn() }));
+vi.mock("next/cache", () => ({ updateTag: m.updateTag, revalidateTag: m.revalidateTag }));
 
 import { householdTag, invalidateHome } from "@/lib/household-cache";
 import { isHomeCacheEnabled } from "@/lib/home-cache-flag";
+import { runAsAgent } from "@/lib/agent-context";
 
 const UPSTASH = { UPSTASH_REDIS_REST_URL: "https://redis.example", UPSTASH_REDIS_REST_TOKEN: "token" };
 
@@ -45,7 +46,10 @@ describe("isHomeCacheEnabled", () => {
 });
 
 describe("invalidateHome", () => {
-  beforeEach(() => m.updateTag.mockClear());
+  beforeEach(() => {
+    m.updateTag.mockClear();
+    m.revalidateTag.mockClear();
+  });
   afterEach(() => vi.unstubAllEnvs());
 
   it("does nothing while the Home cache is off", () => {
@@ -60,5 +64,17 @@ describe("invalidateHome", () => {
     vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", UPSTASH.UPSTASH_REDIS_REST_TOKEN);
     invalidateHome("hh-1");
     expect(m.updateTag).toHaveBeenCalledExactlyOnceWith("household:hh-1:home");
+  });
+
+  // MCP-1: an assistant's write runs the same action from /api/mcp, a route
+  // handler, where updateTag throws; it must expire the tag instead.
+  it("expires the tag with revalidateTag, never updateTag, for an AI assistant's request", () => {
+    vi.stubEnv("HOME_CACHE", "1");
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", UPSTASH.UPSTASH_REDIS_REST_URL);
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", UPSTASH.UPSTASH_REDIS_REST_TOKEN);
+    const agent = { tokenId: "t", userId: "u", householdId: "hh-1", timeZone: "UTC", createdAt: new Date() };
+    runAsAgent(agent, () => invalidateHome("hh-1"));
+    expect(m.updateTag).not.toHaveBeenCalled();
+    expect(m.revalidateTag).toHaveBeenCalledExactlyOnceWith("household:hh-1:home", { expire: 0 });
   });
 });

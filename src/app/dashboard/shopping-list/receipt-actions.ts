@@ -18,11 +18,13 @@ import { recordPriceSpikes, type RecordedPrice } from "@/lib/notifications";
 import { createCategoryResolver, scheduleAiCategoryFallback } from "@/lib/inventory/category-resolver";
 import { estimatedExpiryUpdate } from "@/lib/inventory/shelf-life";
 import { frozenResetOnArrival, openedResetOnArrival } from "@/lib/inventory/expiry";
-import { applyStockArrival } from "@/lib/shopping/put-away";
+import { applyStockArrival, itemUnitPrice } from "@/lib/shopping/put-away";
+import { isPlaceholderAmount } from "@/lib/shopping/unit-price";
+import type { UncountedArrival } from "./purchase-actions";
 import { awaitsReceiptPrice, defersToPutAway } from "@/lib/shopping/put-away-calc";
 import type { InventoryItem } from "@/generated/prisma/client";
-import { unitPriceOf } from "@/lib/shopping/unit-price";
-import { findExactInventoryItem, findFuzzyInventoryItem } from "./inventory-lookup";
+import { createItemResolver, isConfidentResolution, isSizeFold } from "@/lib/item-resolve";
+import type { ItemAliasLike } from "@/lib/item-alias";
 import { LoggedExpense, logGroceriesExpense, formatExpenseLogged } from "./expense-log";
 import { recordStockEvents } from "@/lib/inventory/stock-history";
 import { invalidateHome } from "@/lib/household-cache";
@@ -73,7 +75,7 @@ export async function applyReceiptScanAction(
   currency: string,
   matches: ReceiptScanMatch[],
   store?: string,
-): Promise<ActionState & { itemsUpdated?: number; totalAmount?: number }> {
+): Promise<ActionState & { itemsUpdated?: number; totalAmount?: number; uncounted?: UncountedArrival[] }> {
   const { household, userId } = await requireHousehold();
   const trimmedStore = store?.trim().slice(0, 120) || null;
 
@@ -111,13 +113,26 @@ export async function applyReceiptScanAction(
   // Put-away mode: the receipt says what was paid, not that anything is in
   // the cupboard yet, so the rows are marked bought with their real price
   // and left for the put-away step to move the stock. The price itself is a
-  // fact right now, so PriceHistory (with the store) and lastKnownPrice are
-  // written here and `priceRecordedAt` tells the put-away not to write them
-  // again. `priceRecordedAt` means exactly "a PriceHistory row was written
-  // for this line", so an unlinked row (no PriceHistory possible) never gets
-  // it — instead it's put away on the spot, since there's no stock to wait
-  // for either, which is also what stops it staying matchable forever.
+  // fact right now, so PriceHistory (with the store and the receipt's
+  // quantity) and lastKnownPrice are written here and `priceRecordedAt`
+  // tells the put-away not to write them again. `priceRecordedAt` means
+  // exactly "a PriceHistory row was written for this line", so an unlinked
+  // row (no PriceHistory possible) never gets it — instead it's put away on
+  // the spot, since there's no stock to wait for either, which is also what
+  // stops it staying matchable forever.
+  //
+  // A linked row whose unit doesn't convert into its item's ("1 pack" of an
+  // item counted in g, no saved conversion), in either mode: the
+  // PriceHistory row is in the row's own unit, so it's written now like any
+  // other, and `priceRecordedAt` set, which also stops the same receipt
+  // claiming the row a second time. Only lastKnownPrice (per one of the
+  // item's unit) has to wait: the put-away dialog asks how many of the
+  // item's unit one of the row's is, and the put-away then works it out
+  // from this PriceHistory row (refreshLastKnownPrice). In ON_CHECK mode no
+  // stock was counted either, so the row is left waiting for the put-away
+  // and returned in `uncounted` for the same toast a tick shows.
   const deferStock = defersToPutAway(household);
+  const uncounted: UncountedArrival[] = [];
 
   let totalAmount = 0;
   let itemsUpdated = 0;
@@ -177,39 +192,60 @@ export async function applyReceiptScanAction(
         });
         if (!row) continue;
         const linked = row.inventoryItem !== null;
-        await tx.shoppingListItem.update({
-          where: { id: row.id },
-          data: {
-            ...(linked ? { priceRecordedAt: now } : {}),
-            ...(!deferStock || !linked ? { putAwayAt: now } : {}),
-          },
-        });
+        // Put-away mode: lastKnownPrice is per one of the *item's* unit, as
+        // applyStockArrival records it (BUG-3), so 30 kr for "500 g" of an
+        // item counted in kg is 60 per kg. A unit that doesn't convert can't
+        // be priced per unit yet (see above).
+        const unitPrice =
+          deferStock && row.inventoryItem
+            ? await itemUnitPrice(tx, row.inventoryItem, convertedPrice, priceQuantity, row.unit)
+            : null;
+        const pricedNow = linked;
+        const putAwayNow = !deferStock || !linked;
+        if (pricedNow || putAwayNow) {
+          await tx.shoppingListItem.update({
+            where: { id: row.id },
+            data: {
+              ...(pricedNow ? { priceRecordedAt: now } : {}),
+              ...(putAwayNow ? { putAwayAt: now } : {}),
+            },
+          });
+        }
         if (!row.inventoryItem) continue;
 
-        if (deferStock) {
-          // AUTO-4: a scanned receipt price is as real as it gets, so it
-          // becomes the item's new lastKnownPrice even before the stock
-          // itself is put away.
-          await tx.inventoryItem.update({
-            where: { id: row.inventoryItem.id },
-            data: { lastKnownPrice: unitPriceOf(convertedPrice, priceQuantity) },
-          });
+        const recordReceiptPrice = async (inventoryItemId: string) => {
+          // "1 g" for a pack's price is no amount to compare per unit
+          // (isPlaceholderAmount): kept as a price alone, like a pre-GAP-9 row.
+          const perUnit = !isPlaceholderAmount(priceQuantity, row.unit);
           const history = await tx.priceHistory.create({
             data: {
-              inventoryItemId: row.inventoryItem.id,
+              inventoryItemId,
               price: convertedPrice,
-              quantity: priceQuantity,
-              unit: row.unit,
+              quantity: perUnit ? priceQuantity : null,
+              unit: perUnit ? row.unit : null,
               store: trimmedStore,
             },
           });
-          recordedPrices.push({
+          if (perUnit) recordedPrices.push({
             priceHistoryId: history.id,
-            inventoryItemId: row.inventoryItem.id,
+            inventoryItemId,
             price: convertedPrice,
             quantity: priceQuantity,
             unit: row.unit,
           });
+        };
+
+        if (deferStock) {
+          // AUTO-4: a scanned receipt price is as real as it gets, so it
+          // becomes the item's new lastKnownPrice even before the stock
+          // itself is put away (when it can be said per unit yet).
+          if (unitPrice !== null) {
+            await tx.inventoryItem.update({
+              where: { id: row.inventoryItem.id },
+              data: { lastKnownPrice: unitPrice },
+            });
+          }
+          await recordReceiptPrice(row.inventoryItem.id);
           continue;
         }
 
@@ -228,6 +264,21 @@ export async function applyReceiptScanAction(
           store: trimmedStore,
         });
         if (arrival.recordedPrice) recordedPrices.push(arrival.recordedPrice);
+        if (!arrival.counted) {
+          // Its unit doesn't convert into the item's: no stock was counted,
+          // so it's no longer put away and waits for the put-away dialog.
+          // The receipt's price (with its store and quantity) is still
+          // recorded now, and the row stays priced (see above).
+          await tx.shoppingListItem.update({ where: { id: row.id }, data: { putAwayAt: null } });
+          await recordReceiptPrice(row.inventoryItem.id);
+          uncounted.push({
+            itemId: row.id,
+            name: row.name,
+            quantity: row.quantity,
+            unit: row.unit,
+            stockUnit: row.inventoryItem.unit,
+          });
+        }
       }
     }, INTERACTIVE_TX_OPTIONS);
   } catch (error) {
@@ -241,7 +292,7 @@ export async function applyReceiptScanAction(
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/budget");
 
-  return { itemsUpdated, totalAmount };
+  return { itemsUpdated, totalAmount, ...(uncounted.length > 0 ? { uncounted } : {}) };
 }
 
 export type ReceiptRegistrationItem = {
@@ -296,8 +347,13 @@ const registerReceiptSchema = z.object({
  * existing/new toggle): `inventoryItemId` when they picked a suggested or
  * manually-chosen existing item, `newItemCategory` when they chose to
  * create a new one (created here, same shape as createAdHocShoppingListItem's
- * newItemDetails path). Neither set falls back to the old silent exact/fuzzy
- * auto-match, kept only for callers that predate the review step.
+ * newItemDetails path). Neither set falls back to matching by name, kept
+ * only for callers that predate the review step: the exact name, then the
+ * shared resolver (src/lib/item-resolve.ts), linking only a learned alias
+ * or a size fold ("Whole milk 1l" → "Whole milk"). A plural fold or a fuzzy
+ * look-alike stays unlinked, since nobody sees it here: the review step is
+ * where a guess is shown (matchReceiptLines pre-selects it under "Use
+ * existing").
  *
  * Inventory matches/creates are resolved up front (before the transaction
  * below, which only performs writes). Quantity deltas are accumulated per
@@ -355,28 +411,44 @@ export async function registerReceiptAction(
   let totalAmount = 0;
   let unresolvedCount = 0;
   const resolveCategory = createCategoryResolver(household.id);
-  // PERF-16: the household's inventory, loaded on the first line that needs
-  // a fuzzy match (a receipt whose lines are all linked or explicitly new
-  // costs no read) and matched in memory after that. Items this receipt
-  // creates are added so a later line can still fuzzy-match them, as it did
-  // when each line re-read the table. Keyed by id: a line that created an
-  // item *before* the lazy load is already in the read's result, and a
-  // duplicate candidate would make a single confident match look ambiguous
-  // (findFuzzyInventoryItem leaves a two-way tie unlinked).
-  let fuzzyCandidates: Map<string, InventoryItem> | null = null;
+  // PERF-16: the household's inventory and learned aliases, loaded on the
+  // first line that needs matching by name (a receipt whose lines are all
+  // linked or explicitly new costs no read) and matched in memory after
+  // that. PERF-38: the exact-name step reads from it too, so a long receipt
+  // of unlinked lines costs one read, not one per line. Items this receipt
+  // creates are added so a later line can still match them (an "add as
+  // new: Milk" line then an unlinked "milk" lands on the new row), as it
+  // did when each line re-read the table. Keyed by id: a line that created
+  // an item *before* the lazy load is already in the read's result, and a
+  // duplicate candidate would make a single match look like a tie, which
+  // links nothing.
+  let nameCandidates: Map<string, InventoryItem> | null = null;
+  let aliases: ItemAliasLike[] = [];
   const createdThisReceipt: InventoryItem[] = [];
   // AUTO-2b(a): every "add as new item" line whose guess misses is a
   // candidate for the AI fallback, scheduled (batched) once every line has
   // been processed below.
   const aiCandidates: string[] = [];
 
+  // PERF-38: every item a line was explicitly linked to, in one read
+  // scoped to the household (an id from another household finds nothing,
+  // so its line stays unlinked, as with the per-line findFirst before).
+  const linkedIds = [
+    ...new Set(parsed.data.items.flatMap((line) => (line.inventoryItemId ? [line.inventoryItemId] : []))),
+  ];
+  const linkedById = new Map(
+    linkedIds.length > 0
+      ? (
+          await prisma.inventoryItem.findMany({ where: { id: { in: linkedIds }, householdId: household.id } })
+        ).map((item) => [item.id, item])
+      : [],
+  );
+
   for (const line of parsed.data.items) {
     let inventoryItem: InventoryItem | null = null;
 
     if (line.inventoryItemId) {
-      inventoryItem = await prisma.inventoryItem.findFirst({
-        where: { id: line.inventoryItemId, householdId: household.id },
-      });
+      inventoryItem = linkedById.get(line.inventoryItemId) ?? null;
     } else if (line.newItemCategory !== undefined) {
       const guessed = line.newItemCategory || (await resolveCategory(line.name));
       if (!guessed) aiCandidates.push(line.name);
@@ -392,15 +464,29 @@ export async function registerReceiptAction(
         },
       });
       createdThisReceipt.push(inventoryItem);
-      fuzzyCandidates?.set(inventoryItem.id, inventoryItem);
+      nameCandidates?.set(inventoryItem.id, inventoryItem);
     } else {
-      inventoryItem = await findExactInventoryItem(household.id, line.name);
+      if (!nameCandidates) {
+        const [loaded, loadedAliases] = await Promise.all([
+          prisma.inventoryItem.findMany({ where: { householdId: household.id } }),
+          prisma.itemAlias.findMany({
+            where: { householdId: household.id },
+            select: { normalizedName: true, inventoryItemId: true },
+          }),
+        ]);
+        nameCandidates = new Map([...loaded, ...createdThisReceipt].map((item) => [item.id, item]));
+        aliases = loadedAliases;
+      }
+      // The exact name first, case-insensitively, as the per-line
+      // `name: { equals, mode: "insensitive" }` read did.
+      const lowerName = line.name.toLowerCase();
+      const candidates = [...nameCandidates.values()];
+      inventoryItem = candidates.find((item) => item.name.toLowerCase() === lowerName) ?? null;
       if (!inventoryItem) {
-        if (!fuzzyCandidates) {
-          const loaded = await prisma.inventoryItem.findMany({ where: { householdId: household.id } });
-          fuzzyCandidates = new Map([...loaded, ...createdThisReceipt].map((item) => [item.id, item]));
-        }
-        inventoryItem = await findFuzzyInventoryItem(household.id, line.name, [...fuzzyCandidates.values()]);
+        const resolution = createItemResolver(candidates, aliases)(line.name);
+        // A size fold ("Whole milk 1l" → "Whole milk") too, as before; a
+        // plural fold or a fuzzy hit is the review step's to confirm.
+        inventoryItem = resolution && (isConfidentResolution(resolution) || isSizeFold(resolution)) ? resolution.item : null;
       }
     }
     if (!inventoryItem) unresolvedCount++;
@@ -429,20 +515,24 @@ export async function registerReceiptAction(
   // purchases.
   const inventoryDeltas = new Map<
     string,
-    { currentQuantity: number; delta: number; lastKnownPrice: number; item: InventoryItem }
+    {
+      currentQuantity: number;
+      delta: number;
+      lastLine: { price: number; quantity: number; unit: string };
+      item: InventoryItem;
+    }
   >();
   for (const item of preparedItems) {
     if (!item.inventoryItem) continue;
+    const lastLine = { price: item.convertedPrice, quantity: item.quantity, unit: item.unit };
     const existing = inventoryDeltas.get(item.inventoryItem.id) ?? {
       currentQuantity: item.inventoryItem.quantity,
       delta: 0,
-      lastKnownPrice: unitPriceOf(item.convertedPrice, item.quantity),
+      lastLine,
       item: item.inventoryItem,
     };
     existing.delta += item.quantity;
-    // BUG-3: the line's price is for its whole quantity ("3 x Milk 45,00"),
-    // lastKnownPrice is per unit of it, so the next "Milk x1" starts at 15.
-    existing.lastKnownPrice = unitPriceOf(item.convertedPrice, item.quantity);
+    existing.lastLine = lastLine;
     inventoryDeltas.set(item.inventoryItem.id, existing);
   }
 
@@ -461,47 +551,68 @@ export async function registerReceiptAction(
         },
       });
 
-      for (const item of preparedItems) {
-        await tx.shoppingListItem.create({
-          data: {
-            shoppingListId: list.id,
-            inventoryItemId: item.inventoryItem?.id ?? null,
-            name: item.name,
-            quantity: item.quantity,
-            unit: item.unit,
-            purchased: true,
-            estimatedPrice: item.convertedPrice,
-            // The receipt is registered after the shop, so the stock is home
-            // and counted below in this same transaction — whatever the
-            // household's inventorySyncMode, there's nothing left to put
-            // away (and nothing for the put-away step to count twice).
-            putAwayAt: registeredAt,
-            ...(item.inventoryItem ? { priceRecordedAt: registeredAt } : {}),
-          },
-        });
+      // PERF-38: every list row in one insert and every price row in
+      // another, rather than two round trips per line inside the
+      // transaction's timeout.
+      await tx.shoppingListItem.createMany({
+        data: preparedItems.map((item) => ({
+          shoppingListId: list.id,
+          inventoryItemId: item.inventoryItem?.id ?? null,
+          name: item.name,
+          quantity: item.quantity,
+          unit: item.unit,
+          purchased: true,
+          estimatedPrice: item.convertedPrice,
+          // The receipt is registered after the shop, so the stock is home
+          // and counted below in this same transaction — whatever the
+          // household's inventorySyncMode, there's nothing left to put
+          // away (and nothing for the put-away step to count twice).
+          putAwayAt: registeredAt,
+          ...(item.inventoryItem ? { priceRecordedAt: registeredAt } : {}),
+        })),
+      });
 
-        if (item.inventoryItem) {
-          const row = await tx.priceHistory.create({
-            data: {
-              inventoryItemId: item.inventoryItem.id,
-              price: item.convertedPrice,
-              quantity: item.quantity,
-              unit: item.unit,
-              store: trimmedStore,
-            },
-          });
+      const priced = preparedItems.flatMap((item) =>
+        item.inventoryItem
+          ? [
+              {
+                inventoryItemId: item.inventoryItem.id,
+                price: item.convertedPrice,
+                quantity: item.quantity,
+                unit: item.unit,
+                store: trimmedStore,
+              },
+            ]
+          : [],
+      );
+      if (priced.length > 0) {
+        const rows = await tx.priceHistory.createManyAndReturn({
+          data: priced,
+          select: { id: true, inventoryItemId: true, price: true, quantity: true, unit: true },
+        });
+        // Built from the returned rows themselves, so each id is paired
+        // with its own price whatever order the insert returns them in.
+        // quantity/unit are only nullable for pre-GAP-9 rows; these were
+        // all just written with both.
+        for (const row of rows) {
+          if (row.quantity === null || row.unit === null) continue;
           recordedPrices.push({
             priceHistoryId: row.id,
-            inventoryItemId: item.inventoryItem.id,
-            price: item.convertedPrice,
-            quantity: item.quantity,
-            unit: item.unit,
+            inventoryItemId: row.inventoryItemId,
+            price: row.price,
+            quantity: row.quantity,
+            unit: row.unit,
           });
         }
       }
 
-      for (const [inventoryItemId, { currentQuantity, delta, lastKnownPrice, item }] of inventoryDeltas) {
+      for (const [inventoryItemId, { currentQuantity, delta, lastLine, item }] of inventoryDeltas) {
         const nextQuantity = currentQuantity + delta;
+        // BUG-3: the line's price is for its whole quantity ("3 x Milk
+        // 45,00"), lastKnownPrice is per one of the *item's* unit, so the
+        // next "Milk x1" starts at 15, and 30 for "500 g" of an item counted
+        // in kg is 60. A line unit that doesn't convert leaves the old price.
+        const lastKnownPrice = await itemUnitPrice(tx, item, lastLine.price, lastLine.quantity, lastLine.unit);
         // AUTO-7: registering a receipt is a stock-arrival event too — same
         // rule as applyReceiptScanAction/togglePurchasedAction (purchase-actions.ts).
         const expiryUpdate = estimatedExpiryUpdate(item, currentQuantity, nextQuantity);
@@ -514,7 +625,7 @@ export async function registerReceiptAction(
           data: {
             quantity: nextQuantity,
             ...(nextQuantity > 0 ? { everStocked: true } : {}),
-            lastKnownPrice,
+            ...(lastKnownPrice !== null ? { lastKnownPrice } : {}),
             ...openedReset,
             ...frozenReset,
             ...expiryUpdate,

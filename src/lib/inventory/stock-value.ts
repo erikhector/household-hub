@@ -15,10 +15,11 @@
 // question, not this one's.
 //
 // Valuation: one `lastKnownPrice` per item, never `lastKnownPrice ×
-// quantity`. `lastKnownPrice` is the price of one shopping-list *line*
-// (AUTO-4's "a 2-pack priced at 24 books as 24" convention), not a price
-// per inventory unit, so multiplying it by 500 (grams) or 6 (eggs, bought as
-// one carton) would be nonsense. "Roughly what you paid last time you
+// quantity`. `lastKnownPrice` is now the price of one of the item's unit
+// (BUG-3), but rows written before that hold a whole shopping-list *line*'s
+// price (AUTO-4's "a 2-pack priced at 24 books as 24" convention), so
+// multiplying it by 500 (grams) or 6 (eggs, bought as one carton) could be
+// nonsense. "Roughly what you paid last time you
 // bought it", once per item, is the honest unit — which also means a half-
 // used bag counts at its full price, so the figure is an upper-ish estimate
 // and the UI shows it with "≈".

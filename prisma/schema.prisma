@@ -111,6 +111,8 @@ model User {
   weeklyDigestSends          WeeklyDigestSend[]
   eventReminderSends         EventReminderSend[]
   invitationsSent            Invitation[]
+  agentTokens                AgentToken[]
+  oauthCodes                 OAuthAuthorizationCode[]
 }
 
 // One row per subscribed browser/device (src/lib/actions/push.ts). Per-user
@@ -185,6 +187,12 @@ model Household {
   // only: nothing is blocked or hidden. Empty = no requirement, no badges.
   requiredTags          String[] @default([])
 
+  // GAP-95: weekday themes for "Fill empty days" ("Meatless Monday"). Seven
+  // entries, Monday first, each a RECIPE_TAGS key or "" for no theme; always
+  // read through parseWeekdayTags, so an empty array (the default), a short
+  // one or a since-removed key all read as "no theme" for that day.
+  weekdayTags           String[] @default([])
+
   // GAP-3: secret for the read-only iCalendar feed at
   // /api/calendar/[token] (meal plan + recurring bill due dates). Null means
   // the feed is off, which is the default: calendar apps can't send cookies,
@@ -233,6 +241,15 @@ model Household {
   // transactions anyway.
   shoppingExpenseCategoryId String?
   shoppingExpenseCategory   BudgetCategory? @relation("ShoppingExpenseCategory", fields: [shoppingExpenseCategoryId], references: [id], onDelete: SetNull)
+  // Acorn stash: an opt-in, light chore game on the Tasks page (each tick
+  // earns the ticker an acorn; a small card shows the week's piles, streaks
+  // and all-time totals). Off by default, so a household sees nothing of it
+  // until a member turns it on from Household > Settings
+  // (setAcornStashEnabledAction). TaskCompletion rows are written only
+  // while it's on, so turning it on starts everyone from zero, and turning
+  // it off stops the counting but keeps what was earned.
+  // See docs/superpowers/specs/2026-11-27-acorn-stash-design.md.
+  acornStashEnabled     Boolean @default(false)
 
   members            HouseholdMember[]
   invitations        Invitation[]
@@ -251,12 +268,15 @@ model Household {
   memberSettlements  MemberSettlement[]
   notifications      Notification[]
   tasks              HouseholdTask[]
+  taskCompletions    TaskCompletion[]
   notes              HouseholdNote[]
   // GAP-35: the household calendar's own events (appointments, birthdays).
   events             HouseholdEvent[]
   weeklyDigestSends  WeeklyDigestSend[]
   duplicateDismissals InventoryDuplicateDismissal[]
   preparedBatches    PreparedBatch[]
+  agentTokens        AgentToken[]
+  oauthCodes         OAuthAuthorizationCode[]
 }
 
 // See Household.inventorySyncMode.
@@ -271,6 +291,16 @@ model HouseholdMember {
   userId      String
   role        HouseholdRole @default(CONTRIBUTOR)
   createdAt   DateTime      @default(now())
+  // GAP-93: this member's whole-percent weight in the household's saved
+  // default split (60/40 for a couple who split by income), which seeds
+  // every new split in the budget dialogs (seedShares in
+  // src/components/budget/split-amounts.ts). Null on every member means no
+  // default (an even split, as before). Once the owner has saved one, a
+  // member still at null (someone who joined later) counts as 0 % rather
+  // than having a share guessed for them; the Household page's Default
+  // split card flags it. Only ever written by setDefaultSplitAction, which
+  // keeps the household's weights summing to 100.
+  defaultSplitWeight Int?
 
   household               Household                @relation(fields: [householdId], references: [id], onDelete: Cascade)
   user                    User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -282,6 +312,8 @@ model HouseholdMember {
   plannedExpenseSplits    PlannedExpenseSplit[]
   assignedTasks           HouseholdTask[]          @relation("TaskAssignedTo")
   completedTasks          HouseholdTask[]          @relation("TaskCompletedBy")
+  // Acorn stash: every tick this member made (see TaskCompletion).
+  taskCompletions         TaskCompletion[]
   authoredNotes           HouseholdNote[]
   // GAP-35: events this member is the one "for", and the ones they added.
   eventsFor               HouseholdEvent[]         @relation("EventFor")
@@ -1742,9 +1774,10 @@ model PersonalPlannedExpense {
 
 // --- Household tasks ---------------------------------------------------------
 // Shared task list for adult household co-managers (see docs/archive/JOY_GAP_BACKLOG.md
-// item 6, "Household Tasks v1") — explicitly not a chore-chart/points/rewards
-// system like Tody or OurHome (see that item's Scope note): no fixed due
-// date, no per-person scoring. `completedAt` nullable-timestamp-as-status (not a
+// item 6, "Household Tasks v1") — not a chore-chart/points/rewards system
+// like Tody or OurHome (see that item's Scope note): no fixed due date, and
+// no per-person scoring unless the household opts into the Acorn stash
+// (TASKS-GAME, Household.acornStashEnabled; history in TaskCompletion). `completedAt` nullable-timestamp-as-status (not a
 // boolean/enum) mirrors MealPlanEntry.consumedAt. `assignedToMemberId`/
 // `completedByMemberId` are two distinct, independently nullable fields — a
 // task can be completed by someone other than whoever it was assigned to,
@@ -1753,11 +1786,14 @@ model PersonalPlannedExpense {
 // removing a household member unassigns/un-attributes their tasks rather
 // than deleting task history.
 // `recurrenceIntervalDays` (nullable) is the whole recurrence model: no
-// rrule/weekday schedule, just "reopen N days after it was last completed".
+// rrule schedule, just "reopen N days after it was last completed". A
+// weekday for a whole-weeks repeat is where `recurrenceAnchorAt` falls, not
+// a column of its own (see recurrence.ts, "Weekly days").
 // See src/app/dashboard/tasks/recurrence.ts for how a recurring task's
 // open/completed state is derived lazily from `completedAt` + this interval
-// at read time — completing it again simply overwrites `completedAt`, so no
-// separate completion-history table is needed.
+// at read time — completing it again simply overwrites `completedAt`. The
+// task's own state never needs history; the only completion history is
+// TaskCompletion, written only while a household's Acorn stash is on.
 // GAP-38: `rotationMemberIds` is an opt-in round-robin ("take turns") on a
 // recurring task — an ordered list of HouseholdMember ids; empty means no
 // rotation. Only valid alongside `recurrenceIntervalDays` and with ≥2
@@ -1821,10 +1857,52 @@ model HouseholdTask {
   completedByMember HouseholdMember? @relation("TaskCompletedBy", fields: [completedByMemberId], references: [id], onDelete: SetNull)
   consumesItem      InventoryItem?   @relation(fields: [consumesItemId], references: [id], onDelete: SetNull)
   stockEvents       InventoryItemEvent[]
+  completions       TaskCompletion[]
 
   @@index([householdId])
   @@index([assignedToMemberId])
   @@index([consumesItemId])
+}
+
+// Acorn stash: one row per tick of a household task, the completion history
+// HouseholdTask itself doesn't keep (it only holds the latest completedAt,
+// overwritten by every tick of a recurring task). toggleTaskCompletedAction
+// writes a row in the same transaction as the tick, and only while
+// Household.acornStashEnabled is on (turning it on starts from zero). An
+// un-tick within the undo window (TASK_UNDO_WINDOW_MS, the toast's Undo)
+// deletes exactly the row that tick wrote, matched by task and the tick's
+// own `completedAt`; a later un-tick keeps it. Because that un-tick puts the
+// task's completedAt back to the completion before, the kept row is then
+// newer than it, and the next tick of the task is written with `acorns` 0:
+// the kept row already paid for it. Otherwise a recurring task earns again
+// each time it's done.
+// The Tasks page sums these per member (src/lib/tasks/acorn-stash.ts) for
+// the opt-in stash card: this week's acorns, the run of local days with a
+// tick, and the all-time total.
+// - householdId cascades: deleting the household deletes its history.
+// - taskId and memberId are SetNull: deleting a task keeps the acorns it
+//   earned, and a member who leaves takes their name off the rows (the card
+//   leaves anyone no longer in the household out), the same trade-off
+//   HouseholdTask.completedByMemberId makes.
+// - `acorns` is 1, or 0 for that re-tick. The card sums it (never counts
+//   rows), and a 0-acorn row doesn't extend a streak. A column rather than
+//   a flag so a later change (say, a bigger chore earning more) doesn't
+//   rewrite history.
+// Never feeds notifications, push, email or anything on the money screens.
+model TaskCompletion {
+  id          String   @id @default(cuid())
+  householdId String
+  taskId      String?
+  memberId    String?
+  completedAt DateTime
+  acorns      Int      @default(1)
+
+  household Household        @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  task      HouseholdTask?   @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  member    HouseholdMember? @relation(fields: [memberId], references: [id], onDelete: SetNull)
+
+  @@index([householdId, completedAt])
+  @@index([taskId])
 }
 
 // GAP-16: a shared household notes board — free-text notes ("the plumber's
@@ -1945,4 +2023,113 @@ model WeeklyDigestSend {
   @@unique([userId, householdId, weekKey])
   @@index([householdId])
   @@index([sentAt])
+}
+
+// MCP-1: a personal access token an AI assistant (an MCP client such as
+// Claude Code or Claude Desktop) sends as `Authorization: Bearer <token>` to
+// /api/mcp, where it stands in for the login session (see
+// src/lib/agent-context.ts and REQUIREMENTS.md's "MCP server"). It acts as
+// its user in the one household it was made for, with that user's own
+// rights there, never more.
+//
+// Only a SHA-256 hash of the token is stored: the token itself is shown once,
+// when it's made, so a database leak doesn't hand out working credentials.
+// High-entropy random tokens don't need a slow hash (unlike passwords).
+// `prefix` is the token's first characters, kept so the profile page can tell
+// several tokens apart. `timeZone` is the maker's browser time zone at the
+// time, since an assistant's requests carry no time-zone cookie and "today"
+// must still be the household's today. A token made before the user's last
+// password change stops working (the same rule as SCALE-H's session
+// revocation), and removing the user from the household ends it too, since
+// every request re-checks the membership.
+model AgentToken {
+  id          String    @id @default(cuid())
+  userId      String
+  householdId String
+  name        String
+  tokenHash   String    @unique
+  prefix      String
+  timeZone    String    @default("UTC")
+  createdAt   DateTime  @default(now())
+  lastUsedAt  DateTime?
+  // MCP-2: set for a token issued through OAuth (a connector such as
+  // claude.ai's or ChatGPT's), null for a personal access token made on the
+  // Profile page. Such a grant is one row: `tokenHash` is its current access
+  // token, which expires at `expiresAt` (null = never, as for a PAT), and
+  // `refreshTokenHash` the refresh token that trades for the next pair.
+  // Each refresh replaces both (rotation); the one before is kept in
+  // `previousRefreshTokenHash` so a replayed old refresh token, the sign of
+  // a stolen one, ends the whole grant. `refreshExpiresAt` lets a connector
+  // that hasn't been used for a while lapse on its own.
+  clientId                 String?
+  expiresAt                DateTime?
+  refreshTokenHash         String?   @unique
+  previousRefreshTokenHash String?   @unique
+  refreshExpiresAt         DateTime?
+
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  household Household    @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  client    OAuthClient? @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([householdId])
+  @@index([clientId])
+}
+
+// MCP-2: an OAuth client that registered itself through dynamic client
+// registration (RFC 7591, POST /api/oauth/register), such as claude.ai's or
+// ChatGPT's custom connector. Anyone can register one, so a row grants
+// nothing by itself: it's a name and the redirect URIs a user's consent may
+// send a code to. Public clients only (no secret; PKCE protects the code).
+// `name` is whatever the client calls itself, so the consent page also shows
+// where it will send the user back to. `connectedAt` is when a user first
+// traded a code from it: a registration no one ever connected is pruned
+// after a week, but one that was connected is kept even with no grant left,
+// since connectors cache their client_id to reconnect with.
+model OAuthClient {
+  id           String    @id
+  name         String
+  redirectUris String[]
+  createdAt    DateTime  @default(now())
+  connectedAt  DateTime?
+
+  tokens AgentToken[]
+  codes  OAuthAuthorizationCode[]
+
+  @@index([createdAt])
+}
+
+// MCP-2: a one-time authorization code from the consent page
+// (/oauth/authorize), traded at /api/oauth/token for an AgentToken. Only a
+// SHA-256 hash is stored; it lives 10 minutes. It carries everything the
+// token will be: the user, the household that was active on the consent
+// page, the redirect URI and PKCE challenge the token request must match,
+// and the user's time zone. A traded code is kept, marked `usedAt`, with
+// the grant it became in `agentTokenId`, until it expires: a second
+// attempt to trade it means someone else has it, so that grant is ended
+// too (OAuth 2.1 §4.1.3). Expired codes are swept as new ones are made.
+model OAuthAuthorizationCode {
+  id            String   @id @default(cuid())
+  codeHash      String   @unique
+  clientId      String
+  userId        String
+  householdId   String
+  redirectUri   String
+  codeChallenge String
+  resource      String?
+  timeZone      String   @default("UTC")
+  expiresAt     DateTime
+  createdAt     DateTime @default(now())
+  usedAt        DateTime?
+  // Not a relation: the grant may be revoked first, and the code must not
+  // go with it while it can still catch a replay.
+  agentTokenId  String?
+
+  client    OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  household Household   @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@index([userId])
+  @@index([householdId])
 }

@@ -114,7 +114,7 @@ const SV: NumberWords = {
 
 const WORDS: Record<Locale, NumberWords> = { en: EN, sv: SV };
 
-// Spoken unit names → the abbreviation parsePastedList's UNIT_WORDS knows.
+// Spoken unit names → the abbreviation the shared tokenizer's UNIT_WORDS knows (quantity-parse.ts).
 // One map for both languages: the metric words are shared, and a Swedish
 // recognizer happily returns "kilogram" or "liter" either way.
 const SPOKEN_UNITS: Record<string, string> = {

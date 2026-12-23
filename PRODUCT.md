@@ -11,44 +11,62 @@ no until new evidence reopens it.
 
 ## Direction
 
-Squirrel covers its original scope, and the last fortnight shipped mostly
-small finishing work (urgent items, any-week planner jumps, flexible task
-repeats, budget dialog fixes); what's left is making the everyday loop
-(shopping list → receipt → pantry → meal plan → budget) take less typing
-and work well on a phone in a store, which is why offline adds are next.
-Favour automation that follows BACKLOG.md's Guardrails (suggest, don't
-silently mutate; works with no AI key), mobile polish, correctness of
-anything touching money, and a stable e2e suite: flaky specs are now the
-loop's biggest recurring cost. Server caching waits on a production
-measurement only the owner can take. Not now: new paid infrastructure,
-native apps, or features that add notifications without something
-actually being wrong.
+The week since the last round finished the 2026-12-14 code scan (hashed
+invitation tokens, SEC-16; MCP clients on the newer protocol, BUG-6),
+made shopping rows readable on phones with sane price estimates, cleared
+dependency advisories (DEPS-16 to DEPS-19) and fixed three flaky specs
+(MAINT-134 to MAINT-136). The next month hardens the MCP surface (correct,
+scoped, rate-limited tools that fail in the user's language) and stays on
+the everyday loop (shopping list → receipt → pantry → meal plan → budget):
+less typing, mobile polish, correct money (refunds, GAP-90, are the open
+gap) and a stable e2e suite. Scouts should look for friction in that loop
+and in the assistant tools, not new areas. Not now: new areas, a second
+budgeting philosophy or Splitwise-style money features (outside-household
+splits, multi-currency, itemized splits), location features, new paid
+infrastructure, native apps, or notifications without something actually
+being wrong.
 
 ## Focus
 
 Builder picks these, in order, right after `UX-` items.
 
-1. `UX-36b` Offline adds on the shopping list
+None open: nothing buildable is waiting. PERF-33 to PERF-36 wait on the
+owner's PERF-32b measurement; the next scout items come next.
 
 ## Owner inbox
 
 Decisions only the owner can make, each with a recommended answer.
 
+- `GAP-90`: how a refund counts against a category? Recommended a refund
+  switch storing a negative amount, no migration (#1895).
+- `GAP-88b`: hour-scale event reminders need a 15-minute scheduler.
+  Recommended keep day-scale for now (#1896).
+- `PERF-32b`: turn on `HOME_CACHE` and measure Home (#1704); PERF-33 to
+  PERF-36 wait on it.
 - `AUTO-13`: owner chose the inbound address (#399); waiting on the owner to
   enable Resend inbound and accept temporary storage of receipt content.
-- `PRICE-1`: wait; decide after AUTO-4 shows how much price data exists.
-- `GAP-68`: recommended no (sensitive per-member card data; a wallet app does it better).
+- `GAP-68`: store loyalty cards? Recommended no (sensitive per-member card
+  data; a wallet app does it better) (#2037).
 - `UX-43`: make screenshot baselines on the CI runner? Recommended yes,
   ~30 screens, owner adds the workflow (#1703).
 - `UX-66`: owner wants the "who we are" sentence; reply on #736 with the accurate wording.
-- `GAP-36`, `GAP-37`, `GAP-38`, `GAP-41`: recommended no for now
-  (new data model or money-math, no evidence of demand); `GAP-20`/`GAP-26`
-  wait for real usage.
+- `GAP-20`/`GAP-26` wait for real usage.
 
 ## Decision log
 
 | Date | ID | Decision | Why | Reversible? |
 |---|---|---|---|---|
+| 2026-12-21 | PRICE-1 | Keep not doing a price prompt when checking an item off | AUTO-4 shipped: rows prefill from `lastKnownPrice` and take an inline price edit (⋯ → Add price), and receipts price a whole trip; a field on the fastest, most repeated tap costs every shop for data those paths already collect | Yes |
+| 2026-12-14 | GAP-41 | Keep not doing itemized (per-line) expense splitting | A schema and money-math change on the human-only split surface for a Splitwise trip feature; household splits are mostly shared groceries, where the flat split fits. No sign of demand | Yes |
+| 2026-12-14 | GAP-38 | Keep not doing per-transaction currencies | Turns the one-currency money model (settle-up, Safe to spend, every total) into FX math for occasional trips abroad; logging the converted amount in a note covers it. No sign of demand | Yes |
+| 2026-12-14 | GAP-37 | Keep not doing splits with people outside the household | Breaks the member-scoped tenancy every split relies on and stores names of people who never joined; Splitwise does group trips better. No sign of demand | Yes |
+| 2026-12-07 | GAP-36 | Keep not doing zero-based ("give every dollar a job") budgeting | A second budgeting philosophy beside category limits and Safe to spend, which already subtracts what's still budgeted (UX-138); money math with no sign of demand | Yes |
+| 2026-12-07 | GAP-19 | Keep not doing a "you're near the store" geofence reminder | Would make Squirrel collect location for the first time; background geofencing is unreliable in a PWA without a native app (INFRA-3), and the always-on list (AUTO-8) and "going shopping" (GAP-89) cover the need | Yes |
+| 2026-12-07 | BUDGET-6 | Keep not doing a shared repository-style action layer for both budgets | A speculative abstraction over two separate models; the duplication worth removing is in small pure helpers (the 2026-12-07 code scan's MAINT-131), and MAINT-7 shipped without it | Yes |
+| 2026-11-30 | MAINT-74 | Unblocked: build the wait for the dialog's fields before measuring | Five sightings through 2026-11-24 with a known fix; flaky specs are the loop's biggest cost | Yes |
+| 2026-11-30 | MAINT-77 | Dropped the chunk-retry flake | No sighting since 2026-11-14; MAINT-122 (2026-11-20) fixed the refused-chunk retry race it matches. Re-file on the next sighting | Yes |
+| 2026-11-30 | GAP-96 | Keep not doing an equipment and warranty register | Item's own recommendation: a new area off the everyday loop, and manuals or receipt photos need blob storage (INFRA-1) | Yes |
+| 2026-11-27 | TASKS-GAME | Build the Acorn stash: an opt-in, off-by-default per-person chore game on household tasks (weekly piles, streaks, all-time totals), reversing the "no per-person scoring, in v1 or planned" rule. Completions are recorded only while a household has it on; an untick removes the acorn only within the undo window, and a re-tick after a later untick earns nothing (#1820) | owner, in a Claude Code session on 2026-11-27 | Hard (migration) |
 | 2026-11-25 | UX-30 | Fix without the device check: money and quantity fields become decimal text fields that take "," | owner; the fix is safe on every browser, so the iPhone check would only decide timing | Yes |
 | 2026-11-25 | PERF-32 | Chose (b): split into PERF-32a (tag helper, Redis handler and Home cached, behind `HOME_CACHE`, off by default) and PERF-32b (owner turns it on in Vercel and measures) | A build session can't take the production measurement; the flag keeps it dormant and reversible (#1704) | Yes |
 | 2026-11-25 | GAP-35 | Build the household calendar: a `HouseholdEvent` (title, date, optional times, notes, who it's for, weekly/monthly/yearly repeat), an agenda page behind More, a light "Coming up" card on Home, and events in the `.ics` feed with RRULEs; everyone sees every event; reminders later (GAP-88) | owner | Hard (migration) |

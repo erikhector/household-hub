@@ -17,11 +17,12 @@ import { getRecipeCookedStats } from "@/app/dashboard/meal-planning/recipe-cooke
 import { getRecipePlannedDates } from "@/app/dashboard/meal-planning/recipe-planned-dates";
 import { getActiveBatches } from "@/app/dashboard/meal-planning/prepared-batches";
 import { MAX_PREP_DISHES } from "@/app/dashboard/meal-planning/prepared-batch-calc";
-import { computeRecipeCost, type RecipeCost, type RecipeCostPurchase } from "@/app/dashboard/meal-planning/recipe-cost";
+import { computeRecipeCost, type RecipeCost } from "@/app/dashboard/meal-planning/recipe-cost";
+import { getRecipeCostPurchases } from "@/app/dashboard/meal-planning/recipe-cost-purchases";
 import { getExpiryStatus } from "@/lib/inventory/expiry";
 import { getStockStatus } from "@/lib/stock-status";
-import { parseMealTypes } from "@/app/dashboard/meal-planning/meal-types";
-import { parseRecipeTags, type RecipeTag } from "@/lib/recipe-tags";
+import { toRecipeRow } from "@/app/dashboard/meal-planning/recipe-rows";
+import { parseRecipeTags, parseWeekdayTags, type RecipeTag } from "@/lib/recipe-tags";
 import { computeUseItUpSuggestions, type FlaggedInventoryItem } from "@/lib/inventory/use-it-up-calc";
 import { RECIPE_CATALOG } from "@/lib/recipe-catalog/data";
 import { toDiscoverContext } from "@/lib/recipe-catalog/pantry";
@@ -69,7 +70,7 @@ const getMealPlanningCoreData = cache(async (householdId: string, weekStartKey: 
     prisma.recipe.findMany({
       where: { householdId },
       include: {
-        ingredients: true,
+        ingredients: { omit: { rawText: true } },
         components: { include: { componentRecipe: { select: { id: true, name: true } } } },
       },
       orderBy: { name: "asc" },
@@ -138,43 +139,10 @@ const getMealPlanningCoreData = cache(async (householdId: string, weekStartKey: 
     }),
   ]);
 
-  // Display shape shared by all three tabs — computed once here rather than
-  // in each Suspense-isolated section below.
-  const recipeRows = recipes.map((recipe) => ({
-    id: recipe.id,
-    name: recipe.name,
-    instructions: recipe.instructions,
-    sourceUrl: recipe.sourceUrl,
-    notes: recipe.notes,
-    servings: recipe.servings,
-    caloriesPerServing: recipe.caloriesPerServing,
-    proteinGramsPerServing: recipe.proteinGramsPerServing,
-    carbsGramsPerServing: recipe.carbsGramsPerServing,
-    fatGramsPerServing: recipe.fatGramsPerServing,
-    isFavorite: recipe.isFavorite,
-    cookSoonAt: recipe.cookSoonAt ? recipe.cookSoonAt.toISOString() : null,
-    createdAt: recipe.createdAt.toISOString(),
-    // GAP-29: re-parsed on read too, so a key since removed from
-    // RECIPE_TAGS is dropped here instead of rendering as a raw key.
-    tags: parseRecipeTags(recipe.tags),
-    mealTypes: parseMealTypes(recipe.mealTypes),
-    ingredients: recipe.ingredients.map((ingredient) => ({
-      id: ingredient.id,
-      name: ingredient.name,
-      quantity: ingredient.quantity,
-      unit: ingredient.unit,
-      inventoryItemId: ingredient.inventoryItemId,
-      untracked: ingredient.untracked,
-      rawText: ingredient.rawText,
-      note: ingredient.note,
-    })),
-    components: recipe.components.map((component) => ({
-      id: component.id,
-      componentRecipeId: component.componentRecipeId,
-      componentRecipeName: component.componentRecipe.name,
-      quantity: component.quantity,
-    })),
-  }));
+  // Display shape shared by all four tabs — computed once here rather than
+  // in each Suspense-isolated section below. PERF-42: without the recipes'
+  // text, which a view reads when it opens (getRecipeDetailAction).
+  const recipeRows = recipes.map(toRecipeRow);
 
   const entries = (mealPlan?.entries ?? []).map((entry) => ({
     id: entry.id,
@@ -261,6 +229,7 @@ async function PlannerTabSection({
   householdId,
   userId,
   requiredTags,
+  weekdayTags,
   dict,
   weekStartKey,
 }: {
@@ -268,6 +237,8 @@ async function PlannerTabSection({
   userId: string;
   // GAP-71: Household.requiredTags, already parsed.
   requiredTags: RecipeTag[];
+  // GAP-95: Household.weekdayTags, already parsed (seven, Monday first).
+  weekdayTags: (RecipeTag | null)[];
   dict: MealPlanningDict;
   weekStartKey: string;
 }) {
@@ -332,6 +303,7 @@ async function PlannerTabSection({
         batches={batches}
         missingCount={missingCount}
         requiredTags={requiredTags}
+        weekdayTags={weekdayTags}
         planTemplates={planTemplates.map((t) => ({ id: t.id, name: t.name, entryCount: t._count.entries }))}
       />
       <MealVarietyRecapSection householdId={householdId} dict={dict} />
@@ -367,7 +339,7 @@ async function RecipesTabSection({
 }) {
   // GAP-46: its own groupBy, only run on this tab, like the cost inputs below.
   // GAP-55: and one query for the upcoming plan dates, for the same reason.
-  const [{ recipes, recipeRows, inventoryItems }, locale, recipeCooked, recipePlanned] = await Promise.all([
+  const [{ recipes, recipeRows, inventoryItems, activeShoppingLists }, locale, recipeCooked, recipePlanned] = await Promise.all([
     getMealPlanningCoreData(householdId, weekStartKey),
     getLocale(),
     getRecipeCookedStats(householdId),
@@ -448,14 +420,13 @@ async function RecipesTabSection({
   // GAP-15: an estimated cost per recipe from each linked ingredient's
   // lastKnownPrice, joined in memory against the same cached inventory fetch
   // rather than a nested include on the recipe query (which the Planner and
-  // Cook tabs would pay for too). lastKnownPrice is the price of one
-  // unit of a purchased line's quantity (BUG-3), not of one inventory unit, so computeRecipeCost
-  // also needs the purchased lines themselves to divide it by the quantity
-  // it bought — see its doc comment. That's the one extra query here, only
-  // run on this tab, and narrowed to the inventory items some recipe
-  // actually links to (and that have a price at all) so it doesn't pull
-  // the household's whole purchase history. Newest-first so
-  // unitPriceFromLastPurchase picks the most recent matching line.
+  // Cook tabs would pay for too). lastKnownPrice is the price of one of
+  // the item's unit (BUG-3), but older rows hold other meanings, so
+  // computeRecipeCost also needs the purchased lines themselves to tell
+  // which one it is — see its doc comment. getRecipeCostPurchases reads
+  // those, only on this tab, and narrowed to the inventory items some
+  // recipe actually links to (and that have a price at all) so it doesn't
+  // pull the household's whole purchase history.
   // Keyed by recipe id and only holding recipes where at least one
   // ingredient could be priced, so RecipeManager simply shows nothing for
   // the rest. Only a recipe's own ingredients count, not its sub-recipes',
@@ -472,37 +443,20 @@ async function RecipesTabSection({
   ];
   // MATCH-3: the same priced items' saved unit conversions, fetched once
   // alongside, so "300 g" of flour counted in pcs can still be priced.
-  const [purchasedLines, unitConversions] =
+  const [purchasesByItemId, unitConversions] = await Promise.all([
+    getRecipeCostPurchases(householdId, pricedLinkedItemIds),
     pricedLinkedItemIds.length > 0
-      ? await Promise.all([
-          prisma.shoppingListItem.findMany({
-            where: {
-              shoppingList: { householdId },
-              inventoryItemId: { in: pricedLinkedItemIds },
-              purchased: true,
-              estimatedPrice: { not: null },
-            },
-            select: { inventoryItemId: true, quantity: true, unit: true, estimatedPrice: true },
-            orderBy: { createdAt: "desc" },
-          }),
-          prisma.itemUnitConversion.findMany({
-            where: { inventoryItemId: { in: pricedLinkedItemIds }, inventoryItem: { householdId } },
-            select: { inventoryItemId: true, fromUnit: true, factor: true },
-          }),
-        ])
-      : [[], []];
+      ? prisma.itemUnitConversion.findMany({
+          where: { inventoryItemId: { in: pricedLinkedItemIds }, inventoryItem: { householdId } },
+          select: { inventoryItemId: true, fromUnit: true, factor: true },
+        })
+      : [],
+  ]);
   const conversionsByItemId = new Map<string, ItemUnitConversionLike[]>();
   for (const conversion of unitConversions) {
     const list = conversionsByItemId.get(conversion.inventoryItemId) ?? [];
     list.push(conversion);
     conversionsByItemId.set(conversion.inventoryItemId, list);
-  }
-  const purchasesByItemId = new Map<string, RecipeCostPurchase[]>();
-  for (const line of purchasedLines) {
-    if (line.inventoryItemId === null || line.estimatedPrice === null) continue;
-    const list = purchasesByItemId.get(line.inventoryItemId) ?? [];
-    list.push({ quantity: line.quantity, unit: line.unit, price: line.estimatedPrice });
-    purchasesByItemId.set(line.inventoryItemId, list);
   }
 
   const recipeCosts: Record<string, RecipeCost> = {};
@@ -547,6 +501,7 @@ async function RecipesTabSection({
       // there is no OCR fallback, so no key means no button.
       photoImportConfigured={Boolean(process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY)}
       discoverInitial={discoverInitial}
+      activeShoppingLists={activeShoppingLists}
     />
   );
 }
@@ -676,6 +631,7 @@ export default async function MealPlanningPage(props: PageProps<"/dashboard/meal
               householdId={household.id}
               userId={userId}
               requiredTags={parseRecipeTags(household.requiredTags)}
+              weekdayTags={parseWeekdayTags(household.weekdayTags)}
               dict={dict.mealPlanning}
               weekStartKey={weekStartKey}
             />

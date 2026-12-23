@@ -19,6 +19,7 @@
 // asserts the *real*, unmodified guard on a *real* connection attempt.
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import http from "node:http";
+import zlib from "node:zlib";
 
 const { lookupMock } = vi.hoisted(() => ({ lookupMock: vi.fn() }));
 vi.mock("node:dns", () => ({ promises: { lookup: lookupMock } }));
@@ -31,8 +32,14 @@ let serverPort: number;
 let requestCount = 0;
 
 beforeAll(async () => {
-  server = http.createServer((_req, res) => {
+  server = http.createServer((req, res) => {
     requestCount += 1;
+    if (req.url === "/gzip" && /\bgzip\b/.test(req.headers["accept-encoding"] ?? "")) {
+      res.setHeader("content-encoding", "gzip");
+      res.setHeader("content-type", "text/html; charset=iso-8859-1");
+      res.end(zlib.gzipSync(Buffer.from("<html><body>räksmörgås</body></html>", "latin1")));
+      return;
+    }
     res.end("<html><body>hello from a real server</body></html>");
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -64,6 +71,15 @@ describe("fetchRecipeHtml against a real http.createServer (SEC-2)", () => {
 
     expect(result).toEqual({ ok: true, html: "<html><body>hello from a real server</body></html>" });
     expect(requestCount).toBe(1);
+  });
+
+  it("asks for gzip and decompresses and decodes a real compressed response", async () => {
+    lookupMock.mockResolvedValue([{ address: serverAddress, family: 4 }]);
+    _setPrivateAddressCheckForTests(() => false);
+
+    const result = await fetchRecipeHtml(`http://pinned-lookup-test.invalid:${serverPort}/gzip`);
+
+    expect(result).toEqual({ ok: true, html: "<html><body>räksmörgås</body></html>" });
   });
 
   it("refuses a hostname that resolves to a private address, and never sends the request", async () => {

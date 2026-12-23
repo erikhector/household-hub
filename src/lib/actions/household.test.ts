@@ -18,6 +18,7 @@ const {
   householdDeleteMock,
   householdUpdateMock,
   householdUpdateManyMock,
+  householdFindUniqueMock,
   userFindUniqueMock,
   invitationFindUniqueMock,
   invitationCreateMock,
@@ -37,6 +38,7 @@ const {
   requireHouseholdMock,
   requireUserIdMock,
   cookieSetMock,
+  agentTokenDeleteManyMock,
   headersMock,
   redirectMock,
   revalidatePathMock,
@@ -51,6 +53,7 @@ const {
   householdDeleteMock: vi.fn(),
   householdUpdateMock: vi.fn(),
   householdUpdateManyMock: vi.fn(),
+  householdFindUniqueMock: vi.fn(),
   userFindUniqueMock: vi.fn(),
   invitationFindUniqueMock: vi.fn(),
   invitationCreateMock: vi.fn(async () => ({ token: "t" })),
@@ -91,11 +94,13 @@ const {
       shoppingListShareLink: { updateMany: shareLinkUpdateManyMock },
       household: { updateMany: householdUpdateManyMock },
       transactionSplit: { findMany: transactionSplitFindManyMock, update: transactionSplitUpdateMock },
+      agentToken: { deleteMany: agentTokenDeleteManyMock },
     });
   }),
   requireHouseholdMock: vi.fn(),
   requireUserIdMock: vi.fn(),
   cookieSetMock: vi.fn(),
+  agentTokenDeleteManyMock: vi.fn(async () => ({ count: 0 })),
   headersMock: vi.fn(async () => new Map()),
   redirectMock: vi.fn((path: string) => {
     throw new Error(`REDIRECT:${path}`);
@@ -116,6 +121,7 @@ vi.mock("@/lib/prisma", () => ({
       delete: householdDeleteMock,
       update: householdUpdateMock,
       updateMany: householdUpdateManyMock,
+      findUnique: householdFindUniqueMock,
     },
     user: { findUnique: userFindUniqueMock },
     invitation: {
@@ -188,7 +194,9 @@ const {
   dismissGettingStartedAction,
   markGettingStartedCelebratedAction,
   setAutoAddLowStockToListAction,
+  setAcornStashEnabledAction,
   setRequiredTagsAction,
+  setWeekdayTagAction,
   enableCalendarFeedAction,
   regenerateCalendarFeedAction,
   disableCalendarFeedAction,
@@ -762,6 +770,10 @@ describe("removeMemberAction", () => {
       where: { id: "household-1", calendarFeedToken: { not: null } },
       data: { calendarFeedToken: expect.any(String) },
     });
+    // MCP-1: or the token would work again if they were re-invited.
+    expect(agentTokenDeleteManyMock).toHaveBeenCalledWith({
+      where: { householdId: "household-1", userId: "contributor-user" },
+    });
   });
 
   it("revokes nothing when the removal is rejected", async () => {
@@ -956,6 +968,9 @@ describe("leaveHouseholdAction", () => {
       where: { householdId: "household-1", invitedById: "contributor-user", acceptedAt: null },
     });
     expect(shareLinkUpdateManyMock).toHaveBeenCalled();
+    expect(agentTokenDeleteManyMock).toHaveBeenCalledWith({
+      where: { householdId: "household-1", userId: "contributor-user" },
+    });
     expect(cookieSetMock).toHaveBeenCalledWith(
       "active_household",
       "household-2",
@@ -1272,6 +1287,51 @@ describe("setAutoAddLowStockToListAction (AUTO-8)", () => {
   });
 });
 
+describe("setAcornStashEnabledAction (acorn stash)", () => {
+  it("turns it on for the session's active household only, for any member", async () => {
+    requireHouseholdMock.mockResolvedValue({ household: { id: "household-1" }, role: "CONTRIBUTOR" });
+    householdUpdateMock.mockResolvedValue({});
+
+    const result = await setAcornStashEnabledAction(true);
+
+    expect(result).toEqual({});
+    expect(householdUpdateMock).toHaveBeenCalledWith({
+      where: { id: "household-1" },
+      data: { acornStashEnabled: true },
+    });
+    expect(revalidatePathMock).toHaveBeenCalledWith("/dashboard/household");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/dashboard/tasks");
+  });
+
+  it("turns it back off", async () => {
+    requireHouseholdMock.mockResolvedValue({ household: { id: "household-1" }, role: "OWNER" });
+    householdUpdateMock.mockResolvedValue({});
+
+    await setAcornStashEnabledAction(false);
+
+    expect(householdUpdateMock).toHaveBeenCalledWith({
+      where: { id: "household-1" },
+      data: { acornStashEnabled: false },
+    });
+  });
+
+  it("rejects a non-boolean value from a hand-crafted request", async () => {
+    requireHouseholdMock.mockResolvedValue({ household: { id: "household-1" }, role: "OWNER" });
+
+    const result = await setAcornStashEnabledAction("true" as unknown as boolean);
+
+    expect(result.error).toBeDefined();
+    expect(householdUpdateMock).not.toHaveBeenCalled();
+  });
+
+  it("fails without writing when there's no household session", async () => {
+    requireHouseholdMock.mockRejectedValue(new Error("REDIRECT:/no-household"));
+
+    await expect(setAcornStashEnabledAction(true)).rejects.toThrow("REDIRECT:/no-household");
+    expect(householdUpdateMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("setRequiredTagsAction (GAP-71)", () => {
   it("saves the parsed tags on the session's household, for any member", async () => {
     requireHouseholdMock.mockResolvedValue({ household: { id: "household-1" }, role: "CONTRIBUTOR" });
@@ -1317,6 +1377,68 @@ describe("setRequiredTagsAction (GAP-71)", () => {
 
     expect(result.error).toBeDefined();
     expect(householdUpdateMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("setWeekdayTagAction (GAP-95)", () => {
+  const stored = ["", "quick", "", "", "", "", ""];
+
+  it("sets one day on the session's household and keeps the others as stored, for any member", async () => {
+    requireHouseholdMock.mockResolvedValue({ household: { id: "household-1" }, role: "CONTRIBUTOR" });
+    householdFindUniqueMock.mockResolvedValue({ weekdayTags: stored });
+    householdUpdateManyMock.mockResolvedValue({ count: 1 });
+
+    const result = await setWeekdayTagAction(0, "vegetarian");
+
+    expect(result).toEqual({});
+    expect(requireHouseholdMock).toHaveBeenCalled();
+    expect(householdFindUniqueMock).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "household-1" } }));
+    expect(householdUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: "household-1", weekdayTags: { equals: stored } },
+      data: { weekdayTags: ["vegetarian", "quick", "", "", "", "", ""] },
+    });
+    expect(revalidatePathMock).toHaveBeenCalledWith("/dashboard/meal-planning");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/dashboard/household");
+  });
+
+  it("clears a day with null and pads the empty default to seven", async () => {
+    requireHouseholdMock.mockResolvedValue({ household: { id: "household-1" }, role: "OWNER" });
+    householdFindUniqueMock.mockResolvedValue({ weekdayTags: [] });
+    householdUpdateManyMock.mockResolvedValue({ count: 1 });
+
+    await setWeekdayTagAction(4, null);
+
+    expect(householdUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { weekdayTags: ["", "", "", "", "", "", ""] } }),
+    );
+  });
+
+  it("re-reads and retries when another member changed the week in between", async () => {
+    requireHouseholdMock.mockResolvedValue({ household: { id: "household-1" }, role: "OWNER" });
+    householdFindUniqueMock
+      .mockResolvedValueOnce({ weekdayTags: [] })
+      .mockResolvedValueOnce({ weekdayTags: stored });
+    householdUpdateManyMock.mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 1 });
+
+    const result = await setWeekdayTagAction(6, "vegan");
+
+    expect(result).toEqual({});
+    expect(householdUpdateManyMock).toHaveBeenLastCalledWith({
+      where: { id: "household-1", weekdayTags: { equals: stored } },
+      data: { weekdayTags: ["", "quick", "", "", "", "", "vegan"] },
+    });
+  });
+
+  it("rejects an unknown tag or a day outside the week", async () => {
+    requireHouseholdMock.mockResolvedValue({ household: { id: "household-1" }, role: "OWNER" });
+
+    expect((await setWeekdayTagAction(0, "paleo")).error).toBeDefined();
+    expect((await setWeekdayTagAction(0, "__proto__")).error).toBeDefined();
+    expect((await setWeekdayTagAction(7, "vegan")).error).toBeDefined();
+    expect((await setWeekdayTagAction(-1, "vegan")).error).toBeDefined();
+    expect((await setWeekdayTagAction(1.5, "vegan")).error).toBeDefined();
+    expect(householdFindUniqueMock).not.toHaveBeenCalled();
+    expect(householdUpdateManyMock).not.toHaveBeenCalled();
   });
 });
 
@@ -1667,5 +1789,57 @@ describe("invite inviter name (UX-62)", () => {
       invitedBy: { displayName: "Lars" },
     });
     expect(await getInvitationForDisplay("tok")).toBeNull();
+  });
+});
+
+// SEC-16: like reset and verification tokens (SEC-8), an invite is stored
+// as sha256(token), so a read-only leak of the table can't be turned into
+// /join/<token> links. Only the link the inviter is shown carries the raw
+// token, and every lookup hashes what the URL or dialog sends back.
+describe("invite tokens are stored hashed (SEC-16)", () => {
+  it("createInviteAction stores a 64-character hex hash and returns the raw token", async () => {
+    requireHouseholdMock.mockResolvedValue({ userId: "user-1", household: { id: "household-1", name: "The Hectors" } });
+
+    const result = await createInviteAction();
+
+    const stored = (invitationCreateMock.mock.calls as unknown as Array<[{ data: { token: string } }]>)[0][0].data
+      .token;
+    expect(stored).toMatch(/^[0-9a-f]{64}$/);
+    expect(result.token).toBeDefined();
+    expect(stored).not.toBe(result.token);
+    expect(stored).toBe(hashToken(result.token!));
+    expect(result.url).toBe(`/join/${result.token}`);
+  });
+
+  it("getValidInvitation looks the invite up by the hash of the URL's token", async () => {
+    invitationFindUniqueMock.mockResolvedValue(null);
+
+    await getInvitationForDisplay("raw-invite-token");
+
+    expect(invitationFindUniqueMock.mock.calls.at(-1)?.[0]).toMatchObject({
+      where: { token: hashToken("raw-invite-token") },
+    });
+  });
+
+  it("sendInviteEmailAction queries by the hash and mails a link with the raw token", async () => {
+    process.env.APP_URL = "https://real-app.example.com";
+    requireHouseholdMock.mockResolvedValue({ userId: "user-1", household: { id: "household-1", name: "The Hectors" } });
+    invitationFindFirstMock.mockResolvedValue({
+      id: "invite-1",
+      token: hashToken("raw-invite-token"),
+      householdId: "household-1",
+      acceptedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+
+    const result = await sendInviteEmailAction("raw-invite-token", "friend@example.com");
+
+    expect(result.error).toBeUndefined();
+    expect(invitationFindFirstMock).toHaveBeenCalledWith({
+      where: { token: hashToken("raw-invite-token"), householdId: "household-1" },
+    });
+    expect(sendHouseholdInviteEmailMock).toHaveBeenCalledWith(
+      expect.objectContaining({ inviteUrl: "https://real-app.example.com/join/raw-invite-token" }),
+    );
   });
 });

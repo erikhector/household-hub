@@ -12,19 +12,25 @@
 // item without one (resolveIngredientDecisions in
 // meal-planning/recipe-actions.ts). MATCH-2 adds the household's learned
 // aliases (ItemAlias) and a tiny built-in list of names that default to
-// "Don't track".
+// "Don't track". Which item a name means is decided by the resolver every
+// entry point shares (src/lib/item-resolve.ts); this layers the review's
+// own parts on top: an earlier link, Don't track, staples and the picker.
 //
 // Dependency-free (bar the other pure helpers), so the preview action and
 // the tests run it the same way.
 
 import {
   findInventoryMatches,
-  MATCH_AUTO_ACCEPT_MIN_MARGIN,
-  MATCH_AUTO_ACCEPT_MIN_SCORE,
   MATCH_PRESELECT_MIN_SCORE,
   normalizeItemName,
   type InventoryMatchCandidate,
 } from "@/lib/item-matching";
+import {
+  createItemResolver,
+  isConfidentResolution,
+  isUntrackedStaple,
+  type ItemResolution,
+} from "@/lib/item-resolve";
 import { canonicalUnit, classifyUnits, unitKind, type ItemUnitConversionLike, type UnitClass } from "@/lib/units";
 
 export type IngredientMatchInput = {
@@ -51,12 +57,12 @@ export type IngredientMatchItem = InventoryMatchCandidate & {
 };
 
 /**
- * - `confident`: linked before, an exact (normalized) name, a learned
- *   alias, or a fuzzy match above the AUTO-11 bar with a clear margin.
- *   Pre-accepted, but still one tap away in the review.
- * - `suggested`: a best guess (a plural/singular fold, a fuzzy score
- *   ≥ MATCH_PRESELECT_MIN_SCORE, or a tie between confident-looking items)
- *   is pre-selected, but the row is open.
+ * - `confident`: linked before, an exact (normalized) name or a learned
+ *   alias. Pre-accepted, but still one tap away in the review.
+ * - `suggested`: a best guess (a plural/singular or size fold, any fuzzy
+ *   score ≥ MATCH_PRESELECT_MIN_SCORE, or two items with the same name) is
+ *   pre-selected, but the row is open. A fuzzy match is never confident,
+ *   however high it scores (src/lib/item-resolve.ts).
  * - `none`: nothing close enough; the row defaults to "Create new".
  */
 export type IngredientMatchStatus = "confident" | "suggested" | "none";
@@ -90,39 +96,10 @@ export function ingredientBaseName(name: string): string {
   return stripped || name.trim();
 }
 
-// English -s/-es and Swedish -ar/-or/-er/-na on the last word (the head
-// noun), as in the substitutions table, compared on both sides: "eggs" and
-// "egg" fold together, and so do "tomater" and "tomat". A fold also
-// over-generates onto words that merely end that way ("creamer" folds to
-// "cream"), so a fold match is only ever a pre-selected suggestion, never
-// confident, and a stem has to keep at least three letters. The item
-// catalog's duplicate finder (MATCH-7) folds item names the same way.
-const PLURAL_ENDINGS = ["es", "s", "ar", "or", "er", "na"];
-const MIN_STEM_LENGTH = 3;
-
-export function foldedForms(normalized: string): Set<string> {
-  const forms = new Set([normalized]);
-  const lastSpace = normalized.lastIndexOf(" ");
-  const head = normalized.slice(0, lastSpace + 1);
-  const last = normalized.slice(lastSpace + 1);
-  for (const ending of PLURAL_ENDINGS) {
-    if (last.endsWith(ending) && last.length - ending.length >= MIN_STEM_LENGTH) {
-      forms.add(head + last.slice(0, -ending.length));
-    }
-  }
-  return forms;
-}
-
-function intersects(a: Set<string>, b: Set<string>): boolean {
-  for (const value of a) if (b.has(value)) return true;
-  return false;
-}
-
-// Decision 1 in the design (§7): only water and ice default to "Don't
-// track". Anything else the household never wants tracked is learned as an
-// untracked alias the first time they say so. Compared on the normalized
-// name, so "Vatten" and "water." count; "kallt vatten" doesn't.
-const UNTRACKED_STAPLES = new Set(["water", "vatten", "ice", "is"]);
+// The plural fold lives with the shared resolver now; re-exported for the
+// item catalog's duplicate finder (MATCH-7), which folds item names the
+// same way.
+export { foldedForms } from "@/lib/item-resolve";
 
 // How many best-first candidates a row's picker lists above the rest.
 const CANDIDATE_LIMIT = 5;
@@ -132,7 +109,7 @@ function matchOne(
   rowIndex: number,
   items: IngredientMatchItem[],
   itemsById: Map<string, IngredientMatchItem>,
-  folded: { item: IngredientMatchItem; normalized: string; forms: Set<string> }[],
+  resolve: (name: string) => ItemResolution<IngredientMatchItem> | null,
   aliases: Map<string, string | null>,
 ): IngredientMatch {
   const result = (
@@ -157,41 +134,53 @@ function matchOne(
 
   const baseName = ingredientBaseName(row.name);
   const normalized = normalizeItemName(baseName);
+  // The picker's ranking reaches lower than anything the resolver links
+  // on: a loose guess (Rice → Ricotta) is still worth listing first.
   const fuzzy = findInventoryMatches(baseName, items, {
     limit: CANDIDATE_LIMIT,
     minScore: MATCH_PRESELECT_MIN_SCORE,
   });
   const fuzzyIds = fuzzy.map((match) => match.id);
-  // Exact and fold hits go first in the picker, then the fuzzy ranking.
+  // The resolver's hits go first in the picker, then the fuzzy ranking.
   const withFirst = (ids: string[]) => [...new Set([...ids, ...fuzzyIds])].slice(0, CANDIDATE_LIMIT);
 
-  const exact = folded.filter((entry) => entry.normalized === normalized).map((entry) => entry.item);
-  if (exact.length === 1) return result("confident", exact[0], "exact", withFirst([exact[0].id]));
+  // The shared resolver (src/lib/item-resolve.ts) decides which item the
+  // name means; the rest of this maps its answer onto the review's
+  // statuses.
+  const resolved = resolve(baseName);
+  const hitIds = resolved ? [resolved.item.id, ...resolved.alternatives.map((item) => item.id)] : [];
+
   // Two items with the same name ("Mjölk" and "mjölk."): which one is a
   // genuine choice, so pre-select the first and leave it open.
-  if (exact.length > 1) return result("suggested", exact[0], "exact", withFirst(exact.map((item) => item.id)));
+  if (resolved?.confidence === "exact") {
+    const status = isConfidentResolution(resolved) ? "confident" : "suggested";
+    return result(status, resolved.item, "exact", withFirst(hitIds));
+  }
 
   // A learned alias is the household's own earlier answer, so it's as good
-  // as an exact name. One whose item has since gone is ignored (the
-  // cascade normally removes it first).
-  const aliasItemId = aliases.get(normalized);
-  if (aliasItemId === null) return result("confident", null, "alias", fuzzyIds, true);
-  const aliasItem = aliasItemId ? itemsById.get(aliasItemId) : undefined;
-  if (aliasItem) return result("confident", aliasItem, "alias", withFirst([aliasItem.id]));
+  // as an exact name, and an untracked one defaults the row to Don't track.
+  // The resolver skips untracked aliases (they link nothing elsewhere), so
+  // that one is read here. An alias whose item has since gone is ignored
+  // (the cascade normally removes it first).
+  if (aliases.get(normalized) === null) return result("confident", null, "alias", fuzzyIds, true);
+  if (resolved?.confidence === "alias") return result("confident", resolved.item, "alias", withFirst(hitIds));
 
   // A staple is only a default: the row stays open, so the first recipe
   // with water in it asks once, and that answer is learned as an alias.
-  if (UNTRACKED_STAPLES.has(normalized)) return result("suggested", null, "staple", fuzzyIds, true);
+  if (isUntrackedStaple(normalized)) return result("suggested", null, "staple", fuzzyIds, true);
 
-  const rowForms = foldedForms(normalized);
-  const byFold = folded.filter((entry) => intersects(rowForms, entry.forms)).map((entry) => entry.item);
-  if (byFold.length > 0) return result("suggested", byFold[0], "plural", withFirst(byFold.map((item) => item.id)));
+  // A fold links on its own where nothing is shown (the planner bridge,
+  // file import), but here the review is on screen anyway, and a fold can
+  // only look like a plural (cream → creamer), so it's a pre-selected
+  // guess (UX-90).
+  if (resolved?.confidence === "fold") return result("suggested", resolved.item, "plural", withFirst(hitIds));
 
-  const [best, runnerUp] = fuzzy;
+  // A fuzzy hit is never confident. Below the resolver's bar the picker's
+  // best guess is still pre-selected, as a suggestion.
+  if (resolved) return result("suggested", resolved.item, "fuzzy", withFirst(hitIds));
+  const [best] = fuzzy;
   if (!best) return result("none", null, null, []);
-  const clearWinner = !runnerUp || best.score - runnerUp.score >= MATCH_AUTO_ACCEPT_MIN_MARGIN;
-  const status = best.score >= MATCH_AUTO_ACCEPT_MIN_SCORE && clearWinner ? "confident" : "suggested";
-  return result(status, itemsById.get(best.id)!, "fuzzy", fuzzyIds);
+  return result("suggested", itemsById.get(best.id)!, "fuzzy", fuzzyIds);
 }
 
 /** Matches every recipe row against the household's inventory and learned
@@ -203,11 +192,8 @@ export function matchIngredientRows(
 ): IngredientMatch[] {
   const aliasMap = new Map(aliases.map((alias) => [alias.normalizedName, alias.inventoryItemId]));
   const itemsById = new Map(items.map((item) => [item.id, item]));
-  const folded = items.map((item) => {
-    const normalized = normalizeItemName(item.name);
-    return { item, normalized, forms: foldedForms(normalized) };
-  });
-  return rows.map((row, index) => matchOne(row, index, items, itemsById, folded, aliasMap));
+  const resolve = createItemResolver(items, aliases);
+  return rows.map((row, index) => matchOne(row, index, items, itemsById, resolve, aliasMap));
 }
 
 /**

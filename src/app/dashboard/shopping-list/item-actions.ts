@@ -6,7 +6,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import type { Prisma } from "@/generated/prisma/client";
+import type { InventoryItem, Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { INTERACTIVE_TX_OPTIONS } from "@/lib/db-transaction";
 import { requireHousehold } from "@/lib/session";
@@ -17,11 +17,13 @@ import { recordListClearedTransition } from "@/lib/notifications";
 import { learnItemAlias } from "@/lib/item-alias";
 import { createCategoryResolver, scheduleAiCategoryFallback } from "@/lib/inventory/category-resolver";
 import { createInventoryLinker } from "@/lib/shopping/inventory-link";
-import { defaultLineEstimate } from "@/lib/shopping/unit-price";
-import { findExactInventoryItem, findFuzzyInventoryItem } from "./inventory-lookup";
+import { itemLineEstimate } from "@/lib/shopping/unit-price";
+import { isConfidentResolution, isSuggestedResolution } from "@/lib/item-resolve";
+import { findExactInventoryItem, resolveInventoryItem } from "./inventory-lookup";
 import { updateItemPriceSchema } from "./price-schema";
 import { normalizeDecimal } from "@/lib/decimal-input";
 import { invalidateHome } from "@/lib/household-cache";
+import { listCreatedItemFields } from "@/lib/shopping/list-created-item";
 
 const addItemSchema = z.object({
   listId: z.string().min(1),
@@ -32,18 +34,23 @@ const addItemSchema = z.object({
 
 /**
  * Shared by addAdHocItemAction and quickAddShoppingListItemAction below —
- * both just create a shopping-list item ad hoc (auto-linking to inventory
- * when the name matches exactly, or — absent an exact match — via a single
- * confident fuzzy match, see findFuzzyInventoryItem in inventory-lookup.ts), they just differ
- * in where the input comes from and what they hand back to the caller.
+ * both just create a shopping-list item ad hoc, auto-linking to inventory
+ * through the shared resolver (resolveInventoryItem in inventory-lookup.ts,
+ * src/lib/item-resolve.ts): only an exact name or a learned alias links
+ * silently. They differ in where the input comes from and what they hand
+ * back to the caller.
+ *
+ * A size or plural fold, or a fuzzy hit, is a guess, linked only when the
+ * caller says it will show it (`linkSuggestion`: the "+" dialog's "Linked to
+ * X · Change" toast); `linkGuessed` tells it so. Otherwise, and on a tie, the
+ * row is left unlinked.
  *
  * `newItemDetails`, when given, lets the caller (ReceiptScanDialog's "add as
  * new item" shortcut) specify the category/unit a brand-new InventoryItem
  * should get when no exact-name match exists — OCR'd names are unreliable
- * enough that auto-mapping shouldn't silently guess those, so the fuzzy
- * fallback is skipped in that case too. addAdHocItemAction doesn't pass
- * this, so it keeps its old behavior of leaving inventoryItemId null when
- * neither match resolves.
+ * enough that auto-mapping shouldn't silently guess those, so only the
+ * exact name is tried in that case. addAdHocItemAction doesn't pass this,
+ * so it keeps leaving inventoryItemId null when nothing resolves.
  */
 async function createAdHocShoppingListItem(
   householdId: string,
@@ -53,13 +60,22 @@ async function createAdHocShoppingListItem(
   quantity: number,
   unit: string,
   newItemDetails?: { category: string; unit: string },
+  linkSuggestion = false,
 ) {
   const list = await prisma.shoppingList.findFirst({
     where: { id: listId, householdId, status: "ACTIVE" },
   });
   if (!list) return await fail("listNotEditable");
 
-  let inventoryItem = await findExactInventoryItem(householdId, name);
+  let inventoryItem: InventoryItem | null = null;
+  let linkGuessed = false;
+  if (newItemDetails) {
+    inventoryItem = await findExactInventoryItem(householdId, name);
+  } else {
+    const resolution = await resolveInventoryItem(householdId, name);
+    linkGuessed = linkSuggestion && isSuggestedResolution(resolution);
+    if (isConfidentResolution(resolution) || linkGuessed) inventoryItem = resolution!.item;
+  }
   if (!inventoryItem && newItemDetails) {
     // Blank → guessed from the name (AUTO-2) rather than dumped in
     // "Uncategorized"; same for every create path below. A guess that also
@@ -78,8 +94,6 @@ async function createAdHocShoppingListItem(
       },
     });
     if (!guessed) scheduleAiCategoryFallback(householdId, [name]);
-  } else if (!inventoryItem) {
-    inventoryItem = await findFuzzyInventoryItem(householdId, name);
   }
 
   const item = await prisma.shoppingListItem.create({
@@ -99,7 +113,11 @@ async function createAdHocShoppingListItem(
       // 2-pack priced at "24" books as 24, not 48), hence the multiply.
       // This only ever runs at creation; once the user corrects a row's
       // price, nothing here touches it again (Guardrails: corrections stick).
-      estimatedPrice: defaultLineEstimate(inventoryItem?.lastKnownPrice, quantity),
+      // The row can be in another unit than the item ("500 g" of an item
+      // counted in kg), and lastKnownPrice is per one of the item's unit.
+      estimatedPrice: inventoryItem
+        ? itemLineEstimate(inventoryItem.lastKnownPrice, quantity, unit || inventoryItem.unit, inventoryItem)
+        : undefined,
     },
   });
   // Only surfaced to the caller when the link just happened automatically
@@ -107,13 +125,13 @@ async function createAdHocShoppingListItem(
   // the UI show a quick "linked to X" confirmation instead of leaving a
   // successful auto-link silent.
   const autoLinkedName = newItemDetails ? null : (inventoryItem?.name ?? null);
-  return { list, item, autoLinkedName } as const;
+  return { list, item, autoLinkedName, linkGuessed } as const;
 }
 
 export async function addAdHocItemAction(
   _prevState: ActionState,
   formData: FormData,
-): Promise<ActionState & { autoLinkedName?: string; needsMapping?: boolean }> {
+): Promise<ActionState & { autoLinkedName?: string; needsMapping?: boolean; guessedRowId?: string }> {
   const { household, userId } = await requireHousehold();
 
   const parsed = addItemSchema.safeParse({
@@ -134,6 +152,8 @@ export async function addAdHocItemAction(
       parsed.data.name,
       parsed.data.quantity,
       parsed.data.unit ?? "",
+      undefined,
+      true,
     );
     if ("error" in result) return { error: result.error };
     invalidateHome(household.id);
@@ -141,10 +161,12 @@ export async function addAdHocItemAction(
     // Lets the add form surface the "needs mapping" explanation the moment
     // the item lands, instead of only via the persistent row badge — this
     // just reads back the link createAdHocShoppingListItem already decided,
-    // it doesn't change what that decision is.
+    // it doesn't change what that decision is. `guessedRowId` marks a
+    // fuzzy guess, so the toast offers "Change" on that row.
     return {
       autoLinkedName: result.autoLinkedName ?? undefined,
       needsMapping: result.item.inventoryItemId === null,
+      ...(result.linkGuessed ? { guessedRowId: result.item.id } : {}),
     };
   } catch (error) {
     return toFriendlyError(error);
@@ -350,11 +372,13 @@ export async function updateShoppingListItemPriceAction(
  * user picked themselves — the "choose an existing item" half of the
  * mapping dialog (ShoppingItemFormDialog's edit mode).
  *
- * Linking a row that had no link also teaches the household an alias
- * (MATCH-5) when the row's name differs from the item's, so the next
+ * Linking a row also teaches the household an alias (MATCH-5) when the
+ * row's name differs from the item's (learnItemAlias's rules), so the next
  * pasted list, template or receipt with that name links on its own — the
- * same learning the recipe review does. Re-pointing an already linked row
- * doesn't: only a "needs mapping" row is the matcher's miss.
+ * same learning the recipe review does. That includes re-pointing an
+ * already linked row ("Change"): the old link was the resolver's guess or
+ * an earlier answer, and the correction is the household's latest word on
+ * what the name means, so it replaces the old alias.
  */
 export async function linkShoppingListItemAction(
   itemId: string,
@@ -378,7 +402,9 @@ export async function linkShoppingListItemAction(
         where: { id: item.id },
         data: { inventoryItemId: inventoryItem.id },
       });
-      if (item.inventoryItemId === null) await learnItemAlias(tx, household.id, item.name, inventoryItem);
+      if (item.inventoryItemId !== inventoryItem.id) {
+        await learnItemAlias(tx, household.id, item.name, inventoryItem);
+      }
     }, INTERACTIVE_TX_OPTIONS);
   } catch (error) {
     return toFriendlyError(error);
@@ -412,13 +438,15 @@ export async function createInventoryItemFromShoppingListItemAction(
 
   try {
     const guessed = trimmedCategory || (await createCategoryResolver(household.id)(item.name));
+    // The row's unit (it used to fall back to the schema's "pcs" even on a
+    // "2 kg" row), a capitalised name and a non-zero threshold, so the new
+    // item can read low and come back onto the list (listCreatedItemFields).
     const inventoryItem = await prisma.inventoryItem.create({
       data: {
         householdId: household.id,
-        name: item.name,
+        ...listCreatedItemFields(item),
         category: guessed || "Uncategorized",
         quantity: 0,
-        lowStockThreshold: 0,
         createdFromList: true,
       },
     });
@@ -586,7 +614,9 @@ export async function importShoppingListItemsAction(
         quantity: item.quantity,
         unit: item.unit || inventoryItem?.unit || "pcs",
         // AUTO-4: same last-known-price default as the ad-hoc add path.
-        estimatedPrice: defaultLineEstimate(inventoryItem?.lastKnownPrice, item.quantity),
+        estimatedPrice: inventoryItem
+          ? itemLineEstimate(inventoryItem.lastKnownPrice, item.quantity, item.unit || inventoryItem.unit, inventoryItem)
+          : undefined,
       };
     });
 

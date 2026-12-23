@@ -12,9 +12,9 @@ type RecipeIngredientData = {
   // row isn't linked (never matched, or its item was deleted).
   inventoryItemId: string | null;
   // MATCH-2: "Don't track" on purpose (carried through an edit like the
-  // link), the imported line, and the prep note shown after the name.
+  // link), and the prep note shown after the name. The imported line is on
+  // RecipeDetail.
   untracked: boolean;
-  rawText: string | null;
   note: string | null;
 };
 
@@ -27,13 +27,16 @@ type RecipeComponentData = {
   quantity: number;
 };
 
+// One recipe as the meal-planning page sends it, for every recipe at once.
+// PERF-42: it says whether there are instructions and notes but doesn't carry
+// them (a few KB per imported recipe); see RecipeDetail below.
 export type RecipeData = {
   id: string;
   name: string;
-  instructions: string | null;
-  // GAP-70: Recipe.sourceUrl (shown as its host name) and Recipe.notes.
+  hasInstructions: boolean;
+  hasNotes: boolean;
+  // GAP-70: Recipe.sourceUrl (shown as its host name).
   sourceUrl: string | null;
-  notes: string | null;
   // How many portions the ingredient amounts above make — see Recipe.servings'
   // doc comment in schema.prisma. Used to scale ingredient totals down to
   // however many portions a given meal-plan entry (MealPlanEntryData.portions
@@ -61,6 +64,16 @@ export type RecipeData = {
   mealTypes: MealType[];
   ingredients: RecipeIngredientData[];
   components: RecipeComponentData[];
+};
+
+// PERF-42: a recipe with its text, read by getRecipeDetailAction when a view
+// that shows or edits it opens (use-recipe-detail.ts). A separate type, so
+// the edit form can't be handed a page row and save the missing text away.
+export type RecipeDetail = Omit<RecipeData, "ingredients"> & {
+  instructions: string | null;
+  notes: string | null;
+  // MATCH-2: with the imported line.
+  ingredients: (RecipeIngredientData & { rawText: string | null })[];
 };
 
 export type MealPlanEntryData = {
@@ -182,6 +195,33 @@ export type CookedIngredientData = {
   requiredQuantity: number;
   requiredUnit: string;
   unitMismatch: boolean;
+  // See CookedIngredientData.rememberUnit in cooked-ingredients.ts.
+  rememberUnit?: string;
+};
+
+// A recipe ingredient "Mark as cooked" can't count: not linked to an item
+// and no confident match by name (previewCookForRecipe). The dialog lists it
+// as "Not counted" with "Same as…" and "Don't track". Grouped by the
+// RecipeIngredient, so a sub-recipe used twice sums into one row.
+export type NotCountedIngredientData = {
+  ingredientId: string;
+  name: string;
+  quantity: number;
+  unit: string;
+  // The shared resolver's one clear guess by name (a fuzzy hit, with no
+  // equally good second), pre-picked in "Same as…" and never applied on
+  // its own. Null when there's none.
+  guessItemId: string | null;
+};
+
+// An option in the cook dialog's "Same as…" picker, with what the dialog
+// needs to suggest the amount once picked (computeCookedIngredients).
+export type CookPickerItemData = {
+  id: string;
+  name: string;
+  quantity: number;
+  unit: string;
+  conversions: { fromUnit: string; factor: number }[];
 };
 
 // GAP-49: one active PreparedBatch on the Prep tab — see getActiveBatches

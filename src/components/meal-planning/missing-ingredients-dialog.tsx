@@ -25,7 +25,11 @@ import {
   addMissingIngredientsToShoppingListAction,
   previewMissingIngredientsAction,
   type AddMissingState,
+  type MissingIngredientPreview,
+  type MissingIngredientsInput,
 } from "@/app/dashboard/meal-planning/cooking-actions";
+import { addMissingToastText } from "@/components/meal-planning/add-missing-toast";
+import { PortionStepper } from "@/components/meal-planning/portion-stepper";
 import { NEW_SHOPPING_LIST_SENTINEL } from "@/app/dashboard/meal-planning/meal-types";
 import { addDays, isDateKey, parseDateKey, toDateKey } from "@/app/dashboard/meal-planning/date-utils";
 import {
@@ -36,16 +40,25 @@ import {
 } from "@/app/dashboard/meal-planning/missing-ingredients-range";
 import { format, plural } from "@/lib/i18n/format";
 import { findSubstitutionKey, type SubstitutionKey } from "@/lib/inventory/substitutions";
-import type { ActiveShoppingListOption, MissingIngredientData } from "@/components/meal-planning/types";
+import type { ActiveShoppingListOption } from "@/components/meal-planning/types";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import { useUnitLabel } from "@/components/units-provider";
 import { PendingLabel } from "@/components/ui/pending-label";
+import { DecimalInput } from "@/components/shared/decimal-input";
+import { parseDecimal } from "@/lib/decimal-input";
+import { formatQuantity } from "@/lib/format-quantity";
+import { convertQuantity } from "@/lib/units";
 
 type MealPlanningDict = Dictionary["mealPlanning"];
 
-type ReviewItem = MissingIngredientData & {
+type ReviewItem = MissingIngredientPreview & {
   included: boolean;
   substitutionKey: SubstitutionKey | null;
+  // The amount to add, as typed (kitchen loop: editable, so a cook who
+  // wants more than the plan needs, or less, says so here). Starts at the
+  // shortfall, to three decimals so a pinch merged into litres isn't
+  // rounded down to 0.
+  quantity: string;
 };
 
 const initialState: AddMissingState = {};
@@ -81,20 +94,36 @@ function rangeFor(
   return parseMissingIngredientsRange(range) ? range : null;
 }
 
+// Kitchen loop: what the dialog diffs. The planner passes its visible week
+// (and the range picker offers others); the recipe sheet passes one recipe,
+// and the range picker becomes a portions stepper.
+type MissingScope =
+  | { weekStartKey: string; recipe?: undefined }
+  | { recipe: { id: string; name: string; servings: number }; weekStartKey?: undefined };
+
+// The recipe sheet's stepper tops out where Pick meals' does.
+const MAX_RECIPE_PORTIONS = 99;
+
 export function MissingIngredientsDialog({
   dict,
-  weekStartKey,
+  weekStartKey: plannerWeekStartKey,
+  recipe,
   activeShoppingLists,
   onClose,
 }: {
   dict: MealPlanningDict;
-  weekStartKey: string;
   activeShoppingLists: ActiveShoppingListOption[];
   // UX-21: opened from the planner's ⋯ menu, which can't host a Dialog (it
   // unmounts with the menu), so the planner mounts this only while it is
   // open and it starts open. Closing (any way) calls onClose to unmount it.
+  // The recipe sheet mounts it the same way.
   onClose: () => void;
-}) {
+} & MissingScope) {
+  // Only read in week mode; the recipe mode never shows the range picker.
+  const weekStartKey = plannerWeekStartKey ?? "";
+  const [portions, setPortions] = useState(() =>
+    recipe ? Math.min(Math.max(recipe.servings, 1), MAX_RECIPE_PORTIONS) : 0,
+  );
   const unitLabel = useUnitLabel();
   const router = useRouter();
   const [isPreviewPending, startPreviewTransition] = useTransition();
@@ -104,7 +133,12 @@ export function MissingIngredientsDialog({
   // exactly the pre-GAP-32 behavior: the visible planner week.
   const [preset, setPreset] = useState<RangePreset>("week");
   const [customFrom, setCustomFrom] = useState(weekStartKey);
-  const [customThrough, setCustomThrough] = useState(() => defaultCustomThrough(weekStartKey));
+  // Recipe scope has no planner week (weekStartKey is ""), and parsing an
+  // empty key throws an invalid-date RangeError, so the range state stays
+  // empty there; it's never read in that scope.
+  const [customThrough, setCustomThrough] = useState(() =>
+    weekStartKey ? defaultCustomThrough(weekStartKey) : "",
+  );
   // Switching range while a preview is still in flight must not let the
   // older (slower) response overwrite the newer one's items.
   const latestPreviewRef = useRef(0);
@@ -124,12 +158,9 @@ export function MissingIngredientsDialog({
           : (activeShoppingLists.find((l) => l.id === targetListId)?.name ?? "");
       // UX-91: the toast counts what landed and links to the list, so the
       // planner's most valuable step doesn't end in a dead-end message.
-      const addedCount = result.addedCount ?? 0;
       const listId = result.listId;
       toast.success(
-        addedCount === 0
-          ? format(dict.missingIngredientsAlreadyOnListToast, { list: listName })
-          : format(plural(addedCount, dict.missingIngredientsAddedToast), { count: addedCount, list: listName }),
+        addMissingToastText(dict, result, listName),
         listId
           ? {
               action: {
@@ -151,15 +182,21 @@ export function MissingIngredientsDialog({
     loadPreview(rangeFor(nextPreset, weekStartKey, nextFrom, nextThrough));
   }
 
-  function loadPreview(range: MissingIngredientsRange | null) {
+  function changePortions(next: number) {
+    if (!recipe) return;
+    setPortions(next);
+    loadPreview({ recipeId: recipe.id, portions: next });
+  }
+
+  function loadPreview(input: MissingIngredientsInput | null) {
     const requestId = ++latestPreviewRef.current;
     setItems(null);
     setPreviewError(null);
     // An invalid custom range is shown inline (customRangeInvalid below)
     // rather than sent — the server would only reject it the same way.
-    if (!range) return;
+    if (!input) return;
     startPreviewTransition(async () => {
-      const result = await previewMissingIngredientsAction(range);
+      const result = await previewMissingIngredientsAction(input);
       if (requestId !== latestPreviewRef.current) return;
       if ("error" in result) {
         setPreviewError(result.error);
@@ -172,6 +209,7 @@ export function MissingIngredientsDialog({
             ...item,
             included: true,
             substitutionKey: findSubstitutionKey(item.name),
+            quantity: String(Math.round(item.missingQuantity * 1000) / 1000 || item.missingQuantity),
           })),
         );
       }
@@ -184,7 +222,7 @@ export function MissingIngredientsDialog({
   // dialog is mounted fresh each time, the range starts at "This week",
   // anchored on whichever week the planner is showing now.
   useEffect(() => {
-    loadPreview(weekRange(weekStartKey));
+    loadPreview(recipe ? { recipeId: recipe.id, portions } : weekRange(weekStartKey));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
   }, []);
 
@@ -192,6 +230,34 @@ export function MissingIngredientsDialog({
     setItems((prev) =>
       prev ? prev.map((item) => (item.key === key ? { ...item, included: !item.included } : item)) : prev,
     );
+  }
+
+  function setQuantity(key: string, quantity: string) {
+    setItems((prev) => (prev ? prev.map((item) => (item.key === key ? { ...item, quantity } : item)) : prev));
+  }
+
+  const amountText = (quantity: number, unit: string) =>
+    format(dict.missingIngredientAmount, { quantity: formatQuantity(quantity), unit: unitLabel(unit, quantity) });
+
+  // What the picked list already has pending for a row, and what adding
+  // does to it: raise it to this amount when that's more (the action never
+  // adds a second row, and never sums, see
+  // addMissingIngredientsToShoppingListAction), else leave it. Generic unit
+  // conversions only; a row the action can reconcile through the item's
+  // saved conversions just gets no hint here.
+  function onListHint(item: ReviewItem): string | null {
+    const pendingRow = item.onLists?.find((entry) => entry.listId === targetListId);
+    if (!pendingRow) return null;
+    const typed = parseDecimal(item.quantity);
+    const wanted = Number.isFinite(typed) ? convertQuantity(typed, item.unit, pendingRow.unit) : null;
+    if (wanted === null) return null;
+    const rounded = Math.round(wanted * 1000) / 1000;
+    return rounded > pendingRow.quantity
+      ? format(dict.missingIngredientOnListRaise, {
+          from: amountText(pendingRow.quantity, pendingRow.unit),
+          to: amountText(rounded, pendingRow.unit),
+        })
+      : format(dict.missingIngredientOnListCovered, { amount: amountText(pendingRow.quantity, pendingRow.unit) });
   }
 
   const targetListLabel = (value: string) =>
@@ -215,9 +281,27 @@ export function MissingIngredientsDialog({
     <Dialog open onOpenChange={(next) => !next && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{dict.missingIngredientsDialogTitle}</DialogTitle>
+          <DialogTitle>
+            {recipe
+              ? format(dict.missingIngredientsForRecipeTitle, { name: recipe.name })
+              : dict.missingIngredientsDialogTitle}
+          </DialogTitle>
         </DialogHeader>
 
+        {recipe ? (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-medium">{dict.portionsLabel}</span>
+            <PortionStepper
+              value={portions}
+              min={1}
+              max={MAX_RECIPE_PORTIONS}
+              onChange={changePortions}
+              label={format(dict.weekPicks.portionsOf, { name: recipe.name })}
+              decreaseLabel={format(dict.weekPicks.fewerPortions, { name: recipe.name })}
+              increaseLabel={format(dict.weekPicks.morePortions, { name: recipe.name })}
+            />
+          </div>
+        ) : (
         <div className="flex flex-col gap-2">
           <Label htmlFor="missingIngredientsRange">{dict.missingIngredientsRangeLabel}</Label>
           <Select
@@ -265,6 +349,7 @@ export function MissingIngredientsDialog({
             </div>
           )}
         </div>
+        )}
 
         {customRangeInvalid ? (
           <p className="text-sm text-destructive">
@@ -276,7 +361,11 @@ export function MissingIngredientsDialog({
           </p>
         ) : items.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            {preset === "week" ? dict.noMissingIngredients : dict.noMissingIngredientsInRange}
+            {recipe
+              ? dict.noMissingIngredientsForRecipe
+              : preset === "week"
+                ? dict.noMissingIngredients
+                : dict.noMissingIngredientsInRange}
           </p>
         ) : (
           <form action={formAction} className="flex flex-col gap-4">
@@ -311,26 +400,43 @@ export function MissingIngredientsDialog({
                     </div>
                   )}
                   <div className="flex flex-col gap-0.5 rounded-md bg-muted px-2 py-1.5 text-sm">
-                    <label className="flex items-center gap-2 max-sm:min-h-11 pointer-coarse:min-h-11">
-                      <Checkbox
-                        checked={item.included}
-                        onChange={() => toggleItem(item.key)}
+                    <div className="flex items-center gap-2">
+                      <label className="flex min-w-0 flex-1 items-center gap-2 max-sm:min-h-11 pointer-coarse:min-h-11">
+                        <Checkbox
+                          checked={item.included}
+                          onChange={() => toggleItem(item.key)}
+                        />
+                        <span className="min-w-0 flex-1 line-clamp-2 break-words sm:line-clamp-1" title={item.name}>
+                          {item.name}
+                        </span>
+                      </label>
+                      {/* Editable amount (kitchen loop). Outside the label so
+                          tapping it never toggles the row; disabled with
+                          the row, so an unchecked row posts nothing. The
+                          server checks it with Zod. */}
+                      <DecimalInput
+                        name="itemQuantity"
+                        value={item.quantity}
+                        onChange={(e) => setQuantity(item.key, e.target.value)}
+                        disabled={!item.included}
+                        required
+                        aria-label={format(dict.missingIngredientQuantityLabel, { name: item.name })}
+                        className="w-20 shrink-0 bg-background text-right"
                       />
-                      <span className="min-w-0 flex-1 line-clamp-2 break-words sm:line-clamp-1" title={item.name}>
-                        {item.name}
-                      </span>
-                      <span className="shrink-0 text-muted-foreground">
-                        {item.missingQuantity} {unitLabel(item.unit)}
+                      <span className="min-w-8 max-w-16 shrink-0 break-words text-muted-foreground">
+                        {unitLabel(item.unit)}
                       </span>
                       {item.included && (
                         <>
                           <input type="hidden" name="itemName" value={item.name} />
-                          <input type="hidden" name="itemQuantity" value={item.missingQuantity} />
                           <input type="hidden" name="itemUnit" value={item.unit} />
                           <input type="hidden" name="itemNote" value={item.note ?? ""} />
                         </>
                       )}
-                    </label>
+                    </div>
+                    {item.included && onListHint(item) && (
+                      <p className="pl-6 text-xs text-muted-foreground">{onListHint(item)}</p>
+                    )}
                     {item.note && (
                       <p className="pl-6 text-xs text-muted-foreground break-words">{item.note}</p>
                     )}

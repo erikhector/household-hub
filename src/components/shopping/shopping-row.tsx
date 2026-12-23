@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useOptimistic, useRef, useState, useTransition } from "react";
 import { Check, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,11 @@ import {
   setShoppingListItemUrgentAction,
   updateShoppingListItemPriceAction,
 } from "@/app/dashboard/shopping-list/item-actions";
-import { format } from "@/lib/i18n/format";
+import { changeShoppingListItemQuantityAction } from "@/app/dashboard/shopping-list/quantity-actions";
+import { RowQuantityStepper } from "@/components/shopping/row-quantity-stepper";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
+import { applyRowQuantityChange, type RowQuantityChange } from "@/lib/shopping/row-quantity-step";
+import { format, formatDecimal } from "@/lib/i18n/format";
 import { useTickFeedback } from "@/lib/tick-feedback";
 import { SwipeRow } from "@/components/shared/swipe-row";
 import { RowActionsMenu } from "@/components/shared/row-actions-menu";
@@ -79,9 +83,24 @@ export function ShoppingRow({
   numberFormat: Intl.NumberFormat;
 }) {
   const unitLabel = useUnitLabel();
+  // The quantity stepper's optimistic amount: each −/+ tap shows at once, in
+  // this row's own transition (like the inventory stepper, UX-14), so other
+  // rows stay usable while it saves; a refused save snaps back with a toast.
+  const [quantity, applyOptimisticChange] = useOptimistic(item.quantity, applyRowQuantityChange);
+  const [, startQuantityTransition] = useTransition();
+  function changeQuantity(change: RowQuantityChange) {
+    startQuantityTransition(async () => {
+      applyOptimisticChange(change);
+      await settleOptimisticAction(
+        () => changeShoppingListItemQuantityAction(item.id, change),
+        dict.rowQuantity.saveFailed,
+      );
+    });
+  }
   // No locale prop here, but the money format was built for the viewer's
   // locale, so the amount follows it too: "1,5 l" in sv (UX-200).
-  const itemLabel = formatShoppingItemLabel(item, unitLabel, numberFormat.resolvedOptions().locale);
+  const locale = numberFormat.resolvedOptions().locale;
+  const itemLabel = formatShoppingItemLabel({ ...item, quantity }, unitLabel, locale);
   const needsMapping = item.inventoryItemId === null;
   const purchased = item.purchased;
   // UX-54: the box fills (with a haptic) before the row moves.
@@ -89,13 +108,15 @@ export function ShoppingRow({
   // UX-37: an unticked row on an ACTIVE list is shopping mode proper — the
   // row you're reading at arm's length in the aisle — so it gets large
   // type. Ticked rows (In the cart) and read-only lists stay compact.
+  // The same rows get the quantity stepper, which then shows the amount
+  // instead of the name's "× 2 l".
   const large = editable && !purchased;
-  // UX-79: on a phone a large row whose controls are only price and ⋯ keeps
-  // them on the name's line, so it is one 56 px line instead of two (118 px)
-  // and a 15-item list shows more than 2-3 rows above the dock. A row that
-  // also carries a chip or the "Match item" badge keeps the stacked second
-  // line: those are too wide to share a 412 px line with a readable name.
-  const inline = large && !needsMapping && !(item.category !== null && !groupedByCategory);
+  // UX-79: on a phone a large row whose controls are only price and ⋯ gets
+  // "Add price" from the ⋯ instead of a button of its own, so its control
+  // line stays short. The name still has a line of its own above the
+  // controls: sharing it with them (UX-79's first take) left a long name a
+  // sliver of the row, and "Köttbullar" broke mid-word over three lines.
+  const priceInMenu = large && !needsMapping && !(item.category !== null && !groupedByCategory);
   // PERF-25: the edit form is a lazily loaded chunk, so its openers (the pencil,
   // "Match item", the ⋯ menu's Edit and the swipe) reach it through this
   // row's own handle instead of sharing a Dialog root with it.
@@ -164,13 +185,15 @@ export function ShoppingRow({
         ref={rowRef}
         data-shortcut-row
         className={cn(
-          "relative flex flex-col gap-1 rounded-md border transition-colors duration-700",
+          // `isolate`: the controls' z-10 (above the label's row-wide hit
+          // area) stays inside the row, instead of painting over the sticky
+          // add bar (z-10 too, earlier in the page) as the list scrolls under it.
+          "relative isolate flex flex-col gap-1 rounded-md border transition-colors duration-700",
           // AUTO-3: a bigger touch target while the list is ACTIVE (shopping
           // mode) — rows are tapped one-handed, phone in the other hand, so
           // this is when it matters most; a read-only list stays compact.
           editable ? "px-3 py-3" : "px-3 py-2",
-          large && "min-h-14",
-          inline && "max-sm:py-1",
+          large && "min-h-14 max-sm:py-2",
           highlighted && "border-primary/50 bg-primary/10",
           // UX-37: the just-ticked row drops and fades towards "In the cart"
           // below for LEAVE_MS, then moves there. motion-safe only; under
@@ -185,12 +208,7 @@ export function ShoppingRow({
             since GAP-13 added a currency symbol — edit, delete) left a phone
             only a few pixels of truncated name, the one part of the row you
             actually need to read in the aisle. */}
-        <div
-          className={cn(
-            "flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-2",
-            inline && "max-sm:flex-row max-sm:items-center max-sm:gap-1",
-          )}
-        >
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
           <label
             className={cn(
               "flex min-w-0 flex-1 items-center gap-3",
@@ -199,7 +217,10 @@ export function ShoppingRow({
               // purchased — the label/input pairing (Checkbox is a native
               // <input type="checkbox">) already gives this keyboard and
               // screen-reader semantics for free, no extra handler needed.
-              editable && "cursor-pointer self-stretch max-sm:min-h-11 pointer-coarse:min-h-11",
+              // A large row's tap target is the whole row (below), so its
+              // name line can be just the name's height on a phone.
+              editable && "cursor-pointer self-stretch",
+              editable && !large && "max-sm:min-h-11 pointer-coarse:min-h-11",
               // UX-37: and past the label to the whole row — its padding, the
               // note and the hint lines too — via a pseudo-element spread over
               // the row (the row is `relative`, the label isn't). Hit-testing
@@ -221,12 +242,21 @@ export function ShoppingRow({
             <span
               className={cn(
                 "min-w-0 flex-1 break-words sm:truncate",
-                large && "text-base max-sm:text-lg pointer-coarse:text-lg",
+                large && "text-base",
                 purchased && "text-muted-foreground line-through",
               )}
               title={itemLabel}
             >
-              {itemLabel}
+              {large ? (
+                <>
+                  {item.name}
+                  {/* The amount stays in the checkbox's name ("Milk × 2 l")
+                      for a screen reader; the eye reads it on the stepper. */}
+                  <span className="sr-only">{itemLabel.slice(item.name.length)}</span>
+                </>
+              ) : (
+                itemLabel
+              )}
             </span>
             {/* GAP-86: a word, not colour alone, so it reads in any theme
                 and to a screen reader as part of the row's label. */}
@@ -262,8 +292,12 @@ export function ShoppingRow({
             className={cn(
               "relative z-10 flex shrink-0 flex-wrap items-center gap-1 max-sm:gap-2 pointer-coarse:gap-2 empty:hidden sm:pl-0",
               editable ? "pl-8" : "pl-7",
-              large && "max-sm:pl-9",
-              inline && "max-sm:flex-nowrap max-sm:pl-0",
+              // The ⋯'s 44 px target reaches into the row's padding, so the
+              // stacked phone row stays about 76 px instead of 90.
+              large && "max-sm:-mt-1 max-sm:-mb-2 max-sm:pl-9",
+              // On its own full-width line, so the ⋯ can sit at the right
+              // edge (ml-auto below) where every row's ⋯ lines up.
+              "max-sm:w-full",
             )}
           >
             {/* AUTO-2b: the in-place fix for a wrong auto-category guess.
@@ -282,7 +316,19 @@ export function ShoppingRow({
                 dict={dict.categoryChip}
               />
             )}
-            <PriceTag item={item} editable={editable} isPending={isPending} startTransition={startTransition} numberFormat={numberFormat} dict={dict} hideAddOnPhone={inline} />
+            {large && (
+              <RowQuantityStepper
+                name={item.name}
+                quantity={quantity}
+                unit={item.unit}
+                formatAmount={(q) => `${formatDecimal(q, locale, 10)} ${unitLabel(item.unit)}`}
+                large={large}
+                disabled={isPending}
+                onChange={changeQuantity}
+                dict={dict.rowQuantity}
+              />
+            )}
+            <PriceTag item={item} editable={editable} isPending={isPending} startTransition={startTransition} numberFormat={numberFormat} dict={dict} hideAddOnPhone={priceInMenu} />
             {editable && (
               <>
                 <ShoppingItemEditTriggers
@@ -314,15 +360,16 @@ export function ShoppingRow({
                   label={format(dict.rowActionsAriaLabel, { name: item.name })}
                   editLabel={dict.swipe.edit}
                   deleteLabel={dict.swipe.delete}
-                  // UX-79: an inline row has no room for "Add price" beside
-                  // the name, so the ⋯ carries it (the ≈ price button, once
-                  // there is one, stays on the row to correct it).
-                  priceLabel={inline && item.estimatedPrice == null ? dict.addPriceLabel : undefined}
+                  // UX-79: the ⋯ carries "Add price" on such a row (the ≈
+                  // price button, once there is one, stays on the row to
+                  // correct it).
+                  priceLabel={priceInMenu && item.estimatedPrice == null ? dict.addPriceLabel : undefined}
                   moveLabel={dict.moveItem.menuLabel}
                   onMove={onMove && !purchased ? () => onMove(item) : undefined}
                   urgentLabel={urgent ? dict.unmarkUrgent : dict.markUrgent}
                   onToggleUrgent={purchased ? undefined : toggleUrgent}
                   disabled={isPending}
+                  className="max-sm:ml-auto"
                 />
                 {/* UX-49: removes at once with the swipe's Undo toast, not a
                     "can't be undone" confirm for an item that is one tap to
@@ -436,7 +483,7 @@ function PriceTag({
         type="button"
         className={cn(
           "touch-target shrink-0 justify-center rounded px-1 text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline tabular-nums",
-          // UX-79: on an inline row it's reached from the row's ⋯ instead
+          // UX-79: on a priceInMenu row it's reached from the row's ⋯ instead
           // (RowActionsMenu clicks this same button, so the inline editor
           // is the one a tap opens).
           hideAddOnPhone && item.estimatedPrice == null && "max-sm:hidden",

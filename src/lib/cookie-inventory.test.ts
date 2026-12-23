@@ -11,6 +11,7 @@ import {
   SIGNUP_DRAFT_STORAGE_KEY,
   STORAGE_INVENTORY,
   TASKS_FILTER_STORAGE_KEY,
+  NEXT_UP_DOCK_STORAGE_KEY,
   TASKS_RECAP_DISMISSED_STORAGE_KEY,
   USE_IT_UP_DISMISSED_STORAGE_KEY,
   VARIETY_RECAP_DISMISSED_STORAGE_KEY,
@@ -58,10 +59,12 @@ describe("STORAGE_INVENTORY", () => {
 describe("preference keys", () => {
   // useLocalPreference only accepts these (typed via PreferenceStorageKey).
   it("are each listed as a localStorage preference", () => {
-    expect(STORAGE_INVENTORY.find((e) => e.name === TASKS_FILTER_STORAGE_KEY)).toMatchObject({
-      kind: "localStorage",
-      category: "preference",
-    });
+    for (const key of [TASKS_FILTER_STORAGE_KEY, NEXT_UP_DOCK_STORAGE_KEY]) {
+      expect(STORAGE_INVENTORY.find((e) => e.name === key)).toMatchObject({
+        kind: "localStorage",
+        category: "preference",
+      });
+    }
   });
 });
 

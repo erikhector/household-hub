@@ -3,7 +3,7 @@
 // A hand-rolled scan rather than `/<(script|…)\b[^>]*>[\s\S]*?<\/\1>/g`: on a
 // hostile (or just broken) page full of *unclosed* `<script>`s that regex
 // rescans to the end of the document from every one of them — quadratic, and
-// many seconds of server CPU on a 3MB response. Here an unclosed element
+// many seconds of server CPU on a multi-megabyte response. Here an unclosed element
 // simply runs to the end of the input (which is also how a browser treats an
 // unclosed `<script>`), so each character is looked at a bounded number of
 // times.

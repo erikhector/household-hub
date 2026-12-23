@@ -37,6 +37,7 @@ async function mockPhotoAction(page: Page, payload: unknown) {
 async function openNewRecipe(page: Page) {
   await page.goto("/dashboard/meal-planning");
   await openRecipesTab(page);
+  await expectHydrated(page.getByRole("button", { name: "New recipe" }));
   await page.getByRole("button", { name: "New recipe" }).click();
   const dialog = page.getByRole("dialog", { name: "New recipe" });
   await expect(dialog).toBeVisible();

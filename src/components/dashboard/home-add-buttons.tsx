@@ -29,6 +29,7 @@ import {
 import { NEW_SHOPPING_LIST_SENTINEL } from "@/app/dashboard/meal-planning/meal-types";
 import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { format, plural, type PluralForms } from "@/lib/i18n/format";
+import { addMissingToastText, type AddMissingToastDict } from "@/components/meal-planning/add-missing-toast";
 
 export function AddLowStockButton({
   listId,
@@ -80,9 +81,7 @@ export function AddMissingButton({
   target: { id: string; name: string } | null;
   label: string;
   ariaLabel: string;
-  dict: {
-    addedToast: PluralForms;
-    alreadyOnListToast: string;
+  dict: AddMissingToastDict & {
     newListName: string;
     openList: string;
   };
@@ -95,12 +94,12 @@ export function AddMissingButton({
       return result;
     }
     const list = target?.name ?? dict.newListName;
-    const added = result.addedCount ?? 0;
     const listId = result.listId;
+    // Kitchen loop: the same wording as the planner's dialog, so a tap that
+    // only raised rows already on the list says "Topped up", not "already
+    // on the list".
     toast.success(
-      added === 0
-        ? format(dict.alreadyOnListToast, { list })
-        : format(plural(added, dict.addedToast), { count: added, list }),
+      addMissingToastText(dict, result, list),
       listId
         ? { action: { label: dict.openList, onClick: () => router.push(`/dashboard/shopping-list/${listId}`) } }
         : undefined,
@@ -111,6 +110,9 @@ export function AddMissingButton({
   return (
     <form action={formAction} className="ml-auto shrink-0">
       <input type="hidden" name="targetListId" value={target?.id ?? NEW_SHOPPING_LIST_SENTINEL} />
+      {/* The plan's own amounts, which nobody can edit here: the action caps
+          or drops a bad one instead of failing with an error nobody can fix. */}
+      <input type="hidden" name="quantitiesSuggested" value="1" />
       {rows.map((row, i) => (
         <span key={i} hidden>
           <input type="hidden" name="itemName" value={row.name} />

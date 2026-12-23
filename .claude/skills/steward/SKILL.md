@@ -71,8 +71,10 @@ implement and push. Anything touching the schema, tenancy model, auth or the
 release flow is a design question: reply with a proposal and let the author
 decide.
 
-Reply in every thread you act on, naming the commit that fixes it (or why
-you didn't). Don't resolve a `🤖 autopilot-review` thread yourself: the
+Reply in every thread, naming the commit that fixes it (or why you
+didn't), including threads marked non-blocking or "nit": the reviewer
+can't merge while one is unanswered, and withdrew an approval for that
+on #1738, #1779, #1840 and #1876. Don't resolve a `🤖 autopilot-review` thread yourself: the
 `autopilot-review` routine checks the fix on its next run and resolves it.
 A thread with your reply as its last comment counts as answered.
 

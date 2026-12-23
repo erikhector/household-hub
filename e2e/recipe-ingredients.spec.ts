@@ -55,7 +55,11 @@ async function fillIngredient(page: Page, name: string, quantity: string, unit: 
   await dialog.getByPlaceholder("Ingredient").fill(name);
   // Leave the name field so its suggestion list closes.
   await dialog.getByPlaceholder("Qty").fill(quantity);
+  // The unit is a combobox now (UX-127): leave it with Tab so its open
+  // suggestion list, which hides the rest of the dialog from the
+  // accessibility tree, closes before the next button is looked for.
   await dialog.getByPlaceholder("Unit").fill(unit);
+  await dialog.getByPlaceholder("Unit").press("Tab");
 }
 
 // A save that needs no review closes the dialog and lists the recipe. Wait
@@ -155,6 +159,7 @@ test("the review step creates a new item, blocks an incomplete row, and folds aw
   await dialog.getByPlaceholder("Ingredient").nth(1).fill(spice);
   await dialog.getByPlaceholder("Qty").nth(1).fill("1");
   await dialog.getByPlaceholder("Unit").nth(1).fill("krm");
+  await dialog.getByPlaceholder("Unit").nth(1).press("Tab");
   await dialog.getByRole("button", { name: "Create recipe" }).click();
 
   const review = page.getByRole("dialog", { name: "Match ingredients" });
@@ -420,4 +425,97 @@ test("tapping the Use row accepts the typed ingredient and closes the suggestion
   await expect(dialog.getByPlaceholder("Qty")).toBeFocused();
   await expect(dialog.getByPlaceholder("Ingredient")).toHaveValue(typed);
   await expect(page.getByRole("dialog", { name: "New recipe" })).toBeVisible();
+});
+
+// A12: tapping Use in the last row's unit only accepts it; adding a blank
+// row after the last one is Enter's job, not a tap's.
+test("tapping the Use row in the last unit field accepts it without adding a row", async ({ page }) => {
+  const dialog = await openNewRecipe(page, unique("Blinis"));
+  await dialog.getByPlaceholder("Ingredient").pressSequentially(unique("Zzyzx"));
+  const unit = dialog.getByPlaceholder("Unit");
+  await unit.fill("");
+  await unit.pressSequentially("qqx");
+  const use = page.getByRole("button", { name: 'Use "qqx"' });
+  await use.click();
+
+  await expect(use).toHaveCount(0);
+  await expect(unit).toHaveValue("qqx");
+  await expect(dialog.getByPlaceholder("Ingredient")).toHaveCount(1);
+  await expect(page.getByRole("dialog", { name: "New recipe" })).toBeVisible();
+});
+
+// "Paste ingredients": a copied list becomes rows in one go, through the
+// same parser the importers use, then saves through the normal match step.
+// Both lines name a seeded pantry item exactly, so nothing needs review.
+test("pasted ingredient lines become rows that save like typed ones", async ({ page }) => {
+  const recipeName = unique("Soup");
+  const dialog = await openNewRecipe(page, recipeName);
+  const paste = dialog.getByRole("button", { name: "Paste ingredients" });
+  await paste.click();
+  await expect(paste).toHaveAttribute("aria-expanded", "true");
+  const list = dialog.getByRole("textbox", { name: "Ingredient list" });
+  await expect(list).toBeFocused();
+  await list.fill("2 dl Olive oil\n\n- 3 Tomatoes, diced");
+  await dialog.getByRole("button", { name: "Add to recipe" }).click();
+
+  // The blank starting row was replaced, not left above the pasted ones.
+  await expect(list).toHaveCount(0);
+  const names = dialog.getByPlaceholder("Ingredient");
+  await expect(names).toHaveCount(2);
+  await expect(names.nth(0)).toHaveValue("Olive oil");
+  await expect(names.nth(0)).toBeFocused();
+  await expect(dialog.getByPlaceholder("Qty").nth(0)).toHaveValue("2");
+  await expect(dialog.getByPlaceholder("Unit").nth(0)).toHaveValue("dl");
+  await expect(names.nth(1)).toHaveValue("Tomatoes");
+  await expect(dialog.getByPlaceholder("Qty").nth(1)).toHaveValue("3");
+  await expect(dialog.getByPlaceholder("Unit").nth(1)).toHaveValue("pcs");
+  await expect(dialog.getByText("diced", { exact: true })).toBeVisible();
+
+  await dialog.getByRole("button", { name: "Create recipe" }).click();
+  await expect(page.getByText("Saved · 2 ingredients linked to your pantry")).toBeVisible();
+  await expectSavedWithoutReview(page, recipeName);
+
+  // Saved: both rows come back in the edit form after a reload.
+  await page.reload();
+  await openRecipesTab(page);
+  await (await openRowSheet(page, recipeName)).getByRole("button", { name: "Edit recipe" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit recipe" });
+  await expect(edit.getByPlaceholder("Ingredient")).toHaveCount(2);
+  await expect(edit.getByPlaceholder("Ingredient").nth(1)).toHaveValue("Tomatoes");
+});
+
+// Typing a long recipe by keyboard: Add ingredient sits under the last row
+// and focuses the new row's name, Enter walks name → quantity → unit, and
+// Enter in the last row's unit starts the next row instead of submitting.
+test("ingredient rows are added from below and Enter starts the next row", async ({ page }) => {
+  const dialog = await openNewRecipe(page, unique("Bread"));
+  const names = dialog.getByPlaceholder("Ingredient");
+  await expect(names).toHaveCount(1);
+
+  await dialog.getByRole("button", { name: "Add ingredient" }).click();
+  await expect(names).toHaveCount(2);
+  await expect(names.nth(1)).toBeFocused();
+
+  await names.nth(1).pressSequentially("Yeast");
+  await names.nth(1).press("Enter");
+  const quantity = dialog.getByPlaceholder("Qty").nth(1);
+  await expect(quantity).toBeFocused();
+  await quantity.fill("25");
+  await quantity.press("Enter");
+  // By placeholder, not role: once the unit's suggestions open, the other
+  // rows' unit comboboxes leave the accessibility tree and `.nth(1)` by role
+  // would find nothing.
+  const unit = dialog.getByPlaceholder("Unit").nth(1);
+  await expect(unit).toHaveRole("combobox");
+  await expect(unit).toBeFocused();
+  await unit.fill("g");
+  // No suggestion highlighted, so Enter is the row's, not the popup's.
+  await expect(unit).not.toHaveAttribute("aria-activedescendant", /.+/);
+  await unit.press("Enter");
+
+  await expect(names).toHaveCount(3);
+  await expect(names.nth(2)).toBeFocused();
+  await expect(page.getByRole("dialog", { name: "New recipe" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Match ingredients" })).toHaveCount(0);
+  await expect(dialog.getByPlaceholder("Unit").nth(1)).toHaveValue("g");
 });

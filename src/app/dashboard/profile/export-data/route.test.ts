@@ -19,12 +19,14 @@ const {
   pushSubscriptionFindManyMock,
   householdNoteFindManyMock,
   householdTaskFindManyMock,
+  taskCompletionFindManyMock,
   householdEventFindManyMock,
   transactionSplitFindManyMock,
   recurringTemplateSplitFindManyMock,
   plannedExpenseSplitFindManyMock,
   memberSettlementFindManyMock,
   invitationFindManyMock,
+  agentTokenFindManyMock,
 } = vi.hoisted(() => ({
   requireUserIdMock: vi.fn(async () => "user-1"),
   userFindUniqueOrThrowMock: vi.fn(),
@@ -36,12 +38,14 @@ const {
   pushSubscriptionFindManyMock: vi.fn<() => Promise<unknown[]>>(async () => []),
   householdNoteFindManyMock: vi.fn<() => Promise<unknown[]>>(async () => []),
   householdTaskFindManyMock: vi.fn<() => Promise<unknown[]>>(async () => []),
+  taskCompletionFindManyMock: vi.fn<() => Promise<unknown[]>>(async () => []),
   householdEventFindManyMock: vi.fn<() => Promise<unknown[]>>(async () => []),
   transactionSplitFindManyMock: vi.fn<() => Promise<unknown[]>>(async () => []),
   recurringTemplateSplitFindManyMock: vi.fn<() => Promise<unknown[]>>(async () => []),
   plannedExpenseSplitFindManyMock: vi.fn<() => Promise<unknown[]>>(async () => []),
   memberSettlementFindManyMock: vi.fn<() => Promise<unknown[]>>(async () => []),
   invitationFindManyMock: vi.fn<() => Promise<unknown[]>>(async () => []),
+  agentTokenFindManyMock: vi.fn<() => Promise<unknown[]>>(async () => []),
 }));
 
 vi.mock("@/lib/prisma", () => ({
@@ -55,12 +59,14 @@ vi.mock("@/lib/prisma", () => ({
     pushSubscription: { findMany: pushSubscriptionFindManyMock },
     householdNote: { findMany: householdNoteFindManyMock },
     householdTask: { findMany: householdTaskFindManyMock },
+    taskCompletion: { findMany: taskCompletionFindManyMock },
     householdEvent: { findMany: householdEventFindManyMock },
     transactionSplit: { findMany: transactionSplitFindManyMock },
     recurringTemplateSplit: { findMany: recurringTemplateSplitFindManyMock },
     plannedExpenseSplit: { findMany: plannedExpenseSplitFindManyMock },
     memberSettlement: { findMany: memberSettlementFindManyMock },
     invitation: { findMany: invitationFindManyMock },
+    agentToken: { findMany: agentTokenFindManyMock },
   },
 }));
 vi.mock("@/lib/session", () => ({ requireUserId: requireUserIdMock }));
@@ -297,6 +303,18 @@ describe("GET /dashboard/profile/export-data", () => {
           completedByMember: { userId: "user-1" },
         },
       ]);
+      taskCompletionFindManyMock.mockResolvedValue([
+        {
+          id: "completion-1",
+          householdId: "household-1",
+          taskId: "task-1",
+          memberId: "m-1",
+          completedAt: fixedNow,
+          acorns: 1,
+          household: { name: "The Hectors" },
+          task: { title: "Take out the bins" },
+        },
+      ]);
       householdEventFindManyMock.mockResolvedValue([
         {
           id: "event-1",
@@ -384,6 +402,22 @@ describe("GET /dashboard/profile/export-data", () => {
           createdAt: fixedNow,
           expiresAt: fixedNow,
           acceptedAt: null,
+          household: { name: "The Hectors" },
+        },
+      ]);
+      // The route selects only safe columns, but the mock hands back the
+      // whole row so the mapping itself is proven to drop the hash.
+      agentTokenFindManyMock.mockResolvedValue([
+        {
+          id: "tok-1",
+          userId: "user-1",
+          householdId: "household-1",
+          name: "Claude on my laptop",
+          tokenHash: "agent-token-sha256-hash",
+          prefix: "sqr_AbCd",
+          timeZone: "Europe/Stockholm",
+          createdAt: fixedNow,
+          lastUsedAt: verifiedAt,
           household: { name: "The Hectors" },
         },
       ]);
@@ -481,6 +515,11 @@ describe("GET /dashboard/profile/export-data", () => {
           "householdTasks[].completedAt",
           "householdTasks[].recurrenceIntervalDays",
           "householdTasks[].createdAt",
+          "taskCompletions",
+          "taskCompletions[].householdName",
+          "taskCompletions[].taskTitle",
+          "taskCompletions[].completedAt",
+          "taskCompletions[].acorns",
           "householdEvents",
           "householdEvents[].householdName",
           "householdEvents[].title",
@@ -529,6 +568,12 @@ describe("GET /dashboard/profile/export-data", () => {
           "invitationsSent[].createdAt",
           "invitationsSent[].expiresAt",
           "invitationsSent[].acceptedAt",
+          "agentTokens",
+          "agentTokens[].name",
+          "agentTokens[].prefix",
+          "agentTokens[].householdName",
+          "agentTokens[].createdAt",
+          "agentTokens[].lastUsedAt",
         ]
       `);
     });
@@ -631,6 +676,29 @@ describe("GET /dashboard/profile/export-data", () => {
         },
       ]);
       expect(bodyText).not.toContain("invite-bearer-token");
+    });
+
+    it("lists the caller's AI-assistant tokens without their hashes", async () => {
+      seedEverything();
+      const bodyText = await (await GET()).text();
+
+      expect(JSON.parse(bodyText).agentTokens).toEqual([
+        {
+          name: "Claude on my laptop",
+          prefix: "sqr_AbCd",
+          householdName: "The Hectors",
+          createdAt: fixedNow.toISOString(),
+          lastUsedAt: verifiedAt.toISOString(),
+        },
+      ]);
+      expect(bodyText).not.toContain("agent-token-sha256-hash");
+      expect(bodyText).not.toContain("tokenHash");
+      // Scoped to the caller, and the hash is never even read.
+      const query = agentTokenFindManyMock.mock.calls[0] as unknown as [
+        { where: unknown; select: Record<string, unknown> },
+      ];
+      expect(query[0].where).toEqual({ userId: "user-1" });
+      expect(query[0].select).not.toHaveProperty("tokenHash");
     });
   });
 });

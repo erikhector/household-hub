@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ParsedIngredient } from "./types";
 import { parseIngredientLine, parseIngredientString } from "./parse-ingredient";
+import { mapJsonLdToRecipe } from "./parse-jsonld";
 
 describe("parseIngredientString", () => {
   // Every parsed line carries its original text (whitespace collapsed) as
@@ -29,8 +30,9 @@ describe("parseIngredientString", () => {
     expectParsed("2 eggs", { name: "eggs", quantity: 2, unit: "pcs" });
   });
 
-  it("falls back to the whole string with quantity 1 when there's no leading number", () => {
-    expectParsed("a pinch of salt", { name: "a pinch of salt", quantity: 1, unit: "pcs" });
+  it("falls back to the whole string with quantity 1 when there's no amount", () => {
+    expectParsed("a lot of love", { name: "a lot of love", quantity: 1, unit: "pcs" });
+    expectParsed("en gul lök", { name: "en gul lök", quantity: 1, unit: "pcs" });
   });
 
   it("falls back to the whole string when the leading number has nothing after it", () => {
@@ -312,7 +314,109 @@ describe("parseIngredientString", () => {
   });
 });
 
+// Lines copied from real recipe pages, in both languages, that came in
+// garbled before the shared tokenizer (src/lib/quantity-parse.ts).
+describe("parseIngredientString — real-world lines", () => {
+  it.each<[string, Omit<ParsedIngredient, "rawText">]>([
+    // Swedish
+    ["1 tärning grönsaksbuljong", { name: "grönsaksbuljong", quantity: 1, unit: "tärning" }],
+    ["2 tärningar hönsbuljong", { name: "hönsbuljong", quantity: 2, unit: "tärningar" }],
+    ["1 paket bacon (140 g)", { name: "bacon", quantity: 1, unit: "paket", note: "140 g" }],
+    ["2 nypor salt", { name: "salt", quantity: 2, unit: "nypor" }],
+    ["1 nypa socker", { name: "socker", quantity: 1, unit: "nypa" }],
+    ["1 knippe dill", { name: "dill", quantity: 1, unit: "knippe" }],
+    ["1 kruka basilika", { name: "basilika", quantity: 1, unit: "kruka" }],
+    ["1 msk + 1 tsk socker", { name: "socker", quantity: 1, unit: "msk", note: "+ 1 tsk" }],
+    ["en nypa salt", { name: "salt", quantity: 1, unit: "nypa" }],
+    ["saften av 1 citron", { name: "citron", quantity: 1, unit: "pcs", note: "saften" }],
+    ["rivet skal av ½ apelsin", { name: "apelsin", quantity: 0.5, unit: "pcs", note: "rivet skal" }],
+    ["1 stor gul lök, hackad", { name: "gul lök", quantity: 1, unit: "pcs", note: "stor, hackad" }],
+    ["2 små zucchini", { name: "zucchini", quantity: 2, unit: "pcs", note: "små" }],
+    ["1 liten purjolök", { name: "purjolök", quantity: 1, unit: "pcs", note: "liten" }],
+    ["mjölk 2 l", { name: "mjölk", quantity: 2, unit: "l" }],
+    ["2 msk olja", { name: "olja", quantity: 2, unit: "msk" }],
+    ["½ l grädde", { name: "grädde", quantity: 0.5, unit: "l" }],
+    // English
+    ["500g minced beef", { name: "minced beef", quantity: 500, unit: "g" }],
+    ["milk 2l", { name: "milk", quantity: 2, unit: "l" }],
+    [
+      "1 x 400g tin chopped tomatoes",
+      { name: "chopped tomatoes", quantity: 1, unit: "tin", note: "400g" },
+    ],
+    ["2 x 400 g tins chickpeas", { name: "chickpeas", quantity: 2, unit: "tins", note: "400 g" }],
+    ["a pinch of salt", { name: "salt", quantity: 1, unit: "pinch" }],
+    ["2 cups of flour", { name: "flour", quantity: 2, unit: "cups" }],
+    ["Juice of 1 lemon", { name: "lemon", quantity: 1, unit: "pcs", note: "juice" }],
+    ["zest and juice of 1 lime", { name: "lime", quantity: 1, unit: "pcs", note: "zest and juice" }],
+    ["1 large onion, diced", { name: "onion", quantity: 1, unit: "pcs", note: "large, diced" }],
+    ["2 medium carrots", { name: "carrots", quantity: 2, unit: "pcs", note: "medium" }],
+    ["1 small red chilli", { name: "red chilli", quantity: 1, unit: "pcs", note: "small" }],
+    ["1 stick celery", { name: "celery", quantity: 1, unit: "stick" }],
+    ["2 sprigs thyme", { name: "thyme", quantity: 2, unit: "sprigs" }],
+    ["1 tbsp + 1 tsp sugar", { name: "sugar", quantity: 1, unit: "tbsp", note: "+ 1 tsp" }],
+  ])("%s", (raw, expected) => {
+    expect(parseIngredientString(raw)).toEqual({ ...expected, rawText: raw });
+  });
+
+  // Review of #1858: the recipe-only unit words still read as units here,
+  // and "1,500 kg" is a decimal comma like on the shopping list.
+  it.each([
+    ["2 cups flour", "cups", 2],
+    ["1 pinch salt", "pinch", 1],
+    ["1 tin tomatoes", "tin", 1],
+    ["1,500 kg potatis", "kg", 1.5],
+    ["1,000 g mjöl", "g", 1000],
+  ])("reads %s with the recipe vocabulary", (raw, unit, quantity) => {
+    expect(parseIngredientString(raw)).toMatchObject({ unit, quantity });
+  });
+
+  it("keeps a number glued to a word that isn't a unit in the name", () => {
+    expect(parseIngredientString("7up")).toEqual({ name: "7up", quantity: 1, unit: "pcs", rawText: "7up" });
+  });
+});
+
 describe("parseIngredientLine", () => {
+  it.each(["Sås:", "Till servering:", "For the sauce", "For the dressing:", "Topping:", "till garnering", "For the chocolate glaze"])(
+    "drops the section header %s",
+    (raw) => {
+      expect(parseIngredientLine(raw)).toEqual([]);
+    },
+  );
+
+  // Review of #1858: the heading rule used to swallow these whole, so the
+  // ingredient after the purpose was lost.
+  it.each([
+    ["Till servering: ris", "ris", "till servering"],
+    ["For serving: rice", "rice", "for serving"],
+    ["For frying oil", "oil", "for frying"],
+    ["Till stekning smör", "smör", "till stekning"],
+    ["for garnish parsley", "parsley", "for garnish"],
+    ["For greasing butter", "butter", "for greasing"],
+    ["Till steking olja eller smör", "olja eller smör", "till steking"],
+  ])("keeps the ingredient after the purpose in %s", (raw, name, note) => {
+    expect(parseIngredientLine(raw)).toEqual([{ name, quantity: 1, unit: "pcs", note, rawText: raw }]);
+  });
+
+  it("parses the amount after a purpose colon and keeps both notes", () => {
+    expect(parseIngredientLine("For the sauce: 2 dl cream, cold")).toEqual([
+      { name: "cream", quantity: 2, unit: "dl", note: "for the sauce, cold", rawText: "For the sauce: 2 dl cream, cold" },
+    ]);
+  });
+
+  it("splits salt and pepper after a purpose", () => {
+    expect(parseIngredientLine("Till servering: salt och peppar").map((i) => i.name)).toEqual(["salt", "peppar"]);
+  });
+
+  it("keeps purpose-prefixed lines inside a joined JSON-LD string", () => {
+    expect(
+      mapJsonLdToRecipe({ recipeIngredient: "Sås:\n2 dl grädde\nTill servering: ris" }).ingredients.map((i) => i.name),
+    ).toEqual(["grädde", "ris"]);
+  });
+
+  it("keeps an ingredient that happens to end in a colon", () => {
+    expect(parseIngredientLine("2 dl grädde:")).toHaveLength(1);
+  });
+
   it("returns a single row for an ordinary line", () => {
     expect(parseIngredientLine("1 gul lök, finhackad")).toEqual([
       { name: "gul lök", quantity: 1, unit: "pcs", note: "finhackad", rawText: "1 gul lök, finhackad" },

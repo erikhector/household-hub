@@ -1,6 +1,7 @@
 import { createLazyDialogLoader } from "@/components/ui/lazy-dialog";
 
-// PERF-25: the shopping list page's dialogs, loaded on first use. One loader
+// PERF-25: the shopping list page's dialogs, loaded on first use (and, since
+// PERF-40, the lists overview's Register receipt). One loader
 // per dialog, shared by the host that mounts it and any opener that wants to
 // warm its chunk (see components/ui/lazy-dialog.tsx). Kept in one module so
 // the import() paths are in a single place and out of the page's own chunk.
@@ -34,4 +35,7 @@ export const loadMoveItemDialog = createLazyDialogLoader(() =>
 );
 export const loadPartialPriceDialog = createLazyDialogLoader(() =>
   import("@/components/shopping/partial-price-dialog").then((m) => m.PartialPriceDialog),
+);
+export const loadRegisterReceiptDialog = createLazyDialogLoader(() =>
+  import("@/components/shopping/register-receipt-dialog").then((m) => m.RegisterReceiptDialog),
 );

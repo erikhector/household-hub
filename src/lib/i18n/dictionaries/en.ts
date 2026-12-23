@@ -55,6 +55,7 @@ export const en = {
     moveUndoStale: "That list has changed, so the move can't be undone",
     // GAP-86
     urgentItemPurchased: "A ticked-off item can't be marked urgent",
+    quantityItemPurchased: "A ticked-off item's amount can't be changed",
     shareLinkNotFound: "Share link not found",
     shareLinkInvalid: "This share link is invalid or has been revoked",
     linkItemToPantryFirst: "Link this item to your pantry first",
@@ -81,6 +82,7 @@ export const en = {
     ingredientNameTooLong: "Ingredient names must be {max} characters or fewer",
     ingredientUnitTooLong: "Ingredient units must be {max} characters or fewer",
     ingredientQuantityPositive: "Ingredient quantities must be greater than 0",
+    missingIngredientQuantityInvalid: "Check the amount for {name}: enter a number greater than 0",
     taskNotFound: "Task not found",
     skipNeedsRepeat: "Only repeating tasks can be skipped",
     memberNotFound: "Member not found",
@@ -97,6 +99,7 @@ export const en = {
     unitTooLong: "Unit must be 20 characters or fewer",
     locationTooLong: "Location must be 120 characters or fewer",
     quantityPositive: "Quantity must be greater than 0",
+    unitFactorRange: "That amount is out of range. Check for a typo.",
     quantityNegative: "Quantity can't be negative",
     thresholdNegative: "Threshold can't be negative",
     useWithinDaysInvalid: "Use-within days must be a whole number above 0",
@@ -180,12 +183,23 @@ export const en = {
     budgetStartDayOwnerOnly: "Only the household owner can change when the budget month starts",
     chooseBudgetDay: "Choose a day from {min} to {max}",
     inventorySyncOwnerOnly: "Only the household owner can change when inventory is updated",
+    defaultSplitOwnerOnly: "Only the household owner can change the default split",
+    defaultSplitWholePercent: "Enter each share as a whole percentage from 0 to 100",
+    defaultSplitSum: "The shares add up to {total}%, not 100%",
+    defaultSplitMembersChanged: "The household's members have changed. Reload the page and try again.",
     confirmNewPasswordRequired: "Please confirm your new password",
     currentPasswordRequired: "Current password is required",
     currentPasswordIncorrect: "Current password is incorrect",
     alreadyYourEmail: "That's already your email",
     emailTaken: "An account with that email already exists",
     invalidEmailOrPassword: "Invalid email or password",
+    // MCP-1: the Profile page's AI-assistant tokens (agent-token-actions.ts).
+    agentTokenNameTooLong: "Keep the name to 60 characters or fewer",
+    agentTokenLimit: "You can have up to {max} assistant tokens. Revoke one you no longer use first.",
+    agentTokenNotFound: "That token no longer exists",
+    notForAssistants: "This can only be done in the Squirrel app, not by an assistant",
+    oauthRequestInvalid: "This connection request no longer works. Go back to the app and connect again.",
+    oauthHouseholdChanged: "You switched household in another tab. Reload this page to see which one you're connecting.",
     tooManyAttemptsMinutes: "Too many attempts. Please wait a few minutes and try again.",
     unverifiedLogin:
       "Please verify your email before signing in. Check your inbox for the link, or resend it below.",
@@ -255,6 +269,8 @@ export const en = {
     more: "More",
     whatsNew: "What's new",
     whatsNewUnseen: "New update",
+    // Squirrel Wrapped, in the More menu and the sidebar footer.
+    wrapped: "Year in review",
   },
   // UX-41c: the single-key list shortcuts and their `?` overlay.
   shortcuts: {
@@ -302,6 +318,92 @@ export const en = {
     empty: "No updates yet.",
     // UX-190: the link under the newest ten releases to the rest.
     showOlder: "Show older updates",
+  },
+  // Squirrel Wrapped, the household's year in review (src/lib/wrapped/,
+  // src/components/wrapped/). Money stays a neutral count: no amounts, no
+  // "you saved". No per-person numbers anywhere.
+  wrapped: {
+    title: "Year in review",
+    storyLabel: "Your {year} in Squirrel",
+    close: "Close",
+    next: "Next",
+    back: "Back",
+    done: "Done",
+    progress: "Card {current} of {total}",
+    intro: {
+      eyebrow: "Squirrel Wrapped",
+      heading: "Your {year} in Squirrel",
+      body: "A look back at what {household} got done together. Use Next to go on.",
+    },
+    shopping: {
+      heading: "Shopping",
+      lists: { one: "{count} shopping list finished", other: "{count} shopping lists finished" },
+      items: { one: "{count} item bought", other: "{count} items bought" },
+      top: "Bought most often: {name}, {count} times",
+    },
+    meals: {
+      heading: "In the kitchen",
+      cooked: { one: "{count} planned meal cooked", other: "{count} planned meals cooked" },
+      top: "Cooked most often: {name}, {count} times",
+    },
+    pantry: {
+      heading: "The pantry",
+      // The stock journal keeps an item's latest 50 changes, so this is a floor.
+      restocks: { one: "Topped up at least {count} time", other: "Topped up at least {count} times" },
+      top: "Topped up most: {name}",
+    },
+    tasks: {
+      heading: "Tasks",
+      // A task keeps only its latest tick, so each counts once.
+      completed: { one: "{count} different task ticked off", other: "{count} different tasks ticked off" },
+      note: "Each task counts once, however often it came round.",
+    },
+    calendar: {
+      heading: "On the calendar",
+      events: { one: "{count} event on the household calendar", other: "{count} events on the household calendar" },
+    },
+    busiest: {
+      heading: "Busiest month",
+      month: "{month} was your busiest month",
+      activeDays: { one: "Squirrel was in use on {count} day", other: "Squirrel was in use on {count} different days" },
+    },
+    money: {
+      heading: "The budget",
+      transactions: { one: "{count} transaction tracked", other: "{count} transactions tracked" },
+      note: "Kept in the household budget.",
+    },
+    persona: {
+      heading: "Your household was a",
+      mascotAlt: "The Squirrel mascot holding an acorn",
+      names: {
+        planner: "Planner squirrel",
+        chef: "Chef squirrel",
+        forager: "Forager squirrel",
+        stocker: "Stockpiler squirrel",
+      },
+      descriptions: {
+        planner: "Tasks ticked off, dates kept. Very little slipped through the branches.",
+        chef: "The stove kept busy. Plans turned into real dinners.",
+        forager: "Out gathering, list in paw. The cupboards noticed.",
+        stocker: "Acorns stashed for every season. Rarely caught short.",
+      },
+      share: "Share",
+      copy: "Copy text",
+      copiedToast: "Copied. Paste it wherever you like.",
+      shareFailedToast: "Couldn't share that. Try again.",
+      // What's shared: the persona and a few counts, never the household's name.
+      shareText: "Our {year} in Squirrel: {persona}. {highlights}",
+    },
+    thin: {
+      heading: "Your year is still gathering acorns",
+      body: "There isn't enough yet to look back on. Keep using Squirrel and check back later.",
+      backHome: "Back to Home",
+    },
+    homeCard: {
+      title: "Your {year} in Squirrel",
+      body: "A look back at your household's year, in a few cards.",
+      open: "Open your year in review",
+    },
   },
   theme: {
     light: "Light",
@@ -456,6 +558,15 @@ export const en = {
       enabledToast: "Low-stock items will be added automatically",
       disabledToast: "Low-stock items won't be added automatically",
     },
+    // AcornStashSetting — Household.acornStashEnabled.
+    acornStash: {
+      title: "Acorn stash",
+      label: "Show the acorn stash on the Tasks page",
+      description:
+        "A light game: while it's on, every task someone ticks earns them an acorn, and the Tasks page shows this week's piles. Everyone starts from zero when it's turned on. This applies to everyone in the household.",
+      enabledToast: "The acorn stash is on",
+      disabledToast: "The acorn stash is off",
+    },
     // InventorySyncSetting — Household.inventorySyncMode.
     // RequiredDietSetting — Household.requiredTags (GAP-71).
     requiredDiet: {
@@ -464,6 +575,23 @@ export const en = {
         'Pick the tags every planned recipe should have, like Vegetarian or Nut-free. A recipe that lacks one gets a "Not …" badge in the week plan. It\'s only a warning: nothing is blocked or hidden, and it applies to everyone in the household.',
       groupLabel: "Required tags",
       savedToast: "Household diet saved",
+    },
+    // GAP-95: one optional recipe tag per weekday, which "Fill empty days"
+    // draws from first. Each day is a disclosure row (M6) holding the chips.
+    weekdayThemes: {
+      title: "Weekday themes",
+      description:
+        "Give a day a theme, like Vegetarian on Mondays or Quick on Fridays, and Fill empty days picks a recipe with that tag for it first. It applies to everyone in the household.",
+      noTheme: "No theme",
+      groupLabel: "Theme for {day}",
+      savedToast: "Weekday themes saved",
+      monday: "Monday",
+      tuesday: "Tuesday",
+      wednesday: "Wednesday",
+      thursday: "Thursday",
+      friday: "Friday",
+      saturday: "Saturday",
+      sunday: "Sunday",
     },
     inventorySync: {
       title: "Updating inventory",
@@ -510,6 +638,31 @@ export const en = {
       option: "{name} ({code})",
       ownerOnlyHint: "Only the household owner can change this.",
       savedToast: "Currency updated",
+    },
+    // GAP-93: the saved default split (DefaultSplitSetting), beside the
+    // budget month: whole percentages per member that seed every new split.
+    defaultSplit: {
+      title: "Default split",
+      description:
+        "How new shared expenses are split between you. If you split by income, set 60/40 or 70/30 here and nobody retypes the shares on every bill.",
+      shareAriaLabel: "{name}'s share in percent",
+      leftHint: "{percent}% left to assign.",
+      overWarning: "{percent}% too much. The shares must add up to 100%.",
+      unsetMembers: {
+        one: "{names} has no share yet, so new splits give them 0%.",
+        other: "{names} have no share yet, so new splits give them 0%.",
+      },
+      memberLeftNote: "A member has left, so the shares no longer add up to 100%.",
+      evenNote: "No default saved, so new expenses are split evenly.",
+      hint: "Applies to new expenses, recurring bills and planned bills. Splits you've already saved don't change, and “Split evenly” stays one tap away in each dialog.",
+      save: "Save default split",
+      saving: "Saving…",
+      savedToast: "Default split saved",
+      clear: "Split evenly instead",
+      clearing: "Switching…",
+      clearedToast: "New expenses will be split evenly",
+      undo: "Undo",
+      ownerOnlyHint: "Only the household owner can change this.",
     },
     // UX-134: the day the household budget's month starts on.
     budgetMonth: {
@@ -969,6 +1122,17 @@ export const en = {
     markUrgent: "Mark urgent",
     unmarkUrgent: "Not urgent",
     urgentBadge: "Urgent",
+    // The row's quantity stepper (−/+ on a desktop, the amount on a phone)
+    // and the sheet tapping the amount opens. Each tap saves at once.
+    rowQuantity: {
+      openAriaLabel: "Change the amount of {name} ({amount})",
+      decreaseAriaLabel: "Decrease {name}",
+      increaseAriaLabel: "Increase {name}",
+      sheetDescription: "Each tap saves straight away.",
+      presetsLabel: "Usual amounts",
+      done: "Done",
+      saveFailed: "Couldn't save the amount. Try again.",
+    },
     // AUTO-4: the header's running estimate and each row's tappable "≈
     // price" / inline correction input.
     estimatedTotal: "≈ {amount} still to buy ({priced} of {total} priced)",
@@ -995,6 +1159,14 @@ export const en = {
         one: "{names} is already on the list",
         other: "{names} are already on the list",
       },
+      // Kitchen loop: a repeat of a pending item adds to its row.
+      toppedUp: "Topped up {items}",
+      toppedUpItem: "{name}: {from} → {to}",
+      // Kitchen loop: a name only fuzzily like an item is linked as a
+      // visible guess, never silently.
+      guessedLink: "Linked {typed} to {name}, a best guess",
+      guessedLinkChange: "Change",
+      guessedLinkUndone: "{name} isn't linked now. Use Match item on its row to pick the right one.",
       addedAnnouncement: {
         one: "Added {count} item",
         other: "Added {count} items",
@@ -1064,6 +1236,8 @@ export const en = {
       progress: "{done} of {total}",
       progressAriaLabel: "Shopping progress",
       nextUp: "Next up",
+      hideNextUp: "Hide Next up",
+      showNextUp: "Show Next up",
       // UX-159: the dock's primary once every row is ticked.
       finishTrip: "Finish trip",
       // {item} is the row's own "Milk × 1 l", first so the button's name
@@ -1091,6 +1265,9 @@ export const en = {
       editRow: "Edit",
       editRowAriaLabel: "Edit {name}",
       rowQuantity: "× {quantity} {unit}",
+      // Where a row is going when a location was typed or set for all, so a
+      // collapsed row still says it.
+      rowLocation: "to {location}",
       title: "Put away your shopping",
       description:
         "Check what actually came home. It's added to your inventory when you confirm, and anything you leave for later stays here.",
@@ -1110,7 +1287,41 @@ export const en = {
       expiresAriaLabel: "Best-before date for {name}",
       locationLabel: "Location",
       locationPlaceholder: "Unchanged",
-      notLinkedHint: "Not linked to your inventory, so there's no stock to add.",
+      // An unlinked row: counted only once the person adds it to the pantry
+      // or says which item it is, right here.
+      notCounted: {
+        hint: "Not counted: it isn't in your pantry yet.",
+        ariaLabel: "How to count {name}",
+        options: {
+          none: "Don't count",
+          new: "Add to pantry",
+          existing: "Same as…",
+        },
+        pickerAriaLabel: "Which item {name} is",
+        pickerEmpty: "No matching items",
+        pickRequired: "Pick the item {name} is the same as, or choose Don't count.",
+      },
+      // Fills every row's date and location that's still blank.
+      setForAll: {
+        toggle: "Set for all…",
+        hint: "Fills the rows you haven't set yourself.",
+        expiresAriaLabel: "Best-before date for all",
+        locationAriaLabel: "Location for all",
+      },
+      // A row whose unit doesn't convert into the item's ("1 pack" onto an
+      // item counted in g): asked once, saved as the item's conversion.
+      unitQuestion: "1 {unit} of {name} is how many {stockUnit}?",
+      unitQuestionHint: "Asked once. It's saved for {name}.",
+      unitAnswerInvalid: "Say how many {stockUnit} 1 {unit} of {name} is, or choose Later.",
+      unitQuestionsLeft: "Some units don't match your inventory. Answer the question under each, then put away.",
+      // A tick or "Put everything away" that couldn't count a row for that
+      // reason. Its action opens the put-away sheet, which asks.
+      uncountedToast: {
+        one: "{name} wasn't counted",
+        other: "{count} items weren't counted",
+      },
+      uncountedDescription: "The list said {quantity} {unit}, your inventory counts {stockUnit}.",
+      uncountedManyDescription: "Their units don't match your inventory.",
       confirmAll: "Put away all",
       confirm: {
         one: "Put away {count} item",
@@ -1205,6 +1416,9 @@ export const en = {
     needsMappingToast: "{name} is new to your pantry — match it or add it as a new item to keep stock in sync.",
     matchItemButton: "Match item",
     autoLinkedName: "Linked to {name}",
+    // Kitchen loop: under autoLinkedName when the link was a fuzzy guess.
+    autoLinkedGuess: "A best guess for {name}",
+    autoLinkedChange: "Change",
     unresolvedNotice: {
       one: "Completed — {count} item wasn't linked to inventory, so it didn't update your stock.",
       other: "Completed — {count} items weren't linked to inventory, so they didn't update your stock.",
@@ -1842,6 +2056,11 @@ export const en = {
       applying: "Applying…",
       selectAll: "Select all",
       clearSelection: "Clear selection",
+      clearDate: "Clear date",
+      unitSkippedToast: {
+        one: "{count} item kept its unit because it has stock or unit conversions. Use “Change unit…” on its details page.",
+        other: "{count} items kept their unit because they have stock or unit conversions. Use “Change unit…” on their details pages.",
+      },
       updatedToast: {
         one: "Updated {field} for {count} item",
         other: "Updated {field} for {count} items",
@@ -2150,9 +2369,11 @@ export const en = {
     addFirstDinner: "Add first dinner",
     fillEmptyDaysDescription: "Dinners picked for the days with nothing planned, favorites first and then your other recipes. Nothing is saved until you add them.",
     fillEmptyDaysNoRecipes: "No recipes to pick from yet. Add a few in the Recipes tab and they will show up here.",
-    fillEmptyDaysNoneLeft: "Every recipe is already planned this week, so there is nothing new to propose.",
+    fillEmptyDaysNoneLeft: "Every recipe that can be a dinner is already planned this week, so there is nothing new to propose.",
     fillEmptyDaysShort: "You have fewer unplanned recipes than empty days, so the other days stay empty.",
     fillEmptyDaysSwapAriaLabel: "Swap the dinner on {day}",
+    // GAP-95: under a proposed dinner that follows its day's weekday theme.
+    fillEmptyDaysTheme: "Theme: {tag}",
     fillEmptyDaysSubmit: "Add dinners",
     fillEmptyDaysAdding: "Adding dinners…",
     fillEmptyDaysCancel: "Cancel",
@@ -2404,6 +2625,8 @@ export const en = {
     importErrorInvalidUrl: "Enter a valid web address (starting with http:// or https://).",
     importErrorBlockedHost: "That address can't be fetched.",
     importErrorFetchFailed: "Couldn't load that page. Check the link and try again.",
+    importErrorSiteBlocked:
+      "This site doesn't allow imports. Try “Import from a photo” with a screenshot of the recipe, or fill it in below.",
     importErrorNoRecipeFound: "Couldn't read a recipe from that page.",
     importErrorRateLimited: "Too many recipe imports in a short time — wait a bit and try again.",
     importPhotoButton: "Import from a photo",
@@ -2491,6 +2714,12 @@ export const en = {
     ingredientQuantityLabel: "Quantity",
     ingredientUnitLabel: "Unit",
     addIngredient: "Add ingredient",
+    pasteIngredients: "Paste ingredients",
+    pasteIngredientsLabel: "Ingredient list",
+    pasteIngredientsPlaceholder: "2 dl milk\n3 eggs\n1 onion, chopped",
+    pasteIngredientsHint: "One ingredient per line. Each line becomes a row you can check before saving.",
+    pasteIngredientsAdd: "Add to recipe",
+    pasteIngredientsCancel: "Cancel",
     removeIngredientAriaLabel: "Remove ingredient",
     componentsLabel: "Sub-recipes",
     componentsHint:
@@ -2565,6 +2794,10 @@ export const en = {
     editAriaLabel: "Edit recipe",
     // MATCH-5: opens the recipe straight at "Match ingredients".
     reviewMatchesAriaLabel: "Review ingredient matches",
+    // Kitchen loop: the recipe sheet's shop and cook actions, for cooking
+    // without planning.
+    addMissingFromRecipe: "Add missing to list",
+    cookedThisButton: "I cooked this",
     // GAP-42: the full-screen cook view.
     cookModeButton: "Cook",
     cookModeTitle: "Cooking {name}",
@@ -2589,6 +2822,9 @@ export const en = {
       confirm: "Stop cooking",
       confirming: "Stopping…",
     },
+    // PERF-42: a recipe's text is read when a view that shows it opens.
+    recipeTextLoading: "Loading instructions and notes…",
+    recipeTextFailed: "Couldn't load the instructions and notes.",
     // GAP-43: copies the recipe as plain text to the clipboard.
     copyRecipeText: "Copy as text",
     copyRecipeTextToast: "Recipe copied as text",
@@ -2668,6 +2904,9 @@ export const en = {
     missingIngredientsDialogTitle: "Add missing ingredients",
     loadingMissingIngredients: "Checking what you already have…",
     noMissingIngredients: "You already have everything you need for this week's planned meals.",
+    // Kitchen loop: the same dialog opened from one recipe's sheet.
+    missingIngredientsForRecipeTitle: "Add missing for {name}",
+    noMissingIngredientsForRecipe: "You already have everything this recipe needs.",
     // Date-range picker in the missing-ingredients dialog (GAP-32) — see
     // previewMissingIngredientsAction in cooking-actions.ts. "This week" is
     // the visible planner week; "this week and next" adds the week after it.
@@ -2687,6 +2926,13 @@ export const en = {
     missingIngredientUnitMismatchNote:
       "You may already have some — its unit can't be compared, so it's counted as fully needed",
     missingIngredientSubstitutionHint: "Try instead: {substitute}",
+    // Kitchen loop: each review row's editable amount, and what the picked
+    // list already has pending for it (adding raises that row, never a
+    // second one).
+    missingIngredientQuantityLabel: "Amount of {name}",
+    missingIngredientAmount: "{quantity} {unit}",
+    missingIngredientOnListRaise: "On the list: {from} → {to}",
+    missingIngredientOnListCovered: "Already on the list: {amount}",
     // Swap hints for a missing ingredient, one per key in
     // src/lib/inventory/substitutions.ts (GAP-25) — the table there only
     // decides *which* ingredient has a hint; the wording lives here so each
@@ -2728,6 +2974,11 @@ export const en = {
       other: 'Added {count} items to "{list}"',
     },
     missingIngredientsAlreadyOnListToast: 'Everything was already on "{list}"',
+    missingIngredientsToppedUpToast: {
+      one: 'Topped up {count} item on "{list}"',
+      other: 'Topped up {count} items on "{list}"',
+    },
+    missingIngredientsAddedAndToppedUpToast: 'Added {added}, topped up {toppedUp} on "{list}"',
     openShoppingList: "Open list",
     addMissingToShoppingList: "Add {count} missing to shopping list",
     markCookedAriaLabel: "Mark as cooked",
@@ -2737,12 +2988,33 @@ export const en = {
     mealEatenBadgeLabel: "Eaten",
     markCookedDialogTitle: "Mark as cooked",
     markCookedDialogHint: "Review and adjust the inventory this used, then confirm.",
+    // Kitchen loop: "I cooked this" from the recipe sheet or Cook mode,
+    // which saves the meal on today's plan. {meal} is the slot's name.
+    cookedTodayDialogTitle: "I cooked {name}",
+    cookedTodayDialogHint: "Will be saved on today's plan as {meal}. Review and adjust the inventory this used, then confirm.",
     loadingCookedIngredients: "Checking linked inventory…",
     noCookedIngredientsLinked:
       "No inventory items are linked to this recipe's ingredients — marking it cooked won't change your inventory.",
     cookedIngredientUnitMismatchNote: "Recipe needs {quantity} {unit} — enter the amount manually",
     onHandQuantityLabel: "{quantity} {unit} on hand",
     cookedQuantityAriaLabel: "Quantity to use for {name}",
+    // An amount typed for a row whose units don't convert, saved as the
+    // item's conversion so the next cook converts on its own.
+    cookedRememberConversion: "Remember: 1 {unit} = {amount} {stockUnit}",
+    // Ingredients a cook can't count (no item linked, no sure match by
+    // name), each fixed in place.
+    cookNotCounted: {
+      title: "Not counted",
+      hint: "Not linked to anything in your pantry, so nothing comes off for them.",
+      ariaLabel: "How to count {name}",
+      options: {
+        none: "Skip",
+        existing: "Same as…",
+        untracked: "Don't track",
+      },
+      pickerAriaLabel: "Which item {name} is",
+      pickerEmpty: "No matching items",
+    },
     markCookedSubmit: "Mark as cooked",
     markingCooked: "Marking…",
     mealMarkedCookedToast: "Marked as cooked — inventory updated",
@@ -2929,6 +3201,11 @@ export const en = {
     windowNote: "The next {days} days.",
     emptyState: "Nothing on the calendar yet. Add an appointment, a birthday or a school event and everyone in the household sees it.",
     emptyWindow: "Nothing in the next {days} days.",
+    // GAP-91: loads the next 60 days under the agenda, and the toast after a
+    // save dated past what's loaded, whose "Show" opens the agenda that far.
+    showLater: "Show later",
+    savedLaterToast: 'Saved "{name}" for {date}',
+    showSaved: "Show",
     editAriaLabel: "Edit {title}",
     deleteAriaLabel: "Delete {title}",
     moreAriaLabel: "More for {title}",
@@ -2937,10 +3214,45 @@ export const en = {
     undo: "Undo",
     saveFailedToast: "Couldn't save that. Check your connection and try again.",
     mascotAlt: "Squirrel mascot",
+    // GAP-92: the page's ⋯ menu and its "Import from file" sheet.
+    moreActions: "More calendar actions",
+    importFile: {
+      menuItem: "Import from file",
+      title: "Import events from a file",
+      description:
+        "Pick a calendar file (.ics) exported from Google, Apple or Outlook, or one the school or club shared. You'll see the events before anything is added.",
+      inputLabel: "Calendar file (.ics)",
+      reading: "Reading file…",
+      found: { one: "{count} event in the file", other: "{count} events in the file" },
+      existing: { one: "{count} already in the calendar", other: "{count} already in the calendar" },
+      skipped: {
+        one: "{count} event couldn't be read and is left out.",
+        other: "{count} events couldn't be read and are left out.",
+      },
+      exists: "Already in the calendar",
+      selectAll: "Select all",
+      selectNone: "Select none",
+      otherFile: "Choose another file",
+      submit: { one: "Import {count} event", other: "Import {count} events" },
+      importing: "Importing…",
+      toast: { one: "Imported {count} event", other: "Imported {count} events" },
+      errorNoFile: "Choose a file first.",
+      errorEmpty: "That file is empty.",
+      errorTooLarge: "That file is over 256 KB. Export a shorter date range.",
+      errorTooMany: "That file has more than 500 events. Export a shorter date range.",
+      errorUnsupported: "That isn't a calendar file (.ics).",
+      errorNoEvents: "Couldn't find any events in that file.",
+      errorNoneSelected: "Select at least one event to import.",
+      errorNothingNew: "Those events are already in the calendar.",
+      errorRateLimited: "Too many file imports in a short time — wait a bit and try again.",
+    },
   },
   tasks: {
     title: "Tasks",
     subtitle: "A shared list for the household's day-to-day — no scoring, no streaks.",
+    // In place of `subtitle` while the household has the acorn stash on,
+    // which `subtitle` would otherwise contradict.
+    subtitleWithAcornStash: "A shared list for the household's day-to-day, with an acorn for every task done.",
     addTask: "Add task",
     addTaskDialogTitle: "Add a task",
     addTaskPlaceholder: "e.g. Take out the bins",
@@ -3010,6 +3322,18 @@ export const en = {
     hideOlder: "Hide older",
     weeklyRecapTitle: "This week, the household handled:",
     weeklyRecapDismissAriaLabel: "Dismiss",
+    // AcornStashCard — only when Household.acornStashEnabled is on.
+    acornStash: {
+      title: "Acorn stash",
+      weekLabel: "This week",
+      acornsThisWeek: { one: "{count} acorn this week", other: "{count} acorns this week" },
+      // The viewer's own pile, on the collapsed card's summary row.
+      yourPile: { one: "You have {count} acorn this week", other: "You have {count} acorns this week" },
+      streak: { one: "{count} day in a row", other: "{count} days in a row" },
+      allTime: "{count} in all",
+      leaderBadge: "Busiest this week",
+      you: "{name} (you)",
+    },
     recurrenceLabel: "Repeat",
     recurrenceAriaLabel: "Repeat",
     noRepeatOption: "Doesn't repeat",
@@ -3035,6 +3359,30 @@ export const en = {
       sixMonths: "Repeats every 6 months (182 days)",
       year: "Repeats every year (365 days)",
     },
+    // Weekly days: the weekday a whole-weeks repeat falls on.
+    weekdayLabel: "Day",
+    weekdayHint: "It shows in the list from that day.",
+    weekdayOption: {
+      mon: "Monday",
+      tue: "Tuesday",
+      wed: "Wednesday",
+      thu: "Thursday",
+      fri: "Friday",
+      sat: "Saturday",
+      sun: "Sunday",
+    },
+    weekdayBadge: {
+      mon: "Mondays",
+      tue: "Tuesdays",
+      wed: "Wednesdays",
+      thu: "Thursdays",
+      fri: "Fridays",
+      sat: "Saturdays",
+      sun: "Sundays",
+    },
+    recurrenceOnWeekday: "{repeat} on {day}",
+    upcomingSectionLabel: "Upcoming",
+    startsLabel: "Starts {date}",
     rotationLabel: "Take turns",
     rotationHint: "Add two or more people in order. Each time it's done, it passes to the next one.",
     rotationAddPlaceholder: "Add a person",
@@ -3426,6 +3774,7 @@ export const en = {
       toggleLabel: "Split this expense",
       sharesLabel: "Split between",
       splitEvenlyButton: "Split evenly",
+      useDefaultSplitButton: "Use default split",
       amountAriaLabel: "Amount for {name}",
       sharesLeftHint: "{amount} of {total} left to split.",
       sharesOverWarning: "The shares are {amount} more than the {total} total.",
@@ -3495,6 +3844,7 @@ export const en = {
         toggleLabel: "Split this bill",
         sharesLabel: "Split between",
         splitEvenlyButton: "Split evenly",
+        useDefaultSplitButton: "Use default split",
         amountAriaLabel: "Amount for {name}",
         sharesLeftHint: "{amount} of {total} left to split.",
         sharesOverWarning: "The shares are {amount} more than the {total} total.",
@@ -3563,6 +3913,7 @@ export const en = {
       splitLabel: "Split this bill",
       sharesLabel: "Split between",
       splitEvenly: "Split evenly",
+      useDefaultSplit: "Use default split",
       shareAriaLabel: "Share for {name}",
       sharesLeftHint: "{amount} of {total} left to split.",
       sharesOverWarning: "The shares are {amount} more than the {total} total.",
@@ -3941,6 +4292,7 @@ export const en = {
       descriptionPlaceholder: "Optional note",
       sharesLabel: "Split between",
       splitEvenlyButton: "Split evenly",
+      useDefaultSplitButton: "Use default split",
       amountAriaLabel: "Amount for {name}",
       sharesLeftHint: "{amount} of {total} left to split.",
       sharesOverWarning: "The shares are {amount} more than the {total} total.",
@@ -4268,6 +4620,46 @@ export const en = {
       confirmPasswordRequired: "Confirm your new password",
       saving: "Updating…",
       save: "Update password",
+    },
+    // MCP-1: the "AI assistants" disclosure (AgentTokensCard).
+    agentTokens: {
+      title: "AI assistants",
+      description:
+        "Let an AI assistant such as Claude use Squirrel for you: check the pantry, add to the shopping list, plan meals, tick off chores or log an expense. Make an access token here and add it to the assistant as an MCP server. It acts as you, only in the household you're in now.",
+      nameLabel: "Name the assistant",
+      namePlaceholder: "Claude on my laptop",
+      create: "Create token",
+      creating: "Creating…",
+      createdToast: "Token created",
+      copyNow: "Copy this token now. You won't be able to see it again. Anyone who has it can act as you in this household, so keep it secret.",
+      tokenLabel: "Access token",
+      urlLabel: "Server URL",
+      commandLabel: "For Claude Code, run:",
+      copy: {
+        copy: "Copy",
+        copiedToast: "Copied",
+        copyFailedToast: "Couldn't copy. Select the text and copy it by hand.",
+        share: "Share",
+      },
+      listLabel: "Your access tokens",
+      empty: "You have no access tokens.",
+      meta: "{prefix}… · {household} · made {created}",
+      connectorHint:
+        "To add Squirrel as a connector in Claude or ChatGPT, give it the server URL {url} and sign in when it asks. The connection is listed here.",
+      connectedMeta: "Connected app · {household} · connected {created}",
+      unnamedClient: "An unnamed app",
+      lastUsed: "Last used {date}",
+      neverUsed: "Not used yet",
+      revoke: "Revoke",
+      revokeLabel: "Revoke {name}",
+      revokedToast: "Token revoked",
+      revokeConfirm: {
+        title: "Revoke this token?",
+        description: "{name} will stop working at once. Any assistant using it loses access to Squirrel.",
+        cancel: "Cancel",
+        confirm: "Revoke",
+        confirming: "Revoking…",
+      },
     },
     dataExport: {
       title: "Export your account data",
@@ -4644,6 +5036,33 @@ export const en = {
           "Track household spending, split shared costs fairly, and keep a personal budget that's just for you.",
       },
     },
+    // The AI band: Squirrel's MCP server (MCP-1 to MCP-8) told for people
+    // who've never heard of MCP. The jargon is one footnote at the end.
+    ai: {
+      eyebrow: "Just ask —",
+      titlePrefix: "Works with your ",
+      titleHighlight: "AI assistant.",
+      description:
+        "Connect Squirrel to Claude, ChatGPT or another AI assistant once, then ask in plain words. It can check the pantry, fill the shopping list, plan dinner, tick off chores and log what you spent — as you, in your household.",
+      chatLabel:
+        "An example chat: you ask your AI assistant what's running low, and it adds it to your Squirrel shopping list and plans Friday's dinner.",
+      chat: {
+        you: "You",
+        assistant: "Assistant",
+        ask: "What's running low in the pantry?",
+        answer: "Oat milk and coffee are nearly out. Shall I put them on the shopping list?",
+        followUp: "Yes please — and plan tacos for Friday.",
+        done: "Done. Both are on the list, and tacos are on Friday.",
+      },
+      stepsTitle: "Connect in three steps",
+      steps: {
+        open: "In Squirrel, open your Profile and find AI assistants.",
+        paste: "Copy the link shown there and add it to your assistant as a connector.",
+        allow: "Sign in when it asks and choose Allow. You can disconnect it at any time.",
+      },
+      techNote:
+        "For the technically minded: Squirrel is an MCP server, so any assistant that supports the Model Context Protocol can connect.",
+    },
     howItWorks: {
       title: "How it works",
       subtitle: "Start with an empty household and fill it as you go — starter kits and scanning make it quick.",
@@ -4666,6 +5085,23 @@ export const en = {
         },
       },
     },
+  },
+  oauthConsent: {
+    pageTitle: "Connect an app",
+    title: "Connect {client}?",
+    unnamedClient: "An unnamed app",
+    intro: "{client} wants to use Squirrel as you in {household}.",
+    canDo: "It will be able to see and change what you can there: shopping lists, pantry, meals, tasks and the budget.",
+    redirectNote: "When you answer, you'll go back to {host}.",
+    otherHousehold: "To connect another household, switch to it in Squirrel first, then connect again.",
+    warning: "Only allow this if you're connecting {client} yourself right now.",
+    allow: "Allow",
+    working: "One moment…",
+    deny: "Deny",
+    manageNote: "You can disconnect it at any time on your Profile, under AI assistants.",
+    returnTo: "Return to {host}",
+    invalidTitle: "This link doesn't work",
+    invalidBody: "The app that sent you here didn't send a valid connection request. Go back to it and try connecting again.",
   },
   // Short UI strings only (nav labels, footer, signup consent line) — the
   // Terms/Privacy page bodies themselves are long-form legal prose authored

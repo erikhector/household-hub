@@ -39,6 +39,15 @@ describe("resolveTemplateRows", () => {
     { id: "bread", name: "Sourdough bread", unit: "pcs", lastKnownPrice: null },
   ];
 
+  it("converts the template row's unit into the item's for the estimate (A1)", () => {
+    expect(
+      resolveTemplateRows(
+        [{ name: "Mince", quantity: 500, unit: "g", inventoryItemId: "mince" }],
+        [{ id: "mince", name: "Mince", unit: "kg", lastKnownPrice: 60 }],
+      ),
+    ).toEqual([{ inventoryItemId: "mince", name: "Mince", quantity: 500, unit: "g", estimatedPrice: 30 }]);
+  });
+
   it("keeps a saved link that still exists and picks up its lastKnownPrice", () => {
     expect(
       resolveTemplateRows([{ name: "Mjölk", quantity: 2, unit: "l", inventoryItemId: "milk" }], inventory),

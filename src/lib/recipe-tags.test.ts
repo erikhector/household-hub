@@ -5,6 +5,7 @@ import {
   isRecipeTag,
   missingRequiredTags,
   parseRecipeTags,
+  parseWeekdayTags,
   recipeMatchesTag,
   tagsFromSchemaOrgDiet,
 } from "@/lib/recipe-tags";
@@ -81,6 +82,28 @@ describe("missingRequiredTags (GAP-71)", () => {
     expect(missingRequiredTags(["vegan"], ["vegetarian", "dairyFree"])).toEqual([]);
     expect(missingRequiredTags(["vegan"], ["nutFree"])).toEqual(["nutFree"]);
     expect(missingRequiredTags(["vegetarian"], ["vegan"])).toEqual(["vegan"]);
+  });
+});
+
+describe("parseWeekdayTags (GAP-95)", () => {
+  it("reads the column's empty default as no theme on every day", () => {
+    expect(parseWeekdayTags([])).toEqual([null, null, null, null, null, null, null]);
+  });
+
+  it("keeps one known tag per day, Monday first, and pads a short list", () => {
+    expect(parseWeekdayTags(["vegetarian", "", "quick"])).toEqual(["vegetarian", null, "quick", null, null, null, null]);
+  });
+
+  it("turns unknown keys and non-strings into no theme and ignores days past Sunday", () => {
+    expect(parseWeekdayTags(["paleo", 3, null, " vegan ", "", "", "", "quick"])).toEqual([
+      null,
+      null,
+      null,
+      "vegan",
+      null,
+      null,
+      null,
+    ]);
   });
 });
 

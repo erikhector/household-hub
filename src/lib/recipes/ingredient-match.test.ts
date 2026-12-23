@@ -65,13 +65,14 @@ describe("matchIngredientRows", () => {
     expect(ingredientNeedsReview(match)).toBe(true);
   });
 
-  it("isn't confident about a strong fuzzy match without a clear margin", () => {
+  it("links the oldest of two items with the same name (A2)", () => {
     const items = [
-      { id: "a", name: "Olive oil extra", unit: "l" },
       { id: "b", name: "Olive oil extra.", unit: "l" },
+      { id: "a", name: "Olive oil extra", unit: "l" },
     ];
-    // Both normalize to the same name: a genuine choice, never auto-picked.
-    expect(matchOne("olive oil extra", "l", items)).toMatchObject({ status: "suggested", itemId: "a" });
+    // Both normalize to the same name, so either is right: the oldest
+    // (smallest id) is picked every time rather than leaving it unlinked.
+    expect(matchOne("olive oil extra", "l", items)).toMatchObject({ status: "confident", itemId: "a" });
   });
 
   it("returns no suggestion when nothing is close", () => {

@@ -47,6 +47,7 @@ import { ComboField } from "@/components/inventory/combo-field";
 import { ItemCombobox } from "@/components/inventory/item-combobox";
 import { quickAddShoppingListItemAction } from "@/app/dashboard/shopping-list/item-actions";
 import { applyReceiptScanAction } from "@/app/dashboard/shopping-list/receipt-actions";
+import type { UncountedArrival } from "@/app/dashboard/shopping-list/purchase-actions";
 import { AutoMatchedSection } from "@/components/shopping/auto-matched-section";
 import { isAutoAccepted, matchReceiptLines } from "@/lib/shopping/receipt-match";
 import type { ItemAliasLike } from "@/lib/item-alias";
@@ -123,8 +124,9 @@ export function ReceiptScanDialog({
   units: string[];
   dict: Dictionary["shoppingList"]["receiptScan"];
   /** Runs after a successful apply — the list page uses it to offer the
-   * put-away dialog when the receipt only priced the rows. */
-  onApplied?: () => void;
+   * put-away dialog when the receipt only priced the rows, or (ON_CHECK)
+   * to say which rows weren't counted because their unit doesn't convert. */
+  onApplied?: (result: { uncounted?: UncountedArrival[] }) => void;
   /** MATCH-5: the household's learned item names (see matchReceiptLines). */
   aliases?: ItemAliasLike[];
   /** PERF-25: LazyReceiptScan shows a stand-in button until this chunk is
@@ -385,7 +387,7 @@ export function ReceiptScanDialog({
         }),
       );
       setOpen(false);
-      onApplied?.();
+      onApplied?.(result);
     })();
   }
 

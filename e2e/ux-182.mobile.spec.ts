@@ -97,7 +97,7 @@ test.describe("a dropped member-action request", () => {
           .click();
         await expect(toast(t.memberActions.removeFailed)).toBeVisible();
         await expect(boundary).toHaveCount(0);
-        await expect(page.getByText(name, { exact: true })).toBeVisible();
+        await expect(page.getByRole("tabpanel", { name: t.tabs.members }).getByText(name, { exact: true })).toBeVisible();
       } finally {
         await client.query(`DELETE FROM "Household" WHERE id = $1`, [householdId]);
         await client.query(`DELETE FROM "User" WHERE id = ANY($1)`, [[ownerId, otherId]]);

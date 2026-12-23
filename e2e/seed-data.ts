@@ -37,9 +37,13 @@ export function e2eWorkerData(worker: number) {
     // A pantry item with recipes, a list row, a template, a conversion and a
     // learned name, so the item page (MATCH-6) renders every section.
     item: { id: id("e2e-inv-flour"), name: "Wheat flour" },
+    // MCP-2: a registered OAuth client, so the smoke run renders the
+    // consent page (e2e/routes.ts). The redirect URI is never reached.
+    oauthClient: { id: id("e2e-oauth-client"), name: "E2E Connector", redirectUri: "http://127.0.0.1:9/callback" },
   };
 }
 
 const current = e2eWorkerData(E2E_WORKER);
 export const E2E_SHOPPING_LIST = current.shoppingList;
 export const E2E_ITEM = current.item;
+export const E2E_OAUTH_CLIENT = current.oauthClient;

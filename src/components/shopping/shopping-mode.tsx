@@ -6,7 +6,7 @@
 // src/lib/shopping/shopping-progress.ts.
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Circle, CircleCheck } from "lucide-react";
+import { ChevronDown, ChevronUp, Circle, CircleCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { format, plural } from "@/lib/i18n/format";
@@ -15,6 +15,8 @@ import type { NextUp, ShoppingProgress } from "@/lib/shopping/shopping-progress"
 import { useUnitLabel } from "@/components/units-provider";
 import { formatShoppingItemLabel } from "@/lib/shopping-list-text";
 import { cn } from "@/lib/utils";
+import { NEXT_UP_DOCK_STORAGE_KEY } from "@/lib/cookie-inventory";
+import { useLocalPreference } from "@/components/shared/use-local-preference";
 import { startTickFeedback, TICK_MS } from "@/lib/tick-feedback";
 
 type ShoppingModeDict = Dictionary["shoppingList"]["shoppingMode"];
@@ -178,8 +180,18 @@ export function NextUpDock<T extends DockItem>({
   // against the dock's *expanded* height, remembered from the last time it
   // was expanded, so collapsing doesn't shrink the dock below the threshold
   // and flip it straight back (a flicker loop).
-  const [collapsed, setCollapsed] = useState(false);
+  const [autoCollapsed, setCollapsed] = useState(false);
   const expandedHeight = useRef(0);
+  // The shopper can also hide the rows themselves (at any text size and
+  // width): expanded, the dock is about a third of a phone screen, which is
+  // a lot when you'd rather read the list. Hidden, it keeps the one line
+  // with the ring, the aisle and the count, and the choice is remembered
+  // for the next trip. Every row it hides is in the list above (M7).
+  const [dockPreference, setDockPreference] = useLocalPreference(NEXT_UP_DOCK_STORAGE_KEY);
+  // Shown on purpose also overrides the large-text auto-collapse above.
+  const autoHidden = autoCollapsed && dockPreference !== "shown";
+  const collapsed = autoHidden || dockPreference === "hidden";
+  const rowsId = useId();
   useEffect(() => {
     const dock = dockRef.current;
     if (!dock) return;
@@ -238,7 +250,7 @@ export function NextUpDock<T extends DockItem>({
         {!finish && (
           <div className="flex items-center gap-3">
             <ProgressRing progress={progress} dict={dict} />
-            <div className={cn("min-w-0 flex-1", collapsed && "max-sm:hidden")}>
+            <div className={cn("min-w-0 flex-1", autoHidden && "max-sm:hidden")}>
               {/* "+N more" rides on this line, not in a footer of its own:
                   the dock is pinned by its bottom edge, so a footer that
                   appears when the server confirms a just-added fourth row
@@ -261,11 +273,28 @@ export function NextUpDock<T extends DockItem>({
             <span aria-hidden className="shrink-0 text-sm font-semibold tabular-nums">
               {format(dict.progress, { done: progress.done, total: progress.total })}
             </span>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="-my-1 -mr-1 size-9 shrink-0 text-muted-foreground max-sm:size-11 pointer-coarse:size-11"
+              aria-expanded={!collapsed}
+              aria-controls={rowsId}
+              aria-label={collapsed ? dict.showNextUp : dict.hideNextUp}
+              onClick={() => setDockPreference(collapsed ? "shown" : "hidden")}
+            >
+              {collapsed ? <ChevronUp className="size-5" /> : <ChevronDown className="size-5" />}
+            </Button>
           </div>
         )}
         {/* A short (landscape phone) screen gets the one next item, not three,
             so the dock never covers most of it. */}
-        <ul className={cn("flex flex-col gap-2 short:[&>li:nth-child(n+2)]:hidden", collapsed && !finish && "max-sm:hidden")}>
+        <ul
+          id={rowsId}
+          className={cn(
+            "flex flex-col gap-2 short:[&>li:nth-child(n+2)]:hidden",
+            collapsed && !finish && "hidden",
+          )}
+        >
           {rows.map(({ item, ticked }, index) => {
             const text = formatShoppingItemLabel(item, unitLabel);
             // GAP-86: a dock row is only ever pending, so the flag is current.
@@ -279,7 +308,7 @@ export function NextUpDock<T extends DockItem>({
                   onClick={() => tick(item, index)}
                   disabled={settling !== null}
                   aria-label={ticked ? text : format(urgent ? dict.tickUrgentAriaLabel : dict.tickAriaLabel, { item: text })}
-                  className="flex min-h-12 w-full items-center gap-3 rounded-lg bg-muted px-3 py-2 text-left text-lg font-medium transition-[transform,background-color] hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none active:scale-[0.98] disabled:opacity-100"
+                  className="flex min-h-12 w-full items-center gap-3 rounded-lg bg-muted px-3 py-2 text-left text-base font-medium transition-[transform,background-color] hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none active:scale-[0.98] disabled:opacity-100"
                 >
                   {ticked ? (
                     <CircleCheck

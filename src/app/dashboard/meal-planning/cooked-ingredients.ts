@@ -7,7 +7,9 @@
 // inventory item, converting into the inventory item's own unit where
 // possible" step.
 
-import { convertForItem, type ItemUnitConversionLike } from "@/lib/units";
+import { canonicalUnit, convertForItem, type ItemUnitConversionLike } from "@/lib/units";
+import { conversionProblem, isFactorInRange, roundAmount } from "@/lib/inventory/item-units";
+import { parseDecimal } from "@/lib/decimal-input";
 
 export type CookedIngredientNeed = {
   inventoryItemId: string;
@@ -47,6 +49,13 @@ export type CookedIngredientData = {
   requiredQuantity: number;
   requiredUnit: string;
   unitMismatch: boolean;
+  // The recipe unit an amount typed for this row can be remembered for
+  // ("Remember: 1 dl = N pcs", saved as an ItemUnitConversion so the next
+  // cook converts on its own). Only set when none of the row's recipe
+  // amounts converted and they all share this one unit, so the typed amount
+  // over requiredQuantity really is "per 1 of it", and only when such a
+  // conversion can be saved at all (conversionProblem). Absent otherwise.
+  rememberUnit?: string;
 };
 
 // Groups by inventory item (not by item+unit like computeMissingIngredients
@@ -65,6 +74,8 @@ export function computeCookedIngredients(needs: CookedIngredientNeed[]): CookedI
     requiredQuantity: number;
     requiredUnit: string;
     unitMismatch: boolean;
+    anyComparable: boolean;
+    requiredUnits: Set<string>;
   };
   const byItem = new Map<string, Accum>();
 
@@ -81,6 +92,8 @@ export function computeCookedIngredients(needs: CookedIngredientNeed[]): CookedI
     const existing = byItem.get(need.inventoryItemId);
     if (existing) {
       existing.requiredQuantity += need.requiredQuantity;
+      existing.requiredUnits.add(canonicalUnit(need.requiredUnit));
+      existing.anyComparable ||= comparable;
       if (comparable) {
         existing.suggestedQuantity += contribution;
       } else {
@@ -95,22 +108,47 @@ export function computeCookedIngredients(needs: CookedIngredientNeed[]): CookedI
         requiredQuantity: need.requiredQuantity,
         requiredUnit: need.requiredUnit,
         unitMismatch: !comparable,
+        anyComparable: comparable,
+        requiredUnits: new Set([canonicalUnit(need.requiredUnit)]),
       });
     }
   }
 
-  const items: CookedIngredientData[] = [...byItem.entries()].map(([inventoryItemId, accum]) => ({
-    key: inventoryItemId,
-    inventoryItemId,
-    name: accum.name,
-    unit: accum.unit,
-    onHandQuantity: accum.onHandQuantity,
-    suggestedQuantity: Math.round(accum.suggestedQuantity * 100) / 100,
-    requiredQuantity: Math.round(accum.requiredQuantity * 100) / 100,
-    requiredUnit: accum.requiredUnit,
-    unitMismatch: accum.unitMismatch,
-  }));
+  const items: CookedIngredientData[] = [...byItem.entries()].map(([inventoryItemId, accum]) => {
+    const rememberable =
+      !accum.anyComparable &&
+      accum.requiredUnits.size === 1 &&
+      accum.requiredQuantity > 0 &&
+      conversionProblem(accum.requiredUnit, accum.unit) === null;
+    return {
+      key: inventoryItemId,
+      inventoryItemId,
+      name: accum.name,
+      unit: accum.unit,
+      onHandQuantity: accum.onHandQuantity,
+      suggestedQuantity: Math.round(accum.suggestedQuantity * 100) / 100,
+      requiredQuantity: Math.round(accum.requiredQuantity * 100) / 100,
+      requiredUnit: accum.requiredUnit,
+      unitMismatch: accum.unitMismatch,
+      ...(rememberable ? { rememberUnit: accum.requiredUnit } : {}),
+    };
+  });
 
   items.sort((a, b) => a.name.localeCompare(b.name));
   return items;
+}
+
+/**
+ * "Remember: 1 dl = N pcs": the factor (pantry units per one recipe unit)
+ * an amount typed for a `rememberUnit` row means, or null when the typed
+ * amount isn't a positive number or the factor is out of the bounds every
+ * saved conversion keeps to. The recipe needed `requiredQuantity` of the
+ * recipe unit and the cook used `typed` of the pantry's, so one recipe unit
+ * is typed ÷ requiredQuantity.
+ */
+export function rememberedFactor(typed: string, requiredQuantity: number): number | null {
+  const amount = parseDecimal(typed);
+  if (!Number.isFinite(amount) || amount <= 0 || !(requiredQuantity > 0)) return null;
+  const factor = roundAmount(amount / requiredQuantity);
+  return isFactorInRange(factor) ? factor : null;
 }

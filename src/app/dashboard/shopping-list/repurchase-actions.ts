@@ -14,7 +14,7 @@ import type { ActionState } from "@/lib/actions/auth";
 import { fail, toFriendlyError } from "@/lib/actions/errors";
 import { repurchaseSnoozeUntil } from "@/lib/inventory/repurchase-calc";
 import { loadRepurchaseRhythm } from "@/lib/inventory/repurchase-suggestions";
-import { defaultLineEstimate } from "@/lib/shopping/unit-price";
+import { itemLineEstimate } from "@/lib/shopping/unit-price";
 import { invalidateHome } from "@/lib/household-cache";
 
 /**
@@ -69,7 +69,12 @@ export async function addRepurchaseSuggestionAction(
         quantity: lastPurchase?.quantity ?? 1,
         unit: lastPurchase?.unit ?? inventoryItem.unit,
         // AUTO-4: same last-known-price default as every other add path.
-        estimatedPrice: defaultLineEstimate(inventoryItem.lastKnownPrice, lastPurchase?.quantity ?? 1),
+        estimatedPrice: itemLineEstimate(
+          inventoryItem.lastKnownPrice,
+          lastPurchase?.quantity ?? 1,
+          lastPurchase?.unit ?? inventoryItem.unit,
+          inventoryItem,
+        ),
       },
       select: { id: true },
     });

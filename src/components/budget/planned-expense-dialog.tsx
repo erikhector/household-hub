@@ -24,8 +24,8 @@ import {
   ComboboxTrigger,
   createComboboxItems,
 } from "@/components/ui/combobox";
-import { evenSplitAmounts, shareRemainder } from "@/components/budget/split-amounts";
-import { ShareRemainderNote } from "@/components/budget/split-editor";
+import { savedOrSeededShares, seedShares, shareRemainder, type SplitSeed } from "@/components/budget/split-amounts";
+import { ShareRemainderNote, SplitResetButtons } from "@/components/budget/split-editor";
 import { useKeptFormValues } from "@/components/shared/use-kept-form-values";
 import { todayLocalDateKey } from "@/lib/local-date";
 import { format } from "@/lib/i18n/format";
@@ -57,18 +57,6 @@ const initialState: ActionState = {};
  * date is the day the user picked, in any time zone. */
 function dueDateInputValue(dueDate: Date): string {
   return dueDate.toISOString().slice(0, 10);
-}
-
-function buildInitialSplitAmounts(
-  bill: PlannedExpenseRow | undefined,
-  members: MemberOption[],
-): Record<string, string> {
-  if (bill && bill.splits.length > 0) {
-    const byMember = new Map(bill.splits.map((s) => [s.householdMemberId, s.amountOwed]));
-    return Object.fromEntries(members.map((m) => [m.id, (byMember.get(m.id) ?? 0).toFixed(2)]));
-  }
-  const even = evenSplitAmounts(bill?.amount ?? 0, members.length);
-  return Object.fromEntries(members.map((m, i) => [m.id, (even[i] ?? 0).toFixed(2)]));
 }
 
 // Add or edit a planned bill (BUDGET-8). Modelled on RecurringTemplateDialog,
@@ -127,12 +115,14 @@ export function PlannedExpenseDialog({
   const [dueDate, setDueDate] = useState(() => (bill ? dueDateInputValue(bill.dueDate) : todayLocalDateKey()));
   const [splitEnabled, setSplitEnabled] = useState(canSplit && !!bill && bill.splits.length > 0);
   const [splitAmounts, setSplitAmounts] = useState<Record<string, string>>(() =>
-    buildInitialSplitAmounts(bill, members),
+    savedOrSeededShares(bill?.splits, bill?.amount ?? 0, members),
   );
-  // Until the user edits a share, the shares follow the amount (an even
-  // split of it), so ticking "Split this bill" before typing the amount
-  // doesn't leave every share at 0.
+  // Until the user edits a share, the shares follow the amount (the
+  // household's default split, GAP-93, or an even one), so ticking "Split
+  // this bill" before typing the amount doesn't leave every share at 0.
   const [sharesTouched, setSharesTouched] = useState(false);
+  // See TransactionDialog's identical splitSeed.
+  const [splitSeed, setSplitSeed] = useState<SplitSeed>("default");
   // UX-13: name and category are the uncontrolled fields, so they're the
   // ones a save the server turns down would otherwise wipe (the rest are
   // controlled and survive the form reset on their own).
@@ -163,9 +153,8 @@ export function PlannedExpenseDialog({
     return result;
   }, initialState);
 
-  function evenShares(total: string) {
-    const even = evenSplitAmounts(parseMoney(total) || 0, members.length);
-    return Object.fromEntries(members.map((m, i) => [m.id, (even[i] ?? 0).toFixed(2)]));
+  function reseedShares(total: string, seed: SplitSeed = splitSeed) {
+    setSplitAmounts(seedShares(parseMoney(total) || 0, members, seed));
   }
 
   // The "Add planned bill" dialog is one instance reused across opens, so
@@ -175,15 +164,16 @@ export function PlannedExpenseDialog({
     setAmount(bill ? String(bill.amount) : "");
     setDueDate(bill ? dueDateInputValue(bill.dueDate) : todayLocalDateKey());
     setSplitEnabled(canSplit && !!bill && bill.splits.length > 0);
-    setSplitAmounts(buildInitialSplitAmounts(bill, members));
+    setSplitAmounts(savedOrSeededShares(bill?.splits, bill?.amount ?? 0, members));
     setSharesTouched(!!bill && bill.splits.length > 0);
+    setSplitSeed("default");
     kept.reset();
     req.clear();
   }
 
   function handleAmountChange(next: string) {
     setAmount(next);
-    if (!sharesTouched) setSplitAmounts(evenShares(next));
+    if (!sharesTouched) reseedShares(next);
   }
 
   const splitRemainder = shareRemainder(amount, splitAmounts);
@@ -287,20 +277,22 @@ export function PlannedExpenseDialog({
               </label>
               {splitEnabled && (
                 <div className="flex flex-col gap-3">
-                  <div className="flex items-center justify-between">
-                    <Label>{t.sharesLabel}</Label>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      onClick={() => {
-                        setSplitAmounts(evenShares(amount));
-                        setSharesTouched(false);
-                      }}
-                    >
-                      {t.splitEvenly}
-                    </Button>
-                  </div>
+                  <SplitResetButtons
+                    label={t.sharesLabel}
+                    members={members}
+                    onSplitEvenly={() => {
+                      setSplitSeed("even");
+                      reseedShares(amount, "even");
+                      setSharesTouched(false);
+                    }}
+                    onUseDefault={() => {
+                      setSplitSeed("default");
+                      reseedShares(amount, "default");
+                      setSharesTouched(false);
+                    }}
+                    splitEvenlyLabel={t.splitEvenly}
+                    useDefaultLabel={t.useDefaultSplit}
+                  />
                   <div className="flex flex-col gap-2">
                     {members.map((m) => (
                       <div key={m.id} className="flex items-center gap-2">

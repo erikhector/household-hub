@@ -14,7 +14,7 @@ import { isEmailConfigured, sendHouseholdInviteEmail, sendVerificationEmail } fr
 import type { ActionState, SignupState } from "@/lib/actions/auth";
 import { errorText, fail, toFriendlyError, v, zodFail } from "@/lib/actions/errors";
 import { hashToken } from "@/lib/token-hash";
-import { parseRecipeTags } from "@/lib/recipe-tags";
+import { WEEKDAY_COUNT, parseRecipeTags, parseWeekdayTags } from "@/lib/recipe-tags";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getLocale } from "@/lib/i18n/get-dictionary";
 import { settleDepartingMemberSplits } from "@/lib/settle-departing-member";
@@ -43,13 +43,17 @@ const EMAIL_VERIFICATION_TOKEN_TTL_MS = 36 * 60 * 60 * 1000;
 export async function createInviteAction(): Promise<{ url?: string; token?: string; error?: string }> {
   const { household, userId } = await requireHousehold();
 
-  let invitation;
+  // SEC-16: like reset and verification tokens (SEC-8), only sha256(token)
+  // is stored. The raw token lives in this return value alone: InviteButton
+  // shows the link once and hands it back to sendInviteEmailAction, so
+  // nothing ever needs to read it from the table again.
+  const token = randomUUID();
   try {
-    invitation = await prisma.invitation.create({
+    await prisma.invitation.create({
       data: {
         householdId: household.id,
         invitedById: userId,
-        token: randomUUID(),
+        token: hashToken(token),
         expiresAt: new Date(Date.now() + INVITE_TTL_DAYS * 24 * 60 * 60 * 1000),
       },
     });
@@ -58,7 +62,7 @@ export async function createInviteAction(): Promise<{ url?: string; token?: stri
   }
 
   revalidatePath("/dashboard/household");
-  return { url: `/join/${invitation.token}`, token: invitation.token };
+  return { url: `/join/${token}`, token };
 }
 
 
@@ -124,13 +128,15 @@ export async function sendInviteEmailAction(token: string, email: string): Promi
   }
 
   const invitation = await prisma.invitation.findFirst({
-    where: { token: parsed.data.token, householdId: household.id },
+    where: { token: hashToken(parsed.data.token), householdId: household.id },
   });
   if (!invitation || invitation.acceptedAt || invitation.expiresAt < new Date()) {
     return await fail("inviteLinkInvalid");
   }
 
-  const inviteUrl = await absoluteAppUrl(`/join/${invitation.token}`);
+  // SEC-16: the column holds the hash, so the link is built from the raw
+  // token the inviter's dialog sent back, which the lookup above just proved.
+  const inviteUrl = await absoluteAppUrl(`/join/${parsed.data.token}`);
   // The invitee has no account/preference of their own yet — the inviter's
   // own locale (getLocale() reads their stored account preference, since
   // they're signed in here) is the best available signal.
@@ -147,9 +153,11 @@ export async function sendInviteEmailAction(token: string, email: string): Promi
   return {};
 }
 
+// Takes the raw token from the /join/<token> URL or form; the column stores
+// only its hash (SEC-16).
 async function getValidInvitation(token: string) {
   const invitation = await prisma.invitation.findUnique({
-    where: { token },
+    where: { token: hashToken(token) },
     include: { household: true, invitedBy: { select: { displayName: true } } },
   });
   if (!invitation || invitation.acceptedAt || invitation.expiresAt < new Date()) {
@@ -502,6 +510,9 @@ export async function renameHouseholdAction(name: string): Promise<ActionState> 
 //   leaver saw, so all of them are closed; members share again in one tap.
 // - The calendar feed token, regenerated (not switched off) so the feed
 //   stays enabled; the owner re-copies the new URL from the Household page.
+// - MCP-1: their AI-assistant tokens for this household. Requests already
+//   fail while they aren't a member, but a token left in place would work
+//   again the day they were re-invited.
 // Rotating automatically beats prompting the owner: a prompt is skippable,
 // and a forgotten rotation is the exact hole this closes. The cost is a
 // one-off re-share, acceptable for an owner-initiated removal or a leave.
@@ -521,6 +532,7 @@ async function revokeDepartingMemberAccess(
     where: { id: householdId, calendarFeedToken: { not: null } },
     data: { calendarFeedToken: generateCalendarFeedToken() },
   });
+  await tx.agentToken.deleteMany({ where: { householdId, userId } });
 }
 
 export async function removeMemberAction(memberId: string): Promise<ActionState> {
@@ -711,6 +723,33 @@ export async function setAutoAddLowStockToListAction(enabled: boolean): Promise<
   return {};
 }
 
+// Acorn stash: the household's opt-in for the chore game on the Tasks page
+// (Household.acornStashEnabled). Open to every member, like the auto-add
+// switch above: REQUIREMENTS.md's "Roles" keeps owner-only to removing
+// members and deleting the household, and this only switches the game on
+// or off; it never touches data already recorded (turning it on starts the
+// counting from zero, turning it off stops it and keeps what was earned). A
+// click action, so it takes the value directly; the household comes from
+// the session, never the client.
+export async function setAcornStashEnabledAction(enabled: boolean): Promise<ActionState> {
+  const { household } = await requireHousehold();
+
+  if (typeof enabled !== "boolean") return await fail("invalidInput");
+
+  try {
+    await prisma.household.update({
+      where: { id: household.id },
+      data: { acornStashEnabled: enabled },
+    });
+  } catch (error) {
+    return toFriendlyError(error);
+  }
+
+  revalidatePath("/dashboard/household");
+  revalidatePath("/dashboard/tasks");
+  return {};
+}
+
 // GAP-71: the household's "must be" diet (Household.requiredTags). Open to
 // every member like the auto-add switch above. A click action (each chip
 // toggle saves the whole set); the keys come from the client, so they go
@@ -733,6 +772,48 @@ export async function setRequiredTagsAction(tags: string[]): Promise<ActionState
   revalidatePath("/dashboard/household");
   revalidatePath("/dashboard/meal-planning");
   return {};
+}
+
+// GAP-95: one day of the household's weekday themes for "Fill empty days"
+// (Household.weekdayTags: seven entries, Monday first, "" for no theme). Open
+// to every member like the diet above, and a click action the same way, but
+// it changes only the day tapped (0 = Monday) and leaves the rest as the
+// database holds them, so two members setting different days at once don't
+// undo each other. The write is conditional on the array still being the one
+// just read (updateMany on `equals`), retried a few times if another member's
+// write landed in between. The tag comes from the client: null clears the
+// day, and anything else must be a key parseRecipeTags accepts.
+const WEEKDAY_TAG_WRITE_ATTEMPTS = 3;
+
+export async function setWeekdayTagAction(day: number, tag: string | null): Promise<ActionState> {
+  const { household } = await requireHousehold();
+
+  if (!Number.isInteger(day) || day < 0 || day >= WEEKDAY_COUNT) return await fail("invalidInput");
+  const theme = tag === null ? null : (parseRecipeTags([tag])[0] ?? undefined);
+  if (theme === undefined) return await fail("invalidInput");
+
+  try {
+    for (let attempt = 0; attempt < WEEKDAY_TAG_WRITE_ATTEMPTS; attempt++) {
+      const current = await prisma.household.findUnique({
+        where: { id: household.id },
+        select: { weekdayTags: true },
+      });
+      if (!current) return await fail("generic");
+      const next = parseWeekdayTags(current.weekdayTags).map((t, i) => (i === day ? theme : t) ?? "");
+      const { count } = await prisma.household.updateMany({
+        where: { id: household.id, weekdayTags: { equals: current.weekdayTags } },
+        data: { weekdayTags: next },
+      });
+      if (count === 1) {
+        revalidatePath("/dashboard/household");
+        revalidatePath("/dashboard/meal-planning");
+        return {};
+      }
+    }
+  } catch (error) {
+    return toFriendlyError(error);
+  }
+  return await fail("generic");
 }
 
 // Which expense category completed shopping lists and registered receipts

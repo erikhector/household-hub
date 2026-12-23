@@ -1,4 +1,5 @@
 import { tagsFromSchemaOrgDiet, type RecipeTag } from "@/lib/recipe-tags";
+import { htmlToText } from "./html";
 import { parseIngredientLine } from "./parse-ingredient";
 import type { ParsedRecipe } from "./types";
 
@@ -47,44 +48,105 @@ function tryParseJson(raw: string): unknown | undefined {
   return undefined;
 }
 
-function typeIncludes(node: JsonLdNode, type: string): boolean {
-  const t = node["@type"];
-  if (typeof t === "string") return t === type;
-  if (Array.isArray(t)) return t.includes(type);
-  return false;
+// "Recipe", but also the prefixed spellings some generators emit
+// ("schema:Recipe", "http://schema.org/Recipe").
+function isRecipeType(type: unknown): boolean {
+  return typeof type === "string" && /(?:^|[/:])Recipe$/.test(type);
 }
 
-function searchForRecipeNode(value: unknown): JsonLdNode | null {
+function isRecipeNode(node: JsonLdNode): boolean {
+  const t = node["@type"];
+  return Array.isArray(t) ? t.some(isRecipeType) : isRecipeType(t);
+}
+
+// Deep enough for `@graph` → WebPage → `mainEntity` → Recipe and an
+// ItemList's `itemListElement` → ListItem → `item`, shallow enough that a
+// pathological block can't make the walk expensive.
+const MAX_SEARCH_DEPTH = 8;
+
+/**
+ * Every Recipe node in a parsed block, in document order. Walks every
+ * property, not just `@graph`, because real sites also nest the Recipe
+ * under a WebPage's `mainEntity` or in an ItemList. A Recipe's own
+ * properties aren't searched: a nested Recipe there is a related link.
+ */
+function collectRecipeNodes(value: unknown, out: JsonLdNode[], depth = 0): void {
+  if (depth > MAX_SEARCH_DEPTH) return;
   if (Array.isArray(value)) {
-    for (const item of value) {
-      const found = searchForRecipeNode(item);
-      if (found) return found;
-    }
-    return null;
+    for (const item of value) collectRecipeNodes(item, out, depth + 1);
+    return;
   }
   if (value && typeof value === "object") {
     const node = value as JsonLdNode;
-    if (typeIncludes(node, "Recipe")) return node;
-    if (Array.isArray(node["@graph"])) {
-      const found = searchForRecipeNode(node["@graph"]);
-      if (found) return found;
+    if (isRecipeNode(node)) {
+      out.push(node);
+      return;
     }
+    for (const child of Object.values(node)) collectRecipeNodes(child, out, depth + 1);
   }
-  return null;
+}
+
+function hasIngredients(node: JsonLdNode): boolean {
+  return recipeIngredientLines(node).length > 0;
 }
 
 /**
- * Scan every JSON-LD block for an object (or an item inside an `@graph`
- * array) whose `@type` includes "Recipe". Returns the first match, or null.
+ * Scan every JSON-LD block for an object whose `@type` includes "Recipe"
+ * (top level, in a top-level array, in an `@graph`, or nested deeper).
+ * When there are several — the page's recipe plus "more recipes" teasers,
+ * which often come first and carry only a name and an image — the first
+ * one with ingredients wins, else the first one found. Null if none.
  */
 export function findRecipeNode(jsonLdBlocks: string[]): JsonLdNode | null {
+  const found: JsonLdNode[] = [];
   for (const block of jsonLdBlocks) {
     const parsed = tryParseJson(block.trim());
-    if (parsed === undefined) continue;
-    const found = searchForRecipeNode(parsed);
-    if (found) return found;
+    if (parsed !== undefined) collectRecipeNodes(parsed, found);
   }
-  return null;
+  return found.find(hasIngredients) ?? found[0] ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// Ingredient lines
+// ---------------------------------------------------------------------------
+
+/**
+ * schema.org says `recipeIngredient` is an array of strings, but sites
+ * also send one newline- or `<br>`-joined string, ingredient groups as
+ * `HowToSection`s with the lines in `itemListElement` (the group's own
+ * name, "Till degen", is a heading, not an ingredient, so it's dropped),
+ * or `HowToSupply`-style objects with the line in `name`/`text`. All of it
+ * comes out as one plain-text line per ingredient, with any markup or
+ * HTML entities the site left in ("Mac &amp; cheese") cleaned up.
+ */
+function ingredientLines(value: unknown, depth = 0): string[] {
+  // Same bound as the Recipe search: real groups nest two or three levels
+  // (array → HowToSection → itemListElement → line), and a hostile page's
+  // thousands-deep array would otherwise overflow the stack.
+  if (depth > MAX_SEARCH_DEPTH) return [];
+  if (typeof value === "string") {
+    return value
+      .split(/\r?\n|<br\s*\/?>/i)
+      .map((line) => htmlToText(line))
+      .filter(Boolean);
+  }
+  if (Array.isArray(value)) return value.flatMap((item) => ingredientLines(item, depth + 1));
+  if (value && typeof value === "object") {
+    const node = value as JsonLdNode;
+    if (node.itemListElement !== undefined) return ingredientLines(node.itemListElement, depth + 1);
+    if (typeof node.text === "string") return ingredientLines(node.text, depth + 1);
+    if (typeof node.name === "string") return ingredientLines(node.name, depth + 1);
+  }
+  return [];
+}
+
+// The older `ingredients` field some sites still emit is the fallback, used
+// whenever `recipeIngredient` yields no lines (missing, or an empty array).
+// Both choosing the recipe node and mapping it read this, so a teaser with
+// `recipeIngredient: []` and real `ingredients` counts the same in each.
+function recipeIngredientLines(node: JsonLdNode): string[] {
+  const lines = ingredientLines(node.recipeIngredient);
+  return lines.length > 0 ? lines : ingredientLines(node.ingredients);
 }
 
 // ---------------------------------------------------------------------------
@@ -129,16 +191,9 @@ export function flattenInstructions(value: unknown): string {
 // ---------------------------------------------------------------------------
 
 export function mapJsonLdToRecipe(node: JsonLdNode): ParsedRecipe {
-  const name = typeof node.name === "string" ? node.name.trim() : "";
+  const name = typeof node.name === "string" ? htmlToText(node.name) : "";
 
-  const rawIngredients = Array.isArray(node.recipeIngredient)
-    ? node.recipeIngredient
-    : Array.isArray(node.ingredients)
-      ? node.ingredients
-      : [];
-  const ingredients = rawIngredients
-    .filter((i): i is string => typeof i === "string" && i.trim().length > 0)
-    .flatMap(parseIngredientLine);
+  const ingredients = recipeIngredientLines(node).flatMap(parseIngredientLine);
 
   const instructions = flattenInstructions(node.recipeInstructions);
 

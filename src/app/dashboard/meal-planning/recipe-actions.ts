@@ -1,14 +1,17 @@
 "use server";
 
 import { z } from "zod";
+import * as Sentry from "@sentry/nextjs";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { logger } from "@/lib/logger";
 import { requireHousehold } from "@/lib/session";
 import { getDictionary } from "@/lib/i18n/get-dictionary";
 import { format } from "@/lib/i18n/format";
 import { checkRateLimit } from "@/lib/rate-limit";
 import type { ActionState } from "@/lib/actions/auth";
 import {
+  extractJsonLdBlocks,
   fetchRecipeHtml,
   parseRecipeFromHtml,
   type FetchRecipeError,
@@ -21,6 +24,8 @@ import { invalidateHome } from "@/lib/household-cache";
 // matter what the client posts.
 import { parseRecipeTags, type RecipeTag } from "@/lib/recipe-tags";
 import { parseMealTypes } from "@/app/dashboard/meal-planning/meal-types";
+import { toRecipeDetail } from "@/app/dashboard/meal-planning/recipe-rows";
+import type { RecipeDetail } from "@/components/meal-planning/types";
 import { wouldCreateCycle } from "@/app/dashboard/meal-planning/recipe-components";
 import { createCategoryResolver, scheduleAiCategoryFallback } from "@/lib/inventory/category-resolver";
 import { normalizeItemName } from "@/lib/item-matching";
@@ -679,6 +684,26 @@ async function parseComponentRows(
   return { data: rows };
 }
 
+// PERF-42: one recipe with the text the meal-planning page leaves out, read
+// when its sheet, cook mode or edit form opens. A read, so nothing is
+// revalidated. Scoped to the caller's household like every write here, so a
+// foreign id is "not found".
+export async function getRecipeDetailAction(
+  recipeId: string,
+): Promise<ActionState & { recipe?: RecipeDetail }> {
+  const { household } = await requireHousehold();
+
+  const recipe = await prisma.recipe.findFirst({
+    where: { id: recipeId, householdId: household.id },
+    include: {
+      ingredients: true,
+      components: { include: { componentRecipe: { select: { name: true } } } },
+    },
+  });
+  if (!recipe) return await fail("recipeNotFound");
+  return { recipe: toRecipeDetail(recipe) };
+}
+
 export async function createRecipeAction(
   _prevState: ActionState,
   formData: FormData,
@@ -1036,12 +1061,37 @@ function importErrorMessage(error: FetchRecipeError, dict: MealPlanningDict): st
       return dict.importErrorInvalidUrl;
     case "blockedHost":
       return dict.importErrorBlockedHost;
+    case "siteBlocked":
+      return dict.importErrorSiteBlocked;
     case "tooLarge":
     case "tooManyRedirects":
     case "fetchFailed":
     default:
       return dict.importErrorFetchFailed;
   }
+}
+
+/**
+ * One log line plus a Sentry event (a warning, not an exception: these are
+ * expected, but a spike on one site means its markup or bot protection
+ * changed) for an import that didn't produce a recipe. Only the hostname
+ * goes out, never the path or query — a pasted link can carry a session
+ * token or a private share id — and nothing about the household or user.
+ * Sentry.captureMessage is a no-op without SENTRY_DSN, like reportError.
+ */
+function reportImportFailure(url: string, reason: string, detail: Record<string, string | number | undefined>): void {
+  let host: string;
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return; // nothing to learn from a typo that isn't a URL
+  }
+  logger.warn("Recipe import failed", { host, reason, ...detail });
+  Sentry.captureMessage("Recipe import failed", {
+    level: "warning",
+    tags: { recipeImportHost: host, recipeImportReason: reason },
+    extra: detail,
+  });
 }
 
 // Fetches a user-supplied recipe URL server-side and extracts its recipe
@@ -1081,10 +1131,39 @@ export async function importRecipeFromUrlAction(
   if (!url) return { error: dict.mealPlanning.importErrorInvalidUrl };
 
   const fetched = await fetchRecipeHtml(url);
-  if (!fetched.ok) return { error: importErrorMessage(fetched.error, dict.mealPlanning) };
+  if (!fetched.ok) {
+    if (fetched.error !== "invalidUrl") {
+      reportImportFailure(url, fetched.error, { status: fetched.status, code: fetched.code });
+    }
+    return { error: importErrorMessage(fetched.error, dict.mealPlanning) };
+  }
 
-  const recipe = parseRecipeFromHtml(fetched.html);
-  if (!recipe) return { error: dict.mealPlanning.importErrorNoRecipeFound };
+  // The parsers are pure and bounded, but they read whatever a stranger's
+  // page holds: an exception there (a stack overflow on some shape no bound
+  // anticipated) must come back as "no recipe found", not crash the action.
+  // Logged under its own reason, with the error's name only (its message can
+  // quote the page).
+  let recipe: ReturnType<typeof parseRecipeFromHtml>;
+  try {
+    recipe = parseRecipeFromHtml(fetched.html);
+  } catch (error) {
+    reportImportFailure(url, "parseError", {
+      errorName: error instanceof Error ? error.name : typeof error,
+      htmlLength: fetched.html.length,
+    });
+    return { error: dict.mealPlanning.importErrorNoRecipeFound };
+  }
+  if (!recipe) {
+    // All three tiers (JSON-LD, Microdata, heading heuristic) ran and found
+    // nothing. The page size and JSON-LD block count tell a bot wall or
+    // consent page (tiny, no blocks) apart from markup the parser misreads.
+    reportImportFailure(url, "noRecipeFound", {
+      tiers: "jsonld,microdata,heuristic",
+      htmlLength: fetched.html.length,
+      jsonLdBlocks: extractJsonLdBlocks(fetched.html).length,
+    });
+    return { error: dict.mealPlanning.importErrorNoRecipeFound };
+  }
 
   // The address the person pasted, not the post-redirect one: it is the link
   // they recognise. fetchRecipeHtml already rejected anything but http(s).

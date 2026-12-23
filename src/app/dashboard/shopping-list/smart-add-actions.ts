@@ -7,14 +7,17 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { INTERACTIVE_TX_OPTIONS } from "@/lib/db-transaction";
+import { round2 } from "@/lib/math";
 import { requireHousehold } from "@/lib/session";
 import type { ActionState } from "@/lib/actions/auth";
 import { fail, toFriendlyError, zodFail } from "@/lib/actions/errors";
 import { learnItemAlias } from "@/lib/item-alias";
 import { createCategoryResolver, scheduleAiCategoryFallback } from "@/lib/inventory/category-resolver";
-import { matchSmartAddInventoryItem } from "@/lib/shopping/smart-add-suggestions";
-import { defaultLineEstimate } from "@/lib/shopping/unit-price";
+import { createSmartAddMatcher } from "@/lib/shopping/smart-add-suggestions";
+import { itemLineEstimate } from "@/lib/shopping/unit-price";
 import { invalidateHome } from "@/lib/household-cache";
+import { canonicalUnit, convertForItem } from "@/lib/units";
+import { listCreatedItemFields, listCreatedItemName } from "@/lib/shopping/list-created-item";
 
 const smartAddSchema = z.object({
   listId: z.string().min(1),
@@ -31,6 +34,17 @@ const smartAddSchema = z.object({
     .max(50),
 });
 
+/** A pending row smart add topped up instead of duplicating, for the toast. */
+export type SmartAddTopUp = { id: string; name: string; from: number; to: number; unit: string };
+
+/** A new row linked on a fuzzy guess, for the "Linked mjöl to Mjölk, a best
+ * guess · Change" toast: the row's id, the typed name and the item's. */
+export type SmartAddGuessedLink = { id: string; typed: string; name: string };
+
+// Sums of converted amounts drift (0.1 + 0.2); three decimals is finer than
+// any unit a list row is read in.
+const roundQuantity = (quantity: number) => Math.round(quantity * 1000) / 1000;
+
 /**
  * The commit path behind the shopping list's smart add line (AUTO-1,
  * SmartAddBar): one or more rows, already split by parseSmartAddInput
@@ -41,24 +55,42 @@ const smartAddSchema = z.object({
  *
  *   1. a picked suggestion's `inventoryItemId` (only if it's this
  *      household's — anything else is ignored, not trusted);
- *   2. otherwise matchSmartAddInventoryItem's pick — an exact (normalized)
- *      name, the household's learned alias for it (MATCH-5), the one item
- *      containing every typed word ("mjölk" →
- *      "Mjölk 3%"), or a single confident findInventoryMatches hit;
- *   3. otherwise a new InventoryItem (quantity 0, category guessed by AUTO-2's
- *      createCategoryResolver), shared by any later row in the same batch
- *      with the same case-insensitive name.
+ *   2. otherwise the shared resolver's pick (createSmartAddMatcher,
+ *      src/lib/item-resolve.ts) — an exact (normalized) name, the
+ *      household's learned alias for it (MATCH-5) or a size fold ("mjölk" →
+ *      "Mjölk 3%") links silently; a plural fold ("eggs" → "Egg") or a lone
+ *      fuzzy hit is a guess: its new row is reported in `guessedLinks` so
+ *      the bar says so and offers Change, never a silent link;
+ *   3. otherwise a new InventoryItem (quantity 0, the row's unit, a
+ *      capitalised name and a non-zero threshold from listCreatedItemFields,
+ *      category guessed by AUTO-2's createCategoryResolver), shared by any
+ *      later row in the same batch with the same case-insensitive name.
  *
- * Rows whose item is already pending on this list — or earlier in the same
- * batch — are skipped and reported back in `alreadyOnList` rather than
- * added as a duplicate or bumping the existing row's quantity, the same
- * dedupe generateFromLowStockAction does. `addedIds` lets the list briefly
+ * A row whose item is already pending on this list — or earlier in the same
+ * batch — tops that row up instead of adding a duplicate (unless its link is
+ * a fuzzy guess, which always gets its own reported row): typing "2 l milk"
+ * with "milk × 1 l" pending leaves one "milk × 3 l" row, reported back in
+ * `toppedUp` so the toast can say "Milk: 1 l → 3 l". The amounts are summed
+ * when the units are the same or convert (`convertForItem`, so a saved
+ * per-item conversion counts too); a row with no typed unit is in the
+ * pending row's unit. Only when they don't convert ("2 pcs" against a row in
+ * litres) is the row skipped and named in `alreadyOnList`, as before. This
+ * is an explicit add, so summing is what was asked for — unlike "Add
+ * missing" (cooking-actions.ts), which re-runs over the same plan and so
+ * only ever raises a row to the shortfall. `addedIds` lets the list briefly
  * highlight the new rows.
  */
 export async function smartAddShoppingListItemsAction(
   listId: string,
   items: { name: string; quantity: number; unit?: string; inventoryItemId?: string }[],
-): Promise<ActionState & { addedIds?: string[]; alreadyOnList?: string[] }> {
+): Promise<
+  ActionState & {
+    addedIds?: string[];
+    alreadyOnList?: string[];
+    toppedUp?: SmartAddTopUp[];
+    guessedLinks?: SmartAddGuessedLink[];
+  }
+> {
   const { household, userId } = await requireHousehold();
 
   const parsed = smartAddSchema.safeParse({ listId, items });
@@ -73,92 +105,165 @@ export async function smartAddShoppingListItemsAction(
 
   const addedIds: string[] = [];
   const alreadyOnList: string[] = [];
+  const toppedUp: SmartAddTopUp[] = [];
+  const guessedLinks: SmartAddGuessedLink[] = [];
   let createdInventory = false;
   try {
     const [inventoryItems, aliases, pending] = await Promise.all([
-      prisma.inventoryItem.findMany({ where: { householdId: household.id } }),
+      prisma.inventoryItem.findMany({
+        where: { householdId: household.id },
+        include: { unitConversions: { select: { fromUnit: true, factor: true } } },
+      }),
       prisma.itemAlias.findMany({
         where: { householdId: household.id },
         select: { normalizedName: true, inventoryItemId: true },
       }),
       prisma.shoppingListItem.findMany({
         where: { shoppingListId: list.id, purchased: false, inventoryItemId: { not: null } },
-        select: { inventoryItemId: true },
+        select: { id: true, inventoryItemId: true, quantity: true, unit: true, estimatedPrice: true },
+        orderBy: { createdAt: "asc" },
       }),
     ]);
     const inventoryById = new Map(inventoryItems.map((item) => [item.id, item]));
-    const onList = new Set(pending.map((item) => item.inventoryItemId));
+    const matchItem = createSmartAddMatcher(inventoryItems, aliases);
+    // The oldest pending row per item is the one a repeat tops up; a list
+    // that somehow holds two leaves the second as it is.
+    const pendingByItem = new Map<string, (typeof pending)[number]>();
+    for (const row of pending) {
+      if (row.inventoryItemId && !pendingByItem.has(row.inventoryItemId)) pendingByItem.set(row.inventoryItemId, row);
+    }
 
     // Planned up front, outside the transaction, so category guesses (which
     // may query) don't hold it open — same split as
     // resolveShoppingListMappingsAction. A new item is keyed by its
     // lowercased name until the transaction gives it an id.
     const resolveCategory = createCategoryResolver(household.id, inventoryItems);
-    const newItems = new Map<string, { name: string; unit: string; category: string }>();
-    const rows: {
+    const newItems = new Map<string, { name: string; category: string }>();
+    type PlannedRow = {
       name: string;
       quantity: number;
       unit: string;
       inventoryItemId?: string;
       newKey?: string;
-      estimatedPrice?: number;
-    }[] = [];
+      /** The linked item, for the default estimate (itemLineEstimate). */
+      priceItem?: { unit: string; lastKnownPrice: number | null; unitConversions: { fromUnit: string; factor: number }[] };
+      /** The item's name when the link was a fuzzy guess. */
+      guessedName?: string;
+    };
+    const rows: PlannedRow[] = [];
+    // The row already planned for an item (by id) or a new name (by
+    // "new:" + key), so a repeat in the same batch adds to it.
+    const plannedByKey = new Map<string, PlannedRow>();
+    // Top-ups of pending rows, by row id, so two repeats of one item land
+    // as one write.
+    const topUps = new Map<string, SmartAddTopUp>();
     // AUTO-2b(a): every new item whose guess misses here is a candidate for
     // the AI fallback, scheduled once (batched) after the transaction below
     // actually creates the rows.
     const aiCandidates: string[] = [];
 
     for (const row of parsed.data.items) {
-      let existing = row.inventoryItemId ? inventoryById.get(row.inventoryItemId) : undefined;
-      existing ??= matchSmartAddInventoryItem(row.name, inventoryItems, aliases) ?? undefined;
+      let match = row.inventoryItemId ? inventoryById.get(row.inventoryItemId) : undefined;
+      let linkGuessed = false;
+      if (!match) {
+        const matched = matchItem(row.name);
+        match = matched?.item;
+        linkGuessed = matched?.guessed ?? false;
+      }
 
-      if (existing) {
-        if (onList.has(existing.id)) {
-          alreadyOnList.push(existing.name);
+      if (match) {
+        const existing = match;
+        // Saved per-item conversions are relative to the item's own unit,
+        // so they only apply when the row being added to is counted in it.
+        const addedIn = (unit: string) =>
+          convertForItem(
+            row.quantity,
+            row.unit || unit,
+            { unit },
+            canonicalUnit(unit) === canonicalUnit(existing.unit) ? existing.unitConversions : [],
+          );
+
+        // A guess is never merged into a row that's already there (pending,
+        // or planned earlier in this batch): a top-up says nothing about
+        // the guess, so "mjöl" would silently raise the pending "Mjölk". It
+        // gets its own row, reported in guessedLinks with Change, and isn't
+        // a row a later repeat merges into either.
+        const pendingRow = linkGuessed ? undefined : pendingByItem.get(existing.id);
+        if (pendingRow) {
+          const added = addedIn(pendingRow.unit);
+          if (added === null) {
+            alreadyOnList.push(existing.name);
+            continue;
+          }
+          const topUp = topUps.get(pendingRow.id) ?? {
+            id: pendingRow.id,
+            name: existing.name,
+            from: pendingRow.quantity,
+            to: pendingRow.quantity,
+            unit: pendingRow.unit,
+          };
+          topUp.to = roundQuantity(topUp.to + added);
+          topUps.set(pendingRow.id, topUp);
           continue;
         }
-        onList.add(existing.id);
-        rows.push({
+
+        const planned = linkGuessed ? undefined : plannedByKey.get(existing.id);
+        if (planned) {
+          const added = addedIn(planned.unit);
+          if (added === null) alreadyOnList.push(existing.name);
+          else planned.quantity = roundQuantity(planned.quantity + added);
+          continue;
+        }
+        const next: PlannedRow = {
           name: row.name,
           quantity: row.quantity,
           unit: row.unit || existing.unit || "pcs",
           inventoryItemId: existing.id,
-          // AUTO-4: same last-known-price default as the other create
-          // paths — a brand-new item created just below has no price yet,
-          // so this only ever fires for the "existing" branch.
-          estimatedPrice: defaultLineEstimate(existing.lastKnownPrice, row.quantity),
-        });
+          priceItem: existing,
+          guessedName: linkGuessed ? existing.name : undefined,
+        };
+        if (!linkGuessed) plannedByKey.set(existing.id, next);
+        rows.push(next);
         continue;
       }
 
       const newKey = row.name.toLowerCase();
-      if (newItems.has(newKey)) {
-        alreadyOnList.push(newItems.get(newKey)!.name);
+      const planned = plannedByKey.get(`new:${newKey}`);
+      if (planned) {
+        const added = convertForItem(row.quantity, row.unit || planned.unit, { unit: planned.unit });
+        if (added === null) alreadyOnList.push(newItems.get(newKey)!.name);
+        else planned.quantity = roundQuantity(planned.quantity + added);
         continue;
       }
-      const unit = row.unit || "pcs";
       const guessed = await resolveCategory(row.name);
       if (!guessed) aiCandidates.push(row.name);
-      newItems.set(newKey, { name: row.name, unit, category: guessed || "Uncategorized" });
-      rows.push({ name: row.name, quantity: row.quantity, unit, newKey });
+      newItems.set(newKey, { name: listCreatedItemName(row.name), category: guessed || "Uncategorized" });
+      const next: PlannedRow = { name: row.name, quantity: row.quantity, unit: row.unit || "pcs", newKey };
+      plannedByKey.set(`new:${newKey}`, next);
+      rows.push(next);
     }
 
-    if (rows.length > 0) {
+    if (rows.length > 0 || topUps.size > 0) {
       await prisma.$transaction(async (tx) => {
         const createdIds = new Map<string, string>();
-        for (const [key, item] of newItems) {
+        for (const row of rows) {
+          if (!row.newKey) continue;
+          const item = newItems.get(row.newKey)!;
+          // The row's unit, and a threshold from its final amount (after
+          // any repeat in the batch was added to it).
+          const fields = listCreatedItemFields(row);
           const created = await tx.inventoryItem.create({
             data: {
               householdId: household.id,
               name: item.name,
               category: item.category,
-              unit: item.unit,
+              unit: fields.unit,
               quantity: 0,
-              lowStockThreshold: 0,
+              lowStockThreshold: fields.lowStockThreshold,
               createdFromList: true,
             },
           });
-          createdIds.set(key, created.id);
+          createdIds.set(row.newKey, created.id);
         }
         for (const row of rows) {
           const created = await tx.shoppingListItem.create({
@@ -169,10 +274,51 @@ export async function smartAddShoppingListItemsAction(
               name: row.name,
               quantity: row.quantity,
               unit: row.unit,
-              estimatedPrice: row.estimatedPrice,
+              // AUTO-4: same last-known-price default as the other create
+              // paths — a brand-new item has no price yet, so this only
+              // ever fires for a matched one.
+              // lastKnownPrice is per one of the item's unit, and the row
+              // can be in another ("500 g" of an item counted in kg).
+              estimatedPrice: row.priceItem
+                ? itemLineEstimate(
+                    row.priceItem.lastKnownPrice,
+                    row.quantity,
+                    row.unit,
+                    row.priceItem,
+                    row.priceItem.unitConversions,
+                  )
+                : undefined,
             },
           });
           addedIds.push(created.id);
+          if (row.guessedName) guessedLinks.push({ id: created.id, typed: row.name, name: row.guessedName });
+        }
+        for (const topUp of topUps.values()) {
+          // Re-read inside the transaction, scoped to this
+          // (household-checked) list and still pending, so a row ticked off
+          // in the meantime isn't bumped after the fact, and another
+          // member's edit since the read above is what's added to (the
+          // amount added, not the total read above). An estimate already
+          // on the row scales with the amount, from this same read, so it
+          // stays in step with the quantity it's for; a null stays null.
+          const current = await tx.shoppingListItem.findFirst({
+            where: { id: topUp.id, shoppingListId: list.id, purchased: false },
+            select: { quantity: true, estimatedPrice: true },
+          });
+          if (!current) continue;
+          const to = roundQuantity(current.quantity + (topUp.to - topUp.from));
+          const { count } = await tx.shoppingListItem.updateMany({
+            where: { id: topUp.id, shoppingListId: list.id, purchased: false, quantity: current.quantity },
+            data: {
+              quantity: to,
+              ...(current.estimatedPrice !== null && current.quantity > 0
+                ? { estimatedPrice: round2((current.estimatedPrice * to) / current.quantity) }
+                : {}),
+            },
+          });
+          if (count > 0) {
+            toppedUp.push({ id: topUp.id, name: topUp.name, from: current.quantity, to, unit: topUp.unit });
+          }
         }
       }, INTERACTIVE_TX_OPTIONS);
       createdInventory = newItems.size > 0;
@@ -183,9 +329,9 @@ export async function smartAddShoppingListItemsAction(
   }
 
   invalidateHome(household.id);
-  if (addedIds.length > 0) revalidatePath(`/dashboard/shopping-list/${list.id}`);
+  if (addedIds.length > 0 || toppedUp.length > 0) revalidatePath(`/dashboard/shopping-list/${list.id}`);
   if (createdInventory) revalidatePath("/dashboard/inventory");
-  return { addedIds, alreadyOnList };
+  return { addedIds, alreadyOnList, toppedUp, ...(guessedLinks.length > 0 ? { guessedLinks } : {}) };
 }
 
 export type MappingResolution =
@@ -269,13 +415,14 @@ export async function resolveShoppingListMappingsAction(
           }
 
           const trimmedCategory = resolution.category.trim().slice(0, 60);
+          // The row's unit, a capitalised name and a non-zero threshold,
+          // like smart add's own creates (listCreatedItemFields).
           const inventoryItem = await tx.inventoryItem.create({
             data: {
               householdId: household.id,
-              name: item.name,
+              ...listCreatedItemFields(item),
               category: trimmedCategory || guessedCategories.get(item.id) || "Uncategorized",
               quantity: 0,
-              lowStockThreshold: 0,
               createdFromList: true,
             },
           });

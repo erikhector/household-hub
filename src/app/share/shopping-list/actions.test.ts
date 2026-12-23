@@ -53,6 +53,8 @@ const {
       inventoryItem: { update: inventoryItemUpdateMock, findUnique: inventoryItemFindUniqueMock },
       priceHistory: { create: priceHistoryCreateMock },
       notification: { findFirst: notificationFindFirstMock, create: notificationCreateMock },
+      // MATCH-3: no saved unit conversions in these fixtures.
+      itemUnitConversion: { findMany: vi.fn(async () => []) },
     };
     return cb(tx);
   }),
@@ -262,6 +264,31 @@ describe("toggleItemViaShareTokenAction", () => {
     expect(shoppingListItemUpdateMock).not.toHaveBeenCalled();
   });
 
+  it("a tick whose unit doesn't convert adds nothing and leaves the row for the household's put away", async () => {
+    shareLinkFindUniqueMock.mockResolvedValue({ id: "link-1", shoppingListId: "list-1", revokedAt: null });
+    shoppingListItemFindFirstMock.mockResolvedValue({
+      id: "item-1",
+      shoppingListId: "list-1",
+      purchased: false,
+      quantity: 2,
+      unit: "l",
+      estimatedPrice: 30,
+      inventoryItem: { id: "inv-1", unit: "pcs", quantity: 1, lowStockThreshold: 1 },
+    });
+    shoppingListFindUniqueMock.mockResolvedValue({ householdId: "household-1" });
+    shoppingListItemCountMock.mockResolvedValue(2);
+
+    const result = await toggleItemViaShareTokenAction("valid-token-for-list-1", "item-1");
+
+    expect(result).toEqual({});
+    expect(inventoryItemUpdateMock).not.toHaveBeenCalled();
+    expect(priceHistoryCreateMock).not.toHaveBeenCalled();
+    expect(shoppingListItemUpdateMock).toHaveBeenLastCalledWith({
+      where: { id: "item-1" },
+      data: { putAwayAt: null, priceRecordedAt: null },
+    });
+  });
+
   it("marking purchased increases linked inventory quantity and logs price history", async () => {
     shareLinkFindUniqueMock.mockResolvedValue({
       id: "link-1",
@@ -275,7 +302,7 @@ describe("toggleItemViaShareTokenAction", () => {
       quantity: 3,
       unit: "pcs",
       estimatedPrice: 25,
-      inventoryItem: { id: "inv-1", quantity: 2, lowStockThreshold: 1 },
+      inventoryItem: { id: "inv-1", unit: "pcs", quantity: 2, lowStockThreshold: 1 },
     });
     shoppingListFindUniqueMock.mockResolvedValue({ householdId: "household-1" });
     shoppingListItemCountMock.mockResolvedValue(2);
@@ -344,10 +371,11 @@ describe("toggleItemViaShareTokenAction", () => {
     shoppingListItemFindFirstMock.mockResolvedValue({
       id: "item-1",
       shoppingListId: "list-1",
+      unit: "pcs",
       purchased: true,
       quantity: 10,
       estimatedPrice: null,
-      inventoryItem: { id: "inv-1", quantity: 4 },
+      inventoryItem: { id: "inv-1", unit: "pcs", quantity: 4 },
     });
     shoppingListFindUniqueMock.mockResolvedValue({ householdId: "household-1" });
 
@@ -391,7 +419,7 @@ describe("toggleItemViaShareTokenAction", () => {
         quantity: 3,
         unit: "pcs",
         estimatedPrice: 25,
-        inventoryItem: { id: "inv-1", quantity: 0 },
+        inventoryItem: { id: "inv-1", unit: "pcs", quantity: 0 },
         ...item,
       });
       shoppingListFindUniqueMock.mockResolvedValue({
@@ -430,7 +458,7 @@ describe("toggleItemViaShareTokenAction", () => {
     });
 
     it("un-ticking a row already put away gives its stock back, for the token's own household", async () => {
-      setUp({ purchased: true, putAwayAt: new Date("2026-09-01"), inventoryItem: { id: "inv-1", quantity: 5 } });
+      setUp({ purchased: true, putAwayAt: new Date("2026-09-01"), inventoryItem: { id: "inv-1", unit: "pcs", quantity: 5 } });
 
       await toggleItemViaShareTokenAction("valid-token-for-list-1", "item-1");
 

@@ -61,6 +61,8 @@ export type ShoppingItemFormDialogDict = Pick<
   | "addItemUnitPlaceholder"
   | "adding"
   | "autoLinkedName"
+  | "autoLinkedGuess"
+  | "autoLinkedChange"
   | "needsMappingToast"
   | "editItem"
 > &
@@ -149,7 +151,24 @@ export function ShoppingItemFormDialog({
     const submittedName = String(formData.get("name") ?? "").trim();
     const result = await addAdHocItemAction(prevState, formData);
     if (!result.error) {
-      if (result.autoLinkedName) {
+      const guessedRowId = result.guessedRowId;
+      if (result.autoLinkedName && guessedRowId) {
+        // A fuzzy guess (item-resolve.ts) is linked only because this says
+        // so: "Change" unlinks the row, which then asks via its Match item
+        // chip, and the needs-mapping toast says where to look.
+        toast.success(format(dict.autoLinkedName, { name: result.autoLinkedName }), {
+          description: format(dict.autoLinkedGuess, { name: submittedName }),
+          action: {
+            label: dict.autoLinkedChange,
+            onClick: () => {
+              void unlinkShoppingListItemAction(guessedRowId).then((unlinked) => {
+                if (unlinked.error) toast.error(unlinked.error);
+                else toast.info(format(dict.needsMappingToast, { name: submittedName }));
+              });
+            },
+          },
+        });
+      } else if (result.autoLinkedName) {
         toast.success(format(dict.autoLinkedName, { name: result.autoLinkedName }));
       } else if (result.needsMapping && submittedName) {
         // Add-time heads-up so the pantry-sync exception is explained the

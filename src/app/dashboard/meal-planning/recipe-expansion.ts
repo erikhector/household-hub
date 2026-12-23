@@ -14,6 +14,10 @@ import type { ItemUnitConversionLike } from "@/lib/units";
 const MAX_COMPONENT_DEPTH = 10;
 
 export type ExpandedIngredientNeed = {
+  // The RecipeIngredient row this came from, so "Mark as cooked" can fix an
+  // unlinked one in place ("Same as…", "Don't track"). Optional only so
+  // hand-built test graphs and needs can leave it out.
+  ingredientId?: string;
   inventoryItemId: string | null;
   inventoryItemName: string | null;
   onHandQuantity: number | null;
@@ -39,6 +43,8 @@ export type ExpandedIngredientNeed = {
 // every recipe in the household at once.
 export type RecipeGraphNode = {
   ingredients: {
+    // Optional only so hand-built test graphs can leave it out.
+    id?: string;
     inventoryItemId: string | null;
     inventoryItem: {
       name: string;
@@ -123,6 +129,7 @@ export function expandFromGraph(
   const own: ExpandedIngredientNeed[] = recipe.ingredients
     .filter((ingredient) => !ingredient.untracked)
     .map((ingredient) => ({
+      ...(ingredient.id ? { ingredientId: ingredient.id } : {}),
       inventoryItemId: ingredient.inventoryItemId,
       inventoryItemName: ingredient.inventoryItem?.name ?? null,
       onHandQuantity: ingredient.inventoryItem?.quantity ?? null,

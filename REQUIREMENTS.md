@@ -90,7 +90,12 @@ easy for AI coding agents to work in correctly:
   variables, database query data and the AI/MCP categories off. That keeps
   what the privacy page describes (message, stack trace, page address,
   browser and device). `sentry-data-collection.test.ts` pins the opt-outs
-  and that the server's `register()` passes them.
+  and that the server's `register()` passes them. Re-checked on DEPS-12's bump to
+  11.20.0: Sentry's `DataCollection` options are unchanged since 11.17.0, so
+  the opt-outs still cover every category. Re-checked on DEPS-19's bump to
+  11.28.0: the only key left at its default is `frameContextLines`, the
+  source lines around each stack frame, which is the app's own code and
+  not user data.
 - **Cache Components is on, with nothing cached yet (PERF-31).**
   `next.config.ts` sets `cacheComponents` and `partialPrefetching`, the
   prerequisite for `"use cache"` (PERF-32a on). The five route handlers
@@ -211,8 +216,12 @@ easy for AI coding agents to work in correctly:
   either gets a handle plus eager opener buttons (a row's edit form:
   `ShoppingItemEditTriggers`) or a same-looking stand-in via `fallback`
   (`LazyReceiptScan`, whose real component mounts with its menu already
-  open). `e2e/shopping-lazy-dialogs.spec.ts` covers the first tap and the
-  failed-load toast and retry.
+  open). The lists overview's Register receipt (PERF-40) works the same
+  way: `LazyRegisterReceipt` is the stand-in for `RegisterReceiptDialog`,
+  so the overview's first load, where most visits only open a list,
+  doesn't carry its matcher, item combobox and review rows.
+  `e2e/shopping-lazy-dialogs.spec.ts` covers the first tap and the
+  failed-load toast and retry, on the list page and the overview.
   Every lazy-loading spec's failed-load test refuses chunks through
   `failChunkLoads` (`e2e/ui.ts`), whose `goOnline()` waits until every
   refused fetch has failed in the page before scripts go through again
@@ -1469,21 +1478,27 @@ every lookup the old one did.
   permission prompt, and nothing stored in the browser.
   - *A tool, not a list (UX-37)* — on an `ACTIVE` list:
     - *Large type, full-row targets*: unticked rows set the name at 16 px
-      (18 px on phones and touch screens) with a bigger checkbox and a 56 px
-      minimum height. The row's `<label>` reaches the whole row through an
+      (16 px, the same at every width since the name got its own line on
+      phones) with a bigger checkbox and a 56 px minimum height. The row's `<label>` reaches the whole row through an
       absolutely positioned `::after` (the row is `relative`), so a tap on
       its padding, note or hint ticks it, still through the native
       label/input pairing; the controls column (price, edit, delete) sits
-      above it at `z-10`.
-    - *One line per row on a phone (UX-79)*: an unticked row whose
-      controls are only price and ⋯ (no category chip, not unlinked) keeps
-      them on the name's line, 56 px tall instead of 118, so 6+ whole rows
-      of a 15-item list fit between the sticky add bar and the dock at
-      412×839. With no price set, "Add price" isn't on the row; the ⋯
-      menu carries it (Edit, Add price, Delete) and opens the same inline
-      editor. Once there is a price, the ≈ price button stays on the row.
-      Rows with a chip or the "Match item" badge keep the stacked second
-      line.
+      above it at `z-10`. The row is `isolate`, so that `z-10` stays inside
+      it: without it the controls painted over the sticky add bar (also
+      `z-10`, earlier in the page) as the list scrolled under it.
+    - *Compact two-line row on a phone (UX-79)*: the name has a line of its
+      own, the full width of the row, and the amount, price and ⋯ sit on a
+      short line under it, about 76 px in all (the ⋯'s 44 px target reaches
+      into the row's padding). The ⋯ is pinned to the row's right edge, so
+      every row's ⋯ lines up. UX-79 first kept the controls on the name's
+      line, which left a long name a sliver of the row: "Köttbullar" broke
+      mid-word over three lines. An unticked row whose controls are only
+      price and ⋯ (no category chip, not unlinked) has no "Add price" on
+      the row when no price is set; the ⋯ menu carries it (Edit, Add price,
+      Delete) and opens the same inline editor. Once there is a price, the
+      ≈ price button stays on the row. `e2e/ux-79.spec.ts` checks the name
+      stays on one line, the row height, the ⋯'s place and that no row
+      paints over the add bar.
     - *Price errors under the field (UX-202)*: the inline price editor's
       form is `noValidate`, so a negative or empty price never gets the
       browser's own bubble (in the browser's language, and under the dock
@@ -1517,7 +1532,14 @@ every lookup the old one did.
       shared list and the all-done moment; a real `progressbar` with that
       valuetext), the aisle the shopper is in now (the first pending group,
       `nextUp()` in `src/lib/shopping/shopping-progress.ts`, unit-tested)
-      and its next three items as 48 px full-width tap rows. Ticking one is
+      and its next three items as 48 px full-width tap rows. A chevron in
+      the dock's header ("Hide Next up" / "Show Next up", `aria-expanded`)
+      hides the rows, leaving the one line with the ring, the aisle and
+      the count, so the dock no longer covers a third of a phone screen
+      when the shopper would rather read the list. The choice is
+      remembered in localStorage (`shopping.nextUpDock`, listed in
+      `cookie-inventory.ts`); "shown" also overrides the large-text
+      auto-collapse below. Ticking one is
       the same optimistic tick; when an aisle is done the next aisle's items
       move in, so a whole trip can be ticked off from the dock. Phones pin
       it above the BottomNav (`fixed`, with a spacer the dock's measured
@@ -1717,6 +1739,40 @@ every lookup the old one did.
   template is a standing list, not today's. The public share page shows
   the badge read-only (`getShoppingListByShareToken` returns `urgent`). No
   notification: the bell is for real problems.
+- **Changing a row's amount in place** — an unbought row on an ACTIVE
+  list changes its quantity without the edit dialog (which was ⋯ → Edit
+  → field → Save). The amount moves out of the name onto its own control
+  (`RowQuantityStepper`, `src/components/shopping/row-quantity-stepper.tsx`):
+  "Milk  × 2 l", with the default 1 pcs shown as a muted "× 1" (the label
+  itself still leaves it out, UX-86). The checkbox's accessible name keeps
+  the whole "Milk × 2 l" (the amount stays in the label as `sr-only`
+  text). On a desktop the amount sits between − and +; on a phone only
+  the amount shows, as a 44 px target, because a shopping-mode row keeps
+  its control line under the name short (UX-79). Tapping the amount (any width) opens a small sheet with −/+ at
+  full size, the current amount (read out as it changes) and chips for
+  the unit's usual amounts (the inventory sheet's presets: 100/200/500 g,
+  0.25/0.5/1 l, 1/2/5 pcs). Every tap saves at once, with no Save
+  button. The step suits the unit like the inventory stepper's (UX-119:
+  50 g, 0.25 kg/l, otherwise 1), rounded to 2 decimals
+  (`applyRowQuantityChange`, `src/lib/shopping/row-quantity-step.ts`,
+  shared by the optimistic update and the action). − stops at the last
+  step above zero instead of offering to remove the row, so one tap too
+  many in a shop can't delete an item; removing stays the row's delete
+  with Undo. The change is optimistic in the row's own transition (other
+  rows stay usable), and a refused save snaps back with a toast.
+  `changeShoppingListItemQuantityAction`
+  (`src/app/dashboard/shopping-list/quantity-actions.ts`) takes a step
+  (`{ by }`) or a chip's amount (`{ to }`), Zod-checked. A step is added
+  to the amount the server holds, so it adds to another member's change
+  rather than overwriting it: the write is an `updateMany` conditional on
+  the amount it read and on `purchased: false`, retried up to three times
+  if the row moved in between. It's household-scoped through the row's
+  list, only on an ACTIVE list, and refuses a result at or below 0 or
+  above 100 000, and a ticked row ("A ticked-off item's amount can't be
+  changed"). The unit and the estimated price are left as they are, as in
+  the edit dialog. Ticked rows and read-only lists keep the amount in the
+  label with no control.
+  `e2e/quick-edits.spec.ts`.
 - **Always-on default list (AUTO-8)** — every household has one
   `ACTIVE` list flagged `ShoppingList.isDefault`, named "Next shop" /
   "Att handla" in the locale of whoever caused it to exist, and restocking
@@ -1842,6 +1898,26 @@ every lookup the old one did.
     it's measured). The count ("2 varor markerade") wraps instead of
     truncating. At 412 px in Chromium the bar is still two rows.
     `e2e/ux-198.mobile.spec.ts`.
+  - **Bulk expiry date, and the bulk unit guard.** The bar's fields
+    (`src/lib/inventory/bulk-editable-fields.ts`) are category, location,
+    unit, quantity, running-low threshold and "Expires on". Expiry takes a
+    native date input: a date sets it on every selected item, and an empty
+    one clears it, with Apply then reading "Clear date" so a bare Apply
+    can't wipe dates by surprise. Either way `expiresAtEstimated` becomes
+    false (a typed date is real, AUTO-7), and setting a date on an item
+    marked "Doesn't expire" (`shelfLifeDays` -1) lifts that opt-out, so
+    its edit form doesn't open with the box ticked and drop the date on
+    the next save. `bulkUpdateFieldAction` checks the value is blank or a
+    real `YYYY-MM-DD` ("Invalid date"). A bulk unit change follows the
+    item form's MATCH-6 rule: an item holding stock or saved unit
+    conversions keeps its unit (a bare rename would rescale its amounts),
+    unless the new unit is the same one spelled differently ("gram" →
+    "g"). The check is part of the write's own `where` (no stock, no
+    conversions), so stock put away between reading the selection and
+    writing it still blocks the rename. The rest of the selection still
+    changes, the action returns `skipped`, and the bar shows a warning toast: "2 items kept their unit
+    because they have stock or unit conversions. Use “Change unit…” on
+    their details pages." `e2e/quick-edits.spec.ts`.
   - **Add to shopping list keeps the stock (UX-122).** The inventory row
     (a cart button on desktop, a menu entry on phones) and the bulk bar
     offer "Add to shopping list" (`addInventoryItemsToShoppingListAction`):
@@ -1920,10 +1996,39 @@ every lookup the old one did.
     hooks with the caller's `tx`. Before this, the dashboard and share-link
     toggles each carried their own copy; the share-link one never applied
     AUTO-7/GAP-28, and now does in `ON_CHECK` mode like every other path.
+  - *Units at arrival*: a row can be in any unit, so the arrival converts
+    its quantity into the item's own unit with `convertForItem` (the same
+    unit or a synonym, then the generic table, then the item's saved
+    `ItemUnitConversion`s, which are only read when the table can't
+    convert) before adding it: "500 g" onto an item counted in kg adds 0.5.
+    `lastKnownPrice` is per one of the *item's* unit (30 kr for 500 g is
+    60 per kg), since a new row's estimate and the recipe cost scale it by
+    an amount in that unit; the `PriceHistory` row keeps the row's own
+    quantity and unit, which GAP-9's spike check converts itself.
+    `reverseStockArrival` takes back the converted amount the same way.
+    When nothing converts it ("1 pack" onto grams, "2 l" onto pcs, no saved
+    conversion), the arrival writes nothing at all (no stock, no price) and
+    returns `counted: false`, because adding the row's number as-is would
+    put a wrong amount in the pantry without anyone noticing. Every caller
+    then leaves the row awaiting put-away: an `ON_CHECK` tick, a share-link
+    tick and an `ON_CHECK` receipt line take back the `putAwayAt` and
+    `priceRecordedAt` they had just stamped (`leaveForPutAway`; a receipt's
+    price stays on the row for the put-away to record), and a put-away
+    releases its claim. The signed-in tick returns the row in `uncounted`,
+    and the list shows "Milk wasn't counted · The list said 2 l, your
+    inventory counts pcs" (`showUncountedToast`) with a "Put away" action
+    that opens the sheet through `?putAway=1`. A toast rather than a
+    dialog, so a tick in the store is never blocked; ignoring it is fine,
+    because the row keeps its place under "Put away (N)" like any row still
+    waiting.
   - *Putting away* (`putAwayItemsAction(listId, entries)`, a click action):
     each entry is an item id plus the quantity that actually came home
     (default: the row's), an optional best-before date (`YYYY-MM-DD`), an
-    optional location, or `notBought`. Validated with Zod (at most 300
+    optional location, an optional `perUnit` (the answer to the unit
+    question below, how much of the item's unit one of the row's unit is,
+    in the same range as the item page's conversions), an optional `link`
+    for an unlinked row (`{ kind: "new" }` or `{ kind: "existing",
+    inventoryItemId }`, see "Not counted" below), or `notBought`. Validated with Zod (at most 300
     entries). The list must be this household's and `ACTIVE` or
     `COMPLETED`, and every entry must be a row on that list — one foreign
     id fails the whole call. That pre-read is for tenancy only. In one
@@ -1935,8 +2040,31 @@ every lookup the old one did.
     runs on the re-read item, recording the price only if `priceRecordedAt`
     is still null — against the row's *listed* quantity, the one the price
     was paid for, so correcting the quantity can't distort the unit price
-    or raise a false price jump. "Not bought" is the same claim writing an
-    un-tick instead (it goes back on the list, `priceRecordedAt` cleared).
+    or raise a false price jump. A `perUnit` answer is first saved as the
+    item's `ItemUnitConversion` for the row's canonical unit (an upsert, so
+    a newer answer replaces an older one), only when the unit really needs
+    one (not the item's own, not one the generic table converts). A row
+    whose unit still doesn't convert is left waiting, untouched apart from
+    the released claim, and returned in `uncounted`. "Not bought" is the
+    same claim writing an un-tick instead (it goes back on the list,
+    `priceRecordedAt` cleared). The answer is saved through
+    `rememberItemUnitConversion` (`src/lib/inventory/item-units.ts`), the
+    helper the cook dialog's "Remember" uses too.
+    **Not counted** (an unlinked row): with no `link` it's put away with
+    nothing to count, as before. With one it's linked first, in the same
+    transaction, and its stock then arrives through the same
+    `applyStockArrival` conversion path as any linked row: `existing`
+    links it to that item (every target is checked against the household
+    before the transaction, one foreign id fails the call, and the row's
+    name is learned as an alias with `learnItemAlias`, so the next trip
+    links it on its own); `new` creates the item with the list-created
+    defaults (`listCreatedItemFields`: capitalised name, the row's unit, a
+    non-zero threshold; category guessed by AUTO-2 before the transaction,
+    a miss scheduled for the AI fallback after it). Two unlinked rows of
+    the same name added in one call make one item and add up. A "Same as…"
+    item counted in a unit the row's doesn't convert to comes back in
+    `uncounted` already linked, so the refreshed sheet asks the unit
+    question.
     **What's guaranteed**: a row's stock is counted at most once, however
     many members put away at once, and a row un-ticked meanwhile is
     skipped; the claim holds the row's lock until commit and receipt apply
@@ -1961,7 +2089,32 @@ every lookup the old one did.
     it). Rows open collapsed to one line (name, quantity, price) with an
     "Edit" button that reveals the choice and the stock fields (UX-81), so
     a 15-item trip is a short list to confirm rather than 15 forms; a row
-    set to Later or Didn't get it says so on its collapsed line. "Put away
+    set to Later or Didn't get it says so on its collapsed line. A row
+    whose unit doesn't convert into its item's (the list page works this
+    out from the household's conversions as `stockUnit`) shows one question
+    under it even while collapsed, because it can't be put away without the
+    answer: "1 pack of minced beef is how many g?", a decimal field with
+    the item's unit beside it, and "Asked once. It's saved for minced
+    beef." Confirming without an answer says what's missing; Later skips
+    the row. If the server still finds such a row the page didn't know
+    about, the rest are put away and the sheet stays open with the
+    refreshed rows asking. An unlinked row says "Not counted: it isn't in
+    your pantry yet." under it, collapsed or not, with a radio group: Don't
+    count (the default) / Add to pantry / Same as… (hidden when the
+    household has no items). Same as… opens an item picker with the shared
+    resolver's one clear guess for the row's name pre-picked (a learned
+    alias or a fuzzy hit, never applied without the tap) and listed first;
+    confirming with Same as… but nothing picked says so. Either choice
+    makes the row's stock fields apply, and its stock arrives with the same
+    confirm. "Set for all…" (shown with two or more rows) reveals one
+    best-before date and one location that fill every row with no value of
+    its own, or still the previous "for all" value, so a date typed for one
+    row always wins. A blank location means "keep the item's own", so the
+    location only fills rows whose item has none: a "Pantry" for the rest
+    never silently moves an item that lives in the freezer. A row with a
+    location says so even collapsed ("· to Pantry"). "Put everything away" (UX-81) sends no answers,
+    so it leaves those rows waiting, still finishes the list, and shows the
+    same "wasn't counted" toast, whose action opens the sheet. "Put away
     all" confirms. `?putAway=1` on the list URL opens it
     straight away (the reminder links there). The client watches the
     parameter rather than reading it once on mount, so tapping the bell
@@ -2050,8 +2203,9 @@ every lookup the old one did.
     nested write, then opens it. `resolveTemplateRows` keeps a saved
     inventory link while that item still exists in the household. Any other
     row is re-linked by name through `createInventoryLinker`
-    (`src/lib/shopping/inventory-link.ts`), the same exact, then learned
-    alias (MATCH-5), then single-fuzzy resolver
+    (`src/lib/shopping/inventory-link.ts`), the same confident-only link
+    through the shared item resolver (exact, learned alias, size/plural
+    fold; see "One item resolver" under "Ingredient → inventory linking")
     `importShoppingListItemsAction` uses, so a template behaves
     like re-pasting the list and needs no linking logic of its own. Like
     import, it never creates inventory items: an unmatched row stays
@@ -2075,7 +2229,27 @@ every lookup the old one did.
   so rows scrolled under it never show through, UX-82). Typing `2 l mjölk, bröd, 6 ägg` and pressing
   Enter adds three rows; the text goes through the shared
   `parsePastedList` (via `parseSmartAddInput`), and a row with no typed
-  unit takes its inventory item's usual unit rather than "pcs". A comma
+  unit takes its inventory item's usual unit rather than "pcs". The amount
+  is read by the tokenizer recipe import uses too
+  (`src/lib/quantity-parse.ts`), so the list understands the same inputs:
+  a unit glued to the number (`500g minced beef`, `1,5dl grädde`), unicode
+  fractions (`½ l cream`), Swedish and English units (`2 msk olja`,
+  `2 tärningar buljong`), ranges (`2-3 lemons` → 3), an amount at the end
+  (`milk 2l`, `mjölk 2 l`), `1 x 400g tin chopped tomatoes` (1 tin) and
+  `a bag of apples` (1 bag). The list has no note field, so a pack size or
+  a second `+ 1 tsk` measure is dropped rather than left in the name, where
+  it would become part of a new pantry item's name. A number glued to a
+  word that isn't a unit (`7up`) stays the name. The list reads the
+  tokenizer's "shopping" vocabulary: unit words that also start a product
+  (`port`, `pound(s)`, `cup(s)`, `tin(s)`, `stick(s)`, `head(s)`,
+  `dash(es)`, `cube(s)`, `slice(s)`, `pinch(es)`) stay in the name, so `2
+  cup noodles`, `1 pound cake`, `1 tin foil` and `2 port wine` are those
+  products, not an amount of noodles or wine; only after a pack size (`2 x
+  400g tins tomatoes`) is such a word the unit. Voice add's unit check uses
+  the same vocabulary. One thousands group before a large metric unit
+  (`kg`, `hg`, `l`, `dl`, `cl` and their spelled-out forms) is a Swedish
+  decimal comma: `1,500 kg potatis` is 1.5 kg, while `1,000 g flour`,
+  `1,500 ml` and `1,000,000 kg` keep the thousands reading. A comma
   inside brackets doesn't split (UX-88): `dishwasher tablets (lemon-free,
   120 st), paper towels` is two rows with the brackets intact (an unclosed
   bracket doesn't count, so a stray `(` can't swallow the line). Nor does
@@ -2122,26 +2296,56 @@ every lookup the old one did.
     (`src/app/dashboard/shopping-list/smart-add-actions.ts`), up to 50 rows,
     `ACTIVE` list only. Unlike the paste import, every row ends up linked:
     a picked suggestion's id (ignored unless it's this household's), else
-    `matchSmartAddInventoryItem`: an exact normalized name, else the
-    household's learned alias for it (MATCH-5, tracked aliases only), else
-    the one
-    item that is the typed words plus only size/strength tokens (words
-    with a digit, so "mjölk" converges on "Mjölk 3%" but "milk" never
-    becomes "Milk chocolate"), else a single `findInventoryMatches` hit
-    scoring ≥ 0.8. A tie at either fuzzy step creates rather than guesses.
+    the shared item resolver's pick (`createSmartAddMatcher` over
+    `createItemResolver`, see "One item resolver" under "Ingredient →
+    inventory linking"): an exact normalized name, else the household's
+    learned alias for it (MATCH-5, tracked aliases only), else a size or
+    plural fold (words with a digit don't count, so "mjölk" converges on
+    "Mjölk 3%" but "milk" never becomes "Milk chocolate"; "eggs" → "Egg"),
+    else a lone fuzzy hit scoring ≥ 0.8. An exact name, an alias and a
+    size fold link silently; a plural fold (which over-generates: "cream"
+    folds onto "Creamer") or a fuzzy hit is linked as a
+    visible guess: the action returns it in `guessedLinks` and the bar
+    toasts "Linked mjöl to Mjölk, a best guess" with **Change**
+    (`smartAdd.guessedLink*`), which unlinks the new row so its "Match
+    item" chip asks. A tie at any step creates rather than guesses.
     Otherwise a new `InventoryItem` is created (quantity 0, category from
     AUTO-2's `createCategoryResolver`), shared by any repeat of the same
-    name in the batch. The whole-word step runs before the bigram score
+    name in the batch. It starts whole (`listCreatedItemFields`,
+    `src/lib/shopping/list-created-item.ts`, unit-tested): the row's unit,
+    the name with its first letter capitalised and the rest as typed
+    ("bananas" → "Bananas"; the list row keeps what was typed), and a
+    non-zero `lowStockThreshold` so it can read low and come back onto the
+    list: 1 for a count, half the row's amount for a weight or volume
+    ("500 g" warns at 250 g, so the purchase itself reads in stock), 1 for
+    an unknown unit. "Resolve mappings"' "create new" and the edit dialog's
+    "Create new" (`createInventoryItemFromShoppingListItemAction`) use the
+    same fields; before, all three wrote threshold 0 and the last two
+    dropped the unit to "pcs". The whole-word step runs before the bigram score
     because bigrams can't tell a size suffix from a different word: "Mjöl"
     (flour) scores higher against "mjölk" than "Mjölk 3%" does. Known gap:
     with *only* "Mjölk" in the pantry, "mjöl" still links to it by score.
     The autocomplete (which shows "Mjölk" while typing) and the row's edit
     dialog ("Change" link) are the ways out.
-  - **Dedupe** is the same as "Add low-stock items": a row whose item is
-    already pending on the list, or earlier in the same batch, is skipped,
-    not added again or merged into the existing row's quantity, and named
-    in an "already on the list" toast (`shoppingList.smartAdd` in both
-    dictionaries).
+  - **Top up, not duplicate**: a row whose item is already pending on the
+    list (the oldest such row) adds its amount to that row: "2 l milk" with
+    "milk × 1 l" pending leaves one "milk × 3 l" row and a toast "Topped up
+    Milk: 1 l → 3 l" (`smartAdd.toppedUp`/`toppedUpItem`). A row with no
+    typed unit is in the pending row's unit; otherwise the amounts are
+    summed when the units are the same or convert (`convertForItem`, so
+    the item's saved conversions count when the row is in the item's own
+    unit), and an estimate already on the row scales with the amount. The
+    row is re-read inside the transaction and written only while it's still
+    pending at that amount, so a row ticked off meanwhile isn't bumped and
+    the estimate scales from the same amount the quantity is added to. A
+    repeat earlier in the same batch is added to the row being created the
+    same way. A fuzzy *guess* never tops anything up (a top-up toast says
+    nothing about the guess): it gets its own row, reported with "a best
+    guess · Change", and later repeats don't merge into it. Only when the units don't
+    convert ("2 pcs" against a row in litres) is the row skipped and named
+    in an "already on the list" toast, as before. Smart add is an explicit
+    add, so it sums; "Add missing" raises instead (see "Meal-plan →
+    shopping-list bridge").
   - **Voice add (AUTO-12)** — a mic button beside the scan button, using
     the browser's Web Speech API (`useSpeechRecognition`,
     `src/components/shopping/use-speech-recognition.ts`). No schema
@@ -2743,9 +2947,9 @@ item is marked purchased with an estimated price
     judged better than dropping emptied items, which would make throwing
     something out erase it from the recap.
   - **Value.** One `lastKnownPrice` per item, never `lastKnownPrice ×
-    quantity`: `lastKnownPrice` is the price of one unit of a shopping
-    line's quantity (BUG-3), not a price per inventory unit, so
-    multiplying it by a quantity in grams or millilitres would be nonsense.
+    quantity`: `lastKnownPrice` is the price of one of the item's unit
+    (BUG-3), but older rows still hold a line price, so multiplying it by
+    a quantity in grams or millilitres could be nonsense.
     The figure is shown with "≈". Items with no known price are listed and
     counted ("N of them have no known price yet") but add nothing to the
     sum.
@@ -2776,8 +2980,7 @@ item is marked purchased with an estimated price
     are counted — they're physically there, and whether they were wasted
     is GAP-17's question.
   - **Value.** Same rule as GAP-17: one `lastKnownPrice` per item, never
-    `lastKnownPrice × quantity` (it's a price per unit of a shopping
-    line's quantity, not per inventory unit), so a half-used bag counts at its full last price and the
+    `lastKnownPrice × quantity` (older rows still hold a line price), so a half-used bag counts at its full last price and the
     figure is shown with "≈". Items with no known price (null or 0) add
     nothing but are counted, and the card always says what the figure is
     built from: "Based on N of M items with a known price."
@@ -2806,7 +3009,12 @@ Completing a shopping list (`completeShoppingListAction` in
 expense `Transaction` for that list, in the household's chosen shopping
 category ("Groceries" unless changed, see "Shopping expense category"
 above), on top of its existing
-job of link-fixing unlinked items and flipping the list to `COMPLETED`:
+job of link-fixing unlinked items and flipping the list to `COMPLETED`.
+The flip is a conditional write inside the same transaction
+(`updateMany` where the list is still `ACTIVE`), so two overlapping
+completes (a retry after a timeout, two members at once) log one expense:
+the second finds nothing to flip and returns as if the list were already
+done.
 
 - **What gets summed**: every item on the list where `purchased` is true
   and `estimatedPrice` is set (not `null`) — `estimatedPrice` is added
@@ -2847,16 +3055,41 @@ low-stock items" (`generateFromLowStockAction`), pasted/CSV import
 (`importShoppingListItemsAction`), and the smart add line
 (`smartAddShoppingListItemsAction`, for a row that resolves to an *existing*
 inventory item — a brand-new one has no price yet). `lastKnownPrice` is the
-price of **one unit of a line's quantity** and a row's `estimatedPrice` is the
+price of **one of the item's own unit** (one carton for an item counted in
+pcs, one kg for an item counted in kg) and a row's `estimatedPrice` is the
 whole line (`completeShoppingListAction` sums it as is, so a row priced "24"
-books as 24 whatever its quantity), so every writer divides and every create
-path multiplies (`src/lib/shopping/unit-price.ts`: `unitPriceOf`,
-`defaultLineEstimate`): after 3 cartons for 45 the item's `lastKnownPrice` is
-15, and the next "Milk ×1" starts at 15 and a "Milk ×2" at 30 (BUG-3). The
-writers are `applyStockArrival` (tick, share-link tick, put-away: the price
-over `priceQuantity`, the quantity it was paid for), the put-away-mode branch
-of `applyReceiptScanAction` and `registerReceiptAction`. Older rows hold the
-line price, which is the same number for a ×1 line; there was no backfill.
+books as 24 whatever its quantity), so every writer divides by the quantity
+it was paid for *converted into the item's unit*, and every create path
+multiplies by the new row's quantity converted the same way
+(`src/lib/shopping/unit-price.ts`: `unitPriceOf`, `defaultLineEstimate`,
+`itemLineEstimate`; `convertForItem`: the same unit, the generic table,
+then the item's saved conversions where the path has them loaded): after 3
+cartons for 45 the item's `lastKnownPrice` is 15, and the next "Milk ×1"
+starts at 15 and a "Milk ×2" at 30 (BUG-3); 30 for "500 g" of mince
+counted in kg is 60, and the next "500 g" row starts at 30. A weighed or
+measured line of at most one gram or millilitre (`isPlaceholderAmount`) is
+no amount a price was paid for: it is the "1 g" a row gets when it's added
+by name alone and its item counts in grams. Dividing the pack's price by it
+made 89 kr of mince "89 kr per gram", and the next "500 g" row 44 500 kr.
+So `applyStockArrival` works the price out against the amount that came
+home instead (corrected at put-away), and when that's a placeholder too, it
+learns no unit price: the PriceHistory row keeps the price without a
+quantity or unit, like a pre-GAP-9 row, and no spike check runs on it.
+`itemUnitPrice` (receipts) returns null for one. Migration
+`20261215120000_clear_placeholder_unit_prices` cleared the unit prices
+already learned that way, the open rows' estimates scaled from them, and
+the placeholder amounts on PriceHistory. A row whose
+unit doesn't convert into the item's ("1 pack" of an item counted in g, no
+saved conversion) gets no estimate rather than a wrong one. The writers are
+`applyStockArrival` (tick, share-link tick, put-away: the price over
+`priceQuantity`, the quantity it was paid for), the put-away-mode branch of
+`applyReceiptScanAction` (`itemUnitPrice`) and `registerReceiptAction`
+(which leaves the old price when the line's unit doesn't convert). The
+readers are every create path above plus templates, "Buy again", the
+cook's "Add missing", and GAP-15's recipe cost. Older rows hold the line
+price, or (before arrivals converted units) the price per one of the
+line's own unit; both are the same number for a line in the item's unit,
+there was no backfill, and the recipe cost reads all three forms.
 This only ever runs once, at creation: a receipt-driven create
 (`registerReceiptAction`) keeps setting `estimatedPrice` from the receipt's
 own (real) price instead, and once a user corrects a row's price nothing
@@ -3165,7 +3398,9 @@ and confirms with a toast.
   "Bananas × 1 pcs") in list rows, the shopping-mode dock, the print view, the
   public share page and the copied text (`isDefaultAmount` /
   `formatShoppingItemLabel`, same file). Any other amount ("Milk × 2 l",
-  "Eggs × 2 pcs", "1 l") still shows.
+  "Eggs × 2 pcs", "1 l") still shows. An unbought row on an active list
+  shows its amount on its stepper instead, a muted "× 1" for the default
+  (see "Changing a row's amount in place").
 - **Clipboard and share**: the success toast waits for `clipboard.writeText`;
   a rejection shows an error toast. On a coarse pointer with
   `navigator.share` (`canNativeShare`, as the invite link) a **"Share as
@@ -3231,6 +3466,16 @@ change); everyone sees the current value.
   goes through the helpers in `src/lib/budget-date-utils.ts`
   (`periodKeyOf`, `periodBounds`, `dateInPeriod`, `normalizeStartDay`),
   which the calculators take as `startDay` (default 1).
+- **Date keys**: a local-time month key ("YYYY-MM") is always built by
+  `toMonthKey` and a local-time day key ("YYYY-MM-DD") by `localDateKey`
+  (`src/lib/budget-transaction-days.ts`, which builds on `toMonthKey`),
+  with the one shared `pad2` in `budget-date-utils.ts` for anything else
+  (the ISO week's "W05"). The cost analyzer's monthly totals, the
+  recurring-template monthly totals, the CSV export file names
+  (`<prefix>-YYYY-MM.csv`) and the tasks recap's dismissed-week key all
+  call them rather than padding by hand, so no one key format can drift
+  and split a month's totals from the page's (MAINT-133). A stored
+  transaction's UTC day stays `utcDateKey`.
 - **Not affected**: WEEKLY and YEARLY templates keep ISO weeks and calendar
   years; the Personal Budget, which has its own start day (below); the cost
   analyzer, waste recap (shopping data) and the CSV exports (the current
@@ -3614,7 +3859,8 @@ household has more than one member (`members.length > 1`, fetched by
 "Share" and a "Paid" input. "Paid" defaults to the signed-in member paying
 the whole amount (following the amount field until the user edits a
 payment), and the editor shows how much is still left to pay. Shares
-start as an even split of the amount and follow it (typing or changing
+start as an even split of the amount (or the household's default split,
+GAP-93, below) and follow it (typing or changing
 the amount, or ticking the box afterwards, never shows 0.00 shares and a
 mismatch error) until one share is edited; a saved split (editing, a
 template's) is never overwritten (UX-111). "Split evenly" re-arms the
@@ -3650,6 +3896,78 @@ recipe-ingredient editing already uses. `TransactionList`
 category badge, plus an "{amount} left due" badge while part of it is
 unpaid. Personal Budget's shared rows say who paid and what's left due the
 same way.
+
+**Default split (GAP-93).** A couple who split by income (60/40, 70/30)
+saves it once instead of retyping every share. Each member has a
+`HouseholdMember.defaultSplitWeight Int?` (migration
+`20261128205203_household_member_default_split_weight`), a whole
+percentage; null on every member means no default, so splits start even
+as before. The owner edits it in the **Default split** card on the
+Household page's Settings tab (`DefaultSplitSetting`,
+`src/components/household/default-split-setting.tsx`), right after the
+budget month, shown only when the household has more than one member.
+One numeric field per member; before anything is saved they start as
+the even whole-percent split (50/50, 34/33/33). As the owner types, the
+card says what's left to assign or, in red, how far over 100 % the
+shares are, and Save stays disabled until they add up to exactly 100.
+"Split evenly instead" clears the default; since that wipes every
+member's percentage in one tap, its toast offers **Undo** (DESIGN.md,
+User control), which puts back exactly the saved weights through
+`restoreDefaultSplitAction`. Contributors see the saved
+split read-only with an owner-only hint. A member still at null once a
+default exists (someone who joined after it was saved) counts as 0 %,
+and the card flags them by name with a warning, so nobody's share is
+guessed. When a member who had a share leaves, the saved shares add up
+to less than 100: new splits divide by the remaining shares relative to
+each other (50/30/20 minus the 50 becomes 60/40), and the card says a
+member has left until the owner tops the shares back up to 100.
+`setDefaultSplitAction` and `clearDefaultSplitAction`
+(`src/lib/actions/default-split.ts`) get the household from
+`requireHousehold()`, are owner-only, accept only whole percentages
+0–100 that sum to 100, and require the submitted member ids to be exactly
+the household's current members (re-checked in the database, so another
+household's member id or a stale form missing a new joiner is refused),
+writing with `updateMany` scoped by `householdId`.
+`restoreDefaultSplitAction` (the Undo) is owner-only too and writes each
+snapshotted weight scoped by `householdId`; it accepts unset (null)
+members and a total under 100, since the snapshot can hold both, but
+never over 100.
+
+Every new split starts from the default: `seedShares` in
+`split-amounts.ts` uses `weightedSplitAmounts(total, weights)` when any
+member has a weight and `evenSplitAmounts` otherwise.
+`weightedSplitAmounts` is pure and unit-tested. It works in whole cents,
+truncating each share, and the last member with a non-zero weight takes
+the leftover cents, so the shares always sum to the total (60/40 of
+99.99 is 59.99 + 40.00) and a 0 % member never owes a stray cent. All
+five places that start a split seed from it: `TransactionDialog`,
+Personal Budget's "Split with household" (`useSharedSplit`),
+`LogSharedExpenseDialog` without a bill to prefill from,
+`PlannedExpenseDialog` and `RecurringTemplateDialog`. The member options
+the budget pages pass down carry the weight. Untouched shares follow the
+amount from the default (UX-111). `RecurringTemplateDialog` now follows
+the amount too, so a new template, whose split every expense logged
+from it inherits, starts from the default as well. With a default
+saved, the share grid's heading shows **Use default split** beside
+**Split evenly** (`SplitResetButtons` in `split-editor.tsx`). After
+"Split evenly" the shares keep following the amount evenly, until "Use
+default split" switches back. Saved splits are never re-seeded: editing
+a transaction, a saved template or planned bill, a recurring template's
+split carried into a logged payment, and a payment prefilled from its
+bill (`prefillSplitAmounts`). Covered by `split-amounts.test.ts`,
+`default-split.test.ts` and `e2e/budget-default-split.spec.ts`.
+
+What a split dialog opens with comes from one place (MAINT-132):
+`savedOrSeededShares(splits, amount, members)` in `split-amounts.ts`,
+which `TransactionDialog`, `RecurringTemplateDialog` and
+`PlannedExpenseDialog` all call. A saved split wins, with each share
+formatted to two decimals and 0.00 for a member it doesn't name (one who
+joined after it was saved); with no saved split the shares come from
+`seedShares`. `TransactionDialog` passes the transaction's own split,
+else the recurring template's it was logged from. Its "Paid" column
+opens from the counterpart, `savedOrDefaultPaid`: a saved split's
+payments, or on a new split the signed-in member having paid the whole
+amount. Both are unit-tested in `split-amounts.test.ts`.
 
 **"Who owes whom"** (`HouseholdBalances`,
 `src/components/budget/household-balances.tsx`) — on the Budget page's
@@ -4146,6 +4464,31 @@ intentional duplication (see `PersonalRecurringTemplate`'s doc comment in
   `splits` — the personal budget page's row-mapping code supplies `[]` for
   these instead of the type making them optional,
   so nothing downstream needs an extra `?? []`.
+
+#### Shared category totals and paused rows (MAINT-131)
+
+The data layer stays separate, but the derivations both budgets make from it
+don't have to. `src/lib/budget/category-totals.ts` holds two pure helpers
+both sides call, so a fix to one (a new transaction type, a sort tie-break)
+can't silently miss the other budget:
+
+- **`categoryTotals(entries)`** takes normalized entries
+  (`{ categoryId, categoryName, type, amount }[]`), groups them by
+  `categoryId` within each type, sorts each list by total (largest first;
+  ties keep the order a category first appeared in) and returns
+  `incomeByCategory`/`expenseByCategory`/`savingsByCategory` plus their sums
+  `income`/`expense`/`savings`. Each caller maps its own rows to entries: the
+  household page (`src/app/dashboard/budget/page.tsx`) maps the month's
+  `Transaction`s; the personal budget (`src/lib/personal-budget-position.ts`)
+  maps its `PersonalTransaction`s and appends the member's shares of posted
+  household shared expenses, keyed `shared:<category name>` and labelled
+  with the localized "(shared)" suffix so they stay their own rows next to a same-named personal
+  category. Dropping that append would silently take shared shares out of
+  personal income, expense and savings.
+- **`pausedTemplateRows(templates, { withSplits })`** builds the "Paused"
+  section's rows from every inactive template. The household page passes
+  `withSplits: true`; the personal page passes `false` and gets `splits: []`,
+  per the empty-array rule above.
 
 #### CategoryManager (BUDGET-3)
 
@@ -4727,6 +5070,10 @@ shape is deliberate:
   created, expiry and accepted dates), since UX-62 records who made each
   link. The `token` is left out: an unused one lets anyone join the
   household.
+- `agentTokens` (MCP-8): the user's AI-assistant access tokens (name,
+  display prefix, household name, created and last-used dates). The query
+  `select`s only those columns, so `tokenHash` is never read, let alone
+  exported.
 - The response sends `Cache-Control: private, no-store`, so no shared or
   browser cache keeps a copy.
 
@@ -5060,7 +5407,7 @@ below.
   quantity, which is what a receipt line's price already means, so typed
   rows go through `applyReceiptScanAction` / `registerReceiptAction`
   exactly like scanned ones: `estimatedPrice`, PriceHistory (with the
-  quantity), `lastKnownPrice` (the price per unit of that quantity, 45 for
+  quantity), `lastKnownPrice` (the price per one of the item's unit, 45 for
   3 is 15; see AUTO-4 and `recipe-cost.ts`) and `priceRecordedAt`. The hand-typed subtitle
   shows only when every row was typed, not when "Add line" joins a scanned
   receipt. Covered by `e2e/manual-receipt-prices.spec.ts`, with the vision
@@ -5120,8 +5467,21 @@ below.
   `ON_PUT_AWAY` mode the receipt only proves what was paid: `PriceHistory`
   (with the store) and `lastKnownPrice` are written now and the row is
   stamped `priceRecordedAt`, but the stock waits for the put-away step,
-  which then doesn't record the price a second time; the list page opens
-  the put-away dialog straight after. An unlinked row has no stock to wait
+  which then doesn't record the price a second time. `lastKnownPrice` is
+  per one of the *item's* unit, converted exactly as `applyStockArrival`
+  does (`itemUnitPrice` in `put-away.ts`: 30 kr for "500 g" of an item
+  counted in kg is 60); the list page opens the put-away dialog straight
+  after. A linked row whose unit doesn't convert ("1 pack" of an item
+  counted in g), in either mode, still gets its `PriceHistory` row now
+  (it's in the row's own unit, with the receipt's store and quantity) and
+  `priceRecordedAt`, so applying the same receipt again can't claim it a
+  second time; only `lastKnownPrice` waits. The put-away dialog asks how
+  many of the item's unit one of the row's is, and once that answer is
+  saved the put-away sets `lastKnownPrice` from that `PriceHistory` row
+  (`refreshLastKnownPrice`, `put-away.ts`). In `ON_CHECK` mode no stock was
+  counted for it either, so the row is left not put away and returned in
+  `uncounted`, and the list shows the same "wasn't counted · Put away"
+  toast a tick does. An unlinked row has no stock to wait
   for and no `PriceHistory` to write, so it's put away on the spot instead
   (otherwise it would stay matchable forever). Lines are applied one at a
   time, each claiming its row with a conditional `updateMany` (still
@@ -5152,7 +5512,8 @@ below.
   "3 × 15.00" (quantity × unit price, from the editable price) under the
   name when the quantity isn't 1, so a misread count or price is visible
   before applying. `registerReceiptAction` stores `lastKnownPrice` the
-  same way. Covered by `e2e/manual-receipt-prices.spec.ts` (a ×3 line, then
+  same way, per one of the item's unit (a line unit that doesn't convert
+  leaves the item's old price). Covered by `e2e/manual-receipt-prices.spec.ts` (a ×3 line, then
   the next ×2 row estimating 30).
 - **`RegisterReceiptDialog`'s own inventory match/create-new review**: since
   this flow has no existing shopping list to match against, each reviewed
@@ -5167,12 +5528,24 @@ below.
   editable category, rather than silently leaving the line unlinked. The
   user's choice is sent explicitly to `registerReceiptAction`
   (`inventoryItemId` or `newItemCategory` per line) instead of the action
-  re-guessing server-side — it only falls back to the old silent
-  exact-name-then-fuzzy auto-match when neither is sent, kept for backward
-  compatibility rather than as the primary path. That fallback reads the
-  household's inventory once per receipt (PERF-16), on the first line that
-  needs a fuzzy match, and matches every later line in memory (including
-  items the same receipt just created). A registered receipt is
+  re-guessing server-side — it only falls back to matching by name when
+  neither is sent, kept for backward compatibility rather than as the
+  primary path: the exact name, then the shared item resolver, linking
+  only a confident hit (a learned alias) or a size fold ("Whole milk 1l"
+  → "Whole milk") and leaving a plural fold or a fuzzy look-alike
+  unlinked, since nobody would see the guess there. That fallback reads the household's inventory and aliases once
+  per receipt (PERF-16), on the first line matched by name, and matches
+  that line and every later one in memory, the exact name (case-insensitive)
+  included (PERF-38), and also the items the same receipt just created, so
+  an "add as new: Milk" line followed by an unlinked "milk" line lands on
+  the one new item. The explicitly linked lines' items are read in one
+  query scoped to the household (an id from elsewhere stays unlinked), and
+  inside the transaction the list rows and the price rows are each written
+  with one insert (`createMany` / `createManyAndReturn`), so a 300-line
+  receipt doesn't make two or three round trips per line against
+  `INTERACTIVE_TX_OPTIONS`' 15 s timeout. Still one per item: its stock
+  update, plus a saved-conversion read when the line's unit doesn't
+  convert generically. A registered receipt is
   after the shop by definition, so it updates inventory immediately in
   either `inventorySyncMode` and stamps every row `putAwayAt` (and
   `priceRecordedAt` when linked) — there's nothing left to put away.
@@ -5363,18 +5736,19 @@ place-a-pick sheet.
   `docs/archive/RECIPE_INGREDIENT_MATCHING.md` §3.
   - **Matcher** (`src/lib/recipes/ingredient-match.ts`, pure): per row, in
     order: the row's existing link or Don't-track state (edit only, name
-    unchanged), an exact `normalizeItemName` match, a learned alias
+    unchanged), then the shared item resolver (see "One item resolver"
+    below) mapped onto the review's statuses: an exact `normalizeItemName`
+    match (two items with that name: suggested), a learned alias
     (confident; see "Don't track and learned aliases" below), the
     built-in staples (only `water`/`vatten`/`ice`/`is` as the whole
     normalized name: Don't track pre-selected, but the row stays open), a
-    plural/singular fold of the last word
-    (English -s/-es, Swedish -ar/-or/-er/-na, both sides; only ever a
-    suggestion, since "creamer" also folds to "cream"), then
-    `findInventoryMatches`
-    with the AUTO-11 thresholds (`MATCH_*` constants in
-    `src/lib/item-matching.ts`, shared with the receipt matcher):
-    confident at ≥ 0.9 with a ≥ 0.15 lead, a pre-selected suggestion at
-    ≥ 0.35 (offered, not pre-selected: see "Dialog"), otherwise none. A trailing parenthesized part of the name
+    size or plural/singular fold (English -s/-es, Swedish
+    -ar/-or/-er/-na on the last word, both sides; in the review only ever
+    a suggestion, since "creamer" also folds to "cream"), then a fuzzy
+    match, which is never confident however high it scores: the resolver's
+    ≥ 0.8 hit, or else the best `findInventoryMatches` candidate at
+    ≥ 0.35 (`MATCH_PRESELECT_MIN_SCORE`), is a suggestion (offered, not
+    pre-selected: see "Dialog"), otherwise none. A trailing parenthesized part of the name
     ("gul lök (finhackad)") is ignored for matching and for the default
     "Create new" name. Each match also carries a unit class from
     `classifyUnits` (`src/lib/units.ts`): `same` after `canonicalUnit`
@@ -5392,6 +5766,33 @@ place-a-pick sheet.
     it). The popup's `Use "X"` row is a real button: tapping it keeps the
     typed value, closes the popup and moves on the same way. Inventory
     dialogs don't pass `onEnter`, so their Enter behaviour is unchanged.
+  - **Fast ingredient entry**: typing a recipe's ingredients never needs
+    the mouse or a scroll back up, in create and edit alike.
+    - **Paste ingredients**: a button in the Ingredients header opens an
+      inline box (not another dialog) for a copied list. On "Add to
+      recipe", `rowsFromPastedText()`
+      (`src/components/meal-planning/recipe-ingredient-rows.ts`, pure)
+      strips list bullets (`-`, `•`, `*`, …) from each non-empty line and
+      runs it through the importers' `parseIngredientLine` ("salt och
+      peppar" is two rows). Rows get the name, the quantity rounded to two
+      decimals (as the importers' `toFormRow`), the unit, the prep note
+      and the original line, clamped to the save's caps.
+      `appendIngredientRows()` appends them after the rows already there
+      and drops empty placeholder rows (no name), so the blank row a new
+      recipe starts with is replaced. Nothing is saved: the rows go
+      through the normal Save → match/review flow, and focus lands on the
+      first pasted row.
+    - **Unit field**: the shared unit `ComboField` with `browseOnTap`
+      (UX-127). Its suggestions are `withCommonUnits()` over the units of
+      the household's items (from the dialog's `ingredientUnits`). On a
+      phone the quantity is 6rem and the unit takes the rest of its line
+      (M1; `e2e/form-field-room.mobile.spec.ts`).
+    - **Adding rows**: "Add ingredient" sits under the last row, and a
+      new row's name is focused. Enter walks name → quantity → unit;
+      Enter in a unit moves to the next row's name, or adds a row after
+      the last one. Enter inside an ingredient row never submits the
+      form. `e2e/recipe-ingredients.spec.ts` covers paste → rows → save
+      and the keyboard walk.
   - **Recipe form order and wording (UX-98)**: the form runs in the order
     a recipe is written: Name and Portions, Ingredients, Sub-recipes,
     Instructions, Tags, then optional nutrition. The Instructions field
@@ -5489,24 +5890,86 @@ place-a-pick sheet.
     row in the dialog and after the name in the recipe's sheet, and the
     original line is dropped once the row is edited. A name typed by hand
     keeps its "(…)", which matching still ignores.
+  - **One item resolver (kitchen loop)**: which `InventoryItem` a typed
+    or imported name means is decided in one place,
+    `createItemResolver(items, aliases)` (`src/lib/item-resolve.ts`, pure,
+    table-tested in `item-resolve.test.ts`), built from the recipe
+    matcher's steps. It returns `{ item, confidence, score, alternatives }`
+    or null, surest first: `exact` (normalized name), `alias` (tracked
+    learned alias), `fold` (the same words give or take size/strength
+    tokens on one side, "mjölk" → "Mjölk 3%", "Milk 1L" → "Milk"; checked
+    before any score because bigram overlap ranks "Mjöl" above "Mjölk 3%"
+    for "mjölk"; then a plural/singular fold, "eggs" → "Egg"), then
+    `fuzzy` (one fuzzy bar for every path, `RESOLVE_FUZZY_MIN_SCORE` =
+    0.8). Exact and alias are confident (`isConfidentResolution`) and
+    link silently. A fold or a fuzzy hit is only ever a suggestion
+    (`isSuggestedResolution`): the plural fold over-generates ("cream" →
+    "Creamer", "butt" → "Butter", "rices" → "Rice"), similarity can't tell
+    "mjöl" (flour) from "Mjölk" (milk, 0.86), and a wrong link moves stock
+    on the wrong item. A size fold (`isSizeFold`, `fold: "size"`) doesn't
+    over-generate, so the two paths that linked it silently before this
+    resolver (the smart add line and the receipt register fallback) still
+    do.
+    Exact twins ("Milk" and "milk.") aren't a tie: they are the same
+    name, so the oldest (smallest cuid, which starts with its creation
+    time) is picked, confidently, every time; treating them as a tie made
+    smart add create yet another duplicate on every add and left pasted
+    rows unlinked. Two equally plausible items at any later step
+    (`alternatives`: two size variants, two fold or fuzzy hits) is a tie,
+    neither confident nor a suggestion. Each entry point keeps its own
+    create/no-create rule; only the matching is shared:
+    - smart add line: confident links and size folds; a suggestion links
+      with a "Linked mjöl to Mjölk, a best guess · Change" toast; a tie or nothing
+      creates (see "Smart add");
+    - "+" dialog and Home's "Add to list" (`addAdHocItemAction` →
+      `resolveInventoryItem`, `inventory-lookup.ts`, one items + aliases
+      read): confident links with the "Linked to X" toast; a suggestion
+      links and the toast adds "A best guess for {name}" with **Change**
+      (`autoLinkedGuess`/`autoLinkedChange`), which unlinks the row
+      (`unlinkShoppingListItemAction`) and shows the needs-mapping toast;
+      a tie or nothing leaves it unlinked. The receipt dialog's
+      `quickAddShoppingListItemAction` links confident hits only (with
+      `newItemDetails`, the exact name only, as before);
+    - paste/CSV import, templates and the recipe → list bridge
+      (`createInventoryLinker`), recipe file import, and the planner's
+      "Add missing" and "Mark as cooked" fallbacks for an unlinked
+      ingredient or custom-meal line (`missing-for-range.ts`,
+      `cook-inventory.ts`, one items + aliases read per request, only when
+      something is unlinked; a trailing "(…)" prep note is ignored): no UI
+      to show a guess, so confident hits only: a fold stays unlinked like
+      a fuzzy hit, so "cream" never silently counts against "Creamer" (a
+      recipe file import would save that link for good). "eggs" counts
+      against the pantry's "Egg" once the household has linked it anywhere
+      (the alias). Mark as cooked then lists what's left as "Not counted",
+      with a fold or fuzzy guess only pre-picked in its "Same as…" picker
+      (see "Mark meal as cooked");
+    - recipe save: the review step (see "Matcher" above).
+    - the receipt register path's server fallback (a line sent with
+      neither a picked item nor "Create new"): exact name, then the
+      resolver over one items + aliases read, confident hits and size
+      folds only. Its old
+      silent 0.6 fuzzy link is gone; a guess belongs in the review step,
+      which shows one.
+    The receipt matcher keeps its AUTO-11 thresholds.
   - **Aliases outside recipes (MATCH-5)**: the same `ItemAlias` rows link
     shopping lists and receipts, so fixing "eggs → Egg" once fixes it
     everywhere. `src/lib/item-alias.ts` holds the pure lookup
     (`createAliasLookup`, keyed by `normalizeItemName` of the whole name,
     tracked aliases only) and `learnItemAlias`. Every caller loads the
     household's aliases once per request next to the inventory query it
-    already runs and passes them in as data: `createInventoryLinker`
-    (pasted/CSV import, templates, the meal-plan bridge) resolves exact
-    name → alias → single confident fuzzy match; the smart add line checks
-    the alias right after its exact name; the receipt matcher treats an
+    already runs and passes them in as data: every path through the shared
+    resolver above (smart add, the "+" dialog, `createInventoryLinker`,
+    file import and the planner fallbacks) checks the alias right after
+    the exact name; the receipt matcher treats an
     alias as an exact match (see "Receipt scanning"); and
     `ResolveMappingsDialog` pre-selects the alias's item and lists it first
     (`mappingSuggestions`, `src/lib/shopping/mapping-suggestions.ts`),
     else the best fuzzy match as before. An **untracked** alias (Don't
     track) is a recipe answer, not a shopping link: it links nothing, the
     row stays unlinked for "Resolve mappings", and it doesn't block the
-    fuzzy step either, so a row gets exactly what it got before aliases.
-    An alias whose item isn't in the household's inventory is skipped.
+    resolver's later steps either, so a row gets exactly what it got
+    before aliases. An alias whose item isn't in the household's inventory
+    is skipped.
     Learning also runs the other way: linking an **unlinked** shopping-list
     row to an existing item whose normalized name differs, through
     `resolveShoppingListMappingsAction` (the batch dialog) or
@@ -5514,7 +5977,11 @@ place-a-pick sheet.
     in the same transaction with `learnItemAlias` (household-scoped, the
     item already checked against the household, INSERT … ON CONFLICT so
     concurrent teaches don't collide; the latest answer wins). Re-pointing
-    an already linked row and "Create new" teach nothing.
+    an already linked row to a different item through the edit dialog's
+    "Change" teaches one too (kitchen loop): the old link was a guess or
+    an earlier answer, and the correction replaces it, so "mjöl" fixed
+    once from Mjölk to Vetemjöl links right next time. "Create new"
+    teaches nothing.
   - **Review ingredient matches (MATCH-5)**: a button in each recipe's sheet
     (hidden for a recipe with no ingredients) opens `RecipeFormDialog`
     (`startAtReview`) straight at the "Match ingredients" step for that
@@ -5711,13 +6178,56 @@ place-a-pick sheet.
   (`Recipe.isFavorite`) and then the household's other recipes once
   favorites run out (UX-97), skipping recipes already on the week's plan and
   never the same recipe twice (`proposeDinners` in `fill-empty-days.ts`,
-  each group in name order). With fewer unplanned recipes than empty days
+  each group in name order). GAP-94: a recipe whose course
+  (`Recipe.mealTypes`, GAP-72) is set and lacks Dinner is never proposed or
+  swapped to, and within favorites and within the rest the recipes that meet
+  every one of the household's required diet tags (`Household.requiredTags`,
+  GAP-71; `missingRequiredTags` empty) come before those that don't. The
+  others stay in the pool, since the required diet is a warning, never a
+  block; untagged and course-less recipes stay eligible, so nothing changes
+  for a household that set neither (`e2e/meal-planner-fill-diet.spec.ts`).
+  GAP-95, weekday themes ("Meatless Monday", quick Fridays, after Mealie's
+  planner rules): `Household.weekdayTags String[] @default([])` (migration
+  `household_weekday_tags`) holds seven entries, Monday first, each a key
+  from the closed `RECIPE_TAGS` set or `""` for no theme, always read through
+  `parseWeekdayTags` (`recipe-tags.ts`), so the empty default, a short list or
+  a since-removed key reads as no theme. Household > Settings has a "Weekday
+  themes" card under "Household diet" (`WeekdayThemesSetting`): one
+  disclosure row per day, a full-width 44 px summary showing the day and its
+  theme ("No theme"), so seven days don't bury the rest of Settings on a
+  phone (M6), and inside it the diet card's toggle chips (`aria-pressed`) as
+  a single choice: tapping another chip moves the theme, tapping the chosen
+  one clears it. Each tap saves that one day through
+  `setWeekdayTagAction(day, tag)`, open to every member, household from
+  `requireHousehold()`: the tag must pass `parseRecipeTags` (null clears; an
+  unknown key or a day outside 0-6 is rejected), and the other days are kept
+  as the database holds them, written with an `updateMany` conditional on
+  the array just read and retried if another member's write landed in
+  between, so two members setting different days don't undo each other. The
+  chips flip at once (`useOptimistic`) and snap back if the save fails. In `proposeDinners`, a themed day takes the first unused
+  recipe carrying the tag (`recipeMatchesTag`, so a vegan recipe counts for a
+  vegetarian day), ahead of favorites, the diet ranking and name order, which
+  then apply within that group and to the fallback: once no unused recipe
+  with the tag is left the day gets the normal order. The pick runs in two
+  passes: first every themed day takes a recipe carrying its tag if one is
+  left, and only then do the themed days without a match and the plain days
+  fill from the normal order. So a plain earlier day can't take the only
+  vegetarian recipe, and a Vegetarian Monday that has run out can't take a
+  Quick Tuesday's only quick recipe; with too few recipes the days left out
+  are the last plain ones. A themed
+  row swaps through the tagged recipes first (`nextSwap`'s `theme`), and the
+  no-repeat rule holds across all of it. A row whose recipe follows its
+  day's theme says so under the name ("Theme: Vegetarian" / "Tema:
+  Vegetariskt"); a fallback pick doesn't. Without themes nothing changes
+  (`fill-empty-days.test.ts`, "weekday themes";
+  `e2e/weekday-themes.mobile.spec.ts`, en and sv).
+  With fewer unplanned recipes than empty days
   the later days are simply left out, and the dialog says so; with no
   recipes at all it says to add some.
   The proposal is computed on the client from data the page already has and
   **nothing is written** until "Add dinners"; Cancel or closing discards it,
   and reopening re-proposes. Each row has a swap button that moves to the
-  next unused recipe (`nextSwap`, favorites first), so the no-repeat rule holds without a
+  next unused recipe (`nextSwap`, in the same order), so the no-repeat rule holds without a
   free picker. Accepting calls `fillEmptyDaysAction(weekStart, picks)` in
   `planner-actions.ts`: the week must be a Monday, picks are at most seven
   with unique in-week dates and unique recipes, the recipes are re-checked
@@ -5725,7 +6235,7 @@ place-a-pick sheet.
   the preview opened is skipped, and the DINNER rows get the recipe's own
   `servings` as portions. The `MealPlan` is upserted lazily and only if
   there's a row to write. The toast ("Planned N dinners") has an Undo that
-  reuses `undoCopyWeekAction` with the written ids. No schema change.
+  reuses `undoCopyWeekAction` with the written ids. The fill itself writes no new columns.
   `e2e/meal-planner-fill-empty-days.spec.ts` covers cancel, swap, accept
   (entries present after reload) and undo.
 - **Meal-plan templates** (BACKLOG GAP-52): a week of meals saved under a
@@ -5948,10 +6458,12 @@ by AUTO-4, above) and the purchased shopping-list line that set it — through
 the same unit table (`src/lib/units.ts`) the
 meal-plan → shopping-list bridge uses.
 
-- **Per-unit price** (BUG-3: lines saved since then store `lastKnownPrice`
-  per unit of the line's quantity, so the line that set it has `price =
-  lastKnownPrice × quantity`, and `unitPriceFromLastPurchase` reads both
-  that and the older form below): `lastKnownPrice` was the price of one purchased
+- **Per-unit price** (BUG-3: `lastKnownPrice` is now per one of the item's
+  own unit, so the line that set it has `price = lastKnownPrice × (its
+  quantity in the item's unit)` and the price is used as is; lines saved
+  before arrivals converted units have `price = lastKnownPrice × quantity`
+  in the line's own unit, and `unitPriceFromLastPurchase` reads both
+  of those and the oldest form below): `lastKnownPrice` was the price of one purchased
   shopping-list *line*, whatever quantity that line was for (a 500 g pack
   of flour for 24 records 24), not the price of one of the item's unit. So
   `unitPriceFromLastPurchase` recovers the line that set it — the newest
@@ -5988,9 +6500,15 @@ meal-plan → shopping-list bridge uses.
   aren't added in, matching how the nutrition line is per recipe.
 - **Data flow**: `RecipesTabSection` (`meal-planning/page.tsx`) computes a
   `recipeCosts` map keyed by recipe id from the already-cached core fetch
-  (`lastKnownPrice` was added to its inventory `select`) plus one extra
-  query on this tab only: the household's purchased, priced shopping-list
-  lines for the inventory items some recipe links to, newest first. It
+  (`lastKnownPrice` was added to its inventory `select`) plus, on this tab
+  only, the household's purchased, priced shopping-list lines for the
+  inventory items some recipe links to, newest first
+  (`getRecipeCostPurchases` in `recipe-cost-purchases.ts`). PERF-43: that is
+  a `groupBy` returning each distinct quantity, unit and price once per item,
+  placed by its newest line, so the rows grow with the different prices paid
+  rather than with every shop. The match reads only those three fields, so
+  the repeats never change a cost. It isn't capped by count or date, since
+  that could drop the line that set the price. The section
   passes the map with the `locale` to `RecipeManager`. Amounts use the app's
   `createMoneyFormat` convention (locale-aware, 2 decimals, with the
   household's GAP-13 currency symbol when one is set), prefixed with "~" to mark them as estimates; the line's tooltip
@@ -6066,8 +6584,12 @@ imported recipe" requirement.
   type="application/ld+json">` block's contents (`extractJsonLdBlocks`);
   each is `JSON.parse`d (retrying after a light HTML-entity decode for sites
   that escape their own JSON-LD) and scanned for an object whose `@type`
-  includes `"Recipe"`, including one nested inside an `@graph` array
-  (`findRecipeNode`). No DOM parser (`cheerio`/`jsdom`) was added — neither
+  includes `"Recipe"` (also `schema:Recipe` / `http://schema.org/Recipe`),
+  at the top level, in an array, in an `@graph`, or nested deeper such as
+  a WebPage's `mainEntity` (`findRecipeNode`, walking at most 8 levels).
+  When a page has several Recipe nodes (its recipe plus "more recipes"
+  teasers with only a name and image, which often come first), the first
+  one with ingredients wins, else the first one found. No DOM parser (`cheerio`/`jsdom`) was added — neither
   was already installed (checked `package.json` per the ground rules) and
   the regex approach worked against real recipe sites tried during
   development.
@@ -6075,22 +6597,58 @@ imported recipe" requirement.
     strings, or an array of `HowToStep`/`HowToSection` objects) is flattened
     to plain text, one step per line (`flattenInstructions`).
   - `recipeIngredient` (or the older `ingredients` field some sites still
-    emit) is a flat array of strings like `"2 cups flour"`;
-    `parseIngredientString` best-effort-splits each via a leading-number
-    regex (handling plain integers/decimals, simple fractions, and mixed
-    numbers like `"1 1/2"`) plus a fixed list of common unit words. When
-    there's no leading number, or a recognized unit word isn't the very next
-    word, the whole string goes into `name` with quantity `1` rather than
-    guessing wrong, per the task's explicit instruction — e.g. `"2 cups
-    flour"` → `{quantity: 2, unit: "cups", name: "flour"}`, `"2 eggs"` →
-    `{quantity: 2, unit: "pcs", name: "eggs"}` (no recognized unit word, but
-    a confident leading number), `"a pinch of salt"` → `{quantity: 1, unit:
-    "pcs", name: "a pinch of salt"}` (no leading number at all).
+    emit, used when `recipeIngredient` yields no lines, both when choosing
+    among several Recipe nodes and when mapping the chosen one) is normally a flat
+    array of strings like `"2 cups flour"`. Sites also send one newline- or
+    `<br>`-joined string (split into one line each), groups as
+    `HowToSection`s with the lines in `itemListElement` (the group heading
+    is dropped), or objects with the line in `name`/`text`. Each line, and
+    the recipe `name`, has markup stripped and HTML entities decoded
+    (`htmlToText`), since some sites leave `&amp;` or `<b>` in their JSON-LD;
+    `parseIngredientString` best-effort-splits each with the quantity/unit
+    tokenizer it shares with the shopping list's smart add and paste
+    dialogs (`src/lib/quantity-parse.ts`, one English + Swedish unit
+    vocabulary), so a line reads the same in both places, except that
+    recipe lines also read the recipe-only unit words the shopping list
+    keeps in the name (`2 cups flour`, `a pinch of salt`, `1 tin tomatoes`). It handles plain
+    integers/decimals, simple fractions and mixed numbers like `"1 1/2"`,
+    and an amount at the end when none leads (`milk 2l`, `mjölk 2 l`). When
+    no amount can be read confidently the whole string goes into `name`
+    with quantity `1` rather than guessing wrong — e.g. `"2 cups flour"` →
+    `{quantity: 2, unit: "cups", name: "flour"}`, `"2 eggs"` → `{quantity:
+    2, unit: "pcs", name: "eggs"}` (no recognized unit word, but a
+    confident leading number), `"7up"` stays whole (a number glued to a
+    word that isn't a unit is part of the name).
+  - **Garbled lines (shop → cook → stock review)**: the vocabulary covers
+    `tärning(ar)`, `paket`, `nypa`/`nypor`, `knippe`, `kruka`, `kvist`,
+    `stick`, `tin(s)`, `sprig(s)`, `handful` and the rest of both earlier
+    lists. `1 x 400g tin chopped tomatoes` is 1 tin with `400g` in the
+    note; `1 msk + 1 tsk socker` keeps the first measure and puts `+ 1 tsk`
+    in the note; an article before a unit word is 1 (`a pinch of salt`,
+    `en nypa salt`, with the `of` dropped, as in `2 cups of flour`);
+    `Juice of 1 lemon` / `saften av 1 citron` / `rivet skal av ½ apelsin`
+    is the fruit, with the part used (`juice`) in the note. Size words in
+    front of the name (`large`, `small`, `medium`, `big`, `stor(a)`,
+    `liten`/`litet`, `små`, `medelstor(a)`) go to the note like a prep word,
+    so `1 large onion, diced` is `onion` with note `large, diced` and
+    links to the pantry's Onion. `parseIngredientLine` returns no row for a
+    section header: a line with nothing after its `:` and no leading
+    amount (`Sås:`, `Till servering:`, `For the dressing:`), or a `For` /
+    `Till` with one word (`Till servering`, `For serving`) or `For the`
+    with one or two (`For the sauce`, `For the chocolate glaze`); every
+    caller flatMaps, so the header just drops out. A longer line keeps the
+    ingredient after the purpose, which goes to the note: `Till servering:
+    ris` and `For serving: rice` (up to four words before the colon), or
+    one purpose word then the ingredient (`For frying oil`, `Till stekning
+    smör`, `for garnish parsley`) is `ris`/`oil`/`smör`/`parsley` with note
+    `till servering`/`for frying`/….
   - **Richer ingredient lines (MATCH-4)**: the leading number may also be a
     unicode fraction (`½ ¼ ¾ ⅓ ⅔ …`, `1½`, `1 ½`, and `1⁄2` with a fraction
     slash), a comma decimal (`1,5`), an English thousands separator
     (`1,000`, read as 1000; only a non-zero lead of 1–3 digits followed by
-    groups of exactly three, so `0,125` and `1,25` stay decimals), or a range (`2-3`, `2–3`, `½-1`),
+    groups of exactly three, so `0,125` and `1,25` stay decimals, and a
+    single group before `kg`/`hg`/`l`/`dl`/`cl` is a decimal comma, so
+    `1,500 kg potatis` is 1.5 kg; `quantityForUnit`), or a range (`2-3`, `2–3`, `½-1`),
     which takes the upper bound and keeps `2–3` in the note. A leading
     `ca`/`ca.`/`c:a`/`cirka`/`ungefär`/`about`/`approx.`/`approximately` is
     dropped. A unit glued to the number (`500g`, `2dl`) is read like a
@@ -6131,7 +6689,7 @@ imported recipe" requirement.
     mistaken for content, and both stay regex/string-based (a small
     same-tag depth counter, `sliceElement`, finds an element's matching
     close tag, with a 200k-char scan cap so malformed markup can't make it
-    quadratic on a 3MB page).
+    quadratic on a multi-megabyte page).
     1. **schema.org Microdata** (`parseMicrodataRecipe`): the first element
        with `itemscope` and an `itemtype` of `http(s)://schema.org/Recipe`.
        Only the Recipe's *own* `itemprop`s count — one inside a nested
@@ -6186,17 +6744,46 @@ imported recipe" requirement.
   `assertResolvesToPublicAddress` check and `fetch`'s own resolution).
   Redirects are followed manually specifically so each hop gets its own
   fresh, pinned resolution before being followed, rather than trusting
-  automatic redirect handling. The response body is read via a capped
-  streaming reader (3MB) rather than buffered in full, and the whole fetch
-  (connect through body read) has an 8s timeout via `AbortController` that
-  stays armed until the body finishes reading, not just until headers
-  arrive. One consequence of not using `fetch`: no `Accept-Encoding` is
-  sent, so responses arrive uncompressed rather than via `fetch`'s automatic
-  gzip/br negotiation — heavier over the wire, but still capped at 3MB and
-  this only ever fetches one page per import. `recipe-import/fetch.test.ts`
+  automatic redirect handling. The whole import (every redirect hop,
+  connect, headers and the full body read) shares one 12s deadline via a
+  single `AbortController`, armed until the body finishes reading, not just
+  until headers arrive.
+  - **Looking like a browser**: bot protection on big recipe publishers
+    answered the old `HouseholdHubRecipeImporter/1.0` agent with a 403, so
+    each request sends a current desktop Chrome `User-Agent`, a browser
+    `Accept` (`text/html,application/xhtml+xml,…`) and `Accept-Language:
+    sv-SE,sv;q=0.9,en;q=0.8`.
+  - **Compression**: not using `fetch` means negotiating it by hand.
+    `Accept-Encoding: gzip, deflate, br` is sent and the body is
+    decompressed with `node:zlib` streams (gzip/x-gzip, br, and deflate
+    whether zlib-wrapped or raw; a stream the server cut short yields what
+    it has). An encoding it can't read (`zstd`, or a multi-value `gzip,
+    br`) fails as `fetchFailed` with code `EUNSUPPORTEDENCODING` rather
+    than handing compressed bytes to the parser. The size cap (5MB, up from 3MB:
+    some real recipe pages are 3–4MB of HTML once unzipped) counts both the
+    bytes on the wire and the decompressed bytes while streaming, and tears
+    both streams down the moment either passes it, so a zip bomb stops at
+    5MB of output.
+  - **Charset**: the body is decoded by its byte-order mark, then the
+    `Content-Type` charset, then a `<meta charset>` or `<meta http-equiv=
+    "Content-Type">` in the first 4KB (a `<meta>` claiming UTF-16 reads as
+    UTF-8, as the HTML spec says), then UTF-8 (`TextDecoder`, so
+    ISO-8859-1/windows-1252 pages keep their å/ä/ö; an unknown label falls
+    back to UTF-8).
+  - **Errors**: HTTP 401/403/429 come back as `siteBlocked` (shown as
+    `importErrorSiteBlocked`, which points to "Import from a photo" or
+    typing the recipe in), any other non-2xx as `fetchFailed`. A failed
+    result also carries the HTTP `status` or the connection's error `code`
+    (`"timeout"` when the deadline hit) for the log below; neither is shown
+    to the user. A body that isn't read (a redirect's, a non-2xx's, or one
+    whose `Content-Length` is over the cap) is destroyed, not drained, so
+    nothing keeps downloading after the deadline is cleared.
+  `recipe-import/fetch.test.ts`
   exercises this network-dependent path by mocking `node:dns`/`node:http`/
-  `node:https` (never a real connection) — covering the DNS-rebinding guard
-  and the abort timer staying armed through the body read — while the pure
+  `node:https` (never a real connection) — covering the DNS-rebinding guard,
+  the deadline staying armed through the body read and spanning every hop,
+  the request headers, each encoding, the zip-bomb cap, charset decoding
+  and the status mapping — while the pure
   parsing and pure URL-scheme/IP-literal validation stay unit-tested as
   before. A faked `node:http`/`node:https` can only prove
   `createPinnedPublicLookup` satisfies whatever contract the fake itself
@@ -6213,7 +6800,8 @@ imported recipe" requirement.
   `_setPrivateAddressCheckForTests` seam — loopback is genuinely private,
   so that override is what lets the "succeeds end-to-end" case connect at
   all; the "refuses and never connects" case in the same file uses the
-  real, unmodified guard. `importRecipeFromUrlAction` (`recipe-actions.ts`)
+  real, unmodified guard; a third case there proves a real gzip,
+  ISO-8859-1 response is decompressed and decoded. `importRecipeFromUrlAction` (`recipe-actions.ts`)
   also rate-limits this per household
   (`checkRateLimit("recipe-import:<householdId>", 20/hour)`,
   `dict.mealPlanning.importErrorRateLimited` on refusal) — this action
@@ -6231,6 +6819,20 @@ imported recipe" requirement.
   warning-styled "Review before saving" notice (`importLowConfidence`, in
   both dictionaries) instead, saying the fields were guessed from the
   page's layout and may be incomplete or wrong.
+- **Failure reporting**: every failed import except an address that isn't
+  a URL (`invalidUrl`) writes one `logger.warn("Recipe import failed")`
+  line and a warning-level `Sentry.captureMessage` with the same message,
+  tagged `recipeImportHost` (the hostname only, never the path or query,
+  which can carry a share token, and nothing about the household or user)
+  and `recipeImportReason` (the fetch error, `noRecipeFound`, or
+  `parseError`). Fetch failures add the HTTP `status` / error `code`;
+  `noRecipeFound` adds the tiers that ran, the page's length and its
+  JSON-LD block count, which tell a bot wall or consent page apart from
+  markup the parsers misread. A parser that throws (it shouldn't: the
+  JSON-LD walks, ingredient lines included, stop eight levels deep) is
+  caught and shown as "no recipe found", reported as `parseError` with the
+  error's name and the page's length. A spike for one host means that
+  site's protection or markup changed.
 - **Import from a photo (GAP-54)**: an "Import from a photo" button in the
   same box as the URL input (create and edit) reads a cookbook page, recipe
   card or screenshot. The client resizes the image (`fileToResizedDataUrl`)
@@ -6297,9 +6899,17 @@ opens `RecipeFileImportDialog`
   back. Out-of-range, non-numeric and repeated indexes are ignored; none
   selected is an error.
 - **Ingredients**: saved with their quantity, unit, prep note and original
-  line. A row links to a pantry item only when exactly one item has its
-  normalized name; no inventory item is created by an import (the rest is
-  matched by name when cooking or shopping, as for any unlinked row).
+  line. Each row goes through the shared item resolver (see "One item
+  resolver" under "Ingredient → inventory linking") against the
+  household's items and learned aliases, read once per file. An import has
+  no review step, so a row links only on a confident hit (exact name,
+  alias); a size/plural fold (which would also link "cream" to Creamer), a
+  fuzzy guess or a tie stays
+  unlinked. There is no per-recipe "needs review" flag to set: every
+  recipe with ingredients already offers "Review ingredient matches" in
+  its sheet, which is where an unlinked row is matched. No inventory item
+  is created by an import (an unlinked row is otherwise matched by name
+  when cooking or shopping, as for any unlinked row).
 - No schema change, no new browser storage.
 - **Tests**: `recipe-import/parse-file.test.ts` (gzipped and deflated
   entries, ingredient lines, steps, a corrupt entry skipped with a count,
@@ -6319,10 +6929,33 @@ diff the dialog previews). It is a `PrimaryAction` button at the bottom of
 the planner, floating above the bottom bar on phones (M2), and it is hidden
 on an empty week or when nothing is missing. It opens the review dialog
 below; the ⋯ menu keeps "Add missing ingredients to shopping list" for
-other date ranges. After adding, the toast says how many items landed ("Added
-2 items to "Weekly shop"", or "Everything was already on …" when all were
-duplicates) and has an "Open list" action that goes to that list
-(`addMissingIngredientsToShoppingListAction` returns `{ listId, addedCount }`).
+other date ranges. After adding, the toast says how many items landed and
+how many pending rows were topped up ("Added 2 items to "Weekly shop"",
+"Topped up 1 item on …", "Added 2, topped up 1 on …", or "Everything was
+already on …" when the list already covered everything) and has an "Open
+list" action that goes to that list
+(`addMissingIngredientsToShoppingListAction` returns `{ listId, addedCount,
+toppedUpCount }`). Home's one-tap "add missing" button and the recipe
+sheet's say it the same way: the wording lives in one helper,
+`addMissingToastText` (`src/components/meal-planning/add-missing-toast.ts`).
+
+**From one recipe (kitchen loop).** A household that cooks without
+planning gets the same bridge from the recipe's sheet: "Add missing to list"
+(see "Recipe sheet" below) opens this review dialog scoped to that one
+recipe instead of a date range. The "Plan period" picker becomes a
+"Portions" −/+ stepper (`PortionStepper`, 1–99, starting at the recipe's
+servings), and each change re-previews. The title names the recipe ("Add
+missing for Lentil soup"), and nothing missing reads "You already have
+everything this recipe needs." Everything else is the planner's: the same
+target-list picker, editable amounts, top-up rule and toast with "Open
+list". The preview is not a second computation: `previewMissingIngredientsAction`
+takes a date range **or** `{ recipeId, portions }` (Zod-validated, portions
+1–1,000 like a planned meal's), looks the recipe up in the caller's
+household for its servings ("Recipe not found" otherwise), and
+`loadMissingIngredients` (`missing-for-range.ts`) takes the matching scope.
+A recipe scope reads as one unplanned meal of that recipe and goes through
+the same expansion, unlinked-name fallback and diff as the planned meals of
+a range; week picks and the plan are not read.
 The review dialog (`MissingIngredientsDialog`,
 `src/components/meal-planning/missing-ingredients-dialog.tsx`) opens from
 that button or the ⋯ menu in the weekly planner (`WeekPlanner`). By default it's scoped to the whole visible week — the
@@ -6389,9 +7022,12 @@ uses — but it can cover any date range up to 31 days (GAP-32):
   linked `InventoryItem`. `RecipeIngredient.inventoryItemId` can be null —
   a row saved without a match (see "Ingredient → inventory linking"
   above), or one whose item was since deleted (`onDelete: SetNull`); that
-  case falls back to the same case-insensitive name match the
-  find-or-create paths elsewhere in this app use, against a fresh query of
-  the household's current inventory.
+  case, and every custom-meal line, goes through the shared item resolver
+  (see "One item resolver" under "Ingredient → inventory linking") against
+  one query each of the household's current inventory and learned
+  aliases (only when something is unlinked), and counts against an item
+  only on a confident hit (exact name or alias); a fold or a fuzzy
+  look-alike stays a name.
 - **Aggregation/diff**: the pure "sum required quantity per resolved item
   across every recipe/day, subtract what's on hand once (not per
   occurrence), keep only the positive shortfall" step is
@@ -6404,7 +7040,7 @@ uses — but it can cover any date range up to 31 days (GAP-32):
   enough of is never suggested. A recipe ingredient's unit and its linked
   inventory item's unit are reconciled via a small fixed conversion table
   (`src/lib/units.ts`, covering the metric/US volume and weight units
-  KNOWN_UNITS already recognizes when parsing imported recipes) — e.g. 1
+  the shared unit vocabulary in `src/lib/quantity-parse.ts` recognizes) — e.g. 1
   liter of olive oil on hand correctly covers a recipe that calls for 3
   tablespoons. **Known simplification**: this table only converts within
   the same dimension (volume↔volume, weight↔weight); it can't cross
@@ -6426,8 +7062,25 @@ uses — but it can cover any date range up to 31 days (GAP-32):
   name-match fallback's inventory query), never a query per recipe
   (PERF-1); the Cook tab uses the same path.
 - **Review before committing**: the dialog lists each proposed ingredient
-  (name + suggested quantity/unit) behind a checkbox (all checked by
-  default, individually deselectable), a target-list `<Select>` (any
+  (name, an editable amount starting at the shortfall, and the unit) behind
+  a checkbox (all checked by default, individually deselectable). The
+  amount is a `DecimalInput` (decimal keypad, a decimal comma accepted,
+  named "Amount of <name>"), outside the checkbox's label so tapping it
+  never toggles the row, and disabled with an unchecked row. The server
+  reads it with `normalizeDecimal` and Zod (above 0, at most
+  `MAX_INGREDIENT_QUANTITY`) and fails naming the row
+  ("Check the amount for …") rather than dropping it; a name or unit out
+  of bounds (they come from recipes) is still dropped. Home's one-tap
+  "add missing" button posts the plan's own amounts, which can't be
+  edited there, so it sends `quantitiesSuggested`: a too-large amount is
+  capped at `MAX_INGREDIENT_QUANTITY` and an unusable one dropped, rather
+  than failing the whole batch with an error nobody could fix. A linked row the
+  picked list already has pending shows "On the list: 1 l → 2 l" (what
+  adding raises it to) or "Already on the list: 2 l", following the
+  amount as it's edited: the preview returns each linked row's pending
+  rows on every `ACTIVE` list (`onLists`, one household-scoped query) so
+  switching lists needs no round trip. Generic unit conversions only in
+  the hint; an unlinked row gets none. There is also a target-list `<Select>` (any
   `ACTIVE` shopping list, or a "New shopping list…" sentinel — same sentinel
   pattern as `CUSTOM_RECIPE_SENTINEL`, here `NEW_SHOPPING_LIST_SENTINEL` in
   `meal-types.ts`) with an optional name field when creating new, and a
@@ -6436,17 +7089,26 @@ uses — but it can cover any date range up to 31 days (GAP-32):
 - **Committing**: `addMissingIngredientsToShoppingListAction` (same file)
   creates the new list if requested (defaulting its name the same way
   `createShoppingListAction` does), then links every checked ingredient
-  with `createInventoryLinker` (exact name, else the household's learned
-  alias (MATCH-5), else one clear fuzzy match — the same rule as a pasted
-  list or template) over one inventory and one alias fetch,
+  with `createInventoryLinker` (the shared resolver's confident hits only:
+  exact name, the household's learned alias (MATCH-5), or a size/plural
+  fold — the same rule as a pasted list or template) over one inventory
+  and one alias fetch,
   and writes every row in a single `shoppingListItem.createMany`. A row
   with no match is added **unlinked** for "Resolve mappings" on the list;
-  it never creates an inventory item (MATCH-1). Items (or unlinked names)
-  already pending (unpurchased) on the target list are skipped rather than
-  duplicated, mirroring `generateFromLowStockAction`'s
-  existing dedupe in `src/app/dashboard/shopping-list/list-actions.ts`. On
-  success the dialog closes and a `sonner` toast confirms which list the
-  items were added to.
+  it never creates an inventory item (MATCH-1). An item (or unlinked name)
+  already pending (unpurchased) on the target list never gets a second
+  row: its oldest pending row is **raised** to the amount asked for,
+  converted into the row's unit (`convertForItem`, with the item's saved
+  conversions when the row is in its own unit), when that's more, and left
+  alone when it already covers it or the units don't convert. Raised, not
+  summed: the preview diffs the plan against the pantry, not the list, so
+  a second "Add missing" for the same week (after planning one more meal)
+  asks again for everything the first one added, and summing would double
+  it. Wanting more than the plan needs is one edit of the amount. New rows
+  and raises are written in one transaction; a raise is scoped to the
+  list and to still-pending rows, and an estimate already on the row
+  scales with the amount. On success the dialog closes and a `sonner`
+  toast confirms which list the items were added to.
 - **Substitution hints (GAP-25)**: a missing ingredient with a common,
   reliable swap gets a muted "Try instead: …" line under it in the review
   list ("no buttermilk? milk with 1 tbsp lemon juice per cup…"), the next
@@ -6503,18 +7165,57 @@ actually used, once they've cooked it.
 - **Idempotency**: `MealPlanEntry.consumedAt` (null until cooked) makes
   `markMealEntryCookedAction` a no-op on a repeat/stale submit, mirroring
   `RecurringTemplateAck`'s idempotent-acknowledgement pattern elsewhere in
-  this app. Once set, `MealEntryRow` swaps the button for a static
+  this app. The cook's transaction claims the entry first
+  (`updateMany` where `consumedAt` is still null) and deducts only if
+  that claim won, so two cooks in flight at once (a double tap, an
+  assistant's retry) take the ingredients off once; the loser rolls back
+  and gets the same empty answer as an already-cooked entry. Once set, `MealEntryRow` swaps the button for a static
   "Cooked" checkmark. Only entries with a linked `recipeId` get the
   button — a freeform entry has no ingredients to decrement.
 - **Preview**: opening the dialog calls `previewCookedIngredientsAction`
   (`src/app/dashboard/meal-planning/actions.ts`), which reuses the exact
   same `expandRecipeIngredients` call and `portionsMultiplier` scaling
-  as the shopping-list bridge above, plus its same loose name-match
-  fallback for an ingredient whose linked `InventoryItem` was since
-  deleted. Unlike that bridge, an ingredient that still doesn't resolve to
-  an existing `InventoryItem` is simply dropped from the list — there's
-  nothing to decrement for it, and (unlike the shopping-list case) nothing
-  useful to propose creating either.
+  as the shopping-list bridge above, plus its same fallback for an
+  unlinked ingredient (the shared item resolver, confident hits only, so
+  "eggs" deducts from "Egg" but "mjöl" never from "Mjölk";
+  `cook-inventory.test.ts`). An ingredient that still doesn't resolve to
+  an existing `InventoryItem` comes back in `notCounted`
+  (`previewCookForRecipe` in `cook-inventory.ts`; one row per
+  `RecipeIngredient`, a sub-recipe used twice summed), with the resolver's
+  one clear guess (`guessItemId`: a fuzzy hit with no equal second) and,
+  only then, the household's items as `pickerItems`. Record prep reads
+  just the counted rows (`previewCookedIngredientsForRecipe`).
+- **Not counted, fixed in place**: the dialog lists those ingredients
+  under "Not counted" (`NotCountedIngredients`,
+  `src/components/meal-planning/not-counted-ingredients.tsx`), each with
+  Skip (the default: nothing comes off, as before) / Same as… / Don't
+  track. Same as… opens an item picker with the guess pre-picked (never
+  applied without the tap) and, once an item is picked, the same amount
+  line as a checklist row (suggested by `computeCookedIngredients`, so it
+  converts the same way and can offer "Remember"). There's no "Add to
+  pantry": a new item has nothing to take off. On submit the fixes post
+  next to the rows (`linkIngredientId`/`linkItemId`,
+  `untrackIngredientId`) and `applyCookFixes` saves them in the cook's
+  transaction, every id checked against the household: Same as… sets the
+  `RecipeIngredient`'s item (and learns the ingredient's base name as an
+  alias, as the recipe review does), Don't track sets
+  `RecipeIngredient.untracked` and remembers the name as untracked, so
+  neither comes up again. A linked ingredient posts the same
+  `itemId`/`itemQuantity` pair as a checklist row, so it comes off in this
+  cook and Undo credits it back like any other. Undo reverses every fix
+  the cook saved too: `applyCookFixes` returns what it changed with the
+  values from before (`CookFixesUndo`: each ingredient's earlier
+  `untracked`/item, each alias's earlier target or that there was none,
+  each conversion's earlier factor or that there was none), the cook
+  returns it in `undo.fixes`, and the toast's Undo posts it back to
+  `revertCookFixes`, which checks every id against the household again. So
+  a "Don't track" tapped by mistake and undone doesn't keep the ingredient
+  out of every later missing list, auto-add and cook, and an alias it
+  overwrote gets its old target back.
+  Two rows for the same item (an ingredient linked to an item the checklist
+  already had) take off one after the other. The "No inventory items are
+  linked" line shows only when there is neither a counted nor a not-counted
+  row.
 - **Aggregation**: `computeCookedIngredients`
   (`src/app/dashboard/meal-planning/cooked-ingredients.ts`, colocated
   `cooked-ingredients.test.ts`) sums each resolved `InventoryItem`'s
@@ -6528,7 +7229,14 @@ actually used, once they've cooked it.
   unit, or a different dimension with no saved conversion) is flagged
   (`unitMismatch`) and suggests `0` rather than a guessed conversion —
   the household sees the recipe's own required quantity/unit alongside it
-  and enters the equivalent themselves.
+  and enters the equivalent themselves. When none of the row's recipe
+  amounts converted and they share one unit a conversion can be saved for
+  (`rememberUnit`), typing an amount offers a "Remember: 1 clove = 2 pcs"
+  checkbox (the factor is the typed amount over the recipe's amount,
+  `rememberedFactor`, within the conversion bounds). Ticked, the cook saves
+  it as the item's `ItemUnitConversion` (`rememberItemUnitConversion`, the
+  helper put away's unit question uses), so the next cook suggests the
+  converted amount. Record prep doesn't offer it.
 - **Review before committing**: every row is checked by default with an
   **editable** quantity input (unlike the shopping-list bridge's read-only
   suggested quantity — this is a real mutation, so the default must be
@@ -6546,8 +7254,11 @@ actually used, once they've cooked it.
   "Undo" action on the confirmation toast (`MarkCookedDialog`) that's visible
   for a few seconds after submitting — it targets the fat-finger case (an
   accidental tap on the wrong entry), not a considered correction made later.
-  It reverses the exact rows just submitted (re-verified against the
-  household, same as the commit path) and clears `consumedAt`, inside its own
+  It credits back what the cook actually took off each item (`undo.taken`:
+  the decrement stops at 0, so with 1 in stock two rows of 1 take off 1
+  and Undo credits 1, not the 2 posted), re-verified against the
+  household, same as the commit path, puts back the cook's fixes (above),
+  and clears `consumedAt`, inside its own
   `$transaction`; it's idempotent like the commit action (a no-op once
   `consumedAt` is already null, so a stale/double-clicked toast can't credit
   inventory back twice). Once that window closes there's no further undo — a
@@ -6559,6 +7270,47 @@ actually used, once they've cooked it.
   it caused.
   Deleting the meal-plan entry afterward doesn't reverse the decrement
   either, for the same reason.
+- **"I cooked this" without a plan (kitchen loop)**: the recipe sheet's "I
+  cooked this", and Cook mode's "Done — mark as cooked" when Cook mode was
+  opened from the Recipes tab, open the same `MarkCookedDialog` for a recipe
+  instead of an entry (title "I cooked Lentil soup"). It adds a "Portions"
+  −/+ stepper (1–99, starting at the recipe's servings) above the checklist;
+  each change re-previews through `previewCookedRecipeAction`, which is
+  `previewCookedIngredientsForRecipe` with the recipe looked up in the
+  caller's household. The hint says where the meal goes ("Will be saved
+  on today's plan as dinner", the meal in lower case mid-sentence in both
+  languages): today on the browser's own calendar (`toLocalDateKey`) in the
+  recipe's own meal type when it's tagged with exactly one (`mealTypeForCook`:
+  a breakfast porridge cooked at 17:00 is still breakfast), else the slot
+  for the time of day (`mealTypeForHour`, `meal-types.ts`: breakfast before
+  11, lunch before 16, dinner after, never a snack). The meal is created only on confirm, never when the dialog
+  opens, so closing it leaves nothing behind. `markRecipeCookedTodayAction`
+  validates the recipe, portions, date and slot (Zod). When the same
+  recipe is already planned for that day and not cooked yet (and not eaten
+  from a prep batch), that's the meal being cooked, so it's the one marked;
+  otherwise it upserts that week's `MealPlan` and creates the
+  `MealPlanEntry`. A second entry would leave the planned one to be cooked
+  again later, taking the ingredients off twice and counting the cook
+  twice. It then hands the same form to `markMealEntryCookedAction` with
+  that entry's id, so the decrement,
+  idempotency, leftovers, low-stock auto-add and Cook soon clearing are the
+  planner's own code, not a copy. If that rejects the cook (a bad leftovers
+  count, a failed write), a new entry is deleted again (a planned one
+  stays planned). The dialog cooks at most once per opening, so a double
+  tap or a second Enter queued behind the first doesn't create a second
+  meal. The meal stays on
+  today's plan as cooked, so it counts toward the recipe's "Cooked N
+  times". The toast is the planner's, with one difference: when the cook
+  created the meal (`entryCreated`), its Undo calls
+  `undoMarkRecipeCookedTodayAction`, which runs
+  `undoMarkMealEntryCookedAction` and then deletes the entry it created
+  (only while uncooked, household-scoped), so an undone "I cooked this"
+  leaves nothing on the plan or in the cooked count; when it cooked a meal
+  that was already planned, Undo is the planner's own and the meal goes
+  back to planned, uncooked. A second tap on a
+  stale toast finds no entry and does nothing. There is no "Plan
+  leftovers" button here, since the Recipes tab has no planner to host it;
+  recorded leftovers still land in Meal prep.
 - **One word for portions (UX-95)**: English says "portions" everywhere a
   recipe's yield shows (recipe list and form, per-portion nutrition and
   cost, planner, Mark as cooked, Meal prep); the Prisma column stays
@@ -7405,13 +8157,31 @@ answers "what's for dinner?" without opening Cook or Edit.
 
 - **Instructions**: when the recipe has any, the steps appear as a numbered
   list under the ingredients (`splitSteps`, the same one-step-per-line split
-  Cook mode uses). A recipe without instructions shows no section.
+  Cook mode uses). A recipe without instructions shows no section. They and
+  the notes are read when the sheet opens (see "Recipe text loads on open").
 - **Add to plan**: the first button in the sheet's action list. It closes the
   sheet and opens the same `AddToPlanDialog` the Cook now tab uses (date,
   meal type, portions defaulting to the recipe's servings), controlled by the
   row. The Planner tab's week is passed in as `plannerWeekStartKey`, so a
   date in another week gets the "View that week" toast. Covered by
   `e2e/recipe-sheet-plan.spec.ts`.
+- **Add missing to list and I cooked this (kitchen loop)**: the next two
+  buttons, so a household that cooks without planning still gets the
+  shop → cook → stock loop. "Add missing to list" (only when the recipe has
+  ingredients or sub-recipes) closes the sheet and opens the bridge's review
+  dialog for this recipe (see "Meal-plan → shopping-list bridge", "From one
+  recipe"); "I cooked this" opens the recipe mode of `MarkCookedDialog` (see
+  "Mark meal as cooked", "I cooked this without a plan"). Placement
+  (DESIGN.md Hierarchy, M2, M6): the sheet has no ⋯ menu; its hierarchy is
+  one primary in the sticky footer (Cook, with Edit beside it) and a list of
+  outline actions above it. Both new actions are outline buttons in that
+  list, not primaries, so Cook stays the sheet's one primary and the footer
+  doesn't grow a third button on a 412 px phone. They sit right under Add
+  to plan because the three are one journey in the order it happens (plan,
+  shop, cook), above the occasional actions (Cook soon, Review matches,
+  Copy, Duplicate). They aren't behind a menu either: they're what the
+  sheet is opened for as often as Add to plan, and a menu would hide the
+  loop the finding was about. Covered by `e2e/recipe-sheet-loop.spec.ts`.
 - **Linked ingredients (UX-203)**: an ingredient linked to a pantry item
   is a link to its item page (MATCH-6). A one-per-line list of links isn't
   running text, so on touch (`max-sm`, `pointer-coarse`) a linked row is a
@@ -7432,7 +8202,12 @@ is a full-screen read view for cooking from a phone.
   action, beside "Edit recipe" in the footer that sticks to the sheet's
   bottom on phones, so a long ingredient list never scrolls it out of
   reach, M2) and in a planned meal's sheet (`MealEntryRow`). Both only exist
-  when the recipe has non-blank instructions.
+  when the recipe has non-blank instructions. From either, ticking the last
+  step offers "Done — mark as cooked": from a planned, uncooked meal it
+  opens that meal's Mark as cooked review; from the Recipes tab (kitchen
+  loop) it opens "I cooked this", which records today's meal on confirm
+  (see "Mark meal as cooked"), so cooking from the Recipes tab also ends in
+  the inventory review.
 - **Content**: the title and portion count, the ingredients, then the
   steps in large type. Steps are `instructions` split one per line
   (`splitSteps`, `src/lib/cook-mode-calc.ts`). Sub-recipe components aren't
@@ -7480,8 +8255,8 @@ is a full-screen read view for cooking from a phone.
   reduced motion). Once every step is ticked, a view opened from a planned,
   not yet cooked meal swaps it for a primary "Done — mark as cooked" that
   closes cook mode without the prompt and opens that meal's mark-as-cooked
-  review; opened from the recipe list there is no meal, so only Close
-  remains. Ingredients are tickable rows (44 px, `aria-pressed`, check and
+  review; opened from the recipe list the same button opens "I cooked
+  this" (kitchen loop; before, only Close remained there). Ingredients are tickable rows (44 px, `aria-pressed`, check and
   strike-through) for gathering during prep. All still component state.
 - **Tests**: `cook-mode-calc.test.ts` (splitting, scaling, formatting,
   duration parsing); `e2e/cook-mode.spec.ts` opens the view, ticks and
@@ -7491,6 +8266,46 @@ is a full-screen read view for cooking from a phone.
   UX-94 adds the close prompt (ticked step and running timer), Next step
   with ingredient ticking, and Done from a planned meal opening the
   mark-as-cooked review.
+
+### Recipe text loads on open (PERF-42)
+
+The meal-planning page sends every recipe to all four tabs, on every load
+and every action that re-renders it. Those rows carry no long text.
+
+- **Page rows**: `toRecipeRow` (`src/app/dashboard/meal-planning/recipe-rows.ts`)
+  builds the `RecipeData` props field by field, without `instructions`,
+  `notes` or an ingredient's `rawText`. `hasInstructions` and `hasNotes`
+  (non-blank after a trim) stand in for them: every Cook button uses the
+  first, and the sheet's loading placeholder uses both. The ingredients'
+  short prep `note` stays.
+- **Reading it**: `getRecipeDetailAction(recipeId)` returns one recipe of the
+  caller's household as `RecipeDetail`, text included. It returns the whole
+  recipe rather than only the text, because a save recreates the ingredient
+  rows: imported lines matched by id onto rows the page loaded earlier could
+  miss, and the next save would blank them.
+- **Who reads it** (`src/components/meal-planning/use-recipe-detail.ts`):
+  the recipe's sheet on every open (`useRecipeText`), for its steps, notes
+  and "Copy as text", unless the row says the recipe has neither; and cook mode and the edit form before they open
+  (`useOpenWithRecipe`), including "Review ingredient matches", a fresh
+  duplicate and Home's "Start cooking" link. A button in a sheet
+  is disabled with a spinner until then, and closing the sheet calls it off.
+  A fresh duplicate and "Start cooking" have no sheet, so the recipe's row
+  shows the spinner in place of its chevron (as it does while the duplicate
+  is being made). Cook from a recipe's sheet uses the sheet's own read,
+  waiting for it if it's still on its way; Edit and Review always read again.
+- **The edit form never opens without the text**: a save replaces every
+  field, so a pending or failed read opens nothing. `RecipeFormDialog`'s
+  `recipe` is typed `RecipeDetail`, so a page row can't be passed to it.
+  Nothing is cached between opens, so a form opened after a save starts from
+  what was saved.
+- **A failed read** shows the same toast as a dialog chunk that fails to load
+  (`useLazyDialogErrorMessage`); the sheet also says so in place, with "Try
+  again".
+- **Tests**: `recipe-rows.test.ts` (no text in a page row),
+  `recipe-actions.test.ts` (household scoping), `e2e/recipe-text.spec.ts`
+  (the HTML and RSC responses, sheet, cook mode, planner row, rename keeps
+  the text, second edit without a reload, deleted text, failed and pending
+  reads, Cook sharing the sheet's read, and the row's pending state).
 
 ### Copy a recipe as text (GAP-43)
 
@@ -7750,13 +8565,17 @@ custom one alike.
 `/dashboard/tasks` (`TasksClient`) — "Household Tasks v1", built from
 [`docs/archive/JOY_GAP_BACKLOG.md`](./docs/archive/JOY_GAP_BACKLOG.md) item 6, the one Joy Gap ticket
 that closes an actual product gap (a shared task list) rather than a tone
-change. One flat, shared `HouseholdTask` list per household — deliberately
-**not** a chore-chart/points/rewards system like Tody or OurHome: no fixed
-due dates or calendar schedule, no per-person scoring, counts, streaks or
-leaderboard, in v1 or planned. Tasks can repeat on a simple interval and a
+change. One flat, shared `HouseholdTask` list per household. By default it
+is **not** a chore-chart/points/rewards system like Tody or OurHome: no
+fixed due dates or calendar schedule, and no per-person scoring, counts,
+streaks or leaderboard. Tasks can repeat on a simple interval and a
 repeating task can rotate between people (both below), but that's only ever
 "whose turn is it", never a tally. Squirrel's audience is adult household
-co-managers, not kids earning rewards.
+co-managers, not kids earning rewards. The one exception is the **Acorn
+stash** (below, TASKS-GAME): a light per-person game a household can switch
+on, off by default. The owner decided on it on 2026-11-27, reversing the
+earlier "no scoring, in v1 or planned" rule; with it off, everything in
+this section still holds.
 
 - **Model**: `HouseholdTask` (`householdId`, `title`, nullable
   `assignedToMemberId`, nullable `completedAt`, nullable
@@ -7782,8 +8601,9 @@ co-managers, not kids earning rewards.
   primary action with no visible words on phones. `flows.spec.ts` asserts the
   visible text on the mobile project.
 - **Recurrence**: `recurrenceIntervalDays` (1–366, the dialog offers every
-  1, 2, 3, 7, 14, 30, 90, 182 or 365 days; null = one-off) is the whole model — no rrule or
-  weekday schedule. Nothing is written when a task reopens:
+  1, 2, 3, 7, 14, 30, 90, 182 or 365 days; null = one-off) is the whole model — no rrule;
+  a whole-weeks repeat's weekday is just where its anchor falls (see "Weekly
+  days" below). Nothing is written when a task reopens:
   `isTaskOpen` (`src/app/dashboard/tasks/recurrence.ts`) derives
   open/completed from `completedAt` and the interval at read time, and
   page.tsx, the dashboard's "my tasks" card and the toggle action all call
@@ -7818,8 +8638,40 @@ co-managers, not kids earning rewards.
   `HouseholdTask.recurrenceAnchorAt` (UX-144): set when a task is created
   with an interval and re-set to the day of the edit whenever its interval
   changes (cleared when the repeat is removed; saving the same interval
-  leaves it), so "every Thursday" is a matter of editing the task on a
-  Thursday. Null (rows from before the column) reads `createdAt`.
+  leaves it). Null (rows from before the column) reads `createdAt`.
+- **Weekly days**: a repeat of whole weeks (every 7 days, every 2 weeks)
+  gets a "Day" picker (Monday to Sunday) under Repeat in the Add/Edit
+  dialog, so "every Thursday" is picked instead of being a matter of
+  editing the task on a Thursday. It starts on the task's own day, or on
+  today's for a new repeat or one switched to whole weeks ("today" in the
+  household's zone, passed from the server, so a browser on another day
+  near midnight can't shift it). There is no weekday column:
+  `anchorForWeekday` (`recurrence.ts`) sets `recurrenceAnchorAt` on create,
+  when the interval changes, or when only the day changes (saving the same
+  interval and day leaves the anchor alone). A task never done gets the
+  start of the next local day on that weekday (today when today is that
+  day); a task that has been done gets the latest one on or before the
+  day of its last tick, so that tick still counts whatever day the edit is
+  made: moved from Mondays to Saturdays after Monday's tick, it is next due
+  the Saturday after (on a Saturday edit, that same day), and a Monday task done Monday and switched to
+  every 2 weeks is due two weeks from that tick. Re-anchoring also drops a
+  skip that has run out, which would otherwise stand in as a never-done
+  task's due day. The weekday a task shows is its anchor's local weekday
+  (`localWeekday`), on the badge as "Repeats every 7 days on Saturdays"
+  ("… på lördagar"). Other intervals ignore a weekday the server is sent.
+  An anchor in the future means the repeat hasn't started: a task never
+  done (or skipped) stays closed until that day (`isUpcoming`), shown in
+  its own "Upcoming" group between the open tasks and "Completed", with an
+  unticked box and "Starts 28 Nov", no Skip, and off Home and the
+  tasks-due-today push. The dialog says so under the picker ("It shows in
+  the list from that day."), for a task never done only. A tick on an upcoming task completes it early:
+  a tick in the interval before the anchor counts as the first occurrence,
+  so it next opens one interval after the anchor. A tick from longer ago
+  than that belongs to no occurrence, so the task is due on the anchor day
+  itself (`getNextDueDate`); a task last done long ago and moved to a new
+  day is overdue from the first such day after that tick. `task-weekday.spec.ts`
+  covers picking a day, the Upcoming group, the edit dialog and the early
+  tick.
   `task-anchor-day.spec.ts` covers the edit (it waits for the tick's
   POST to answer before it reloads, since the tick is optimistic, MAINT-52). "Local" is the
   visitor's browser zone: `TimeZoneCookie` (dashboard layout) keeps the
@@ -7884,7 +8736,8 @@ co-managers, not kids earning rewards.
     `rotationPreviousAssigneeId` to whoever the edit assigned, so undo never
     reverts a human's choice.
   - Deliberately no counts, streaks, "done most" or member-vs-member
-    comparison anywhere — the row only says "Next: <name>".
+    comparison on the rows — the row only says "Next: <name>". Counts and
+    streaks exist only inside the opt-in Acorn stash card.
 - **Actions** (`src/app/dashboard/tasks/actions.ts`): `createTaskAction`
   (form action), `updateTaskAction` (assignee, recurrence and rotation;
   title isn't editable), `toggleTaskCompletedAction` (flips `completedAt`
@@ -7911,6 +8764,40 @@ co-managers, not kids earning rewards.
   rotating one "Next: <name>" — for an open task the person after the
   current assignee, for a completed one the person it has already passed
   to.
+- **Acorn stash (TASKS-GAME, opt-in)**: a household setting,
+  `Household.acornStashEnabled` (default `false`), that any member can
+  switch in household settings (`setAcornStashEnabledAction`, the same rule
+  as the low-stock auto-add switch). While it's on, every tick writes a
+  `TaskCompletion` row (household, task, member, `completedAt`, `acorns`) in
+  the tick's transaction. While it's off, nothing is recorded, so switching
+  it on starts everyone from zero. The rows stay when a task or member is
+  deleted (both ids set to null) and go with the household.
+  - **Earning**: one acorn per tick; a recurring task earns each time it's
+    done. An untick within the undo window (`TASK_UNDO_WINDOW_MS` in
+    `src/lib/tasks/undo-window.ts`: the 5 s Done toast plus 10 s grace)
+    deletes that tick's row. The toast is dismissed before the window
+    ends, so Undo is never offered after the server would ignore it. A later
+    untick reopens the task but keeps the acorn. A re-tick after such an
+    untick is recorded with 0 acorns, so tick, untick, tick can't farm
+    acorns.
+  - **Card**: a collapsed `<details>` "Acorn stash" card below the open
+    tasks (M6). Its 44 px summary shows your own weekly pile. Opened, it
+    lists each current member, in join order and never sorted by count,
+    with this week's acorns (Monday start, the visitor's time zone), their
+    streak (consecutive days with an acorn, ending today or yesterday,
+    capped at 365) and all-time total. A "Busiest this week" badge marks
+    the week's leaders, but only in households with more than one member. An acorn drops on
+    the summary when a tick earns one, and not under reduced motion.
+  - **Reads**: all-time totals come from a household-scoped `groupBy`, and
+    rows only from the last 367 days (`loadAcornStash`,
+    `src/lib/tasks/acorn-stash.ts`).
+  - **Guardrails**: no notifications, push or email, nothing on money
+    screens, and no loss framing; a streak that has ended simply isn't
+    shown. The profile data export includes the member's own completions,
+    and clearing sample data removes the completions of sample tasks.
+  - Design notes: `docs/superpowers/specs/2026-11-27-acorn-stash-design.md`.
+    Tests: `src/lib/tasks/acorn-stash.test.ts`, the tasks and household
+    action tests, and `e2e/acorn-stash.spec.ts`.
 - **Weekly recap**: `src/app/dashboard/tasks/weekly-recap-calc.ts`
   (`computeWeeklyTaskRecap`) groups the current Monday-start week's
   completed tasks by completer, in first-appearance order — **never** sorted
@@ -8275,7 +9162,25 @@ not built (BACKLOG.md, GAP-88b).
   instead, and with events but none in the window the page says "Nothing
   in the next 60 days." Data loading is `loadUpcomingEvents`
   (`src/app/dashboard/calendar/upcoming.ts`): one query for one-offs in
-  the window and repeats started by its end.
+  the window and repeats started by its end, plus `hasLater` (a repeat in
+  the window, or one more query for an event dated after its end).
+- **Later events** (GAP-91): `?until=YYYY-MM-DD` (inclusive) runs the
+  agenda past the 60 days, up to two years (`AGENDA_MAX_DAYS = 730`);
+  a missing, malformed or nearer `until` is the default 60, a further one
+  is cut at the cap (`agendaWindow` in `household-events.ts`, pure). It
+  is a date rather than a number of days so a reloaded or shared URL
+  still reaches the same day tomorrow. Under the agenda (or under
+  "Nothing in the next … days"), beside "The next … days.", an outline
+  "Show later" / "Visa senare" button pushes `until` 60 days further
+  (`router.push`, `scroll: false`, a spinner while it loads). It shows
+  only while `hasLater` holds and the cap isn't reached, so it never
+  loads nothing; with a repeat in the household that is always, until
+  the cap. A save (add or edit) dated after the agenda's last day isn't
+  on the page, so the sheet's toast names the day instead, `Saved
+  "Wedding" for Saturday, February 27` / `"Bröllop" sparad på lördag 27
+  februari` (`eventDayLabel`; the year only when it isn't this year),
+  with "Show" / "Visa" opening `?until=` that day. Past the cap the toast
+  has no "Show"; the calendar feed still has the event.
 - **Sheet** (`src/components/calendar/event-form-dialog.tsx`): name, date
   (today by default), Starts and Ends (`type="time"`, side by side; "Make
   all day" clears both), Repeats (doesn't repeat, every week, month or
@@ -8285,6 +9190,53 @@ not built (BACKLOG.md, GAP-88b).
   member) and Notes. An empty name or date is worded under the field
   (`useRequiredFields`); a dropped request shows the save-failed line
   (`guardFormAction`) and keeps what was typed.
+- **Import from file** (GAP-92): the page's ⋯ menu ("More calendar
+  actions", `src/components/calendar/calendar-more-menu.tsx`; beside the
+  title on a phone, after Add event from `sm`, there with no events too)
+  holds "Import from file" / "Importera från fil". Its sheet
+  (`event-file-import-dialog.tsx`, loaded on first use) takes one `.ics`
+  file (`accept=".ics,text/calendar"`, at most 256 KB and 500 VEVENTs)
+  and shows a review list before anything is saved: "12 events in the
+  file · 3 already in the calendar", one checkbox per event with its
+  date, time and repeat badge, and a line for events that couldn't be
+  read. An event whose title (ignoring case and spacing) and date are
+  already in the household, or on a row earlier in the same file, is
+  flagged "Already in the calendar" and can't be ticked. Two actions in `calendar/actions.ts`, both
+  `requireHousehold()` and rate-limited per household (30 an hour, like
+  the recipe file import): `previewEventFileAction` parses the file and
+  returns the rows with their duplicate flags; `importEventFileAction`
+  gets the file again with the ticked rows' indexes and parses it again,
+  so the client's copy of the rows is never trusted. Every row goes
+  through `createEventAction`'s schema, an event already there (or
+  earlier in the same file) is skipped, so a second import of a file adds
+  nothing ("Those events are already in the calendar."), and the rest are
+  written in one `createMany` with the household from the session,
+  `createdByMemberId` the importing member's and no "for" member or
+  reminder. The parser (`src/lib/ics-import.ts`, pure) reads VEVENT
+  `SUMMARY` (one line, cut at 120), `DTSTART` as a date (all day) or a
+  time, `DTEND` or `DURATION` as the end only when it's later the same
+  day, and `DESCRIPTION` as notes (cut at 500 by the schema); it skips a
+  `STATUS:CANCELLED` event and one with no readable `DTSTART`. Floating
+  times stay as written; a `Z` or `TZID` time moves into the importer's
+  time zone cookie (a TZID no browser knows, such as Outlook's Windows
+  names, keeps its wall clock). An `RRULE` becomes a Squirrel repeat only
+  where it lands on exactly the days `expandEventOccurrences` does:
+  `FREQ=WEEKLY` with no `BYDAY` or a single `BYDAY` of DTSTART's weekday,
+  `FREQ=MONTHLY` on day 1–28, `FREQ=YEARLY` on any date but 29 February,
+  and `eventRrule`'s clamped forms (`BYMONTHDAY=28,…,<day>;BYSETPOS=-1`,
+  `BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1`); `INTERVAL=1` and `WKST` are
+  allowed. Anything else imports as a one-off on its DTSTART: `COUNT`,
+  `UNTIL`, a longer `INTERVAL`, any other `BY…` part, a plain monthly on
+  the 29th–31st or yearly on 29 February, and a series with an `EXDATE`,
+  an `RDATE` or an instance moved by a `RECURRENCE-ID` event (which
+  imports as its own one-off). The rule is checked on DTSTART's day as
+  written, and a monthly or yearly whose day the time zone move changes
+  is kept only when no month end is near (for a monthly, both days 1–28
+  and the move staying inside the month; for a yearly, neither date 28–29
+  February or 1 March), so 28 January 23:30 UTC monthly, the 29th in
+  Stockholm, and 1 March 02:00 UTC monthly, 28 February in New York, both
+  import as a one-off. A one-time import only: subscribing to a
+  URL that keeps syncing is not built.
 - **Navigation**: "Calendar" (`CalendarClock`) after Tasks in the sidebar,
   the phone's "More" menu and the command palette. The bottom bar's four
   slots stay the hands-on Home, Inventory, Shopping, Meals.
@@ -8330,10 +9282,551 @@ not built (BACKLOG.md, GAP-88b).
   `src/app/dashboard/calendar/actions.test.ts`,
   `src/app/dashboard/calendar/upcoming.test.ts`, `src/lib/event-reminders.test.ts`,
   the feed's tests, `e2e/calendar.spec.ts` (add, see it today and on Home,
-  edit into a weekly repeat, delete with Undo) and
+  edit into a weekly repeat, delete with Undo; an event 90 days ahead gets
+  the toast with its day, Show later brings it in and a reload of the
+  extended URL keeps it; the toast's Show for one 200 days ahead) and
   `e2e/event-reminders.spec.ts` (pick a reminder and see it on reopen, turn
   on the Profile toggle, the sync claims one send and none for another
-  household's event).
+  household's event). The file import (GAP-92): `src/lib/ics-import.test.ts`
+  (each accepted and refused RRULE, all day vs timed, zoned times, the
+  file's limits), the import tests in `calendar/actions.test.ts` (tenancy,
+  `createdByMemberId` from the session, re-parsing instead of trusting the
+  client, the duplicate skip) and `e2e/calendar-import.spec.ts` (three
+  events, one weekly, one unticked; the other two in the agenda with the
+  weekly one's badge; the same file again adds nothing).
+
+## Squirrel Wrapped
+
+The household's year in review, told as a short full-screen story of
+cards. Design notes: `docs/superpowers/specs/2026-11-27-squirrel-wrapped-design.md`.
+No schema change: everything is counted from rows the features already
+keep, and nothing is stored, sent anywhere or kept in the browser.
+
+- **Which year** (`src/lib/wrapped/wrapped-season.ts`, pure, unit-tested):
+  `wrappedYear` is the local calendar year (the `time_zone` cookie), to
+  date, except all through January, which still shows the year that just
+  ended. Instants count from local midnight on 1 January to the end of
+  today (or 31 December once the year is over).
+- **Loader** (`src/lib/wrapped/load.ts`, server-only): seven parallel
+  queries, each scoped to the household from `requireHousehold()` (directly
+  or through the row's list, meal plan or item) and to the year, selecting
+  only the columns the calculator reads. Opt-in sample data is left out.
+  Calendar events are read as repeats that start on or before the last
+  day (an earlier year's weekly swim still lands in this one) and one-offs
+  dated inside the range; older one-offs stay unread.
+- **Calculator** (`src/lib/wrapped/wrapped-calc.ts`, pure, unit-tested):
+  `computeWrapped` turns the rows into stats and a card list. Instants
+  (completedAt, consumedAt, a tick) are read on the viewer's clock with
+  `localDayNumber`; calendar days (`HouseholdEvent.date`,
+  `Transaction.date`) by their UTC date. What it counts:
+  - **Shopping**: lists completed; rows bought (`purchased`, dated by
+    `checkedOffAt`, or `putAwayAt` for a receipt or put-away without a
+    tick); the most bought name (case- and space-insensitive, shown in its
+    most common spelling) when it repeats at least twice.
+  - **Meals**: meal plan entries with `consumedAt` ("planned meals
+    cooked"); the most cooked recipe, grouped by recipe id, from two.
+  - **Pantry**: stock journal increases (`restocked` taps and scans, and
+    `trip` put-aways). The journal keeps an item's latest 50 events
+    (`STOCK_HISTORY_CAP`), so the card says "at least". Nothing about
+    items used before expiry: the data can't say that honestly.
+  - **Tasks**: tasks whose latest `completedAt` is in the year. A task keeps
+    only its latest tick, so the card says "different tasks ticked off"
+    and that each counts once. Never per person.
+  - **Calendar**: every day an event fell on up to today, repeats expanded
+    with `expandEventOccurrences` (a weekly swim is many). Shown on its
+    card only: an occurrence isn't something anyone did (a weekly event
+    made years ago lands on every week untouched), so the calendar adds
+    nothing to the activity total, the active days, the busiest month or
+    the thin-data threshold. `calendar.planned` counts the events whose
+    own date is in the range, for the persona.
+  - **Busiest month and active days**: every countable thing above except
+    calendar occurrences lands on a local day; ties go to the earlier
+    month. A put-away trip is already an item bought, so only a hand
+    restock (`pantry.handRestocks`) adds to this total.
+  - **Money**: how many household transactions were tracked, nothing more.
+    No amounts, no "saved", and it feeds neither the activity total, the
+    threshold nor the persona.
+- **Thin data**: under 10 counted things (`WRAPPED_MIN_ACTIVITY`) or on
+  fewer than 3 distinct days, the page shows the mascot empty state, "Your
+  year is still gathering acorns", with "Back to Home" as its one action.
+- **Cards**, in order, each left out when it has nothing to say: intro,
+  shopping, meals, pantry, tasks, calendar, busiest month, money, persona.
+  The persona ("Your household was a … squirrel": Planner, Chef, Forager or
+  Stockpiler) is the feature with the most weighted activity (tasks plus
+  events dated this year ×2, meals ×4, items bought ×1 plus lists ×3,
+  hand restocks ×2), ties in that order, so the same stats always give the
+  same squirrel. Nothing scores twice or for free: a put-away trip is
+  already items bought, so it doesn't score the stocker too, and a repeat
+  scores the planner once, in the year it was dated, not once per
+  occurrence.
+- **Story player** (`src/components/wrapped/wrapped-story.tsx`): a fixed,
+  full-screen modal dialog (`role="dialog"`, `aria-modal`) over the
+  dashboard on the page's gradient, safe areas padded, the card on `card`
+  up to `max-w-md`. A card is centred while it fits and scrolls from its
+  own top once it doesn't (`justify-center-safe`: a plain `justify-center`
+  pushed the top of a tall card, on a phone in landscape or at 200% text,
+  above the scroll start, out of reach, M9). While it's open every element beside its ancestors is
+  `inert` (except Sonner's toaster), so Tab and a screen-reader swipe never
+  reach the hidden shell behind it. Progress segments at the top, a Close
+  button beside them, Back and Next at the bottom (the thumb zone); on the
+  last card Next becomes "Done" and the card's own action is Share.
+  Close, Done and Escape go back to the page the story was opened from
+  (`navigation.canGoBack`, which only counts this origin's entries), or to
+  Home when the story was the first page or the browser lacks the
+  Navigation API, so the Back gesture never reopens it (M7). Closing runs
+  once however often it's pressed, and Done ignores presses for 400 ms
+  after the last card appears (`DONE_GUARD_MS`): it takes Next's place, so
+  the second tap of a quick double tap on Next would otherwise close the
+  story before the persona was seen. Cache Components keeps the closed
+  story alive, hidden in an `<Activity>`, so it resets to the first card as
+  it's hidden (a `useLayoutEffect` cleanup): opening it again starts afresh.
+  Tapping the card's right or left half,
+  swiping (48 px, ignored within 24 px of a screen edge, which belongs to
+  the OS back gesture) and the arrow keys step too; the keys only count
+  when focus is in the story (or on `<body>`), so arrows typed in the
+  command palette's search don't step the cards behind it. Stepping back onto the
+  first card disables a focused Back, so focus moves to Next rather than
+  falling out to `<body>`, and Share stays focusable while it's pending
+  (`focusableWhenDisabled`). The list pages' keyboard shortcuts
+  (`keyboard-shortcuts.tsx`) stand down only for a dialog or menu that's
+  visible, so the hidden story doesn't switch them off. Each card starts with
+  an sr-only "Card 2 of 9"; the polite live region is the wrapper that
+  stays mounted, not the keyed card, so each new card is announced. New
+  cards slide in from the side they came from, only under `motion-safe`.
+- **Share** (persona card): the system share sheet where `canNativeShare`
+  says so (a touch device with the Web Share API), otherwise "Copy text"
+  to the clipboard with a toast; feature-detected after hydration, hidden
+  when neither exists. The text is the persona and up to three counts,
+  never the household's name or money.
+- **Navigation**: "Year in review" (`Nut` icon) in the phone's More menu
+  under What's new (which marks More active there) and in the sidebar's
+  footer. Home shows a quiet card linking to it from 1 December to 15
+  January (`isWrappedSeason`, local time), below the main cards.
+- Tests: `src/lib/wrapped/wrapped-calc.test.ts`,
+  `src/lib/wrapped/wrapped-season.test.ts`, `src/lib/wrapped/load.test.ts`,
+  `src/components/dashboard/nav-items.test.ts` (More stays active), the
+  smoke run (`e2e/routes.ts`), and `e2e/wrapped.spec.ts` (seeds ten tasks
+  completed in January and three one-off events, steps with Next, Back,
+  the arrow keys and a tap, keeps focus in the story when Back disables,
+  checks the calendar count, the persona and its share button, scrolls the
+  persona card to its top on a 393 px-tall screen, closes with Close and
+  with Escape, goes back to the page it was opened from, keeps Tab
+  inside the story, starts from the first card when opened again from the
+  sidebar or More menu, survives a double tap on Next onto the last card,
+  and, on desktop, lets `/` focus Inventory's search after it's closed).
+
+## MCP server (AI assistants)
+
+MCP-1. Squirrel is an [MCP](https://modelcontextprotocol.io) server, so a
+member can ask an AI assistant (Claude Code, Claude Desktop, Cursor, any
+MCP client that can send a header) to do what they'd otherwise do in the
+app: "what's low in the pantry?", "add oat milk and eggs to the list",
+"plan tacos for Friday", "tick off the dishes", "log 450 kr on groceries".
+The goal is that anything a user does through the UI they can do by
+prompting an agent; MCP-1 ships the plumbing and the everyday actions, and
+MCP-2 to MCP-8 cover the rest, each area's tools listed below.
+
+- **Endpoint**: `POST /api/mcp` (`src/app/api/mcp/route.ts`), Streamable
+  HTTP from `@modelcontextprotocol/sdk`, **stateless**: no MCP session id,
+  no server-sent event stream, a fresh server per request and plain JSON
+  answers (`enableJsonResponse`). That fits Vercel (no long-lived
+  connection to pin to an instance) and none of the tools streams. `GET`
+  and `DELETE` answer 405, as the spec allows. Under `/api`, so
+  `src/proxy.ts` never redirects it to the login page.
+- **Protocol versions** (BUG-6): an `MCP-Protocol-Version` header newer
+  than the SDK's `LATEST_PROTOCOL_VERSION` (e.g. `2026-07-28`, which SDK
+  1.32.3 doesn't list yet) is answered as that latest version, which every
+  tool speaks, instead of the SDK's 400. An older unknown value still gets
+  the spec's 400. To drop once the SDK lists the newer revision.
+- **Auth: personal access tokens** (`AgentToken`, migration
+  `20261209193442_agent_tokens`). Made on the Profile page under "AI
+  assistants" (Data & privacy section, `AgentTokensCard`), sent as
+  `Authorization: Bearer sqr_…`. A token is `sqr_` + 32 random bytes in
+  base64url; only its SHA-256 is stored (`src/lib/agent-tokens.ts`) and
+  it's shown once, with the server URL and a ready-to-paste
+  `claude mcp add --transport http …` command. Each has a name, a display
+  prefix, the household it's for and a "last used" date (refreshed at most
+  every 5 minutes). Up to 10 per user; any can be revoked at once. The
+  browser session alone never authorises `/api/mcp`. MCP-8: the tokens are
+  listed (never the hash) in the Profile's "Export my data" JSON as
+  `agentTokens`, and the privacy policy's "What we collect" names them.
+- **Scope: one user in one household.** A token acts as its maker, with
+  their own role, in the household that was active when it was made; the
+  assistant can't pick another (no household id from the client, as
+  everywhere). Every request re-checks that the user is still a member and
+  hasn't changed password since the token was made (SCALE-H's rule), and
+  `revokeDepartingMemberAccess` deletes a leaving or removed member's
+  tokens for that household, so a later re-invite doesn't bring them back. A token can't
+  make or revoke tokens (`notForAssistants`). Rate limit: 300 requests per
+  10 minutes per token, one JSON-RPC message per request (a batch is
+  refused with 400, so it can't carry 100 calls past the limit).
+- **Identity without a cookie** (`src/lib/agent-context.ts`). The route
+  verifies the token and runs the request inside an `AsyncLocalStorage`
+  principal. `requireHousehold()`/`requireUserId()`, `getUserPreferences()`
+  (so errors come back in the user's language) and `getTimeZone()` (the
+  maker's browser zone, saved on the token) read it first, and throw
+  `AgentAccessError` instead of redirecting. `invalidateHome` uses
+  `revalidateTag(…, { expire: 0 })` there, since `updateTag` only works in
+  a Server Action.
+- **Tools reuse the app's Server Actions** (`src/lib/mcp/tools/`), so an
+  assistant gets exactly the UI's validation, tenancy checks and side
+  effects (smart add's matching, low stock going on the list, rotations,
+  price history). Reads query Prisma directly, scoped by the session's
+  household, as the pages do. Refusals come back as tool errors carrying
+  the action's own translated message (the tools' own few messages, such
+  as "No such task.", and the token-access errors are English); unexpected
+  errors are logged to Sentry and answered with a generic one. Toggle
+  actions are wrapped to set a state (`set_shopping_item_purchased`,
+  `set_task_done`), so repeating a call after the first has answered is
+  harmless; two sent at the same moment can still both toggle. The token
+  and setup command on the Profile card are copy-only, never offered to
+  the share sheet (`CopyLinkButton`'s `shareable={false}`).
+- **Tools in MCP-1**: `get_household`; shopping: `list_shopping_lists`,
+  `get_shopping_list`, `add_shopping_list_items`,
+  `set_shopping_item_purchased`, `update_shopping_list_item`,
+  `delete_shopping_list_item`, `create_shopping_list`; pantry:
+  `list_inventory`, `add_inventory_item`, `adjust_inventory_quantity`,
+  `mark_inventory_item_empty`, `delete_inventory_item`; tasks:
+  `list_tasks`, `create_task`, `update_task`, `set_task_done`, `skip_task`,
+  `delete_task`; meals: `get_meal_plan`, `add_meal_to_plan`,
+  `delete_meal_from_plan`, `list_recipes`, `get_recipe`; budget:
+  `list_budget_categories`, `list_transactions`, `add_transaction`,
+  `delete_transaction`. Read-only tools carry `readOnlyHint`, deleting ones
+  `destructiveHint`.
+- **Shopping lists (MCP-3)**, all in `src/lib/mcp/tools/shopping.ts` over
+  the list page's own actions. Lists: `create_shopping_list` also starts
+  from a template (`templateId`) or copies a list (`copyFromListId`,
+  unbought rows or all), as the New list sheet does; `rename_shopping_list`,
+  `complete_shopping_list` ("Done shopping": the amount to log, `null` for
+  none, and carry-over of unbought rows; a list already completed answers
+  `alreadyCompleted` rather than logging twice), `reopen_shopping_list`
+  (the Undo: with the returned `transactionId` and carried ids it removes
+  that expense and brings those rows back. Nothing links an expense to its
+  list, so a `transactionId` is refused unless it's this household's
+  expense in its shopping category, created within a minute of the list's
+  completion, with the description completion writes for this list's name
+  in either language, and no other list of that name completed in the same
+  minute; carried ids are refused unless they're rows on the household's
+  default list. A `Transaction.shoppingListId` link would make this exact
+  and is left to the owner as a schema change), `set_shopping_list_archived`
+  (a state-setter), `delete_shopping_list`, `announce_going_shopping`,
+  `add_low_stock_to_shopping_list` and `put_away_shopping_items` (given
+  rows with their amount, expiry, location, unit answer or pantry link, or
+  every waiting row at its listed amount, like "All done"). A named list
+  that isn't active gets its own error rather than "no such list" in the
+  tools that add to a list (smart add, low stock, a repurchase suggestion).
+  `get_shopping_list` now also gives each row's category and
+  `awaitingPutAway`, and whether the list has a share link. Rows:
+  `move_shopping_list_item`, `set_shopping_item_price`,
+  `set_shopping_item_category`, `link_shopping_item_to_pantry`,
+  `create_pantry_item_from_shopping_item` (unlinked rows only; smart add
+  has usually linked one already),
+  `unlink_shopping_item_from_pantry`. Templates:
+  `list_shopping_list_templates`, `save_shopping_list_as_template`,
+  `delete_shopping_list_template`. Also `get_repurchase_suggestions`,
+  `add_repurchase_suggestion`, `dismiss_repurchase_suggestion`,
+  `share_shopping_list`, `stop_sharing_shopping_list`, and receipts the
+  assistant read itself: `apply_receipt_to_shopping_list` (prices and
+  ticks matched rows) and `register_receipt` (a completed list and its
+  Groceries expense from the lines; sent again within 5 minutes with the
+  same lines, total, list name and store, it returns the earlier list with
+  `duplicate: true` instead of logging and counting it twice). Left UI-only: the receipt photo and
+  its on-device OCR, dragging store sections into order, the −/+ stepper
+  (`update_shopping_list_item` sets the amount), the paste/CSV import and
+  batch mapping dialogs (covered row by row), and the toasts' other Undos
+  (restore a deleted template, un-merge a move, remove auto-added rows,
+  un-dismiss a suggestion). Tests: `src/lib/mcp/tools/shopping.test.ts`
+  and `e2e/mcp-shopping.spec.ts` (a whole trip over HTTP, including the
+  shared page opening and then refusing once sharing stops).
+- **Meal planning (MCP-5)** covers what the planner and recipe pages do
+  (`meals.ts`, `meal-recipes.ts`, `meal-cooking.ts`, form building in
+  `meal-forms.ts`). Recipes: `create_recipe`, `update_recipe` (only the
+  fields given change; a kept ingredient keeps its pantry link),
+  `delete_recipe`, `duplicate_recipe`, `set_recipe_favorite`,
+  `set_recipe_cook_soon` (both state setters), `import_recipe_from_url`
+  (reads the page; saves only with `save: true`), Discover's
+  `search_recipe_catalog`, `get_catalog_recipe`, `add_catalog_recipe`, and
+  `list_cookable_recipes`; `list_recipes` and `get_recipe` now also return
+  Cook soon, meal types, nutrition, sub-recipes and each ingredient's
+  pantry item. An ingredient links to the item an `itemId` names, is
+  "Don't track" with `untracked`, or else links on an exact name match;
+  a tool never creates a pantry item. Planner: `update_planned_meal`,
+  `move_planned_meal`, `copy_meal_plan_week`, `fill_empty_days` (the
+  dialog's own proposal unless `picks` are given; `dryRun` only returns
+  it), `search_meal_plan`, `suggest_leftovers_day`; week picks:
+  `list_meal_picks`, `add_meal_picks`, `place_meal_pick`,
+  `remove_meal_pick`, `return_meals_to_picks`; templates:
+  `list_meal_plan_templates`, `save_week_as_meal_plan_template`,
+  `apply_meal_plan_template`, `delete_meal_plan_template`. Kitchen:
+  `preview_missing_ingredients` and `add_missing_ingredients_to_shopping_list`
+  (the plan's own amounts, as Home's one-tap button posts them),
+  `preview_cook`, `cook_meal`, `cook_recipe` ("I cooked this"), and meal
+  prep's `list_prepared_batches`, `preview_prep`, `record_prep`,
+  `assign_batch_portions`, `unassign_batch_portion`,
+  `discard_prepared_batch`. Cooking and prep take what to deduct as
+  `{ itemId, quantity }` rows; left out, they deduct the review checklist
+  as it opens (every previewed item at its suggested amount). Retries are
+  safe: a second `cook_meal` finds the meal cooked and deducts nothing;
+  `cook_recipe` returns the meal of that recipe already cooked for that
+  day in the last 5 minutes (with `duplicate: true`) instead of cooking
+  it again, and `record_prep` likewise returns the batches of an
+  identical prep (same recipes, portions and any eat-by dates given)
+  recorded in the last 5 minutes. A cook's leftovers batch never counts
+  as an earlier prep: the cook stamps the entry and its batch with the
+  same timestamp, and only that exact match counts, so a real prep made
+  seconds after a cook of its recipe still knows its own retry. Not
+  covered, on purpose: recipe photo and file import (uploads; an assistant
+  can read the file and call `create_recipe`), AI recipe ideas (the
+  assistant is the AI), the bulk planner edit and "Spread over the week"
+  (the single-meal tools repeated), the cook dialog's "Not counted" fixes
+  (link the ingredient with `update_recipe`) and the toasts' Undos (put
+  things back with the other tools). Tested in
+  `src/lib/mcp/tools/meals.test.ts` and `e2e/mcp-meals.spec.ts`.
+- **Pantry tools (MCP-4)**, in `src/lib/mcp/tools/inventory.ts`, cover the
+  inventory page, the item page and the item catalog. Reads:
+  `get_inventory_item` (the item page: every field, whether the expiry is
+  an estimate, opened/frozen, barcode, unit conversions, aliases, recipes
+  and pending list rows that use it, the stock history with who changed
+  it, recent prices), `find_inventory_item_issues` (the catalog's
+  duplicate groups with the suggested keeper first, never-stocked items,
+  recipe units with no conversion), `preview_inventory_merge`,
+  `lookup_barcode` (the household's linked item, else Open Food Facts).
+  Writes: `update_inventory_item` (the edit form; fields left out keep
+  their value, since the tool reads the item and posts the whole form
+  `updateInventoryItemAction` expects, and a new date lifts "doesn't
+  expire" as the bulk bar does), `add_inventory_items` (the batch add,
+  skipping names already in the pantry), `set_inventory_quantities`
+  (counted stock replaces what's on record), `set_inventory_items_field`
+  (the bulk bar's one field across many items),
+  `add_inventory_items_to_shopping_list`, `mark_inventory_item_opened`,
+  `freeze_inventory_item`, `change_inventory_item_unit`,
+  `save_inventory_unit_conversion`, `delete_inventory_unit_conversion`,
+  `remove_inventory_item_alias`, `dismiss_inventory_duplicates`,
+  `merge_inventory_items` and `link_barcode_to_inventory_item`. Writes
+  that can't be undone (merge, deleting a conversion or alias) carry
+  `destructiveHint`; the rest say `destructiveHint: false`. Not offered:
+  the toasts' Undo for opened, frozen and emptied (they need the snapshot
+  only the UI holds; `update_inventory_item` can set the fields back), the
+  starter kits (`add_inventory_items` does the same job), and whatever
+  needs a camera: barcode scanning, the AI shelf photo and receipt scans.
+  Tests: `src/lib/mcp/tools/inventory.test.ts` (an in-memory SDK client
+  against the tools, actions mocked) and `e2e/mcp-pantry.spec.ts` (each
+  tool over HTTP against the real actions, and the edit seen on the item
+  page).
+- **Household tools (MCP-7)**, in `src/lib/mcp/tools/household.ts`, each
+  write through the app's own action and its role check:
+  - notes board: `list_notes`, `add_note`, `set_note_pinned`, `delete_note`
+    (the board has no edit, so neither do the tools; the pin cap is the
+    action's);
+  - calendar: `list_events` (a date and up to 730 days, one row per
+    occurrence with repeats expanded, via `loadUpcomingEvents`),
+    `create_event`, `update_event` (fields left out keep their value;
+    edits the whole series), `delete_event`;
+  - notifications: `list_notifications` (the notification center's history,
+    with `read`), `mark_notification_read`, `mark_all_notifications_read`;
+  - the user's own choices: `get_notification_preferences`,
+    `set_notification_preferences` (the three morning pushes and the weekly
+    digest, as on Profile);
+  - `get_household_settings`, `update_household_settings`: only the
+    settings any member may change on the Household page (low-stock
+    auto-add, Acorn stash, the diet tags, the weekday themes, each saved a
+    day at a time as the planner does).
+
+  Left out on purpose: owner-only settings (rename, currency, budget month
+  start, inventory sync, the calendar feed's secret link), the shopping
+  expense category (a budget setting), invites and member management, and
+  the account itself (password, email, deleting it, tokens), so a token can
+  never let someone new in or outlive a password change. Tested in
+  `src/lib/mcp/tools/household.test.ts` and `e2e/mcp-household.spec.ts`.
+- **Tests**: `src/lib/agent-tokens.test.ts`, `src/lib/mcp/result.test.ts`,
+  the agent cases in `src/lib/session.test.ts`,
+  `src/app/dashboard/profile/agent-token-actions.test.ts`,
+  `src/app/api/mcp/route.test.ts` (one real round trip through the SDK),
+  and `e2e/mcp.spec.ts` (make a token in the UI, use every area's tools
+  over HTTP, revoke it, see it refused).
+- **Budget coverage (MCP-6)**: an assistant can do what a member does on
+  the Budget and Personal Budget pages, except scanning a receipt and
+  importing a CSV (both need a camera or a file upload).
+  - **Household budget** (`src/lib/mcp/tools/budget.ts`): categories
+    (`create_budget_category`, `update_budget_category`,
+    `delete_budget_category`; `list_budget_categories` also gives rollover
+    and the savings goal); transactions (`add_transaction` also takes a
+    split, each member's share and what they paid, and a
+    `plannedExpenseId` to pay a planned bill; `update_transaction`;
+    `list_transactions` shows splits); `get_budget_summary` (the month's
+    totals per type and category, each limit against its spending and,
+    for the current month, safe to spend from `loadHouseholdSafeToSpend`);
+    recurring items (`list_recurring_items` with this period's
+    due/posted/acknowledged status from `computeTemplateStatuses`,
+    `create_recurring_item`, `update_recurring_item` (also pauses and
+    resumes), `delete_recurring_item`, `log_recurring_item`,
+    `set_recurring_item_handled`); planned bills and income
+    (`list_planned_bills`, `create_planned_bill`, `update_planned_bill`,
+    `delete_planned_bill`); who owes whom (`get_budget_balances`, from
+    `computeNetBalances`/`simplifyDebts` over the unsettled split bills, as
+    the Balances card does) and repayments (`record_repayment`,
+    `delete_repayment`).
+  - **Personal budget** (`src/lib/mcp/tools/personal-budget.ts`), scoped by
+    `requireUserId()` like the page's actions: the token maker's own rows
+    only, which no other member, or their assistant, can see or change.
+    `list_`/`create_`/`update_`/`delete_personal_budget_category`,
+    `list_`/`add_`/`update_`/`delete_personal_transaction`,
+    `get_personal_budget_summary` (from `loadPersonalBudgetPosition`, the
+    page's own loader, on the user's month start day),
+    `set_personal_budget_month_start_day`, the personal recurring items
+    (`list_`, `create_`, `update_`, `delete_`, `log_`,
+    `set_personal_recurring_item_handled`) and planned bills (`list_`,
+    `create_`, `update_`, `delete_personal_planned_bill`). Logging a shared
+    cost from the personal budget is `add_transaction` with a split, which
+    makes the same household rows.
+  - **Edits are patches.** The update actions replace every field, a split
+    included (an unsent split is deleted), so each `update_` tool reads the
+    stored row, scoped by household or user, and posts it back with only
+    the assistant's changes; `splits: []` stops splitting, `null` clears a
+    limit, goal, day or description.
+  - `create_budget_category`/`create_personal_budget_category` return the
+    new id (names are unique per household or user); the other create
+    actions return none, so the assistant finds the row with the `list_`
+    tool. Not exposed: the starter-category picker (the assistant can
+    create each category) and anything the household settings own (the
+    household's budget month, default split).
+  - Tests: `src/lib/mcp/tools/budget.test.ts`,
+    `src/lib/mcp/tools/personal-budget.test.ts` and
+    `e2e/mcp-budget.spec.ts` (every area over HTTP, and a second member's
+    assistant that can't see or change the first's personal budget).
+
+### OAuth for connectors (MCP-2)
+
+claude.ai's and ChatGPT's custom connectors can't be given a header to
+paste; they connect with OAuth. Squirrel is its own authorization server
+(`src/lib/oauth.ts`), following the MCP authorization spec the installed
+SDK targets (2025-11-25): OAuth 2.1, authorization code with PKCE (S256
+only), dynamic client registration, refresh tokens with rotation. The user
+pastes the server URL (`<APP_URL>/api/mcp`, also shown on the Profile
+card) as the connector URL and signs in when asked.
+
+- **Discovery**: `/api/mcp`'s 401 carries `WWW-Authenticate: Bearer
+  realm="squirrel", resource_metadata="<APP_URL>/.well-known/oauth-protected-resource/api/mcp"`
+  (plus `error="invalid_token"` when a token was sent, so a connector with
+  an expired one refreshes). `/.well-known/oauth-protected-resource` (bare
+  and `/api/mcp`-suffixed, RFC 9728) names the app as the authorization
+  server; `/.well-known/oauth-authorization-server` (RFC 8414) lists the
+  endpoints. All URLs come from `APP_URL`; **in production without
+  `APP_URL`, OAuth is off** (metadata 404, endpoints 503, no
+  `resource_metadata`) rather than build them from the Host header. CORS is
+  open on the metadata and OAuth endpoints (no cookies involved).
+- **Registration** (`POST /api/oauth/register`, RFC 7591, table
+  `OAuthClient`, migrations `20261209220000_mcp_oauth` and
+  `20261209230000_oauth_code_reuse`): anyone may
+  register, so a client grants nothing until a user allows it. Every client
+  is public (registered and answered as `token_endpoint_auth_method:
+  "none"`, whatever it asked for; no secret is ever issued). Only a cleaned
+  name (≤ 100 characters; control characters become spaces, and format
+  characters such as right-to-left overrides and zero-width spaces are
+  removed, so a name can't reorder or hide text) and 1–5 redirect URIs
+  (https, or http only on `localhost`/`127.0.0.1`/`[::1]`; no fragment, no
+  user:password; ≤ 512 characters) are kept; logo and other URLs are
+  ignored. Rate limit 300 per hour per IP (`x-forwarded-for`'s first
+  entry; a hosted connector registers for all its users from a few shared
+  IPs) and 2000 per hour overall, which is also the ceiling on new
+  connections an hour. A registration no user ever connected
+  (`OAuthClient.connectedAt`, set at its first code exchange; migration
+  `20261210090000_oauth_client_connected_at`) is deleted after 7 days, when
+  the next registration arrives. One that was connected is kept even after
+  its grant is revoked, replaced or lapses, since connectors cache their
+  client_id and reconnect with it. Bodies over 16 KB are
+  refused unread (413 here; 400 `invalid_request` on the token and
+  revocation endpoints).
+- **Consent page** (`/oauth/authorize`, outside `/dashboard`, no app
+  chrome): an unknown client or a redirect URI it didn't register (exact
+  string match) shows "This link doesn't work". Other problems (no
+  `response_type=code`, no S256 `code_challenge`, a `resource` other than
+  `/api/mcp`) show the same card with a "Return to <host>" link carrying
+  the OAuth error and `state`. The page never redirects to a client on its
+  own: anyone can register any https redirect URI, so an automatic error
+  redirect would make it an open redirector. Like every page, it can't be
+  framed (`X-Frame-Options: DENY`, `frame-ancestors 'none'`). Signed out, it sends the user to `/login?next=…`
+  (rebuilt with every parameter encoded, so loginAction's same-origin
+  `next` check accepts it) and they return to it after logging in. It
+  shows "Connect <client>?", "<client> wants to use Squirrel as you in
+  <household>" (the active household, as for a token made on the Profile
+  page), what it can do, the redirect URI's host ("you'll go back to …",
+  which the client can't fake, since its name is self-chosen), a hint to
+  switch household first when the user has several, and Allow / Deny. At
+  the 10-token limit only Deny is offered, with the reason. The Server
+  Action (`src/app/oauth/authorize/actions.ts`) re-validates the whole
+  request from the form, takes the household from the session (the form's
+  `household_id` is only compared, to catch a switch in another tab) and
+  then stores a one-time code (`OAuthAuthorizationCode`: SHA-256 only,
+  10 minutes, with the user, household, redirect URI, PKCE challenge and
+  the user's time zone) and redirects back with `code`, `state` and `iss`
+  (RFC 9207); Deny redirects with `error=access_denied`. A browser without
+  JavaScript can't complete it: the redirect to another origin after a
+  form post is blocked by the CSP's `form-action 'self'`.
+- **Tokens** (`POST /api/oauth/token`, form-encoded, `Cache-Control:
+  no-store`): `authorization_code`
+  marks the code used first (`usedAt`, a compare-and-swap, so it's single
+  use even under a race and a wrong verifier burns it), then checks
+  client, redirect URI, expiry and PKCE, and
+  re-checks that the user is still a member of the household and hasn't
+  changed password since consenting. The grant is one `AgentToken` row
+  (new columns `clientId`, `expiresAt`, `refreshTokenHash`,
+  `previousRefreshTokenHash`, `refreshExpiresAt`), named after the client:
+  a 1-hour access token in MCP-1's `sqr_` format and a `sqrr_` refresh
+  token. Connecting the same client to the same household again replaces
+  its earlier grant, so reconnecting doesn't eat into the 10-token limit;
+  the count runs under a per-user advisory lock
+  (`pg_advisory_xact_lock(hashtext(userId))`), which making a personal
+  token on the Profile page takes too, so neither two racing exchanges nor
+  an exchange racing a new personal token can pass it. The code remembers the grant it became
+  (`agentTokenId`), and a second attempt to trade it ends that grant
+  (OAuth 2.1 §4.1.3); a used code is kept until it expires and is swept.
+  The loser of two exchanges racing with one code is only refused.
+  `refresh_token` swaps both tokens with a compare-and-swap on the old
+  refresh token; the refresh token lapses after 30 days unused. Presenting
+  the refresh token from before the last rotation ends the grant (a sign
+  it was copied), unless it comes within 60 seconds of that rotation (a
+  client's own retry), when it's only refused. A refresh also ends the
+  grant if the user has since changed password or left the household.
+  Repeated parameters are refused; any `client_secret` is ignored. An
+  unregistered `client_id` gets `invalid_client` (401), limited to 60 per
+  10 minutes per IP. Since a hosted connector sends every user's requests
+  from a few shared IPs under one client_id, the other limits aren't per
+  IP alone: 10 per 10 minutes per credential (the code for
+  `authorization_code`, the refresh token for `refresh_token`, each traded
+  once; picked by `grant_type`, so a stray extra `code` doesn't move a
+  refresh onto another key), and 3000 per 10 minutes per client and IP as a
+  flood ceiling (about 18 000 active connections per connector IP at one
+  refresh an hour).
+- **Revocation**: Revoke on the Profile page works as for any token. The
+  list shows a connector's grant under its client's name with "Connected
+  app · <household> · connected <date>" (its token prefix changes every
+  hour, so it isn't shown). `POST /api/oauth/revoke` (RFC 7009) lets the
+  client end its own grant with either token; it answers 200 whether or
+  not anything matched. Its limits are keyed like the token endpoint's, so
+  a connector disconnecting many users from a few shared IPs isn't
+  refused: 3000 per 10 minutes per registered client and IP, and an
+  unregistered `client_id` gets `invalid_client` (401), limited to 60 per
+  10 minutes per IP.
+- Everything MCP-1 checks per request (membership, password change, rate
+  limit, `notForAssistants`) applies unchanged, since an OAuth access token
+  is an `AgentToken`; `findAgentPrincipal` also refuses one past its
+  `expiresAt`. `revokeDepartingMemberAccess` ends a leaving member's
+  connector grants with their tokens.
+- **Not done**: Client ID Metadata Documents (the spec's newer alternative
+  to registration), scopes (a grant can do what its user can, like a
+  personal token).
+- **Tests**: `src/lib/oauth.test.ts`, the route tests under
+  `src/app/api/oauth/` and `src/app/.well-known/`,
+  `src/app/oauth/authorize/actions.test.ts`, `page.test.ts` beside it (no
+  automatic redirect), the OAuth cases in
+  `src/app/api/mcp/route.test.ts` and `src/lib/agent-tokens.test.ts`, and
+  `e2e/mcp-oauth.spec.ts` (discover, register over HTTP, consent in the
+  browser, exchange, call `/api/mcp`, refresh, revoke on Profile, see 401;
+  a replayed code ending its grant; Deny; an unregistered redirect URI; a
+  broken request shown with a link back and no redirect, plus the
+  anti-framing headers; signed out through login and back).
+  The consent page is in `e2e/routes.ts` with a seeded client.
 
 ## Theming
 
@@ -8718,16 +10211,95 @@ password guesses against any known email.
 findings (`mysql2`, `deepmerge-ts` via `@prisma/config`, tracked as SEC-12)
 cleared with Prisma's patched releases, and DEPS-2 cleared the transitive
 `fast-uri` and `source-map-js` findings with `npm audit fix`. One finding
-needs a pin rather than a fix: `@vercel/cli-config` (under
-`@vercel/functions` > `@vercel/oidc`) pins `zod` to 4.1.11, so
-`package.json` has an `overrides` entry that makes it use the app's `zod`.
-Drop the override once `@vercel/cli-config` ships a patched `zod`. Re-run the
+used to need a pin: `@vercel/cli-config` 0.4.0 (under `@vercel/functions` >
+`@vercel/oidc`) pinned `zod` to 4.1.11, so `package.json` had an
+`overrides` entry making it use the app's `zod`. DEPS-17 dropped that
+override with the `@vercel/functions` 4.0.0 upgrade: it brings
+`@vercel/oidc` 6 and `@vercel/cli-config` 0.5.1, which asks for
+`zod ^4.6.6` and so dedupes onto the app's copy unaided. 4.0.0's only
+breaking change is a Node 22 minimum (the app pins Node 24);
+`attachDatabasePool`'s signature and behaviour are unchanged, and its new
+optional peers (`ws`, `@aws-sdk/credential-provider-web-identity`) are only
+used by subpaths the app doesn't import, so neither is installed. Re-run the
 audit on dependency bumps: it was still clean after DEPS-9's grouped
 patch/minor bumps (`next` 16.4.6, `@playwright/test` 1.65.1, `@sentry/nextjs`
 11.12.0 and others) and DEPS-11's (`@sentry/nextjs` 11.17.0, `lucide-react`
-1.79.0, `resend` 6.39.0, `vitest` 5.1.1, `axe-core` 4.14.1, `knip` 6.48.0),
+1.79.0, `resend` 6.39.0, `vitest` 5.1.1, `axe-core` 4.14.1, `knip` 6.48.0)
+and DEPS-12's (`@sentry/nextjs` 11.20.0, `lucide-react` 1.82.0, `resend`
+6.41.0, `@vercel/functions` 3.12.0, `vitest` 5.1.2 and five patch bumps),
 none of which was a security fix. `next-auth` is still
 `5.0.0-beta.32`; there is no stable v5, so watch its advisories through MAINT-12's Dependabot config.
+DEPS-14 cleared a critical `cross-spawn` advisory (GHSA-ghv9-86vm-4v8m,
+command injection on Windows when spawning batch files, fixed in 7.1.0)
+that turned CI's audit step red on every PR. Every dependent (`execa` under
+`@vercel/oidc` and `shadcn`, `eslint`, `foreground-child` under
+`@prisma/dev`) already accepts `^7`, so `npm update cross-spawn` moved the
+lockfile to 7.1.2 with no `overrides` entry. `npm audit fix` would also have
+cleared it, but it also bumped `typescript-eslint` (8.70 to 8.74) and the
+`minimatch` under it a major (10 to 11), so a targeted update is the
+smaller diff.
+DEPS-16 cleared a low `minimatch` advisory (GHSA-3924-r96c-gp9w, a proto
+key bypassing cache-key weighting in its shared matcher cache, fixed in
+11.0.10) in the 11.0.9 copies under `@sentry/nextjs` > `glob@14` and, in
+the dev tree, `shadcn` > `@ts-morph/common`. Both declare `^11`, so
+`npm update minimatch` moved both to 11.0.12 in the lockfile alone, with no
+`overrides` entry. The 3.x copy under ESLint and the 10.2.6 copy under
+`typescript-eslint` aren't in this advisory's range and were left alone.
+The full `npm audit` (dev included) still flags that 10.2.6 copy for two
+moderate advisories (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4); clearing
+them takes a `typescript-eslint` bump, it's lint-time only and never
+ships, and it stays below CI's `--audit-level=high`.
+DEPS-18 cleared a critical `vite` advisory (GHSA-p4f5-76q4-ffq7, remote
+code execution through a network-exposed dev server, vite 8.3.0–8.3.6)
+that turned CI's audit step red on every PR. vite is in the shipped tree
+only as an auto-installed peer of `@sentry/cloudflare` (under
+`@sentry/nextjs`, which accepts `^8.0.0`) and in the dev tree under
+`vitest` and `vite-tsconfig-paths`; Squirrel never runs its dev server.
+Every dependent accepts 8.x, so `npm update vite` moved the single copy
+from 8.3.5 to 8.4.4 in the lockfile alone, with no `overrides` entry. The
+only other lockfile moves are what 8.4.4's own ranges require (`rolldown`
+1.5 and its platform bindings, `@oxc-project/types`, `postcss` 8.5.35 and
+its `source-map-js` 1.3.0). `npm audit --omit=dev` is left with one
+moderate `semver` ReDoS (GHSA-rfgr-cjwv-66j6) in the copy under `sharp`,
+below CI's `--audit-level=high`; DEPS-19's `next` bump clears it.
+DEPS-19 landed every minor and patch bump `npm outdated` showed in
+December 2026: `next` and `eslint-config-next` 16.5.3, `@sentry/nextjs`
+11.28.0, `@base-ui/react` 1.10.0, `lucide-react` 1.94.0, `resend` 6.50.0,
+`shadcn` 4.24.1, `knip` 6.57.0, `@playwright/test` 1.66.1,
+`tw-animate-css` 1.5.0, `@vercel/functions` 4.0.5, `barcode-detector`
+3.2.6, `@modelcontextprotocol/sdk` 1.32.3, and the `@types/react` and
+`@types/node` patches. `next` 16.5 takes `sharp` ^0.35.6, whose `semver`
+^7.8.6 clears GHSA-rfgr-cjwv-66j6, so `npm audit --omit=dev` is clean. A
+lockfile-only `npm audit fix` then moved `typescript-eslint` 8.70 to 8.76
+(and the `minimatch` under it from 10.2.6 to 11.0.19) and the dev-tree
+`semver` copies, which clears the two lint-time `minimatch` advisories
+DEPS-16 left, so the full `npm audit` is clean too. What `npm outdated`
+still lists is held back on purpose: ESLint 10, TypeScript 7, `@types/node`
+26 (Node is pinned to 24), Prisma's 8.0 RC, and `next-auth`'s `latest` tag,
+which points at v4. Two Sentry 11.27 changes to know about: the browser SDK
+catches global errors with `addEventListener` instead of patching
+`window.onerror` (the app never touched `window.onerror`, so nothing
+changes in code), and the proxy span is now named after the route
+(`middleware GET /dashboard/[x]`), so an alert in Sentry that matches the
+plain `middleware GET` name has to be renamed there. Playwright 1.66 asks
+for a newer Chromium build than the web sandbox ships, so the DEPS-4
+`executablePath` fallback moved from `playwright.config.ts` to
+`e2e/chromium-fallback.ts`, which both `playwright.config.ts` and the
+design-audit `playwright.audit.config.ts` import. The audit sweep had no
+fallback before and would have failed to launch a browser after this bump.
+DEPS-20 cleared a high `mysql2` advisory (GHSA-f763-mv98-7rv9, SQL injection
+through `?` placeholders when the MySQL server runs in
+`NO_BACKSLASH_ESCAPES` mode, fixed in 3.25.0) that turned CI's audit step red
+on every PR. Squirrel was never exposed: it runs on Postgres, and `mysql2` is
+only there because the Prisma CLI loads it for `prisma studio` against a
+MySQL database. `prisma` 7.10.1, the latest 7.x, pins `mysql2` to exactly
+3.24.4, so a lockfile update can't move it and npm's own suggestion is a
+downgrade to Prisma 6. `package.json` therefore has an `overrides` entry
+giving `prisma` `mysql2 ^3.25.0`, which resolves to 3.27.0. The only other
+lockfile moves are what that release's own ranges require (`sql-escaper`
+1.10.5, and `named-placeholders` dropped). Remove the override once the
+installed `prisma` asks for `mysql2` 3.25.0 or newer by itself.
+`npm audit --omit=dev` is clean again.
 
 ## Navigation & responsive layout
 
@@ -8805,8 +10377,9 @@ components directly.
   sections, so the More-menu pages get no bar rather than one that reads as
   another section (UX-167, `navAccentColor`, `nav-items.test.ts`).
 - **Where you are (UX-27)**: the current page is marked in both layouts
-  (`aria-current="page"` plus the active fill). On a phone, What's new and
-  the notification centre belong to the "More" menu, so while one is open
+  (`aria-current="page"` plus the active fill). On a phone, What's new,
+  Year in review (Squirrel Wrapped) and the notification centre belong to
+  the "More" menu, so while one is open
   "More" is the highlighted tab (`isMoreMenuActive` in `nav-items.ts`). The
   bottom bar's labels and the notification badge are 12 px (`text-xs`),
   the M9 exception written into DESIGN.md.
@@ -9048,6 +10621,21 @@ components directly.
   started free" sits inside the first screen (it was at ~y 885);
   `landing.spec.ts` asserts the button's bottom edge is within 720 px on
   `desktop`.
+- **AI band on the landing page**: between the feature cards and "How it
+  works", a tinted `primary` panel tells non-technical visitors that
+  Squirrel works with their AI assistant (the MCP server above): "Just ask
+  — Works with your AI assistant.", what it can do in plain words (Claude,
+  ChatGPT or another assistant; pantry, list, dinner, chores, spending, as
+  you, in your household), three connect steps that match the Profile's
+  "AI assistants" card and the consent page (open Profile → AI assistants,
+  add the link as a connector, sign in and Allow; disconnect any time),
+  and the word "MCP" only in one footnote for the technically minded.
+  Beside it from `lg` (under it on a phone) `AssistantChat`
+  (`src/components/landing/assistant-chat.tsx`) draws an example chat in
+  the app's tokens, one `role="img"` with a descriptive label like
+  `PhonePreview`. Copy is in `landing.ai`. Covered by `e2e/landing.spec.ts`
+  (the heading, the chat's label, the three steps, the footnote, no
+  horizontal overflow).
 - **404 and invalid-link titles (UX-65)**: `src/app/not-found.tsx` is a
   Server Component that checks the session. A logged-out visitor gets the
   `StatusCard` (brand mark, compass icon, "Page not found") with a "Go to
@@ -9083,7 +10671,12 @@ components directly.
   "couldn't send … try resending it below" text show only until "Resend
   verification email" has answered: after that the view shows the mail
   icon and the resend's message alone, never both. Covered by
-  `e2e/ux-195.spec.ts` (`en` and `sv`).
+  `e2e/ux-195.spec.ts` (`en` and `sv`). Submitting the form and pressing
+  Resend are each a server round trip (the sign-up's bcrypt hash and
+  transaction, then the failed send), so the spec waits up to 20 s for
+  each answer, not Playwright's 5 s default: a nightly `mobile` run in
+  `sv` once ran past the default on both tries right after the join
+  form's submit (MAINT-134).
 - **Signing in from the verification link (UX-135).** ⚠️ Auth. A visitor
   with no session who opens `/verify-email/<token>` is signed in by it and
   lands on `/dashboard?welcome=1`, where `WelcomeToast` shows "Welcome to
@@ -9306,9 +10899,25 @@ components directly.
   closed (animation transients, rounding, browser toolbars — never a
   keyboard), and window `resize`/`orientationchange`/`focusout` recompute
   the value so a missed keyboard-close event self-heals instead of leaving
-  the sheet lifted. The footer's stick offset negates its full-bleed
-  negative margin (`position: sticky` constrains the margin box), so the
-  footer sits exactly at the sheet bottom instead of that margin above it.
+  the sheet lifted. Lifting alone left the field being typed in hidden on
+  iOS, so two more pieces keep it visible. The sheet's max height is
+  `min(85dvh, --kb-visible − safe-area top − 1rem)`, where `--kb-visible`
+  is the visual viewport's height while the keyboard is up (unset, so
+  `100dvh`, otherwise): iOS keeps `dvh` at full height behind the
+  keyboard, so a lifted sheet still 85dvh tall pushed its top (and the
+  field) off the screen, and the visible height, not `100dvh − inset`,
+  also holds when iOS pans the view down. From `sm` up the centred modal
+  keeps plain `85dvh`. And when the keyboard opens or grows (its height
+  without the pan offset, so a pinch-zoom pan never counts), or focus
+  moves to another field while it's up, the focused field inside the
+  dialog is scrolled back into view, since iOS scrolled for it against
+  the sheet as it was before the lift. The reveal waits for the sheet's
+  max-height transition to finish (capped at 500ms) and scrolls the body
+  by hand (`revealScrollDelta`), keeping the field above the sticky,
+  opaque footer instead of under it. The footer's stick offset negates
+  its full-bleed negative margin (`position: sticky` constrains the margin
+  box), so the footer sits exactly at the sheet bottom instead of that
+  margin above it.
   Covered by `e2e/sheet-keyboard.mobile.spec.ts`,
   `e2e/sheet-footer.mobile.spec.ts` and `keyboard-inset.test.ts`.
 - **Native-grade bottom sheets (UX-34, DESIGN.md M2/M7)**: every `Dialog`
@@ -9376,6 +10985,14 @@ components directly.
   spec's `touchDrag` stamps CDP timestamps on its touch events so a
   flick's release velocity (Base UI dismisses at >= 0.5 px/ms) doesn't
   depend on how loaded the machine is.
+  Every test that measures or probes the sheet first waits for its
+  open animation to finish (`getAnimations()` on the dialog): the sheet
+  is visible, and `data-expanded`, from its first frame, about 200px
+  below where it rests, and climbs there over the 150ms open. The
+  grabber hit-area test read the grabber mid-slide and probed after the
+  sheet had settled more than the hit area's 16px of slack higher, so
+  the probe landed on the body on a loaded runner (MAINT-135, reproduced
+  by slowing animations to 0.2× over CDP).
 
 ### Command palette (UX-41a)
 
@@ -9449,7 +11066,8 @@ and Tasks (`isShortcutPath`), for people at a keyboard:
   feature, and an unmarked or hidden control is skipped.
 - Ignored while typing in a text field, combobox or editable element, with a
   modifier held (Ctrl+K stays the palette), with any dialog, alert dialog,
-  menu or listbox open, and on a touch-first device (`(hover: hover) and
+  menu or listbox visible (a page left behind stays in the document,
+  hidden, under Cache Components, so a hidden one doesn't count), and on a touch-first device (`(hover: hover) and
   (pointer: fine)` must match). Held-key repeats are ignored.
 - Never the only way to anything (M7): each key has a visible button, field
   or checkbox. No mobile UI, and nothing is stored in the browser
@@ -9528,14 +11146,26 @@ version or the notes by hand.
   --from-config-datasource --to-schema prisma/schema.prisma --exit-code`.
   Any difference between what the migrations build and `schema.prisma`
   fails it, which catches a schema edit committed without its migration.
-  Node is pinned in one place, `.nvmrc` (`22`), which every
+  Node is pinned to 24, the active LTS (DEPS-15; Node 22 leaves
+  maintenance on 2027-04-30). `.nvmrc` (`24`) is what every
   `actions/setup-node` step reads through `node-version-file`;
-  `package.json` `engines.node` is `>=22`. `.github/dependabot.yml` opens
+  `package.json` `engines.node` is `24.x`, so Vercel builds and serves on
+  the same major CI tests on instead of picking whatever `>=` allows, and
+  `@types/node` is `^24`. The Vercel project's own Node.js Version
+  setting (Project → Settings → Build and Deployment) is the owner's to
+  set to 24.x to match (DEPLOYMENT.md, "Migrations"), so the dashboard
+  and `engines` don't disagree.
+  Moving to the next LTS touches those four places together, plus the
+  dependabot comment below. `.github/dependabot.yml` opens
   weekly `chore(deps)` PRs for npm and GitHub Actions, minor and patch
   bumps grouped, majors separate. It skips `@types/node` majors (they
   follow the Node pin), ESLint majors until `eslint-config-next`'s
-  plugins support ESLint 10 (MAINT-12), and TypeScript majors until
-  `typescript-eslint` supports 7 (it accepts `<6.1.0`). `@types/bcryptjs` is gone:
+  plugins support ESLint 10 (MAINT-12), and any TypeScript `>=6.1.0`,
+  which is past `typescript-eslint`'s upper bound (it accepts
+  `>=4.8.4 <6.1.0`) and would fail `npm ci`. TypeScript itself is pinned
+  `~6.0.3` in `package.json` for the same reason (DEPS-13): `^6` would
+  admit a 6.1. Both follow that bound and widen when it moves.
+  `@types/bcryptjs` is gone:
   `bcryptjs` 3 ships its own types.
   The fast CI job also runs `npm audit --omit=dev --audit-level=high`:
   only what ships, and only high or critical advisories, so the moderate
@@ -10019,7 +11649,11 @@ dismissing a second out-of-stock alert while already on
   shell — also calls `getActiveNotifications(household.id)` once per request
   (a pure read, no syncing — see above) and passes the resulting list down
   into both `Sidebar` and `BottomNav` as a `notifications` prop, the same
-  pattern used for `dict`/`locale`.
+  pattern used for `dict`/`locale`. The read is capped at the newest 100
+  unread alerts and skips retired `RESTOCKED` rows in the query (PERF-41),
+  since it runs on every dashboard navigation and an alert only clears by
+  dismissal. The badge shows "9+" above 9 either way, and "Dismiss all"
+  clears every unread row, listed or not. Covered by `e2e/perf-41.spec.ts`.
 - **UI**: `src/components/notifications/notification-bell.tsx` exports two
   presentational shapes sharing one alert-list renderer: `NotificationBell`
   (a standalone `DropdownMenu` for the sidebar, styled like the theme/language
@@ -10273,9 +11907,18 @@ than trust training data). `src/app/manifest.ts` is the app's manifest
     rolls back is an acceptable trade. The two cron-driven syncs **await**
     it instead: they have no surrounding transaction, and the cron route
     responds as soon as they resolve, at which point a serverless platform
-    may freeze the invocation and drop any send still in flight. A 404/410 response (the browser revoked/expired that
+    may freeze the invocation and drop any send still in flight. They
+    send through the batch form, `sendPushesToHousehold(householdId,
+    payloads)` (PERF-39), which reads the household's subscriptions and
+    applies quiet hours once for the whole run instead of once per alert,
+    and still sends one push per alert. Each sync inserts its rows in one
+    `createManyAndReturn` and pushes only for the rows that came back: for
+    meal-not-logged that's `skipDuplicates: true` on the
+    `mealPlanEntryId` unique key, so an entry a racing sync already filed
+    gets no second push. A 404/410 response (the browser revoked/expired that
     subscription) deletes the `PushSubscription` row so delivery stops
-    retrying it; any other error is just logged. Each send passes
+    retrying it, once per subscription however many of a batch's sends
+    bounced off it; any other error is just logged. Each send passes
     `{ timeout: 10_000 }` (SEC-3) so one slow or unreachable push service
     can't hang its socket indefinitely and, since every subscription's send
     runs under the same `Promise.all`, hold up the rest of the fan-out.
@@ -10932,10 +12575,27 @@ approximating them, so the email never disagrees with the app.
   concurrent requests can't both redeem it. Reset and verification tokens
   are stored as `sha256(token)` (`hashToken` in `src/lib/token-hash.ts`) in
   the existing `token` column; only the emailed link carries the raw UUID,
-  so a read-only DB leak can't be turned into a reset URL. Invitation tokens
-  stay in the clear because the owner's invite dialog must show the link
-  again. Tokens issued before this change stopped working (they lived an
-  hour, 36 hours for verification; users just request a new link).
+  so a read-only DB leak can't be turned into a reset URL. Reset and
+  verification tokens issued before this change stopped working (they lived
+  an hour, 36 hours for verification; users just request a new link).
+  Invitation tokens are hashed the same way (SEC-16): `createInviteAction`
+  writes `hashToken(raw)` and returns the raw token, which the invite dialog
+  shows once and hands back to `sendInviteEmailAction` for the email (the
+  pending-invites list and the data export never read the column).
+  `getValidInvitation` and `sendInviteEmailAction` hash the token before the
+  lookup, and the emailed URL is built from the raw token passed in. The
+  data migration `20261215030000_hash_invitation_tokens` hashed every
+  pending invite in place (`encode(sha256(convert_to(token, 'UTF8')),
+  'hex')`, the same value `hashToken` gives), so links already sent kept
+  working; accepted invites kept their old value, since they can't be
+  redeemed again. `e2e/invite-join.spec.ts` walks the round trip: the
+  owner makes the link, and the invitee opens it in a browser context of
+  its own with no session. Clearing the owner's cookies instead isn't a
+  logout: the household page's nav-link prefetches were still answering,
+  and every response re-sends the Auth.js session cookie, so one that
+  landed after the clear signed the owner back in and `/join` showed the
+  signed-in "Join household" form, not the signup (MAINT-136, reproduced
+  1 in 30 locally, the trace showing the prefetch's `Set-Cookie`).
 - Base UI's `<Select.Value>` (`SelectValue` in `src/components/ui/select.tsx`)
   renders the raw selected `value` as text by default — it does **not** look
   up the matching `SelectItem`'s label. Any `Select` whose `value`s aren't
@@ -10982,7 +12642,11 @@ approximating them, so the email never disagrees with the app.
   route in `e2e/routes.ts`, in English and Swedish.
   **Swedish on budget and shopping (UX-160)**: `PageTitle` sets `hyphens-auto`
   (with `<html lang>`), so "Hushållsbudget" hyphenates instead of breaking
-  mid-word. `TextScaleFlag` (dashboard layout) sets `data-large-text` on
+  mid-word. Its H1 is also `min-w-0`: the shopping list and inventory item
+  pages put it in a flex row, and a flex item never shrinks below its
+  min-content width (which `break-words` doesn't reduce), so one unbroken
+  word in a name used to widen the whole page on a phone
+  (`e2e/shopping-long-names.spec.ts`). `TextScaleFlag` (dashboard layout) sets `data-large-text` on
   `<html>` while the root font-size is past 24 px (150 % text), read in
   Tailwind as the `large-text:` variant (`globals.css`); a media query can't
   see it. Above that, `PrimaryAction` (always capped at 60 % of the screen)
@@ -11218,11 +12882,26 @@ runs after every commit of a list:
   rounding: at 1e-3 the tail of the ease back (0.99934) was taken as no
   scale, and every row from the seventh down glided over half a pixel at
   the next tick (MAINT-116).
-- A new row rises in.
+- A new row rises in. Until it has, it takes no presses: it's laid out at
+  its final place at once, which can be over a row that is still drawn there
+  ("In the cart" on a trip's first tick, over the last row).
 - A removed row's node is put back in its list, absolutely positioned and
   inert, to fade where it was (not table rows, which don't lay out alone).
 - Section labels, inventory group rows and the task list itself (below the
   recap) are keyed too.
+- The rows hold still under a press (UX-218). A press takes 80 ms or so,
+  and a row that kept gliding under it was released somewhere else: a mouse
+  ticked nothing, a touch could tick the next row. From `pointerdown` on the
+  list every glide pauses where it's drawn, and plays on once the press's
+  click has been sent, or 150 ms after the release if none comes. A list
+  that changes meanwhile (the ticked row leaving, another member's change)
+  keeps its rows where they're drawn and glides them from there afterwards,
+  and what it adds rises in only then.
+  A scroll or a native drag ends the press (`pointercancel`), as do a long
+  press's menu and the window losing focus. The next change after the
+  release still starts a row from its laid-out place, as above. Under
+  `prefers-reduced-motion` there is no glide to hold: rows jump, and a press
+  held across that jump can still miss.
 - A new view of the list doesn't animate: inventory passes its search,
   filters and grouping as the hook's `view`, and when that changes the rows
   are re-measured without playing anything (hidden rows haven't gone
@@ -11249,8 +12928,9 @@ at its own place, with the rows rising into it painted over it), so the
 aisle closes up with a
 glide at tap time, inside the 500 ms the layout-shift metric forgives;
 dropping the row from the DOM after the 250 ms moves nothing (MAINT-39). Since it animates the real element and not
-a snapshot, a row stays tappable at the place it's drawn while it moves. A view transition, which
-this first used, makes an animating element untappable, and that's the row
+a snapshot, a tap reaches a row at the place it's drawn while it moves, and
+the list holds still until the press ends (UX-218, above). A view
+transition, which this first used, makes an animating element untappable, and that's the row
 the thumb goes to next. Used on the shopping list, the shopping lists
 overview, tasks, and inventory (table rows and phone cards).
 
@@ -11315,9 +12995,10 @@ delay to 0. Every change happens at once.
 - With every save held at the server well past 500 ms
   (`holdServerActions`, now shared in `e2e/ui.ts`), a shopping tick moves
   the row to "Purchased" before the save answers, the rows below glide, the
-  row that slid up takes a tap mid-glide, and a delete removes and fades
-  the row. CLS is strictly 0, an added row rises in, and a reload shows it
-  all saved.
+  row that slid up takes a tap mid-glide (made in one step in the page;
+  `ux-218.spec.ts`, below, makes a real press), and a delete removes and
+  fades the row. CLS is strictly
+  0, an added row rises in, and a reload shows it all saved.
 - A task completed with its save held moves to "Completed" at once.
 - Both morphs and the tab fade animate (each navigation retried up to three
   times from where it started, for the reason above).
@@ -11333,7 +13014,13 @@ Completed and rightly glides (MAINT-111). Its four fillers share one
 `createdAt`, under twenty older open tasks: over a list that long Postgres
 can return tied rows in a new order on each refresh, which glided two
 fillers past each other on the tick until the page ordered ties by id
-(MAINT-114). `renderedScale` is unit-tested.
+(MAINT-114). The added task pushes the one to tick down a row, so the
+test waits for that glide to finish before ticking (`waitForGlidesDone`
+in `e2e/ui.ts`): without the wait, most loaded runs clicked a checkbox
+still on its way there, and one desktop run failed (MAINT-129).
+`waitForSheetClosed` ends with the same wait, so the specs that tick a
+task they've just added (below) never tap it while it glides in.
+`renderedScale` is unit-tested.
 
 `e2e/task-tick-undo.spec.ts` (UX-104) ticks each task straight after adding
 it through the sheet, so it first waits for the sheet to be gone, its
@@ -11347,8 +13034,37 @@ all-caught-up test closes the household's other open tasks one at a time,
 each save awaited, and counts only those, never its own row.
 
 Unit tests cover `applyLocalRowChanges`, `withLocalTick` and
-`withLocalCompletion`. `e2e/optimistic-ticking.spec.ts` still covers
-UX-14's rapid ticks and the rollback toast.
+`withLocalCompletion`. `e2e/optimistic-ticking.spec.ts` covers the rollback
+toast and UX-14's rapid ticks: three shopping items clicked in the same
+instant, from inside the page, all count before any save answers, and
+share-link rows and the inventory stepper, which don't move a row, are
+tapped in quick succession. Its other shopping test and its tasks test
+tick row by row, with every save held.
+
+Those two, the failed task tick beside them, and the tests in
+`shopping-mode`, `shopping-offline`, `shopping-urgent-item` and
+`task-tick-undo` that tap a row just after its list changed, let the glide
+end (`waitForGlidesDone`) before the next tap (MAINT-137). Playwright presses and releases the mouse in two steps, and a
+row still gliding can slide out from under the pointer in between: the
+press lands on the checkbox, the release beside it, and the browser never
+clicks the box. That left the third of three quick shopping ticks undone
+in 2 of 196 loaded runs, both pressed mid-glide on a hydrated row; with
+the wait, none of 140 loaded runs failed. The app has since stopped rows
+gliding under a press (UX-218, above); the waits stay, so those specs
+test one thing each. Two specs press mid-glide on purpose. `motion.spec.ts`
+finds what is drawn at the checkbox's centre and clicks it in one step in
+the page. `e2e/ux-218.spec.ts` ticks one shopping item, presses the next
+row's checkbox where it's drawn as its glide starts, holds for 80 ms and
+releases, and presses it before the rows move and holds it through the
+move: the pressed row, and no other, joins the first in "In the cart". On a
+two-item list it also presses the last row through the first tick, where "In
+the cart" enters over it, and releases during that entrance; and again with
+another member's new row entering there, held past its entrance. It stops the rows between finding that place and the press landing there, since
+a press sent from the test arrives a few frames late, when another row may be
+there. It uses the mouse on both projects and emulated touch on `mobile`; WebKit and
+real phones aren't covered. The two "a failed tick rolls back at once"
+tests hold the failing save until the second tick shows, not for a fixed
+second, so the wait can't outlast it.
 
 ## Testing
 
@@ -11489,12 +13205,12 @@ UX-14's rapid ticks and the rollback toast.
   that wants a random far-off week takes it from `farDay()` in
   `e2e/far-weeks.ts`, never from an offset of its own: each such spec
   owns a fixed band of 300 weeks (the first starts on 2036-01-07, the
-  last ends in 2099), absolute rather than counted from today, so the
+  last ends in 2105), absolute rather than counted from today, so the
   bands never overlap each other or drift onto the weeks specs pick by
   hand, which all sit in 2019, 2030-2034 or 2199 (MAINT-117:
   `plan-leftovers.spec.ts`'s random 1-14 years ahead put a cooked dinner
   in `ux-19.mobile.spec.ts`'s 2031-06-02, and ux-19 timed out waiting for
-  "Add first dinner"). A new hand-picked week stays out of 2036-2099, and
+  "Add first dinner"). A new hand-picked week stays out of 2036-2105, and
   a new spec that needs a random far-off week adds its name to the list
   there. A spec that seeds a fixed week also clears that week's plan,
   scoped to its worker's household, *before* the insert as well as after:
@@ -11521,6 +13237,10 @@ UX-14's rapid ticks and the rollback toast.
   (check + build + e2e) runs the same gate in a working session. In
   Claude Code on the web, `.claude/hooks/session-start.sh` starts the
   image's Postgres 16 and migrates it, so agents can run the suite too.
+  It first puts `/opt/node<major>/bin` for the `.nvmrc` major on PATH
+  (and on the agent shell's, through `CLAUDE_ENV_FILE`), since the image
+  defaults to Node 22 and its npm can't `npm ci` a lockfile written for
+  the pinned major.
 - **One database and naming helper (MAINT-108)**: `e2e/db.ts` is the
   only way a spec reaches Postgres and names its rows. `withDb(run)` opens
   a connection, runs `run` and always closes it. `unique(label)` is
@@ -11676,14 +13396,37 @@ UX-14's rapid ticks and the rollback toast.
   cold WebKit on a loaded runner can take longer than 5 s to get, so the
   same test first waits for the push's RSC request (a push that never
   goes out fails there, by name) and then for the new page's heading
-  with 20 s, and only then checks the URL (MAINT-112). A page that
+  with 20 s, and only then checks the URL (MAINT-112). Confirmed on
+  GitHub: `[iphone] › e2e/flows.spec.ts:61` passed on the first attempt
+  (not flaky or retried) in every scheduled **Nightly e2e** run on `next`
+  since #1573 landed, ten in a row from 2026-11-19 to 2026-11-28 (runs
+  44504835660, 44715652293, 44891404368, 45009178585, 45158993253,
+  45394009629, 45603136238, 45805517462, 45985571767 and 46135239385),
+  so the push was only slow, never lost. A page that
   strips a hand-off query (the palette's `?add=1`) does it with
   `router.replace()`, which also writes the URL only once that server
   render arrives, so the palette's "Add to shopping list" test waits for
   the add box's focus, then for the replace's RSC request, then for the
-  stripped URL with the same 20 s (MAINT-124), and the palette's "Add
+  stripped URL with the same 20 s (MAINT-124). Confirmed on GitHub:
+  `[iphone] › e2e/command-palette.spec.ts`'s "Add to shopping list" test
+  (`:288`, now `:315`) passed on the first attempt (not flaky or
+  retried) in every scheduled **Nightly e2e** run on `next` since #1645
+  landed, eight in a row from 2026-11-21 to 2026-11-28 (runs
+  44891404368, 45009178585, 45158993253, 45394009629, 45603136238,
+  45805517462, 45985571767 and 46135239385), so the strip was only
+  slow on a cold WebKit, never lost. The palette's "Add
   task" test under a held history entry waits the same way for the tasks
   page's dialog, its strip request and then the stripped URL (MAINT-125).
+  So does the test whose replace lands during the repair (MAINT-130). Its
+  holds keep the repair's first `forward()` back until the strip's
+  replace is written, so the browser stays on `/dashboard` for both
+  round trips, and a nightly WebKit run once ran past the default 5 s
+  that way: the URL was still `/dashboard` and `<html>` still had
+  `data-dialog-back-pending`. Slowing the strip's request by 5.5 s gives
+  the same failure in Chromium, and the staged waits fix it. The app's
+  repair was correct the whole time. Every palette "Add task" test now
+  waits this way, the plain one and the strip-in-flight one (MAINT-118)
+  included, through the spec's shared `stripRequested` helper.
   A CSS
   locator (`#id`) also matches the hidden copy Next.js parks outside
   `main` while a reload streams in, so fields are found by role and name
@@ -11696,6 +13439,15 @@ UX-14's rapid ticks and the rollback toast.
   A page measured or asserted straight after `goto` uses `gotoRevealed`,
   which waits for React 19.2's batched Suspense reveals (a cold WebKit
   could still show the tasks page's Add task skeleton after 5 s).
+  A test that picks its path by which control is showing (the desktop
+  sidebar or the phone's More menu) first waits for one of them with
+  `expect(a.or(b)).toBeVisible({ timeout: 20_000 })`, the same 20 s as
+  `expectHydrated` because the shell's reveal on a loaded runner can
+  outlast the default 5 s (MAINT-86): the dashboard shell streams in
+  behind a Suspense boundary with no fallback, so a bare `isVisible()`
+  straight after `goto` can read "no sidebar" on desktop and then wait 20 s on the
+  phone's More button, which never shows there (MAINT-127,
+  `wrapped.spec.ts`'s `openFromNav`).
   A control that sits behind a `loading.tsx` skeleton is first awaited
   with `expectHydrated`, whose 20 s covers the stream plus hydration, even
   when the test only asserts it's there: the planner's "Add first dinner"
@@ -11731,6 +13483,19 @@ UX-14's rapid ticks and the rollback toast.
   land between that check and the press, which then closed it:
   `toBeVisible` passed on the sheet sliding out, the arrow keys and the
   `fill` still worked, and "No matching commands." never came (MAINT-99).
+  A check that measures a dialog's contents with a one-shot read
+  (`evaluateAll`, `evaluate`) doesn't wait the way a locator assertion
+  does, so it polls until what it measures is there. On a loaded
+  `ci:local` run `form-field-room.mobile.spec.ts` found no combobox in
+  the shopping list's Edit sheet, read straight after the sheet passed
+  `toBeVisible`; its helper now polls the measured combobox count
+  (`expect.poll`, 20 s) before checking each field's room, and its tests
+  wait for the opener to be hydrated before they tap it, as `openAddItem`
+  already did: the shopping row's ⋯ and the inventory header's "More
+  inventory actions" through `expectHydrated` and `expectRouterPatched`.
+  `openRecipesTab` proves only the tab hydrated, so every spec that taps
+  "New recipe" after it awaits `expectHydrated` on that button first
+  (MAINT-74).
   `clickListSetting` waits for each menu's 100 ms open animation to end
   before it clicks in it. `click()` waits for a moving target by
   retrying, and from its third attempt Playwright scrolls the target

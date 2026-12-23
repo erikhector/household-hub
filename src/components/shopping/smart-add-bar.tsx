@@ -7,7 +7,12 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { smartAddShoppingListItemsAction } from "@/app/dashboard/shopping-list/smart-add-actions";
+import {
+  smartAddShoppingListItemsAction,
+  type SmartAddGuessedLink,
+  type SmartAddTopUp,
+} from "@/app/dashboard/shopping-list/smart-add-actions";
+import { unlinkShoppingListItemAction } from "@/app/dashboard/shopping-list/item-actions";
 import { findItemByBarcodeAction } from "@/lib/actions/barcode";
 import { BarcodeScannerButton } from "@/components/shared/barcode-scanner";
 import { format, plural } from "@/lib/i18n/format";
@@ -136,12 +141,46 @@ export function SmartAddBar({
     });
   };
 
-  const reportAdded = (result: { addedIds?: string[]; alreadyOnList?: string[] }) => {
+  const reportAdded = (result: {
+    addedIds?: string[];
+    alreadyOnList?: string[];
+    toppedUp?: SmartAddTopUp[];
+    guessedLinks?: SmartAddGuessedLink[];
+  }) => {
     const addedIds = result.addedIds ?? [];
+    // A name only fuzzily like an item ("mjöl" → Mjölk) is linked as a
+    // visible guess (item-resolve.ts). Change unlinks the row, which then
+    // asks through its Match item chip.
+    for (const guess of result.guessedLinks ?? []) {
+      toast.info(format(dict.guessedLink, { typed: guess.typed, name: guess.name }), {
+        action: {
+          label: dict.guessedLinkChange,
+          onClick: () => {
+            void unlinkShoppingListItemAction(guess.id).then((unlinked) => {
+              if (unlinked.error) toast.error(unlinked.error);
+              else toast.info(format(dict.guessedLinkUndone, { name: guess.typed }));
+            });
+          },
+        },
+      });
+    }
     const alreadyOnList = result.alreadyOnList ?? [];
+    const toppedUp = result.toppedUp ?? [];
     if (addedIds.length > 0) {
       onAdded(addedIds);
       setAnnouncement(format(plural(addedIds.length, dict.addedAnnouncement), { count: addedIds.length }));
+    }
+    // A repeat of a pending item added to its row (kitchen loop): say by
+    // how much, "Milk: 1 l → 3 l", so the change is never silent.
+    if (toppedUp.length > 0) {
+      const amount = (quantity: number, unit: string) =>
+        format(dict.suggestionAmount, { quantity: formatQuantity(quantity), unit: unitLabel(unit, quantity) });
+      const items = toppedUp
+        .map((row) =>
+          format(dict.toppedUpItem, { name: row.name, from: amount(row.from, row.unit), to: amount(row.to, row.unit) }),
+        )
+        .join(", ");
+      toast.success(format(dict.toppedUp, { items }));
     }
     if (alreadyOnList.length > 0) {
       toast.info(format(plural(alreadyOnList.length, dict.alreadyOnList), { names: alreadyOnList.join(", ") }));

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  matchSmartAddInventoryItem,
+  createSmartAddMatcher,
   parseSmartAddInput,
   rankSmartAddSuggestions,
   rowsForSuggestion,
@@ -187,15 +187,16 @@ describe("rowsForSuggestion", () => {
   });
 });
 
-describe("matchSmartAddInventoryItem", () => {
+describe("createSmartAddMatcher", () => {
   const items = [
     { id: "flour", name: "Mjöl" },
     { id: "milk", name: "Mjölk 3%" },
     { id: "oat", name: "Havremjölk" },
     { id: "tomatoes", name: "Tomatoes" },
     { id: "choc", name: "Milk chocolate" },
+    { id: "bread", name: "Sourdough bread" },
   ];
-  const match = (name: string, candidates = items) => matchSmartAddInventoryItem(name, candidates)?.id ?? null;
+  const match = (name: string, candidates = items) => createSmartAddMatcher(candidates)(name)?.item.id ?? null;
 
   it("prefers an exact (normalized) name", () => {
     expect(match("MJÖL")).toBe("flour");
@@ -207,16 +208,16 @@ describe("matchSmartAddInventoryItem", () => {
       { normalizedName: "mjöl", inventoryItemId: "oat" },
       { normalizedName: "mjölk", inventoryItemId: null },
     ];
-    const withAliases = (name: string) => matchSmartAddInventoryItem(name, items, aliases)?.id ?? null;
+    const withAliases = (name: string) => createSmartAddMatcher(items, aliases)(name)?.item.id ?? null;
     expect(withAliases("Mellanmjölk")).toBe("milk");
     expect(withAliases("mjöl")).toBe("flour");
-    // An untracked alias links nothing and leaves the fuzzy step to it.
+    // An untracked alias links nothing and leaves the other steps to it.
     expect(withAliases("mjölk")).toBe("milk");
   });
 
   it("converges a bare name on the one item that only adds a size/strength", () => {
     // Bigram overlap alone would pick Mjöl (0.86) over Mjölk 3% (0.8).
-    expect(match("mjölk")).toBe("milk");
+    expect(createSmartAddMatcher(items)("mjölk")).toEqual({ item: items[1], guessed: false });
   });
 
   it("doesn't treat an extra word as a size", () => {
@@ -227,8 +228,22 @@ describe("matchSmartAddInventoryItem", () => {
     expect(match("mjölk", [...items, { id: "milk-light", name: "Mjölk 0,5%" }])).toBeNull();
   });
 
-  it("falls back to a single confident fuzzy match for typos and plurals", () => {
-    expect(match("tomatoe")).toBe("tomatoes");
+  // A8: a plural fold over-generates ("cream" → Creamer), so it's a visible
+  // guess; a size fold links silently, as smart add always did.
+  it("links a plural fold only as a visible guess, and a size fold silently", () => {
+    expect(createSmartAddMatcher(items)("tomatoe")).toEqual({ item: items[3], guessed: true });
+    const creamer = [{ id: "creamer", name: "Creamer" }];
+    expect(createSmartAddMatcher(creamer)("cream")).toEqual({ item: creamer[0], guessed: true });
+    const milk3 = [{ id: "milk3", name: "Mjölk 3%" }];
+    expect(createSmartAddMatcher(milk3)("mjölk")).toEqual({ item: milk3[0], guessed: false });
+  });
+
+  it("links a lone fuzzy hit only as a visible guess", () => {
+    expect(createSmartAddMatcher(items)("Sourdough bred")).toEqual({ item: items[5], guessed: true });
+    // The known case: "mjöl" with only Mjölk in the pantry is a guess the
+    // bar shows ("Linked mjöl to Mjölk, a best guess · Change").
+    const onlyMilk = [{ id: "mjolk", name: "Mjölk" }];
+    expect(createSmartAddMatcher(onlyMilk)("mjöl")).toEqual({ item: onlyMilk[0], guessed: true });
     expect(match("kaffe")).toBeNull();
   });
 

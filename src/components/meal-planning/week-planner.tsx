@@ -73,6 +73,7 @@ export function WeekPlanner({
   missingCount,
   planTemplates,
   requiredTags,
+  weekdayTags,
 }: {
   dict: MealPlanningDict;
   locale: Locale;
@@ -80,6 +81,8 @@ export function WeekPlanner({
   recipes: RecipeData[];
   // GAP-71: Household.requiredTags; a planned recipe lacking one gets a badge.
   requiredTags: RecipeTag[];
+  // GAP-95: Household.weekdayTags (seven, Monday first) for Fill empty days.
+  weekdayTags: (RecipeTag | null)[];
   // UX-96: orders the add-meal sheet's recipe list.
   recipeCooked: Record<string, RecipeCookedStats>;
   entries: MealPlanEntryData[];
@@ -315,6 +318,8 @@ export function WeekPlanner({
               emptyDays={emptyDays}
               recipes={recipes}
               plannedRecipeIds={plannedRecipeIds}
+              requiredTags={requiredTags}
+              weekdayTags={weekdayTags}
               onClose={() => setFillOpen(false)}
             />
           )

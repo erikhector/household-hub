@@ -49,6 +49,7 @@ export function ComboField({
   label,
   dict,
   onEnter,
+  onUse,
   browseOnTap,
   invalid,
   describedBy,
@@ -71,9 +72,13 @@ export function ComboField({
   label: string;
   dict: ComboFieldDict;
   /** Called when Enter is pressed with no suggestion highlighted, and after
-   * the `Use "X"` row is tapped. Also stops that Enter from submitting the
-   * surrounding form. */
+   * the `Use "X"` row is tapped (unless `onUse` is given). Also stops that
+   * Enter from submitting the surrounding form. */
   onEnter?: () => void;
+  /** Called after the `Use "X"` row is tapped, instead of `onEnter`, for a
+   * field where Enter does more than a tap should: the recipe's last unit
+   * field, whose Enter adds a blank row. */
+  onUse?: () => void;
   /** UX-127, for the unit fields: tapping the field itself opens the whole
    * list, so the other units are one tap away even while it holds "pcs".
    * Off for category/location, whose long lists would cover the next field. */
@@ -149,7 +154,8 @@ export function ComboField({
               className="flex min-h-9 w-full items-center rounded-md px-2 text-left max-sm:min-h-11 pointer-coarse:min-h-11"
               onClick={() => {
                 setOpen(false);
-                if (onEnter) onEnter();
+                const after = onUse ?? onEnter;
+                if (after) after();
                 else inputRef.current?.focus();
               }}
             >

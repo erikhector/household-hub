@@ -13,6 +13,8 @@ import { parseFreeformIngredients } from "@/app/dashboard/meal-planning/custom-m
 import type { MissingIngredientData } from "@/components/meal-planning/types";
 import type { MealType } from "@/app/dashboard/meal-planning/meal-types";
 import { addDays } from "@/app/dashboard/meal-planning/date-utils";
+import { ingredientBaseName } from "@/lib/recipes/ingredient-match";
+import { createInventoryLinker } from "@/lib/shopping/inventory-link";
 
 // What the planner's week still needs from the shop: the shared read behind
 // the review dialog's preview action (cooking-actions.ts) and the planner's
@@ -21,11 +23,28 @@ import { addDays } from "@/app/dashboard/meal-planning/date-utils";
 // parseMissingIngredientsRange; callers scope it to their own household.
 // `mealType` narrows it to one meal of the day: Home's "Missing …" line
 // (UX-HOME-3) asks about tonight's dinner only, not the day's lunch too.
+//
+// Kitchen loop: the scope is either a date range or one recipe at a portion
+// count (the recipe sheet's "Add missing to list", for a household that
+// cooks without planning). A recipe scope reads as one unplanned meal of
+// that recipe and goes through the same expansion, fallback and diff below,
+// so the two can't disagree. Its `servings` is the recipe's own, looked up
+// (household-scoped) by the caller; the recipe graph is household-scoped
+// too, so a foreign recipe id expands to nothing.
+export type MissingIngredientsScope =
+  | { from: Date; to: Date }
+  | { recipeId: string; portions: number; servings: number };
+
 export async function loadMissingIngredients(
   householdId: string,
-  range: { from: Date; to: Date },
+  scope: MissingIngredientsScope,
   mealType?: MealType,
 ): Promise<{ items: MissingIngredientData[] }> {
+  if ("recipeId" in scope) {
+    const meal = { recipeId: scope.recipeId, portions: scope.portions, recipe: { servings: scope.servings } };
+    return loadMissingForMeals(householdId, [meal], []);
+  }
+  const range = scope;
   // Filters on each entry's own `date` rather than looking up one MealPlan
   // by weekStartDate, so a range can span several weeks' MealPlan rows (or
   // start mid-week) — the same shape the meal-variety recap's query in
@@ -70,6 +89,23 @@ export async function loadMissingIngredients(
           select: { recipeId: true, portions: true, recipe: { select: { servings: true } } },
         }),
   ]);
+  return loadMissingForMeals(householdId, entries, picks);
+}
+
+// One meal to shop for: a planned entry, or (recipe scope) the recipe sheet's
+// unplanned one. A custom meal has no recipe and lists its own lines.
+type MissingMeal = {
+  recipeId: string | null;
+  freeformIngredients?: string | null;
+  portions: number;
+  recipe: { servings: number } | null;
+};
+
+async function loadMissingForMeals(
+  householdId: string,
+  entries: MissingMeal[],
+  picks: MissingMeal[],
+): Promise<{ items: MissingIngredientData[] }> {
 
   // A recipe entry's ingredients are its recipe's, whatever else is stored;
   // only a recipe-less entry reads its own typed lines.
@@ -116,29 +152,32 @@ export async function loadMissingIngredients(
     ).map((ingredient) => ({ ...ingredient, fromPick: meal.fromPick })),
   );
 
-  // Every ingredient is normally linked to an InventoryItem at recipe-save
-  // time (see "Ingredient → inventory linking" in REQUIREMENTS.md), but the
-  // relation is `onDelete: SetNull`, so a since-deleted inventory item can
-  // leave an ingredient unlinked. Fall back to a case-insensitive name match
-  // against the household's current inventory for those, same identity rule
-  // the find-or-create paths elsewhere in this app use.
-  const looseNames = new Set<string>();
-  for (const ingredient of expanded) {
-    if (!ingredient.inventoryItemId) looseNames.add(ingredient.name.toLowerCase());
-  }
-  for (const line of customLines) looseNames.add(line.name.toLowerCase());
-  const looseMatches =
-    looseNames.size > 0
-      ? await prisma.inventoryItem.findMany({
+  // An ingredient can be unlinked (Don't-track rows are already left out by
+  // expandFromGraph): imported from a file without a confident match, or
+  // left behind when its inventory item was deleted (the relation is
+  // `onDelete: SetNull`). Custom meals' typed
+  // lines never have a link. Those go through the resolver every entry
+  // point shares (src/lib/item-resolve.ts) against the household's current
+  // inventory and learned aliases, linking only confident hits (an exact
+  // name or an alias); with no UI here to show a guess, a fold ("eggs" →
+  // Egg, but also "cream" → Creamer) or a fuzzy-only hit stays a name.
+  // Items and aliases are read once for the whole range, and only when
+  // something is unlinked.
+  const hasLoose = customLines.length > 0 || expanded.some((ingredient) => !ingredient.inventoryItemId);
+  const [looseItems, aliases] = hasLoose
+    ? await Promise.all([
+        prisma.inventoryItem.findMany({
           where: { householdId: householdId },
           include: { unitConversions: { select: { fromUnit: true, factor: true } } },
-        })
-      : [];
-  const looseByName = new Map(
-    looseMatches
-      .filter((item) => looseNames.has(item.name.toLowerCase()))
-      .map((item) => [item.name.toLowerCase(), item]),
-  );
+        }),
+        prisma.itemAlias.findMany({
+          where: { householdId: householdId },
+          select: { normalizedName: true, inventoryItemId: true },
+        }),
+      ])
+    : [[], []];
+  const linkLoose = createInventoryLinker(looseItems, aliases);
+  const looseByName = (name: string) => linkLoose(ingredientBaseName(name));
 
   const needs: IngredientNeed[] = expanded.map((ingredient) => {
     if (ingredient.inventoryItemId) {
@@ -154,7 +193,7 @@ export async function loadMissingIngredients(
         fromPick: ingredient.fromPick,
       };
     }
-    const loose = looseByName.get(ingredient.name.toLowerCase());
+    const loose = looseByName(ingredient.name);
     return {
       key: loose ? loose.id : `name:${ingredient.name.toLowerCase()}`,
       name: loose?.name ?? ingredient.name,
@@ -171,7 +210,7 @@ export async function loadMissingIngredients(
   // GAP-58: a custom meal's typed lines have no recipe link, so they take
   // the name match above, unscaled (a custom meal has no portions).
   for (const line of customLines) {
-    const loose = looseByName.get(line.name.toLowerCase());
+    const loose = looseByName(line.name);
     needs.push({
       key: loose ? loose.id : `name:${line.name.toLowerCase()}`,
       name: loose?.name ?? line.name,

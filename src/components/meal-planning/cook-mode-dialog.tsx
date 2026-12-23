@@ -25,7 +25,7 @@ import {
 import { useScreenWakeLock } from "@/lib/shopping/use-screen-wake-lock";
 import { format, plural } from "@/lib/i18n/format";
 import { cn } from "@/lib/utils";
-import type { RecipeData } from "@/components/meal-planning/types";
+import type { RecipeDetail } from "@/components/meal-planning/types";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import type { Locale } from "@/lib/i18n/locales";
 import { useUnitLabel } from "@/components/units-provider";
@@ -48,8 +48,10 @@ const clockNow = () => Date.now();
 // UX-94 — closing with a running timer or a ticked step asks first (the
 // content reports its progress up; a back gesture, swipe, Escape and the
 // Close button all go through onOpenChange, so one check covers them), and
-// when opened from a planned meal `onDone` adds a primary "Done — mark as
-// cooked" once the last step is ticked.
+// `onDone` adds a primary "Done — mark as cooked" once the last step is
+// ticked. Kitchen loop: the recipe list passes it too, so cooking from the
+// Recipes tab ends in the same inventory review as a planned meal (as "I
+// cooked this", which puts the meal on today's plan when confirmed).
 export function CookModeDialog({
   dict,
   locale,
@@ -61,7 +63,7 @@ export function CookModeDialog({
 }: {
   dict: MealPlanningDict;
   locale: Locale;
-  recipe: RecipeData;
+  recipe: RecipeDetail;
   portions?: number | null;
   /** GAP-81: the planned meal's note ("double it for lunch boxes"), shown
    * under the title. The recipe list has no meal, so no note. */
@@ -69,8 +71,9 @@ export function CookModeDialog({
   /** Opened from the planner's and recipe list's row sheets (see
    * createDialogHandle), so it has no trigger of its own. */
   handle: DialogHandle;
-  /** Opens the meal's mark-as-cooked review. Only passed for a planned,
-   * not yet cooked meal; the recipe list has nothing to mark. */
+  /** Opens the mark-as-cooked review: the planned meal's (passed only while
+   * it isn't cooked yet), or from the recipe list "I cooked this", which
+   * records today's meal (kitchen loop). */
   onDone?: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -156,7 +159,7 @@ function CookModeContent({
 }: {
   dict: MealPlanningDict;
   locale: Locale;
-  recipe: RecipeData;
+  recipe: RecipeDetail;
   portions: number | null;
   note: string | null;
   onProgress: (doneSteps: number, runningTimers: number) => void;
@@ -465,8 +468,9 @@ function CookModeContent({
             the home indicator (M9) because the bar pads itself by the inset. */}
         <div className="sticky bottom-0 -mx-4 flex flex-col gap-2 bg-popover px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:-mx-8 sm:px-8">
           {/* UX-94: the one primary action is whatever comes next. Mid-recipe
-              it ticks the current step and moves on; after the last step,
-              from a planned meal, it records the meal. */}
+              it ticks the current step and moves on; after the last step it
+              records the meal (a planned one, or today's from the recipe
+              list). */}
           {current != null && (
             <Button type="button" size="lg" className="h-auto min-h-14 w-full py-3 text-lg whitespace-normal" onClick={nextStep}>
               {dict.cookNextStep}

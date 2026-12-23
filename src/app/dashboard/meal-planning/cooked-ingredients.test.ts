@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeCookedIngredients, type CookedIngredientNeed } from "./cooked-ingredients";
+import { computeCookedIngredients, rememberedFactor, type CookedIngredientNeed } from "./cooked-ingredients";
 
 describe("computeCookedIngredients", () => {
   it("suggests the required quantity when the recipe unit matches the inventory item's unit", () => {
@@ -241,5 +241,47 @@ describe("computeCookedIngredients", () => {
     ];
 
     expect(computeCookedIngredients(needs)[0]).toMatchObject({ suggestedQuantity: 0, unitMismatch: true });
+  });
+});
+
+describe("computeCookedIngredients: rememberUnit", () => {
+  const need = (requiredQuantity: number, requiredUnit: string, onHandUnit = "pcs"): CookedIngredientNeed => ({
+    inventoryItemId: "garlic",
+    name: "Garlic",
+    onHandQuantity: 5,
+    onHandUnit,
+    requiredQuantity,
+    requiredUnit,
+  });
+
+  it("offers to remember the recipe unit when nothing converted and it's one unit", () => {
+    const [row] = computeCookedIngredients([need(1, "msk"), need(2, "msk")]);
+
+    expect(row).toMatchObject({ unitMismatch: true, requiredQuantity: 3, rememberUnit: "msk" });
+  });
+
+  it("doesn't when the row mixes units or part of it converted", () => {
+    expect(computeCookedIngredients([need(1, "msk"), need(1, "clove")])[0].rememberUnit).toBeUndefined();
+    expect(computeCookedIngredients([need(1, "msk"), need(2, "pcs")])[0].rememberUnit).toBeUndefined();
+  });
+
+  it("doesn't for a converting row, or a unit no conversion can be saved for", () => {
+    expect(computeCookedIngredients([need(2, "pcs")])[0].rememberUnit).toBeUndefined();
+    expect(computeCookedIngredients([need(2, "", "g")])[0].rememberUnit).toBeUndefined();
+  });
+});
+
+describe("rememberedFactor", () => {
+  it("is the typed amount per one recipe unit", () => {
+    expect(rememberedFactor("6", 3)).toBe(2);
+    expect(rememberedFactor("0,5", 2)).toBe(0.25);
+  });
+
+  it("is null for a blank, zero or out-of-range amount", () => {
+    expect(rememberedFactor("", 3)).toBeNull();
+    expect(rememberedFactor("0", 3)).toBeNull();
+    expect(rememberedFactor("abc", 3)).toBeNull();
+    expect(rememberedFactor("5", 0)).toBeNull();
+    expect(rememberedFactor("1e12", 1)).toBeNull();
   });
 });

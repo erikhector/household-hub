@@ -8,7 +8,7 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { getDictionary } from "@/lib/i18n/get-dictionary";
 import { recordListClearedTransition, recordPriceSpikes, type RecordedPrice } from "@/lib/notifications";
 import { revalidateAutoAdded, type AutoAddedItem } from "@/lib/shopping/default-list";
-import { applyStockArrival, reverseStockArrival } from "@/lib/shopping/put-away";
+import { applyStockArrival, leaveForPutAway, reverseStockArrival } from "@/lib/shopping/put-away";
 import { defersToPutAway } from "@/lib/shopping/put-away-calc";
 import { parseLearnedOrder, type StoreOrder } from "@/lib/shopping/store-order";
 
@@ -241,11 +241,15 @@ export async function toggleItemViaShareTokenAction(
           householdId = list.householdId;
           recordedPrices.push(arrival.recordedPrice);
         }
+        // Its unit doesn't convert into the item's: nothing was added, so
+        // the row waits for the household's put-away dialog to ask.
+        if (!arrival.counted) await leaveForPutAway(tx, item.id);
       } else if (list && item.inventoryItem && reversesArrival) {
         const reversal = await reverseStockArrival(tx, {
           householdId: list.householdId,
           inventoryItem: item.inventoryItem,
           quantity: item.quantity,
+          unit: item.unit,
         });
         autoAdded = reversal.autoAdded;
       }

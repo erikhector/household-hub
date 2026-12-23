@@ -163,12 +163,19 @@ test("Next step ticks the current step and moves the highlight on; ingredients t
     await page.screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/${testInfo.project.name}-en-cook-mode.png` });
   }
 
-  // The last step done: no more "Next step", and the recipe list has no meal
-  // to mark, so only Close remains.
+  // The last step done: no more "Next step". Kitchen loop: from the recipe
+  // list, Done opens "I cooked this", which records nothing until confirmed,
+  // so closing it here leaves no meal behind.
   await cook.getByRole("button", { name: "Next step" }).click();
   await expect(cook.getByRole("button", { name: "Next step" })).toHaveCount(0);
-  await expect(cook.getByRole("button", { name: "Done — mark as cooked" })).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
+  await cook.getByRole("button", { name: "Done — mark as cooked" }).click();
+  await expect(page.getByRole("dialog", { name: "Stop cooking?" })).toHaveCount(0);
+  const cooked = page.getByRole("dialog", { name: "I cooked Pancakes" });
+  await expect(cooked).toBeVisible();
+  await expect(cooked.getByRole("group", { name: "Portions of Pancakes" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("after the last step a planned meal offers Done and opens the mark-as-cooked review", async ({ page }) => {
