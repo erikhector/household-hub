@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.175.0",
+    "date": "2026-12-23",
+    "pr": 2395,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "Insights in your household and personal budgets now has an \"Income vs expenses\" card. It shows the last six months side by side, with everything you've logged, so you can see whether more comes in than goes out. Tap a month to see what was left.",
+      "sv": "Insikter i hushållets budget och din egen har fått kortet \"Inkomster mot utgifter\". Det visar de senaste sex månaderna sida vid sida, med allt som loggats, så att du ser om det kommer in mer än det går ut. Tryck på en månad för att se vad som blev över."
+    }
+  },
+  {
     "version": "0.174.0",
     "date": "2026-12-23",
     "pr": 2391,
