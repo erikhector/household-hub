@@ -184,6 +184,13 @@ export const sv = {
     alreadyYourEmail: "Det är redan din e-postadress",
     emailTaken: "Det finns redan ett konto med den e-postadressen",
     invalidEmailOrPassword: "Fel e-postadress eller lösenord",
+    // MCP-1: the Profile page's AI-assistant tokens (agent-token-actions.ts).
+    agentTokenNameTooLong: "Namnet får vara högst 60 tecken",
+    agentTokenLimit: "Du kan ha högst {max} assistentnycklar. Återkalla en du inte längre använder först.",
+    agentTokenNotFound: "Nyckeln finns inte längre",
+    notForAssistants: "Det här går bara att göra i Squirrel-appen, inte via en assistent",
+    oauthRequestInvalid: "Den här kopplingsförfrågan fungerar inte längre. Gå tillbaka till appen och koppla igen.",
+    oauthHouseholdChanged: "Du bytte hushåll i en annan flik. Ladda om sidan för att se vilket du kopplar.",
     tooManyAttemptsMinutes: "För många försök. Vänta några minuter och försök igen.",
     unverifiedLogin:
       "Verifiera din e-postadress innan du loggar in. Kolla din inkorg efter länken, eller skicka den igen nedan.",
@@ -1139,6 +1146,8 @@ export const sv = {
       progress: "{done} av {total}",
       progressAriaLabel: "Hur långt du har kommit",
       nextUp: "Näst på tur",
+      hideNextUp: "Dölj Näst på tur",
+      showNextUp: "Visa Näst på tur",
       finishTrip: "Avsluta handlingen",
       tickAriaLabel: "{item}, i vagnen",
       // GAP-86: en brådskande rads dockknapp säger det också, inte bara märket.
@@ -2649,6 +2658,9 @@ export const sv = {
       confirm: "Sluta laga",
       confirming: "Slutar…",
     },
+    // PERF-42: a recipe's text is read when a view that shows it opens.
+    recipeTextLoading: "Laddar instruktioner och anteckningar…",
+    recipeTextFailed: "Kunde inte ladda instruktionerna och anteckningarna.",
     // GAP-43: copies the recipe as plain text to the clipboard.
     copyRecipeText: "Kopiera som text",
     copyRecipeTextToast: "Receptet kopierades som text",
@@ -4340,6 +4352,46 @@ export const sv = {
       saving: "Uppdaterar…",
       save: "Uppdatera lösenord",
     },
+    // MCP-1: the "AI assistants" disclosure (AgentTokensCard).
+    agentTokens: {
+      title: "AI-assistenter",
+      description:
+        "Låt en AI-assistent som Claude använda Squirrel åt dig: kolla skafferiet, lägga till på inköpslistan, planera måltider, bocka av sysslor eller föra in en utgift. Skapa en åtkomstnyckel här och lägg till den i assistenten som en MCP-server. Den agerar som du, bara i hushållet du är i nu.",
+      nameLabel: "Namnge assistenten",
+      namePlaceholder: "Claude på min dator",
+      create: "Skapa nyckel",
+      creating: "Skapar…",
+      createdToast: "Nyckeln är skapad",
+      copyNow: "Kopiera nyckeln nu. Du kan inte se den igen. Den som har den kan agera som du i hushållet, så håll den hemlig.",
+      tokenLabel: "Åtkomstnyckel",
+      urlLabel: "Serveradress",
+      commandLabel: "För Claude Code, kör:",
+      copy: {
+        copy: "Kopiera",
+        copiedToast: "Kopierat",
+        copyFailedToast: "Det gick inte att kopiera. Markera texten och kopiera den för hand.",
+        share: "Dela",
+      },
+      listLabel: "Dina åtkomstnycklar",
+      empty: "Du har inga åtkomstnycklar.",
+      meta: "{prefix}… · {household} · skapad {created}",
+      connectorHint:
+        "Lägg till Squirrel som koppling i Claude eller ChatGPT genom att ge den serveradressen {url} och logga in när den frågar. Kopplingen visas här.",
+      connectedMeta: "Kopplad app · {household} · kopplad {created}",
+      unnamedClient: "En namnlös app",
+      lastUsed: "Senast använd {date}",
+      neverUsed: "Inte använd än",
+      revoke: "Återkalla",
+      revokeLabel: "Återkalla {name}",
+      revokedToast: "Nyckeln är återkallad",
+      revokeConfirm: {
+        title: "Återkalla nyckeln?",
+        description: "{name} slutar fungera direkt. En assistent som använder den förlorar åtkomsten till Squirrel.",
+        cancel: "Avbryt",
+        confirm: "Återkalla",
+        confirming: "Återkallar…",
+      },
+    },
     dataExport: {
       title: "Exportera ditt kontos data",
       description:
@@ -4697,6 +4749,31 @@ export const sv = {
           "Håll koll på hushållets utgifter, dela gemensamma kostnader rättvist och ha en personlig budget som bara är din.",
       },
     },
+    ai: {
+      eyebrow: "Fråga bara —",
+      titlePrefix: "Fungerar med din ",
+      titleHighlight: "AI-assistent.",
+      description:
+        "Koppla Squirrel till Claude, ChatGPT eller en annan AI-assistent en gång och fråga sedan med vanliga ord. Den kan kolla skafferiet, fylla på inköpslistan, planera middagen, bocka av sysslor och föra in vad du har handlat för — som du, i ditt hushåll.",
+      chatLabel:
+        "Ett exempel på en chatt: du frågar din AI-assistent vad som håller på att ta slut, och den lägger det på din inköpslista i Squirrel och planerar fredagens middag.",
+      chat: {
+        you: "Du",
+        assistant: "Assistent",
+        ask: "Vad håller på att ta slut i skafferiet?",
+        answer: "Havremjölken och kaffet är nästan slut. Ska jag lägga dem på inköpslistan?",
+        followUp: "Ja tack — och planera tacos på fredag.",
+        done: "Klart. Båda ligger på listan, och tacos är planerat på fredag.",
+      },
+      stepsTitle: "Koppla in på tre steg",
+      steps: {
+        open: "Öppna din profil i Squirrel och leta upp AI-assistenter.",
+        paste: "Kopiera länken som visas där och lägg till den som en koppling (connector) i din assistent.",
+        allow: "Logga in när den frågar och välj Tillåt. Du kan koppla bort den när som helst.",
+      },
+      techNote:
+        "För den tekniskt nyfikna: Squirrel är en MCP-server, så alla assistenter som stöder Model Context Protocol kan kopplas in.",
+    },
     howItWorks: {
       title: "Så fungerar det",
       subtitle: "Börja med ett tomt hushåll och fyll på allt eftersom — startpaket och skanning gör det snabbt.",
@@ -4719,6 +4796,23 @@ export const sv = {
         },
       },
     },
+  },
+  oauthConsent: {
+    pageTitle: "Koppla en app",
+    title: "Koppla {client}?",
+    unnamedClient: "En namnlös app",
+    intro: "{client} vill använda Squirrel som du i {household}.",
+    canDo: "Den kommer att kunna se och ändra det du kan där: inköpslistor, skafferi, måltider, sysslor och budget.",
+    redirectNote: "När du svarar kommer du tillbaka till {host}.",
+    otherHousehold: "Vill du koppla ett annat hushåll byter du till det i Squirrel först och kopplar sedan igen.",
+    warning: "Tillåt bara det här om du själv håller på att koppla {client} just nu.",
+    allow: "Tillåt",
+    working: "Ett ögonblick…",
+    deny: "Neka",
+    manageNote: "Du kan koppla bort den när som helst på din profil, under AI-assistenter.",
+    returnTo: "Tillbaka till {host}",
+    invalidTitle: "Den här länken fungerar inte",
+    invalidBody: "Appen som skickade dig hit skickade ingen giltig kopplingsförfrågan. Gå tillbaka till den och försök koppla igen.",
   },
   sharedShoppingList: {
     notFoundTitle: "Länken hittades inte",

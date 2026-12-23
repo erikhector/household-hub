@@ -56,7 +56,10 @@ for (const route of DASHBOARD_ROUTES) {
     // once; one that wasn't keeps the old page until the payload lands. Both
     // end in a swap, and that swap is what's measured.
     await page.waitForTimeout(RSC_DELAY_MS + SETTLE_MS);
-    await expect(page.locator("main")).toBeVisible();
+    // The visible one: leaving the dashboard shell for a page outside it
+    // (the OAuth consent page) keeps the dashboard's <main> in the DOM,
+    // hidden, so a plain locator("main") matches two.
+    await expect(page.locator("main").filter({ visible: true })).toBeVisible();
     const cls = await page.evaluate(() => (window as unknown as { __cls: number }).__cls);
     expect(cls, `CLS swapping in ${route.pattern}`).toBeLessThan(CLS_BUDGET);
   });

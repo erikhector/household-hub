@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { unique, withDb } from "./db";
 import { E2E_HOUSEHOLD } from "./seed";
-import { dismissCookieNotice, openRecipesTab, openRowSheet, waitForDialogHistory, clickListSetting } from "./ui";
+import { dismissCookieNotice, expectHydrated, openRecipesTab, openRowSheet, waitForDialogHistory, clickListSetting } from "./ui";
 
 // MATCH-5: a name the household taught once (ItemAlias) links shopping
 // lists too, and "Review ingredient matches" in a recipe's sheet reopens a
@@ -26,6 +26,7 @@ test.afterEach(forgetAliases);
 async function createRecipe(page: Page, name: string, ingredient: { name: string; quantity: string; unit: string }) {
   await page.goto("/dashboard/meal-planning");
   await openRecipesTab(page);
+  await expectHydrated(page.getByRole("button", { name: "New recipe" }));
   await page.getByRole("button", { name: "New recipe" }).click();
   const dialog = page.getByRole("dialog", { name: "New recipe" });
   await dialog.getByRole("textbox", { name: "Name" }).fill(name);

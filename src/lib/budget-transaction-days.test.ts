@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { dayHeading, groupByDay, localDateKey, utcDateKey } from "@/lib/budget-transaction-days";
+import { toMonthKey } from "@/lib/budget-date-utils";
 
 const row = (iso: string, type: "INCOME" | "EXPENSE" | "SAVINGS", amount: number) => ({
   date: new Date(iso),
@@ -14,6 +15,12 @@ describe("utcDateKey / localDateKey", () => {
 
   it("reads the viewer's own calendar day", () => {
     expect(localDateKey(new Date(2026, 0, 5, 23, 30))).toBe("2026-01-05");
+    expect(localDateKey(new Date(2026, 11, 31, 0, 0))).toBe("2026-12-31");
+  });
+
+  it("starts with the same month key the budget pages use", () => {
+    const date = new Date(2026, 8, 7, 12);
+    expect(localDateKey(date).slice(0, 7)).toBe(toMonthKey(date));
   });
 });
 

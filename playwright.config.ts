@@ -1,6 +1,5 @@
-import { existsSync, readdirSync } from "node:fs";
-import path from "node:path";
-import { chromium, defineConfig, devices } from "@playwright/test";
+import { defineConfig, devices } from "@playwright/test";
+import { launchOptions } from "./e2e/chromium-fallback";
 import { STORAGE_STATE } from "./e2e/seed";
 
 // End-to-end tests against a running app and a real (local or CI service)
@@ -17,23 +16,6 @@ import { STORAGE_STATE } from "./e2e/seed";
 try {
   process.loadEnvFile();
 } catch {}
-
-// DEPS-4: the web sandbox ships one prebuilt Chromium under
-// PLAYWRIGHT_BROWSERS_PATH and `playwright install` isn't allowed there, so
-// after a Playwright bump the build it asks for (chromium_headless_shell-N)
-// can be missing while an older full Chromium sits right beside it. When
-// the expected headless shell isn't installed, launch that Chromium by
-// path instead of failing. Anywhere the expected browser exists (CI, a
-// normal local install) this returns undefined and Playwright finds its own.
-function fallbackChromium(): string | undefined {
-  const root = process.env.PLAYWRIGHT_BROWSERS_PATH;
-  if (!root || !existsSync(root) || existsSync(chromium.executablePath())) return undefined;
-  const full = readdirSync(root).filter((e) => /^chromium-\d+$/.test(e)).sort().pop();
-  const exe = full && path.join(root, full, "chrome-linux64", "chrome");
-  return exe && existsSync(exe) ? exe : undefined;
-}
-const executablePath = fallbackChromium();
-const launchOptions = executablePath ? { executablePath } : {};
 
 const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:3000";
 
@@ -169,7 +151,12 @@ export default defineConfig({
         // "Import from a photo" (GAP-54); every call it would trigger is
         // mocked at the Server Action POST (e2e/recipe-photo-import.spec.ts),
         // so no provider is ever contacted. Only when no real key is set.
+        // APP_URL: `next start` is production, where OAuth for MCP
+        // connectors (MCP-2, src/lib/oauth.ts) is only offered with the
+        // deployer's URL configured; this is the same origin the app would
+        // otherwise guess from the Host header.
         env: {
+          APP_URL: baseURL,
           AUTH_TRUST_HOST: "true",
           CRON_SECRET: process.env.CRON_SECRET || "e2e-cron-secret",
           GEMINI_API_KEY: process.env.GEMINI_API_KEY || "e2e-placeholder-key",

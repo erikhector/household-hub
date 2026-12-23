@@ -505,6 +505,50 @@ describe("applyStockArrival — units", () => {
       expect.objectContaining({ data: expect.objectContaining({ quantity: 1200, lastKnownPrice: 50 / 800 }) }),
     );
   });
+
+  it("works a placeholder 1 g row's price out against what came home: 26.90 for 400 g", async () => {
+    const tx = fakeTx();
+    quiet();
+
+    // Added by name alone ("1 gram"), corrected to 400 g at put-away.
+    const result = await applyStockArrival(tx, {
+      householdId: "household-1",
+      inventoryItem: fakeItem({ quantity: 0, unit: "gram" }),
+      quantity: 400,
+      priceQuantity: 1,
+      unit: "gram",
+      price: 26.9,
+    });
+
+    expect(tx.inventoryItem.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ quantity: 400, lastKnownPrice: 26.9 / 400 }) }),
+    );
+    expect(tx.priceHistory.create).toHaveBeenCalledWith({
+      data: { inventoryItemId: "item-1", price: 26.9, quantity: 400, unit: "gram" },
+    });
+    expect(result.recordedPrice).toMatchObject({ quantity: 400, unit: "gram" });
+  });
+
+  it("learns no unit price from 89 kr for 1 g, so 500 g is never 44 500 kr", async () => {
+    const tx = fakeTx();
+    quiet();
+
+    const result = await applyStockArrival(tx, {
+      householdId: "household-1",
+      inventoryItem: fakeItem({ quantity: 0, unit: "gram" }),
+      quantity: 1,
+      unit: "gram",
+      price: 89,
+    });
+
+    const data = vi.mocked(tx.inventoryItem.update).mock.calls[0][0].data;
+    expect(data).not.toHaveProperty("lastKnownPrice");
+    // The price itself is kept, without the meaningless amount.
+    expect(tx.priceHistory.create).toHaveBeenCalledWith({
+      data: { inventoryItemId: "item-1", price: 89, quantity: null, unit: null },
+    });
+    expect(result.recordedPrice).toBeNull();
+  });
 });
 
 describe("reverseStockArrival", () => {

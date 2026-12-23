@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { requireUserId } from "@/lib/session";
 import { getDictionary } from "@/lib/i18n/get-dictionary";
 import { buildCsv, csvResponse } from "@/lib/csv";
+import { toMonthKey } from "@/lib/budget-date-utils";
 
 // Personal Budget's counterpart to /dashboard/budget/export (F9 — Household
 // Budget had a CSV export, Personal Budget didn't). Mirrors that route's
@@ -50,6 +51,5 @@ export async function GET() {
     ]),
   );
 
-  const month = `${monthStart.getFullYear()}-${String(monthStart.getMonth() + 1).padStart(2, "0")}`;
-  return csvResponse(csv, `${t.fileNamePrefix}-${month}.csv`);
+  return csvResponse(csv, `${t.fileNamePrefix}-${toMonthKey(monthStart)}.csv`);
 }

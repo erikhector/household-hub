@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { hashToken } from "@/lib/token-hash";
 import { withDb } from "./db";
 import { E2E_HOUSEHOLD, E2E_USER, STORAGE_STATE_SV } from "./seed";
 import { E2E_WORKER } from "./seed-data";
@@ -24,7 +25,7 @@ test.beforeEach(async ({ context, baseURL }) => {
       `INSERT INTO "Invitation" (id, "householdId", token, "expiresAt", "invitedById")
        VALUES ($1, $2, $3, now() + interval '7 days', $4)
        ON CONFLICT (id) DO NOTHING`,
-      [INVITE_ID, E2E_HOUSEHOLD.id, `${INVITE_ID}-token`, E2E_USER.id],
+      [INVITE_ID, E2E_HOUSEHOLD.id, hashToken(`${INVITE_ID}-token`), E2E_USER.id],
     ),
   );
 });

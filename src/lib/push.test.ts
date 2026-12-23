@@ -1,4 +1,4 @@
-// Tests sendPushToHousehold() (src/lib/push.ts). VAPID configuration is
+// Tests sendPushToHousehold() and its siblings (src/lib/push.ts). VAPID configuration is
 // read from process.env at module load time, so each case resets modules
 // and re-imports after setting/clearing env vars rather than importing once
 // at the top of the file (the pattern most other tests here use).
@@ -213,5 +213,61 @@ describe("sendPushToHouseholdMembers", () => {
     await sendPushToHouseholdMembers("household-1", [], { title: "t", body: "b", url: "/dashboard" });
 
     expect(findManyMock).not.toHaveBeenCalled();
+  });
+});
+
+// PERF-39: the batch form the cron syncs use — one subscription read for
+// any number of alerts, still one push per alert.
+describe("sendPushesToHousehold", () => {
+  it("reads the subscriptions once and sends every payload to every subscription", async () => {
+    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = "pub";
+    process.env.VAPID_PRIVATE_KEY = "priv";
+    findManyMock.mockResolvedValue([
+      { id: "sub-1", endpoint: "https://push.example/1", p256dh: "p1", auth: "a1" },
+      { id: "sub-2", endpoint: "https://push.example/2", p256dh: "p2", auth: "a2" },
+    ]);
+    sendNotificationMock.mockResolvedValue(undefined);
+    const { sendPushesToHousehold } = await loadPush();
+
+    await sendPushesToHousehold("household-1", [
+      { title: "Expiring soon", body: "Milk is expiring soon", url: "/dashboard/inventory" },
+      { title: "Expiring soon", body: "Yogurt is expiring soon", url: "/dashboard/inventory" },
+      { title: "Expiring soon", body: "Eggs is expiring soon", url: "/dashboard/inventory" },
+    ]);
+
+    expect(findManyMock).toHaveBeenCalledTimes(1);
+    expect(findManyMock).toHaveBeenCalledWith({
+      where: { user: { memberships: { some: { householdId: "household-1" } } } },
+    });
+    expect(sendNotificationMock).toHaveBeenCalledTimes(6);
+  });
+
+  it("does nothing for an empty batch", async () => {
+    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = "pub";
+    process.env.VAPID_PRIVATE_KEY = "priv";
+    const { sendPushesToHousehold } = await loadPush();
+
+    await sendPushesToHousehold("household-1", []);
+
+    expect(findManyMock).not.toHaveBeenCalled();
+  });
+
+  it("deletes a gone (410) subscription once, however many payloads bounced off it", async () => {
+    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = "pub";
+    process.env.VAPID_PRIVATE_KEY = "priv";
+    findManyMock.mockResolvedValue([{ id: "sub-1", endpoint: "e", p256dh: "p", auth: "a" }]);
+    sendNotificationMock.mockRejectedValue(Object.assign(new Error("gone"), { statusCode: 410 }));
+    deleteMock.mockResolvedValue({});
+    const { sendPushesToHousehold } = await loadPush();
+
+    await expect(
+      sendPushesToHousehold("household-1", [
+        { title: "t", body: "1", url: "/dashboard" },
+        { title: "t", body: "2", url: "/dashboard" },
+      ]),
+    ).resolves.toBeUndefined();
+
+    expect(deleteMock).toHaveBeenCalledTimes(1);
+    expect(deleteMock).toHaveBeenCalledWith({ where: { id: "sub-1" } });
   });
 });

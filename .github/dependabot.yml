@@ -16,7 +16,7 @@ updates:
       minor-and-patch:
         update-types: [minor, patch]
     ignore:
-      # Node is pinned to 22 (.nvmrc, engines); newer type majors would let
+      # Node is pinned to 24 (.nvmrc, engines); newer type majors would let
       # code use APIs the runtime doesn't have. Bump with the Node pin.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]

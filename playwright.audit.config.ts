@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { launchOptions } from "./e2e/chromium-fallback";
 import { STORAGE_STATE } from "./e2e/seed";
 
 // The design-audit sweep (`npm run test:e2e:audit`), run daily by the
@@ -39,7 +40,7 @@ export default defineConfig({
   reporter: "line",
   // A page with a dozen popups takes a while to open and close each one.
   timeout: 300_000,
-  use: { baseURL, locale: "en-US" },
+  use: { baseURL, launchOptions, locale: "en-US" },
   projects: [
     { name: "setup", testDir: "./e2e", testMatch: /auth\.setup\.ts/ },
     {

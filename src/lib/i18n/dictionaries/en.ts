@@ -193,6 +193,13 @@ export const en = {
     alreadyYourEmail: "That's already your email",
     emailTaken: "An account with that email already exists",
     invalidEmailOrPassword: "Invalid email or password",
+    // MCP-1: the Profile page's AI-assistant tokens (agent-token-actions.ts).
+    agentTokenNameTooLong: "Keep the name to 60 characters or fewer",
+    agentTokenLimit: "You can have up to {max} assistant tokens. Revoke one you no longer use first.",
+    agentTokenNotFound: "That token no longer exists",
+    notForAssistants: "This can only be done in the Squirrel app, not by an assistant",
+    oauthRequestInvalid: "This connection request no longer works. Go back to the app and connect again.",
+    oauthHouseholdChanged: "You switched household in another tab. Reload this page to see which one you're connecting.",
     tooManyAttemptsMinutes: "Too many attempts. Please wait a few minutes and try again.",
     unverifiedLogin:
       "Please verify your email before signing in. Check your inbox for the link, or resend it below.",
@@ -1229,6 +1236,8 @@ export const en = {
       progress: "{done} of {total}",
       progressAriaLabel: "Shopping progress",
       nextUp: "Next up",
+      hideNextUp: "Hide Next up",
+      showNextUp: "Show Next up",
       // UX-159: the dock's primary once every row is ticked.
       finishTrip: "Finish trip",
       // {item} is the row's own "Milk × 1 l", first so the button's name
@@ -2813,6 +2822,9 @@ export const en = {
       confirm: "Stop cooking",
       confirming: "Stopping…",
     },
+    // PERF-42: a recipe's text is read when a view that shows it opens.
+    recipeTextLoading: "Loading instructions and notes…",
+    recipeTextFailed: "Couldn't load the instructions and notes.",
     // GAP-43: copies the recipe as plain text to the clipboard.
     copyRecipeText: "Copy as text",
     copyRecipeTextToast: "Recipe copied as text",
@@ -4609,6 +4621,46 @@ export const en = {
       saving: "Updating…",
       save: "Update password",
     },
+    // MCP-1: the "AI assistants" disclosure (AgentTokensCard).
+    agentTokens: {
+      title: "AI assistants",
+      description:
+        "Let an AI assistant such as Claude use Squirrel for you: check the pantry, add to the shopping list, plan meals, tick off chores or log an expense. Make an access token here and add it to the assistant as an MCP server. It acts as you, only in the household you're in now.",
+      nameLabel: "Name the assistant",
+      namePlaceholder: "Claude on my laptop",
+      create: "Create token",
+      creating: "Creating…",
+      createdToast: "Token created",
+      copyNow: "Copy this token now. You won't be able to see it again. Anyone who has it can act as you in this household, so keep it secret.",
+      tokenLabel: "Access token",
+      urlLabel: "Server URL",
+      commandLabel: "For Claude Code, run:",
+      copy: {
+        copy: "Copy",
+        copiedToast: "Copied",
+        copyFailedToast: "Couldn't copy. Select the text and copy it by hand.",
+        share: "Share",
+      },
+      listLabel: "Your access tokens",
+      empty: "You have no access tokens.",
+      meta: "{prefix}… · {household} · made {created}",
+      connectorHint:
+        "To add Squirrel as a connector in Claude or ChatGPT, give it the server URL {url} and sign in when it asks. The connection is listed here.",
+      connectedMeta: "Connected app · {household} · connected {created}",
+      unnamedClient: "An unnamed app",
+      lastUsed: "Last used {date}",
+      neverUsed: "Not used yet",
+      revoke: "Revoke",
+      revokeLabel: "Revoke {name}",
+      revokedToast: "Token revoked",
+      revokeConfirm: {
+        title: "Revoke this token?",
+        description: "{name} will stop working at once. Any assistant using it loses access to Squirrel.",
+        cancel: "Cancel",
+        confirm: "Revoke",
+        confirming: "Revoking…",
+      },
+    },
     dataExport: {
       title: "Export your account data",
       description:
@@ -4984,6 +5036,33 @@ export const en = {
           "Track household spending, split shared costs fairly, and keep a personal budget that's just for you.",
       },
     },
+    // The AI band: Squirrel's MCP server (MCP-1 to MCP-8) told for people
+    // who've never heard of MCP. The jargon is one footnote at the end.
+    ai: {
+      eyebrow: "Just ask —",
+      titlePrefix: "Works with your ",
+      titleHighlight: "AI assistant.",
+      description:
+        "Connect Squirrel to Claude, ChatGPT or another AI assistant once, then ask in plain words. It can check the pantry, fill the shopping list, plan dinner, tick off chores and log what you spent — as you, in your household.",
+      chatLabel:
+        "An example chat: you ask your AI assistant what's running low, and it adds it to your Squirrel shopping list and plans Friday's dinner.",
+      chat: {
+        you: "You",
+        assistant: "Assistant",
+        ask: "What's running low in the pantry?",
+        answer: "Oat milk and coffee are nearly out. Shall I put them on the shopping list?",
+        followUp: "Yes please — and plan tacos for Friday.",
+        done: "Done. Both are on the list, and tacos are on Friday.",
+      },
+      stepsTitle: "Connect in three steps",
+      steps: {
+        open: "In Squirrel, open your Profile and find AI assistants.",
+        paste: "Copy the link shown there and add it to your assistant as a connector.",
+        allow: "Sign in when it asks and choose Allow. You can disconnect it at any time.",
+      },
+      techNote:
+        "For the technically minded: Squirrel is an MCP server, so any assistant that supports the Model Context Protocol can connect.",
+    },
     howItWorks: {
       title: "How it works",
       subtitle: "Start with an empty household and fill it as you go — starter kits and scanning make it quick.",
@@ -5006,6 +5085,23 @@ export const en = {
         },
       },
     },
+  },
+  oauthConsent: {
+    pageTitle: "Connect an app",
+    title: "Connect {client}?",
+    unnamedClient: "An unnamed app",
+    intro: "{client} wants to use Squirrel as you in {household}.",
+    canDo: "It will be able to see and change what you can there: shopping lists, pantry, meals, tasks and the budget.",
+    redirectNote: "When you answer, you'll go back to {host}.",
+    otherHousehold: "To connect another household, switch to it in Squirrel first, then connect again.",
+    warning: "Only allow this if you're connecting {client} yourself right now.",
+    allow: "Allow",
+    working: "One moment…",
+    deny: "Deny",
+    manageNote: "You can disconnect it at any time on your Profile, under AI assistants.",
+    returnTo: "Return to {host}",
+    invalidTitle: "This link doesn't work",
+    invalidBody: "The app that sent you here didn't send a valid connection request. Go back to it and try connecting again.",
   },
   // Short UI strings only (nav labels, footer, signup consent line) — the
   // Terms/Privacy page bodies themselves are long-form legal prose authored

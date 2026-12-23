@@ -28,18 +28,21 @@ export async function LegalFooter({ dict }: { dict: Dictionary["legal"] }) {
           pad on one side and read as a wider gap than its neighbours; with
           padding every text-to-text gap is the same 24 px (16 padding + the 8 px
           gap that keeps the 44 px targets apart, M1). From 40 rem the
-          links keep the compact 8 px gap. */}
+          links keep the compact 8 px gap, but only for a mouse: a
+          landscape phone or a tablet is wider than 40 rem yet still
+          touch, so pointer-coarse keeps the padding there (M3; a short
+          word like "Terms" measured 34 px wide on a tablet). */}
       <nav className="flex flex-wrap items-center justify-center gap-2">
-        <Link href="/terms" className="touch-target min-w-0 justify-center max-[40rem]:px-2 hover:text-foreground hover:underline">
+        <Link href="/terms" className="touch-target min-w-0 justify-center max-[40rem]:px-2 pointer-coarse:px-2 hover:text-foreground hover:underline">
           {dict.termsNavLabel}
         </Link>
-        <Link href="/privacy" className="touch-target min-w-0 justify-center max-[40rem]:px-2 hover:text-foreground hover:underline">
+        <Link href="/privacy" className="touch-target min-w-0 justify-center max-[40rem]:px-2 pointer-coarse:px-2 hover:text-foreground hover:underline">
           {dict.privacyNavLabel}
         </Link>
-        <Link href="/privacy#cookies" className="touch-target min-w-0 justify-center max-[40rem]:px-2 hover:text-foreground hover:underline">
+        <Link href="/privacy#cookies" className="touch-target min-w-0 justify-center max-[40rem]:px-2 pointer-coarse:px-2 hover:text-foreground hover:underline">
           {dict.cookiesNavLabel}
         </Link>
-        <Link href="/whats-new" className="touch-target min-w-0 justify-center max-[40rem]:px-2 hover:text-foreground hover:underline">
+        <Link href="/whats-new" className="touch-target min-w-0 justify-center max-[40rem]:px-2 pointer-coarse:px-2 hover:text-foreground hover:underline">
           {/* One string: the link is a flex box (touch-target), which would
               trim the space before a separate version <span>. */}
           {`${dict.whatsNewNavLabel} · v${CURRENT_VERSION}`}

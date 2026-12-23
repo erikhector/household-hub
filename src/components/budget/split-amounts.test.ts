@@ -3,6 +3,8 @@ import {
   checkSplitForm,
   evenSplitAmounts,
   hasDefaultSplit,
+  savedOrDefaultPaid,
+  savedOrSeededShares,
   seedShares,
   shareRemainder,
   weightedSplitAmounts,
@@ -94,6 +96,70 @@ describe("seedShares (GAP-93)", () => {
   it("gives a member who joined after the default was saved 0 %", () => {
     const joined = [...sixtyForty, { id: "c", defaultSplitWeight: null }];
     expect(seedShares(500, joined)).toEqual({ a: "300.00", b: "200.00", c: "0.00" });
+  });
+});
+
+describe("savedOrSeededShares (MAINT-132)", () => {
+  const sixtyForty = [
+    { id: "a", defaultSplitWeight: 60 },
+    { id: "b", defaultSplitWeight: 40 },
+  ];
+  const saved = [
+    { householdMemberId: "a", amountOwed: 120.5 },
+    { householdMemberId: "b", amountOwed: 79.5 },
+  ];
+
+  it("shows a saved split over the household's default", () => {
+    expect(savedOrSeededShares(saved, 200, sixtyForty)).toEqual({ a: "120.50", b: "79.50" });
+  });
+
+  it("gives a member the saved split doesn't name 0.00", () => {
+    const joined = [...sixtyForty, { id: "c" }];
+    expect(savedOrSeededShares(saved, 200, joined)).toEqual({ a: "120.50", b: "79.50", c: "0.00" });
+  });
+
+  it("drops a saved row for someone no longer a member", () => {
+    const gone = [...saved, { householdMemberId: "x", amountOwed: 10 }];
+    expect(savedOrSeededShares(gone, 210, sixtyForty)).toEqual({ a: "120.50", b: "79.50" });
+  });
+
+  it("falls back to the default split when there is no saved split", () => {
+    expect(savedOrSeededShares(undefined, 500, sixtyForty)).toEqual({ a: "300.00", b: "200.00" });
+    expect(savedOrSeededShares([], 500, sixtyForty)).toEqual({ a: "300.00", b: "200.00" });
+  });
+
+  it("falls back to an even split when there is neither", () => {
+    expect(savedOrSeededShares(undefined, 10, [{ id: "a" }, { id: "b" }, { id: "c" }])).toEqual({
+      a: "3.34",
+      b: "3.33",
+      c: "3.33",
+    });
+  });
+});
+
+describe("savedOrDefaultPaid (MAINT-132)", () => {
+  const members = [{ id: "a" }, { id: "b" }];
+
+  it("keeps a saved split's payments, 0.00 where none was recorded", () => {
+    const saved = [
+      { householdMemberId: "a", amountOwed: 50, amountPaid: 100 },
+      { householdMemberId: "b", amountOwed: 50 },
+    ];
+    expect(savedOrDefaultPaid(saved, "100", members, "b")).toEqual({ a: "100.00", b: "0.00" });
+  });
+
+  it("gives a member the saved split doesn't name 0.00", () => {
+    const saved = [{ householdMemberId: "a", amountOwed: 100, amountPaid: 100 }];
+    expect(savedOrDefaultPaid(saved, "100", members, "a")).toEqual({ a: "100.00", b: "0.00" });
+  });
+
+  it("has the signed-in member pay the whole amount, as typed, on a new split", () => {
+    expect(savedOrDefaultPaid(undefined, "12,5", members, "b")).toEqual({ a: "0", b: "12,5" });
+    expect(savedOrDefaultPaid([], "12,5", members, "b")).toEqual({ a: "0", b: "12,5" });
+  });
+
+  it("reads an empty amount as 0", () => {
+    expect(savedOrDefaultPaid(undefined, "", members, "a")).toEqual({ a: "0", b: "0" });
   });
 });
 

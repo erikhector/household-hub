@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { requireHousehold } from "@/lib/session";
 import { getDictionary } from "@/lib/i18n/get-dictionary";
 import { buildCsv, csvResponse } from "@/lib/csv";
+import { toMonthKey } from "@/lib/budget-date-utils";
 
 // Streams the active household's current-month transactions as a CSV
 // download — see REQUIREMENTS.md's "Data export (CSV)" subsection. Reuses
@@ -44,6 +45,5 @@ export async function GET() {
     ]),
   );
 
-  const month = `${monthStart.getFullYear()}-${String(monthStart.getMonth() + 1).padStart(2, "0")}`;
-  return csvResponse(csv, `${t.fileNamePrefix}-${month}.csv`);
+  return csvResponse(csv, `${t.fileNamePrefix}-${toMonthKey(monthStart)}.csv`);
 }

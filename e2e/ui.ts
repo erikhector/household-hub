@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, type BrowserContext, type Locator, type Page, type Request, type Route, type TestInfo } from "@playwright/test";
 import { DIALOG_BACK_PENDING_ATTR } from "@/components/ui/dialog-history";
 import { COOKIE_NOTICE_COOKIE } from "@/lib/cookie-inventory";
+import { en } from "@/lib/i18n/dictionaries/en";
 import type { UiRoute } from "./routes";
 
 // Shared checks for the UI suites (smoke.spec.ts, public.spec.ts). Each
@@ -295,12 +296,37 @@ export async function waitForDialogHistory(page: Page) {
  * straight after adding a task through the sheet went nowhere on a loaded
  * run (MAINT-116, as in MAINT-100). Call it before tapping the page after a
  * sheet closes. At rest the indent has no transform at all; mid-ease it's a
- * matrix. */
+ * matrix. A row the sheet added is still gliding in (and pushing the rows
+ * below it down) for a moment after, on a desktop too, where there is no
+ * indent to wait for, so it also waits for the list (waitForGlidesDone). */
 export async function waitForSheetClosed(page: Page) {
   await waitForDialogHistory(page);
   await expect
     .poll(() => page.locator('[data-slot="sheet-indent"]').evaluate((el) => getComputedStyle(el).transform))
     .toBe("none");
+  await waitForGlidesDone(page);
+}
+
+/** Waits until no row of a list that glides (use-flip-list.ts, every
+ * animation it plays has an id starting "flip-") is still moving. A row
+ * that arrives pushes the rows below it down, and they glide there over
+ * 400 ms on a spring that overshoots, so a tick aimed at one of them right
+ * after relies on Playwright's "stable" check catching a box that is
+ * slowing to turn back. MAINT-129: the task-sheet test ticked the row the
+ * added task had just pushed down, and in 33 of 40 loaded runs that click
+ * started while the row was still gliding. Call it before tapping a row
+ * of a list that has just changed. */
+export async function waitForGlidesDone(page: Page) {
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        document.getAnimations().some((animation) => animation.id.startsWith("flip-") && animation.playState === "running"),
+      ),
+      // As expectHydrated: a glide is 400 ms, but a loaded runner's frames
+      // can stretch it, and a longer wait is no looser a check.
+      { timeout: 20_000 },
+    )
+    .toBe(false);
 }
 
 /** UX-49: a delete that offers Undo only reaches the server once its toast
@@ -612,4 +638,24 @@ export async function openItemUnits(page: Page) {
     await details.locator("summary").click();
   }
   await expect(details).toHaveAttribute("open", "");
+}
+
+// Opens the notification bell's panel (the sidebar's bell on desktop, More →
+// Notifications on a phone) and returns the control that opened it, which
+// carries the unread count.
+export async function openBell(page: Page, isMobile: boolean) {
+  const { title } = en.notifications;
+  await page.goto("/dashboard/inventory");
+  if (!isMobile) {
+    const bell = page.getByRole("complementary").getByRole("button", { name: new RegExp(title) });
+    await expectHydrated(bell);
+    await bell.click();
+    return bell;
+  }
+  const more = page.getByRole("navigation").getByRole("button", { name: new RegExp(`${en.nav.more}$`) });
+  await expectHydrated(more);
+  await more.click();
+  const trigger = page.getByRole("menuitem", { name: new RegExp(`^${title}`) });
+  await trigger.click();
+  return trigger;
 }

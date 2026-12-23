@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "squirrel": {
+      "type": "http",
+      "url": "https://www.squirrel-test.app/api/mcp"
+    }
+  }
+}

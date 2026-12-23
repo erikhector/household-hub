@@ -41,6 +41,12 @@ newer schema. Two concrete mechanisms:
   Note `postinstall` already runs `prisma generate`, so that part is
   unchanged.
 
+  Node version: `package.json` pins `engines.node` to `24.x` (DEPS-15),
+  the same major as `.nvmrc` and CI. Set the project's **Node.js Version**
+  (Project → Settings → Build and Deployment) to **24.x** as well, so the
+  dashboard agrees with `engines` and Vercel doesn't warn that it
+  overrode the setting. When the pin moves to the next LTS, change both.
+
   Previews must never migrate a database they share with production. A PR's
   migrations are for code that isn't live yet. The most likely cause of the
   2026-09-25 budget outage: the preview for PR #36

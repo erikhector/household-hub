@@ -12,7 +12,20 @@
 // Pure and Prisma-free so both directions are unit-tested in one place.
 
 import { round2 } from "@/lib/math";
-import { convertForItem, type ItemUnitConversionLike } from "@/lib/units";
+import { convertForItem, convertQuantity, type ItemUnitConversionLike } from "@/lib/units";
+
+/** True for a weighed or measured amount of at most one gram or millilitre:
+ * "1 g" of mince, "1 ml" of milk. Nobody buys that; it is the placeholder a
+ * row gets when it's added by name alone (1 of the item's unit, and the
+ * item counts in g). Dividing the price of the pack by it made 89 kr for a
+ * pack of mince "89 kr per gram", and the next "500 g" row cost 44 500 kr.
+ * So such a line never sets a per-unit price: the price is worked out
+ * against the amount that came home instead, or not learned at all. Counts
+ * ("1 pcs", "1 pack") are real amounts and pass. */
+export function isPlaceholderAmount(quantity: number, unit: string): boolean {
+  const amount = convertQuantity(quantity, unit, "g") ?? convertQuantity(quantity, unit, "ml");
+  return amount !== null && amount <= 1;
+}
 
 /** The price of one unit of a line's quantity: `linePrice` ÷ `quantity`.
  * Deliberately not rounded: `lastKnownPrice` is a Float, and any fixed

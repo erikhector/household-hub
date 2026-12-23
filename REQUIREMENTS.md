@@ -92,7 +92,10 @@ easy for AI coding agents to work in correctly:
   browser and device). `sentry-data-collection.test.ts` pins the opt-outs
   and that the server's `register()` passes them. Re-checked on DEPS-12's bump to
   11.20.0: Sentry's `DataCollection` options are unchanged since 11.17.0, so
-  the opt-outs still cover every category.
+  the opt-outs still cover every category. Re-checked on DEPS-19's bump to
+  11.28.0: the only key left at its default is `frameContextLines`, the
+  source lines around each stack frame, which is the app's own code and
+  not user data.
 - **Cache Components is on, with nothing cached yet (PERF-31).**
   `next.config.ts` sets `cacheComponents` and `partialPrefetching`, the
   prerequisite for `"use cache"` (PERF-32a on). The five route handlers
@@ -213,8 +216,12 @@ easy for AI coding agents to work in correctly:
   either gets a handle plus eager opener buttons (a row's edit form:
   `ShoppingItemEditTriggers`) or a same-looking stand-in via `fallback`
   (`LazyReceiptScan`, whose real component mounts with its menu already
-  open). `e2e/shopping-lazy-dialogs.spec.ts` covers the first tap and the
-  failed-load toast and retry.
+  open). The lists overview's Register receipt (PERF-40) works the same
+  way: `LazyRegisterReceipt` is the stand-in for `RegisterReceiptDialog`,
+  so the overview's first load, where most visits only open a list,
+  doesn't carry its matcher, item combobox and review rows.
+  `e2e/shopping-lazy-dialogs.spec.ts` covers the first tap and the
+  failed-load toast and retry, on the list page and the overview.
   Every lazy-loading spec's failed-load test refuses chunks through
   `failChunkLoads` (`e2e/ui.ts`), whose `goOnline()` waits until every
   refused fetch has failed in the page before scripts go through again
@@ -1471,21 +1478,27 @@ every lookup the old one did.
   permission prompt, and nothing stored in the browser.
   - *A tool, not a list (UX-37)* — on an `ACTIVE` list:
     - *Large type, full-row targets*: unticked rows set the name at 16 px
-      (18 px on phones and touch screens) with a bigger checkbox and a 56 px
-      minimum height. The row's `<label>` reaches the whole row through an
+      (16 px, the same at every width since the name got its own line on
+      phones) with a bigger checkbox and a 56 px minimum height. The row's `<label>` reaches the whole row through an
       absolutely positioned `::after` (the row is `relative`), so a tap on
       its padding, note or hint ticks it, still through the native
       label/input pairing; the controls column (price, edit, delete) sits
-      above it at `z-10`.
-    - *One line per row on a phone (UX-79)*: an unticked row whose
-      controls are only price and ⋯ (no category chip, not unlinked) keeps
-      them on the name's line, 56 px tall instead of 118, so 6+ whole rows
-      of a 15-item list fit between the sticky add bar and the dock at
-      412×839. With no price set, "Add price" isn't on the row; the ⋯
-      menu carries it (Edit, Add price, Delete) and opens the same inline
-      editor. Once there is a price, the ≈ price button stays on the row.
-      Rows with a chip or the "Match item" badge keep the stacked second
-      line.
+      above it at `z-10`. The row is `isolate`, so that `z-10` stays inside
+      it: without it the controls painted over the sticky add bar (also
+      `z-10`, earlier in the page) as the list scrolled under it.
+    - *Compact two-line row on a phone (UX-79)*: the name has a line of its
+      own, the full width of the row, and the amount, price and ⋯ sit on a
+      short line under it, about 76 px in all (the ⋯'s 44 px target reaches
+      into the row's padding). The ⋯ is pinned to the row's right edge, so
+      every row's ⋯ lines up. UX-79 first kept the controls on the name's
+      line, which left a long name a sliver of the row: "Köttbullar" broke
+      mid-word over three lines. An unticked row whose controls are only
+      price and ⋯ (no category chip, not unlinked) has no "Add price" on
+      the row when no price is set; the ⋯ menu carries it (Edit, Add price,
+      Delete) and opens the same inline editor. Once there is a price, the
+      ≈ price button stays on the row. `e2e/ux-79.spec.ts` checks the name
+      stays on one line, the row height, the ⋯'s place and that no row
+      paints over the add bar.
     - *Price errors under the field (UX-202)*: the inline price editor's
       form is `noValidate`, so a negative or empty price never gets the
       browser's own bubble (in the browser's language, and under the dock
@@ -1519,7 +1532,14 @@ every lookup the old one did.
       shared list and the all-done moment; a real `progressbar` with that
       valuetext), the aisle the shopper is in now (the first pending group,
       `nextUp()` in `src/lib/shopping/shopping-progress.ts`, unit-tested)
-      and its next three items as 48 px full-width tap rows. Ticking one is
+      and its next three items as 48 px full-width tap rows. A chevron in
+      the dock's header ("Hide Next up" / "Show Next up", `aria-expanded`)
+      hides the rows, leaving the one line with the ring, the aisle and
+      the count, so the dock no longer covers a third of a phone screen
+      when the shopper would rather read the list. The choice is
+      remembered in localStorage (`shopping.nextUpDock`, listed in
+      `cookie-inventory.ts`); "shown" also overrides the large-text
+      auto-collapse below. Ticking one is
       the same optimistic tick; when an aisle is done the next aisle's items
       move in, so a whole trip can be ticked off from the dock. Phones pin
       it above the BottomNav (`fixed`, with a spacer the dock's measured
@@ -1727,9 +1747,8 @@ every lookup the old one did.
   itself still leaves it out, UX-86). The checkbox's accessible name keeps
   the whole "Milk × 2 l" (the amount stays in the label as `sr-only`
   text). On a desktop the amount sits between − and +; on a phone only
-  the amount shows, as a 44 px target, because a shopping-mode row has
-  room for the name, one more control and the ⋯ on its 56 px line
-  (UX-79). Tapping the amount (any width) opens a small sheet with −/+ at
+  the amount shows, as a 44 px target, because a shopping-mode row keeps
+  its control line under the name short (UX-79). Tapping the amount (any width) opens a small sheet with −/+ at
   full size, the current amount (read out as it changes) and chips for
   the unit's usual amounts (the inventory sheet's presets: 100/200/500 g,
   0.25/0.5/1 l, 1/2/5 pcs). Every tap saves at once, with no Save
@@ -2990,7 +3009,12 @@ Completing a shopping list (`completeShoppingListAction` in
 expense `Transaction` for that list, in the household's chosen shopping
 category ("Groceries" unless changed, see "Shopping expense category"
 above), on top of its existing
-job of link-fixing unlinked items and flipping the list to `COMPLETED`:
+job of link-fixing unlinked items and flipping the list to `COMPLETED`.
+The flip is a conditional write inside the same transaction
+(`updateMany` where the list is still `ACTIVE`), so two overlapping
+completes (a retry after a timeout, two members at once) log one expense:
+the second finds nothing to flip and returns as if the list were already
+done.
 
 - **What gets summed**: every item on the list where `purchased` is true
   and `estimatedPrice` is set (not `null`) — `estimatedPrice` is added
@@ -3042,7 +3066,19 @@ multiplies by the new row's quantity converted the same way
 then the item's saved conversions where the path has them loaded): after 3
 cartons for 45 the item's `lastKnownPrice` is 15, and the next "Milk ×1"
 starts at 15 and a "Milk ×2" at 30 (BUG-3); 30 for "500 g" of mince
-counted in kg is 60, and the next "500 g" row starts at 30. A row whose
+counted in kg is 60, and the next "500 g" row starts at 30. A weighed or
+measured line of at most one gram or millilitre (`isPlaceholderAmount`) is
+no amount a price was paid for: it is the "1 g" a row gets when it's added
+by name alone and its item counts in grams. Dividing the pack's price by it
+made 89 kr of mince "89 kr per gram", and the next "500 g" row 44 500 kr.
+So `applyStockArrival` works the price out against the amount that came
+home instead (corrected at put-away), and when that's a placeholder too, it
+learns no unit price: the PriceHistory row keeps the price without a
+quantity or unit, like a pre-GAP-9 row, and no spike check runs on it.
+`itemUnitPrice` (receipts) returns null for one. Migration
+`20261215120000_clear_placeholder_unit_prices` cleared the unit prices
+already learned that way, the open rows' estimates scaled from them, and
+the placeholder amounts on PriceHistory. A row whose
 unit doesn't convert into the item's ("1 pack" of an item counted in g, no
 saved conversion) gets no estimate rather than a wrong one. The writers are
 `applyStockArrival` (tick, share-link tick, put-away: the price over
@@ -3430,6 +3466,16 @@ change); everyone sees the current value.
   goes through the helpers in `src/lib/budget-date-utils.ts`
   (`periodKeyOf`, `periodBounds`, `dateInPeriod`, `normalizeStartDay`),
   which the calculators take as `startDay` (default 1).
+- **Date keys**: a local-time month key ("YYYY-MM") is always built by
+  `toMonthKey` and a local-time day key ("YYYY-MM-DD") by `localDateKey`
+  (`src/lib/budget-transaction-days.ts`, which builds on `toMonthKey`),
+  with the one shared `pad2` in `budget-date-utils.ts` for anything else
+  (the ISO week's "W05"). The cost analyzer's monthly totals, the
+  recurring-template monthly totals, the CSV export file names
+  (`<prefix>-YYYY-MM.csv`) and the tasks recap's dismissed-week key all
+  call them rather than padding by hand, so no one key format can drift
+  and split a month's totals from the page's (MAINT-133). A stored
+  transaction's UTC day stays `utcDateKey`.
 - **Not affected**: WEEKLY and YEARLY templates keep ISO weeks and calendar
   years; the Personal Budget, which has its own start day (below); the cost
   analyzer, waste recap (shopping data) and the CSV exports (the current
@@ -3910,6 +3956,18 @@ a transaction, a saved template or planned bill, a recurring template's
 split carried into a logged payment, and a payment prefilled from its
 bill (`prefillSplitAmounts`). Covered by `split-amounts.test.ts`,
 `default-split.test.ts` and `e2e/budget-default-split.spec.ts`.
+
+What a split dialog opens with comes from one place (MAINT-132):
+`savedOrSeededShares(splits, amount, members)` in `split-amounts.ts`,
+which `TransactionDialog`, `RecurringTemplateDialog` and
+`PlannedExpenseDialog` all call. A saved split wins, with each share
+formatted to two decimals and 0.00 for a member it doesn't name (one who
+joined after it was saved); with no saved split the shares come from
+`seedShares`. `TransactionDialog` passes the transaction's own split,
+else the recurring template's it was logged from. Its "Paid" column
+opens from the counterpart, `savedOrDefaultPaid`: a saved split's
+payments, or on a new split the signed-in member having paid the whole
+amount. Both are unit-tested in `split-amounts.test.ts`.
 
 **"Who owes whom"** (`HouseholdBalances`,
 `src/components/budget/household-balances.tsx`) — on the Budget page's
@@ -4406,6 +4464,31 @@ intentional duplication (see `PersonalRecurringTemplate`'s doc comment in
   `splits` — the personal budget page's row-mapping code supplies `[]` for
   these instead of the type making them optional,
   so nothing downstream needs an extra `?? []`.
+
+#### Shared category totals and paused rows (MAINT-131)
+
+The data layer stays separate, but the derivations both budgets make from it
+don't have to. `src/lib/budget/category-totals.ts` holds two pure helpers
+both sides call, so a fix to one (a new transaction type, a sort tie-break)
+can't silently miss the other budget:
+
+- **`categoryTotals(entries)`** takes normalized entries
+  (`{ categoryId, categoryName, type, amount }[]`), groups them by
+  `categoryId` within each type, sorts each list by total (largest first;
+  ties keep the order a category first appeared in) and returns
+  `incomeByCategory`/`expenseByCategory`/`savingsByCategory` plus their sums
+  `income`/`expense`/`savings`. Each caller maps its own rows to entries: the
+  household page (`src/app/dashboard/budget/page.tsx`) maps the month's
+  `Transaction`s; the personal budget (`src/lib/personal-budget-position.ts`)
+  maps its `PersonalTransaction`s and appends the member's shares of posted
+  household shared expenses, keyed `shared:<category name>` and labelled
+  with the localized "(shared)" suffix so they stay their own rows next to a same-named personal
+  category. Dropping that append would silently take shared shares out of
+  personal income, expense and savings.
+- **`pausedTemplateRows(templates, { withSplits })`** builds the "Paused"
+  section's rows from every inactive template. The household page passes
+  `withSplits: true`; the personal page passes `false` and gets `splits: []`,
+  per the empty-array rule above.
 
 #### CategoryManager (BUDGET-3)
 
@@ -4987,6 +5070,10 @@ shape is deliberate:
   created, expiry and accepted dates), since UX-62 records who made each
   link. The `token` is left out: an unused one lets anyone join the
   household.
+- `agentTokens` (MCP-8): the user's AI-assistant access tokens (name,
+  display prefix, household name, created and last-used dates). The query
+  `select`s only those columns, so `tokenHash` is never read, let alone
+  exported.
 - The response sends `Cache-Control: private, no-store`, so no shared or
   browser cache keeps a copy.
 
@@ -5447,9 +5534,18 @@ below.
   only a confident hit (a learned alias) or a size fold ("Whole milk 1l"
   → "Whole milk") and leaving a plural fold or a fuzzy look-alike
   unlinked, since nobody would see the guess there. That fallback reads the household's inventory and aliases once
-  per receipt (PERF-16), on the first line that needs more than the exact
-  name, and matches every later line in memory (including items the same
-  receipt just created). A registered receipt is
+  per receipt (PERF-16), on the first line matched by name, and matches
+  that line and every later one in memory, the exact name (case-insensitive)
+  included (PERF-38), and also the items the same receipt just created, so
+  an "add as new: Milk" line followed by an unlinked "milk" line lands on
+  the one new item. The explicitly linked lines' items are read in one
+  query scoped to the household (an id from elsewhere stays unlinked), and
+  inside the transaction the list rows and the price rows are each written
+  with one insert (`createMany` / `createManyAndReturn`), so a 300-line
+  receipt doesn't make two or three round trips per line against
+  `INTERACTIVE_TX_OPTIONS`' 15 s timeout. Still one per item: its stock
+  update, plus a saved-conversion read when the line's unit doesn't
+  convert generically. A registered receipt is
   after the shop by definition, so it updates inventory immediately in
   either `inventorySyncMode` and stamps every row `putAwayAt` (and
   `priceRecordedAt` when linked) — there's nothing left to put away.
@@ -6404,9 +6500,15 @@ meal-plan → shopping-list bridge uses.
   aren't added in, matching how the nutrition line is per recipe.
 - **Data flow**: `RecipesTabSection` (`meal-planning/page.tsx`) computes a
   `recipeCosts` map keyed by recipe id from the already-cached core fetch
-  (`lastKnownPrice` was added to its inventory `select`) plus one extra
-  query on this tab only: the household's purchased, priced shopping-list
-  lines for the inventory items some recipe links to, newest first. It
+  (`lastKnownPrice` was added to its inventory `select`) plus, on this tab
+  only, the household's purchased, priced shopping-list lines for the
+  inventory items some recipe links to, newest first
+  (`getRecipeCostPurchases` in `recipe-cost-purchases.ts`). PERF-43: that is
+  a `groupBy` returning each distinct quantity, unit and price once per item,
+  placed by its newest line, so the rows grow with the different prices paid
+  rather than with every shop. The match reads only those three fields, so
+  the repeats never change a cost. It isn't capped by count or date, since
+  that could drop the line that set the price. The section
   passes the map with the `locale` to `RecipeManager`. Amounts use the app's
   `createMoneyFormat` convention (locale-aware, 2 decimals, with the
   household's GAP-13 currency symbol when one is set), prefixed with "~" to mark them as estimates; the line's tooltip
@@ -7063,7 +7165,11 @@ actually used, once they've cooked it.
 - **Idempotency**: `MealPlanEntry.consumedAt` (null until cooked) makes
   `markMealEntryCookedAction` a no-op on a repeat/stale submit, mirroring
   `RecurringTemplateAck`'s idempotent-acknowledgement pattern elsewhere in
-  this app. Once set, `MealEntryRow` swaps the button for a static
+  this app. The cook's transaction claims the entry first
+  (`updateMany` where `consumedAt` is still null) and deducts only if
+  that claim won, so two cooks in flight at once (a double tap, an
+  assistant's retry) take the ingredients off once; the loser rolls back
+  and gets the same empty answer as an already-cooked entry. Once set, `MealEntryRow` swaps the button for a static
   "Cooked" checkmark. Only entries with a linked `recipeId` get the
   button — a freeform entry has no ingredients to decrement.
 - **Preview**: opening the dialog calls `previewCookedIngredientsAction`
@@ -8051,7 +8157,8 @@ answers "what's for dinner?" without opening Cook or Edit.
 
 - **Instructions**: when the recipe has any, the steps appear as a numbered
   list under the ingredients (`splitSteps`, the same one-step-per-line split
-  Cook mode uses). A recipe without instructions shows no section.
+  Cook mode uses). A recipe without instructions shows no section. They and
+  the notes are read when the sheet opens (see "Recipe text loads on open").
 - **Add to plan**: the first button in the sheet's action list. It closes the
   sheet and opens the same `AddToPlanDialog` the Cook now tab uses (date,
   meal type, portions defaulting to the recipe's servings), controlled by the
@@ -8159,6 +8266,46 @@ is a full-screen read view for cooking from a phone.
   UX-94 adds the close prompt (ticked step and running timer), Next step
   with ingredient ticking, and Done from a planned meal opening the
   mark-as-cooked review.
+
+### Recipe text loads on open (PERF-42)
+
+The meal-planning page sends every recipe to all four tabs, on every load
+and every action that re-renders it. Those rows carry no long text.
+
+- **Page rows**: `toRecipeRow` (`src/app/dashboard/meal-planning/recipe-rows.ts`)
+  builds the `RecipeData` props field by field, without `instructions`,
+  `notes` or an ingredient's `rawText`. `hasInstructions` and `hasNotes`
+  (non-blank after a trim) stand in for them: every Cook button uses the
+  first, and the sheet's loading placeholder uses both. The ingredients'
+  short prep `note` stays.
+- **Reading it**: `getRecipeDetailAction(recipeId)` returns one recipe of the
+  caller's household as `RecipeDetail`, text included. It returns the whole
+  recipe rather than only the text, because a save recreates the ingredient
+  rows: imported lines matched by id onto rows the page loaded earlier could
+  miss, and the next save would blank them.
+- **Who reads it** (`src/components/meal-planning/use-recipe-detail.ts`):
+  the recipe's sheet on every open (`useRecipeText`), for its steps, notes
+  and "Copy as text", unless the row says the recipe has neither; and cook mode and the edit form before they open
+  (`useOpenWithRecipe`), including "Review ingredient matches", a fresh
+  duplicate and Home's "Start cooking" link. A button in a sheet
+  is disabled with a spinner until then, and closing the sheet calls it off.
+  A fresh duplicate and "Start cooking" have no sheet, so the recipe's row
+  shows the spinner in place of its chevron (as it does while the duplicate
+  is being made). Cook from a recipe's sheet uses the sheet's own read,
+  waiting for it if it's still on its way; Edit and Review always read again.
+- **The edit form never opens without the text**: a save replaces every
+  field, so a pending or failed read opens nothing. `RecipeFormDialog`'s
+  `recipe` is typed `RecipeDetail`, so a page row can't be passed to it.
+  Nothing is cached between opens, so a form opened after a save starts from
+  what was saved.
+- **A failed read** shows the same toast as a dialog chunk that fails to load
+  (`useLazyDialogErrorMessage`); the sheet also says so in place, with "Try
+  again".
+- **Tests**: `recipe-rows.test.ts` (no text in a page row),
+  `recipe-actions.test.ts` (household scoping), `e2e/recipe-text.spec.ts`
+  (the HTML and RSC responses, sheet, cook mode, planner row, rename keeps
+  the text, second edit without a reload, deleted text, failed and pending
+  reads, Cook sharing the sheet's read, and the row's pending state).
 
 ### Copy a recipe as text (GAP-43)
 
@@ -9268,6 +9415,419 @@ keep, and nothing is stored, sent anywhere or kept in the browser.
   sidebar or More menu, survives a double tap on Next onto the last card,
   and, on desktop, lets `/` focus Inventory's search after it's closed).
 
+## MCP server (AI assistants)
+
+MCP-1. Squirrel is an [MCP](https://modelcontextprotocol.io) server, so a
+member can ask an AI assistant (Claude Code, Claude Desktop, Cursor, any
+MCP client that can send a header) to do what they'd otherwise do in the
+app: "what's low in the pantry?", "add oat milk and eggs to the list",
+"plan tacos for Friday", "tick off the dishes", "log 450 kr on groceries".
+The goal is that anything a user does through the UI they can do by
+prompting an agent; MCP-1 ships the plumbing and the everyday actions, and
+MCP-2 to MCP-8 cover the rest, each area's tools listed below.
+
+- **Endpoint**: `POST /api/mcp` (`src/app/api/mcp/route.ts`), Streamable
+  HTTP from `@modelcontextprotocol/sdk`, **stateless**: no MCP session id,
+  no server-sent event stream, a fresh server per request and plain JSON
+  answers (`enableJsonResponse`). That fits Vercel (no long-lived
+  connection to pin to an instance) and none of the tools streams. `GET`
+  and `DELETE` answer 405, as the spec allows. Under `/api`, so
+  `src/proxy.ts` never redirects it to the login page.
+- **Protocol versions** (BUG-6): an `MCP-Protocol-Version` header newer
+  than the SDK's `LATEST_PROTOCOL_VERSION` (e.g. `2026-07-28`, which SDK
+  1.32.3 doesn't list yet) is answered as that latest version, which every
+  tool speaks, instead of the SDK's 400. An older unknown value still gets
+  the spec's 400. To drop once the SDK lists the newer revision.
+- **Auth: personal access tokens** (`AgentToken`, migration
+  `20261209193442_agent_tokens`). Made on the Profile page under "AI
+  assistants" (Data & privacy section, `AgentTokensCard`), sent as
+  `Authorization: Bearer sqr_…`. A token is `sqr_` + 32 random bytes in
+  base64url; only its SHA-256 is stored (`src/lib/agent-tokens.ts`) and
+  it's shown once, with the server URL and a ready-to-paste
+  `claude mcp add --transport http …` command. Each has a name, a display
+  prefix, the household it's for and a "last used" date (refreshed at most
+  every 5 minutes). Up to 10 per user; any can be revoked at once. The
+  browser session alone never authorises `/api/mcp`. MCP-8: the tokens are
+  listed (never the hash) in the Profile's "Export my data" JSON as
+  `agentTokens`, and the privacy policy's "What we collect" names them.
+- **Scope: one user in one household.** A token acts as its maker, with
+  their own role, in the household that was active when it was made; the
+  assistant can't pick another (no household id from the client, as
+  everywhere). Every request re-checks that the user is still a member and
+  hasn't changed password since the token was made (SCALE-H's rule), and
+  `revokeDepartingMemberAccess` deletes a leaving or removed member's
+  tokens for that household, so a later re-invite doesn't bring them back. A token can't
+  make or revoke tokens (`notForAssistants`). Rate limit: 300 requests per
+  10 minutes per token, one JSON-RPC message per request (a batch is
+  refused with 400, so it can't carry 100 calls past the limit).
+- **Identity without a cookie** (`src/lib/agent-context.ts`). The route
+  verifies the token and runs the request inside an `AsyncLocalStorage`
+  principal. `requireHousehold()`/`requireUserId()`, `getUserPreferences()`
+  (so errors come back in the user's language) and `getTimeZone()` (the
+  maker's browser zone, saved on the token) read it first, and throw
+  `AgentAccessError` instead of redirecting. `invalidateHome` uses
+  `revalidateTag(…, { expire: 0 })` there, since `updateTag` only works in
+  a Server Action.
+- **Tools reuse the app's Server Actions** (`src/lib/mcp/tools/`), so an
+  assistant gets exactly the UI's validation, tenancy checks and side
+  effects (smart add's matching, low stock going on the list, rotations,
+  price history). Reads query Prisma directly, scoped by the session's
+  household, as the pages do. Refusals come back as tool errors carrying
+  the action's own translated message (the tools' own few messages, such
+  as "No such task.", and the token-access errors are English); unexpected
+  errors are logged to Sentry and answered with a generic one. Toggle
+  actions are wrapped to set a state (`set_shopping_item_purchased`,
+  `set_task_done`), so repeating a call after the first has answered is
+  harmless; two sent at the same moment can still both toggle. The token
+  and setup command on the Profile card are copy-only, never offered to
+  the share sheet (`CopyLinkButton`'s `shareable={false}`).
+- **Tools in MCP-1**: `get_household`; shopping: `list_shopping_lists`,
+  `get_shopping_list`, `add_shopping_list_items`,
+  `set_shopping_item_purchased`, `update_shopping_list_item`,
+  `delete_shopping_list_item`, `create_shopping_list`; pantry:
+  `list_inventory`, `add_inventory_item`, `adjust_inventory_quantity`,
+  `mark_inventory_item_empty`, `delete_inventory_item`; tasks:
+  `list_tasks`, `create_task`, `update_task`, `set_task_done`, `skip_task`,
+  `delete_task`; meals: `get_meal_plan`, `add_meal_to_plan`,
+  `delete_meal_from_plan`, `list_recipes`, `get_recipe`; budget:
+  `list_budget_categories`, `list_transactions`, `add_transaction`,
+  `delete_transaction`. Read-only tools carry `readOnlyHint`, deleting ones
+  `destructiveHint`.
+- **Shopping lists (MCP-3)**, all in `src/lib/mcp/tools/shopping.ts` over
+  the list page's own actions. Lists: `create_shopping_list` also starts
+  from a template (`templateId`) or copies a list (`copyFromListId`,
+  unbought rows or all), as the New list sheet does; `rename_shopping_list`,
+  `complete_shopping_list` ("Done shopping": the amount to log, `null` for
+  none, and carry-over of unbought rows; a list already completed answers
+  `alreadyCompleted` rather than logging twice), `reopen_shopping_list`
+  (the Undo: with the returned `transactionId` and carried ids it removes
+  that expense and brings those rows back. Nothing links an expense to its
+  list, so a `transactionId` is refused unless it's this household's
+  expense in its shopping category, created within a minute of the list's
+  completion, with the description completion writes for this list's name
+  in either language, and no other list of that name completed in the same
+  minute; carried ids are refused unless they're rows on the household's
+  default list. A `Transaction.shoppingListId` link would make this exact
+  and is left to the owner as a schema change), `set_shopping_list_archived`
+  (a state-setter), `delete_shopping_list`, `announce_going_shopping`,
+  `add_low_stock_to_shopping_list` and `put_away_shopping_items` (given
+  rows with their amount, expiry, location, unit answer or pantry link, or
+  every waiting row at its listed amount, like "All done"). A named list
+  that isn't active gets its own error rather than "no such list" in the
+  tools that add to a list (smart add, low stock, a repurchase suggestion).
+  `get_shopping_list` now also gives each row's category and
+  `awaitingPutAway`, and whether the list has a share link. Rows:
+  `move_shopping_list_item`, `set_shopping_item_price`,
+  `set_shopping_item_category`, `link_shopping_item_to_pantry`,
+  `create_pantry_item_from_shopping_item` (unlinked rows only; smart add
+  has usually linked one already),
+  `unlink_shopping_item_from_pantry`. Templates:
+  `list_shopping_list_templates`, `save_shopping_list_as_template`,
+  `delete_shopping_list_template`. Also `get_repurchase_suggestions`,
+  `add_repurchase_suggestion`, `dismiss_repurchase_suggestion`,
+  `share_shopping_list`, `stop_sharing_shopping_list`, and receipts the
+  assistant read itself: `apply_receipt_to_shopping_list` (prices and
+  ticks matched rows) and `register_receipt` (a completed list and its
+  Groceries expense from the lines; sent again within 5 minutes with the
+  same lines, total, list name and store, it returns the earlier list with
+  `duplicate: true` instead of logging and counting it twice). Left UI-only: the receipt photo and
+  its on-device OCR, dragging store sections into order, the −/+ stepper
+  (`update_shopping_list_item` sets the amount), the paste/CSV import and
+  batch mapping dialogs (covered row by row), and the toasts' other Undos
+  (restore a deleted template, un-merge a move, remove auto-added rows,
+  un-dismiss a suggestion). Tests: `src/lib/mcp/tools/shopping.test.ts`
+  and `e2e/mcp-shopping.spec.ts` (a whole trip over HTTP, including the
+  shared page opening and then refusing once sharing stops).
+- **Meal planning (MCP-5)** covers what the planner and recipe pages do
+  (`meals.ts`, `meal-recipes.ts`, `meal-cooking.ts`, form building in
+  `meal-forms.ts`). Recipes: `create_recipe`, `update_recipe` (only the
+  fields given change; a kept ingredient keeps its pantry link),
+  `delete_recipe`, `duplicate_recipe`, `set_recipe_favorite`,
+  `set_recipe_cook_soon` (both state setters), `import_recipe_from_url`
+  (reads the page; saves only with `save: true`), Discover's
+  `search_recipe_catalog`, `get_catalog_recipe`, `add_catalog_recipe`, and
+  `list_cookable_recipes`; `list_recipes` and `get_recipe` now also return
+  Cook soon, meal types, nutrition, sub-recipes and each ingredient's
+  pantry item. An ingredient links to the item an `itemId` names, is
+  "Don't track" with `untracked`, or else links on an exact name match;
+  a tool never creates a pantry item. Planner: `update_planned_meal`,
+  `move_planned_meal`, `copy_meal_plan_week`, `fill_empty_days` (the
+  dialog's own proposal unless `picks` are given; `dryRun` only returns
+  it), `search_meal_plan`, `suggest_leftovers_day`; week picks:
+  `list_meal_picks`, `add_meal_picks`, `place_meal_pick`,
+  `remove_meal_pick`, `return_meals_to_picks`; templates:
+  `list_meal_plan_templates`, `save_week_as_meal_plan_template`,
+  `apply_meal_plan_template`, `delete_meal_plan_template`. Kitchen:
+  `preview_missing_ingredients` and `add_missing_ingredients_to_shopping_list`
+  (the plan's own amounts, as Home's one-tap button posts them),
+  `preview_cook`, `cook_meal`, `cook_recipe` ("I cooked this"), and meal
+  prep's `list_prepared_batches`, `preview_prep`, `record_prep`,
+  `assign_batch_portions`, `unassign_batch_portion`,
+  `discard_prepared_batch`. Cooking and prep take what to deduct as
+  `{ itemId, quantity }` rows; left out, they deduct the review checklist
+  as it opens (every previewed item at its suggested amount). Retries are
+  safe: a second `cook_meal` finds the meal cooked and deducts nothing;
+  `cook_recipe` returns the meal of that recipe already cooked for that
+  day in the last 5 minutes (with `duplicate: true`) instead of cooking
+  it again, and `record_prep` likewise returns the batches of an
+  identical prep (same recipes, portions and any eat-by dates given)
+  recorded in the last 5 minutes. A cook's leftovers batch never counts
+  as an earlier prep: the cook stamps the entry and its batch with the
+  same timestamp, and only that exact match counts, so a real prep made
+  seconds after a cook of its recipe still knows its own retry. Not
+  covered, on purpose: recipe photo and file import (uploads; an assistant
+  can read the file and call `create_recipe`), AI recipe ideas (the
+  assistant is the AI), the bulk planner edit and "Spread over the week"
+  (the single-meal tools repeated), the cook dialog's "Not counted" fixes
+  (link the ingredient with `update_recipe`) and the toasts' Undos (put
+  things back with the other tools). Tested in
+  `src/lib/mcp/tools/meals.test.ts` and `e2e/mcp-meals.spec.ts`.
+- **Pantry tools (MCP-4)**, in `src/lib/mcp/tools/inventory.ts`, cover the
+  inventory page, the item page and the item catalog. Reads:
+  `get_inventory_item` (the item page: every field, whether the expiry is
+  an estimate, opened/frozen, barcode, unit conversions, aliases, recipes
+  and pending list rows that use it, the stock history with who changed
+  it, recent prices), `find_inventory_item_issues` (the catalog's
+  duplicate groups with the suggested keeper first, never-stocked items,
+  recipe units with no conversion), `preview_inventory_merge`,
+  `lookup_barcode` (the household's linked item, else Open Food Facts).
+  Writes: `update_inventory_item` (the edit form; fields left out keep
+  their value, since the tool reads the item and posts the whole form
+  `updateInventoryItemAction` expects, and a new date lifts "doesn't
+  expire" as the bulk bar does), `add_inventory_items` (the batch add,
+  skipping names already in the pantry), `set_inventory_quantities`
+  (counted stock replaces what's on record), `set_inventory_items_field`
+  (the bulk bar's one field across many items),
+  `add_inventory_items_to_shopping_list`, `mark_inventory_item_opened`,
+  `freeze_inventory_item`, `change_inventory_item_unit`,
+  `save_inventory_unit_conversion`, `delete_inventory_unit_conversion`,
+  `remove_inventory_item_alias`, `dismiss_inventory_duplicates`,
+  `merge_inventory_items` and `link_barcode_to_inventory_item`. Writes
+  that can't be undone (merge, deleting a conversion or alias) carry
+  `destructiveHint`; the rest say `destructiveHint: false`. Not offered:
+  the toasts' Undo for opened, frozen and emptied (they need the snapshot
+  only the UI holds; `update_inventory_item` can set the fields back), the
+  starter kits (`add_inventory_items` does the same job), and whatever
+  needs a camera: barcode scanning, the AI shelf photo and receipt scans.
+  Tests: `src/lib/mcp/tools/inventory.test.ts` (an in-memory SDK client
+  against the tools, actions mocked) and `e2e/mcp-pantry.spec.ts` (each
+  tool over HTTP against the real actions, and the edit seen on the item
+  page).
+- **Household tools (MCP-7)**, in `src/lib/mcp/tools/household.ts`, each
+  write through the app's own action and its role check:
+  - notes board: `list_notes`, `add_note`, `set_note_pinned`, `delete_note`
+    (the board has no edit, so neither do the tools; the pin cap is the
+    action's);
+  - calendar: `list_events` (a date and up to 730 days, one row per
+    occurrence with repeats expanded, via `loadUpcomingEvents`),
+    `create_event`, `update_event` (fields left out keep their value;
+    edits the whole series), `delete_event`;
+  - notifications: `list_notifications` (the notification center's history,
+    with `read`), `mark_notification_read`, `mark_all_notifications_read`;
+  - the user's own choices: `get_notification_preferences`,
+    `set_notification_preferences` (the three morning pushes and the weekly
+    digest, as on Profile);
+  - `get_household_settings`, `update_household_settings`: only the
+    settings any member may change on the Household page (low-stock
+    auto-add, Acorn stash, the diet tags, the weekday themes, each saved a
+    day at a time as the planner does).
+
+  Left out on purpose: owner-only settings (rename, currency, budget month
+  start, inventory sync, the calendar feed's secret link), the shopping
+  expense category (a budget setting), invites and member management, and
+  the account itself (password, email, deleting it, tokens), so a token can
+  never let someone new in or outlive a password change. Tested in
+  `src/lib/mcp/tools/household.test.ts` and `e2e/mcp-household.spec.ts`.
+- **Tests**: `src/lib/agent-tokens.test.ts`, `src/lib/mcp/result.test.ts`,
+  the agent cases in `src/lib/session.test.ts`,
+  `src/app/dashboard/profile/agent-token-actions.test.ts`,
+  `src/app/api/mcp/route.test.ts` (one real round trip through the SDK),
+  and `e2e/mcp.spec.ts` (make a token in the UI, use every area's tools
+  over HTTP, revoke it, see it refused).
+- **Budget coverage (MCP-6)**: an assistant can do what a member does on
+  the Budget and Personal Budget pages, except scanning a receipt and
+  importing a CSV (both need a camera or a file upload).
+  - **Household budget** (`src/lib/mcp/tools/budget.ts`): categories
+    (`create_budget_category`, `update_budget_category`,
+    `delete_budget_category`; `list_budget_categories` also gives rollover
+    and the savings goal); transactions (`add_transaction` also takes a
+    split, each member's share and what they paid, and a
+    `plannedExpenseId` to pay a planned bill; `update_transaction`;
+    `list_transactions` shows splits); `get_budget_summary` (the month's
+    totals per type and category, each limit against its spending and,
+    for the current month, safe to spend from `loadHouseholdSafeToSpend`);
+    recurring items (`list_recurring_items` with this period's
+    due/posted/acknowledged status from `computeTemplateStatuses`,
+    `create_recurring_item`, `update_recurring_item` (also pauses and
+    resumes), `delete_recurring_item`, `log_recurring_item`,
+    `set_recurring_item_handled`); planned bills and income
+    (`list_planned_bills`, `create_planned_bill`, `update_planned_bill`,
+    `delete_planned_bill`); who owes whom (`get_budget_balances`, from
+    `computeNetBalances`/`simplifyDebts` over the unsettled split bills, as
+    the Balances card does) and repayments (`record_repayment`,
+    `delete_repayment`).
+  - **Personal budget** (`src/lib/mcp/tools/personal-budget.ts`), scoped by
+    `requireUserId()` like the page's actions: the token maker's own rows
+    only, which no other member, or their assistant, can see or change.
+    `list_`/`create_`/`update_`/`delete_personal_budget_category`,
+    `list_`/`add_`/`update_`/`delete_personal_transaction`,
+    `get_personal_budget_summary` (from `loadPersonalBudgetPosition`, the
+    page's own loader, on the user's month start day),
+    `set_personal_budget_month_start_day`, the personal recurring items
+    (`list_`, `create_`, `update_`, `delete_`, `log_`,
+    `set_personal_recurring_item_handled`) and planned bills (`list_`,
+    `create_`, `update_`, `delete_personal_planned_bill`). Logging a shared
+    cost from the personal budget is `add_transaction` with a split, which
+    makes the same household rows.
+  - **Edits are patches.** The update actions replace every field, a split
+    included (an unsent split is deleted), so each `update_` tool reads the
+    stored row, scoped by household or user, and posts it back with only
+    the assistant's changes; `splits: []` stops splitting, `null` clears a
+    limit, goal, day or description.
+  - `create_budget_category`/`create_personal_budget_category` return the
+    new id (names are unique per household or user); the other create
+    actions return none, so the assistant finds the row with the `list_`
+    tool. Not exposed: the starter-category picker (the assistant can
+    create each category) and anything the household settings own (the
+    household's budget month, default split).
+  - Tests: `src/lib/mcp/tools/budget.test.ts`,
+    `src/lib/mcp/tools/personal-budget.test.ts` and
+    `e2e/mcp-budget.spec.ts` (every area over HTTP, and a second member's
+    assistant that can't see or change the first's personal budget).
+
+### OAuth for connectors (MCP-2)
+
+claude.ai's and ChatGPT's custom connectors can't be given a header to
+paste; they connect with OAuth. Squirrel is its own authorization server
+(`src/lib/oauth.ts`), following the MCP authorization spec the installed
+SDK targets (2025-11-25): OAuth 2.1, authorization code with PKCE (S256
+only), dynamic client registration, refresh tokens with rotation. The user
+pastes the server URL (`<APP_URL>/api/mcp`, also shown on the Profile
+card) as the connector URL and signs in when asked.
+
+- **Discovery**: `/api/mcp`'s 401 carries `WWW-Authenticate: Bearer
+  realm="squirrel", resource_metadata="<APP_URL>/.well-known/oauth-protected-resource/api/mcp"`
+  (plus `error="invalid_token"` when a token was sent, so a connector with
+  an expired one refreshes). `/.well-known/oauth-protected-resource` (bare
+  and `/api/mcp`-suffixed, RFC 9728) names the app as the authorization
+  server; `/.well-known/oauth-authorization-server` (RFC 8414) lists the
+  endpoints. All URLs come from `APP_URL`; **in production without
+  `APP_URL`, OAuth is off** (metadata 404, endpoints 503, no
+  `resource_metadata`) rather than build them from the Host header. CORS is
+  open on the metadata and OAuth endpoints (no cookies involved).
+- **Registration** (`POST /api/oauth/register`, RFC 7591, table
+  `OAuthClient`, migrations `20261209220000_mcp_oauth` and
+  `20261209230000_oauth_code_reuse`): anyone may
+  register, so a client grants nothing until a user allows it. Every client
+  is public (registered and answered as `token_endpoint_auth_method:
+  "none"`, whatever it asked for; no secret is ever issued). Only a cleaned
+  name (≤ 100 characters; control characters become spaces, and format
+  characters such as right-to-left overrides and zero-width spaces are
+  removed, so a name can't reorder or hide text) and 1–5 redirect URIs
+  (https, or http only on `localhost`/`127.0.0.1`/`[::1]`; no fragment, no
+  user:password; ≤ 512 characters) are kept; logo and other URLs are
+  ignored. Rate limit 300 per hour per IP (`x-forwarded-for`'s first
+  entry; a hosted connector registers for all its users from a few shared
+  IPs) and 2000 per hour overall, which is also the ceiling on new
+  connections an hour. A registration no user ever connected
+  (`OAuthClient.connectedAt`, set at its first code exchange; migration
+  `20261210090000_oauth_client_connected_at`) is deleted after 7 days, when
+  the next registration arrives. One that was connected is kept even after
+  its grant is revoked, replaced or lapses, since connectors cache their
+  client_id and reconnect with it. Bodies over 16 KB are
+  refused unread (413 here; 400 `invalid_request` on the token and
+  revocation endpoints).
+- **Consent page** (`/oauth/authorize`, outside `/dashboard`, no app
+  chrome): an unknown client or a redirect URI it didn't register (exact
+  string match) shows "This link doesn't work". Other problems (no
+  `response_type=code`, no S256 `code_challenge`, a `resource` other than
+  `/api/mcp`) show the same card with a "Return to <host>" link carrying
+  the OAuth error and `state`. The page never redirects to a client on its
+  own: anyone can register any https redirect URI, so an automatic error
+  redirect would make it an open redirector. Like every page, it can't be
+  framed (`X-Frame-Options: DENY`, `frame-ancestors 'none'`). Signed out, it sends the user to `/login?next=…`
+  (rebuilt with every parameter encoded, so loginAction's same-origin
+  `next` check accepts it) and they return to it after logging in. It
+  shows "Connect <client>?", "<client> wants to use Squirrel as you in
+  <household>" (the active household, as for a token made on the Profile
+  page), what it can do, the redirect URI's host ("you'll go back to …",
+  which the client can't fake, since its name is self-chosen), a hint to
+  switch household first when the user has several, and Allow / Deny. At
+  the 10-token limit only Deny is offered, with the reason. The Server
+  Action (`src/app/oauth/authorize/actions.ts`) re-validates the whole
+  request from the form, takes the household from the session (the form's
+  `household_id` is only compared, to catch a switch in another tab) and
+  then stores a one-time code (`OAuthAuthorizationCode`: SHA-256 only,
+  10 minutes, with the user, household, redirect URI, PKCE challenge and
+  the user's time zone) and redirects back with `code`, `state` and `iss`
+  (RFC 9207); Deny redirects with `error=access_denied`. A browser without
+  JavaScript can't complete it: the redirect to another origin after a
+  form post is blocked by the CSP's `form-action 'self'`.
+- **Tokens** (`POST /api/oauth/token`, form-encoded, `Cache-Control:
+  no-store`): `authorization_code`
+  marks the code used first (`usedAt`, a compare-and-swap, so it's single
+  use even under a race and a wrong verifier burns it), then checks
+  client, redirect URI, expiry and PKCE, and
+  re-checks that the user is still a member of the household and hasn't
+  changed password since consenting. The grant is one `AgentToken` row
+  (new columns `clientId`, `expiresAt`, `refreshTokenHash`,
+  `previousRefreshTokenHash`, `refreshExpiresAt`), named after the client:
+  a 1-hour access token in MCP-1's `sqr_` format and a `sqrr_` refresh
+  token. Connecting the same client to the same household again replaces
+  its earlier grant, so reconnecting doesn't eat into the 10-token limit;
+  the count runs under a per-user advisory lock
+  (`pg_advisory_xact_lock(hashtext(userId))`), which making a personal
+  token on the Profile page takes too, so neither two racing exchanges nor
+  an exchange racing a new personal token can pass it. The code remembers the grant it became
+  (`agentTokenId`), and a second attempt to trade it ends that grant
+  (OAuth 2.1 §4.1.3); a used code is kept until it expires and is swept.
+  The loser of two exchanges racing with one code is only refused.
+  `refresh_token` swaps both tokens with a compare-and-swap on the old
+  refresh token; the refresh token lapses after 30 days unused. Presenting
+  the refresh token from before the last rotation ends the grant (a sign
+  it was copied), unless it comes within 60 seconds of that rotation (a
+  client's own retry), when it's only refused. A refresh also ends the
+  grant if the user has since changed password or left the household.
+  Repeated parameters are refused; any `client_secret` is ignored. An
+  unregistered `client_id` gets `invalid_client` (401), limited to 60 per
+  10 minutes per IP. Since a hosted connector sends every user's requests
+  from a few shared IPs under one client_id, the other limits aren't per
+  IP alone: 10 per 10 minutes per credential (the code for
+  `authorization_code`, the refresh token for `refresh_token`, each traded
+  once; picked by `grant_type`, so a stray extra `code` doesn't move a
+  refresh onto another key), and 3000 per 10 minutes per client and IP as a
+  flood ceiling (about 18 000 active connections per connector IP at one
+  refresh an hour).
+- **Revocation**: Revoke on the Profile page works as for any token. The
+  list shows a connector's grant under its client's name with "Connected
+  app · <household> · connected <date>" (its token prefix changes every
+  hour, so it isn't shown). `POST /api/oauth/revoke` (RFC 7009) lets the
+  client end its own grant with either token; it answers 200 whether or
+  not anything matched. Its limits are keyed like the token endpoint's, so
+  a connector disconnecting many users from a few shared IPs isn't
+  refused: 3000 per 10 minutes per registered client and IP, and an
+  unregistered `client_id` gets `invalid_client` (401), limited to 60 per
+  10 minutes per IP.
+- Everything MCP-1 checks per request (membership, password change, rate
+  limit, `notForAssistants`) applies unchanged, since an OAuth access token
+  is an `AgentToken`; `findAgentPrincipal` also refuses one past its
+  `expiresAt`. `revokeDepartingMemberAccess` ends a leaving member's
+  connector grants with their tokens.
+- **Not done**: Client ID Metadata Documents (the spec's newer alternative
+  to registration), scopes (a grant can do what its user can, like a
+  personal token).
+- **Tests**: `src/lib/oauth.test.ts`, the route tests under
+  `src/app/api/oauth/` and `src/app/.well-known/`,
+  `src/app/oauth/authorize/actions.test.ts`, `page.test.ts` beside it (no
+  automatic redirect), the OAuth cases in
+  `src/app/api/mcp/route.test.ts` and `src/lib/agent-tokens.test.ts`, and
+  `e2e/mcp-oauth.spec.ts` (discover, register over HTTP, consent in the
+  browser, exchange, call `/api/mcp`, refresh, revoke on Profile, see 401;
+  a replayed code ending its grant; Deny; an unregistered redirect URI; a
+  broken request shown with a link back and no redirect, plus the
+  anti-framing headers; signed out through login and back).
+  The consent page is in `e2e/routes.ts` with a seeded client.
+
 ## Theming
 
 The app supports light, dark, and system themes via **next-themes**
@@ -9651,10 +10211,16 @@ password guesses against any known email.
 findings (`mysql2`, `deepmerge-ts` via `@prisma/config`, tracked as SEC-12)
 cleared with Prisma's patched releases, and DEPS-2 cleared the transitive
 `fast-uri` and `source-map-js` findings with `npm audit fix`. One finding
-needs a pin rather than a fix: `@vercel/cli-config` (under
-`@vercel/functions` > `@vercel/oidc`) pins `zod` to 4.1.11, so
-`package.json` has an `overrides` entry that makes it use the app's `zod`.
-Drop the override once `@vercel/cli-config` ships a patched `zod`. Re-run the
+used to need a pin: `@vercel/cli-config` 0.4.0 (under `@vercel/functions` >
+`@vercel/oidc`) pinned `zod` to 4.1.11, so `package.json` had an
+`overrides` entry making it use the app's `zod`. DEPS-17 dropped that
+override with the `@vercel/functions` 4.0.0 upgrade: it brings
+`@vercel/oidc` 6 and `@vercel/cli-config` 0.5.1, which asks for
+`zod ^4.6.6` and so dedupes onto the app's copy unaided. 4.0.0's only
+breaking change is a Node 22 minimum (the app pins Node 24);
+`attachDatabasePool`'s signature and behaviour are unchanged, and its new
+optional peers (`ws`, `@aws-sdk/credential-provider-web-identity`) are only
+used by subpaths the app doesn't import, so neither is installed. Re-run the
 audit on dependency bumps: it was still clean after DEPS-9's grouped
 patch/minor bumps (`next` 16.4.6, `@playwright/test` 1.65.1, `@sentry/nextjs`
 11.12.0 and others) and DEPS-11's (`@sentry/nextjs` 11.17.0, `lucide-react`
@@ -9663,6 +10229,77 @@ and DEPS-12's (`@sentry/nextjs` 11.20.0, `lucide-react` 1.82.0, `resend`
 6.41.0, `@vercel/functions` 3.12.0, `vitest` 5.1.2 and five patch bumps),
 none of which was a security fix. `next-auth` is still
 `5.0.0-beta.32`; there is no stable v5, so watch its advisories through MAINT-12's Dependabot config.
+DEPS-14 cleared a critical `cross-spawn` advisory (GHSA-ghv9-86vm-4v8m,
+command injection on Windows when spawning batch files, fixed in 7.1.0)
+that turned CI's audit step red on every PR. Every dependent (`execa` under
+`@vercel/oidc` and `shadcn`, `eslint`, `foreground-child` under
+`@prisma/dev`) already accepts `^7`, so `npm update cross-spawn` moved the
+lockfile to 7.1.2 with no `overrides` entry. `npm audit fix` would also have
+cleared it, but it also bumped `typescript-eslint` (8.70 to 8.74) and the
+`minimatch` under it a major (10 to 11), so a targeted update is the
+smaller diff.
+DEPS-16 cleared a low `minimatch` advisory (GHSA-3924-r96c-gp9w, a proto
+key bypassing cache-key weighting in its shared matcher cache, fixed in
+11.0.10) in the 11.0.9 copies under `@sentry/nextjs` > `glob@14` and, in
+the dev tree, `shadcn` > `@ts-morph/common`. Both declare `^11`, so
+`npm update minimatch` moved both to 11.0.12 in the lockfile alone, with no
+`overrides` entry. The 3.x copy under ESLint and the 10.2.6 copy under
+`typescript-eslint` aren't in this advisory's range and were left alone.
+The full `npm audit` (dev included) still flags that 10.2.6 copy for two
+moderate advisories (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4); clearing
+them takes a `typescript-eslint` bump, it's lint-time only and never
+ships, and it stays below CI's `--audit-level=high`.
+DEPS-18 cleared a critical `vite` advisory (GHSA-p4f5-76q4-ffq7, remote
+code execution through a network-exposed dev server, vite 8.3.0–8.3.6)
+that turned CI's audit step red on every PR. vite is in the shipped tree
+only as an auto-installed peer of `@sentry/cloudflare` (under
+`@sentry/nextjs`, which accepts `^8.0.0`) and in the dev tree under
+`vitest` and `vite-tsconfig-paths`; Squirrel never runs its dev server.
+Every dependent accepts 8.x, so `npm update vite` moved the single copy
+from 8.3.5 to 8.4.4 in the lockfile alone, with no `overrides` entry. The
+only other lockfile moves are what 8.4.4's own ranges require (`rolldown`
+1.5 and its platform bindings, `@oxc-project/types`, `postcss` 8.5.35 and
+its `source-map-js` 1.3.0). `npm audit --omit=dev` is left with one
+moderate `semver` ReDoS (GHSA-rfgr-cjwv-66j6) in the copy under `sharp`,
+below CI's `--audit-level=high`; DEPS-19's `next` bump clears it.
+DEPS-19 landed every minor and patch bump `npm outdated` showed in
+December 2026: `next` and `eslint-config-next` 16.5.3, `@sentry/nextjs`
+11.28.0, `@base-ui/react` 1.10.0, `lucide-react` 1.94.0, `resend` 6.50.0,
+`shadcn` 4.24.1, `knip` 6.57.0, `@playwright/test` 1.66.1,
+`tw-animate-css` 1.5.0, `@vercel/functions` 4.0.5, `barcode-detector`
+3.2.6, `@modelcontextprotocol/sdk` 1.32.3, and the `@types/react` and
+`@types/node` patches. `next` 16.5 takes `sharp` ^0.35.6, whose `semver`
+^7.8.6 clears GHSA-rfgr-cjwv-66j6, so `npm audit --omit=dev` is clean. A
+lockfile-only `npm audit fix` then moved `typescript-eslint` 8.70 to 8.76
+(and the `minimatch` under it from 10.2.6 to 11.0.19) and the dev-tree
+`semver` copies, which clears the two lint-time `minimatch` advisories
+DEPS-16 left, so the full `npm audit` is clean too. What `npm outdated`
+still lists is held back on purpose: ESLint 10, TypeScript 7, `@types/node`
+26 (Node is pinned to 24), Prisma's 8.0 RC, and `next-auth`'s `latest` tag,
+which points at v4. Two Sentry 11.27 changes to know about: the browser SDK
+catches global errors with `addEventListener` instead of patching
+`window.onerror` (the app never touched `window.onerror`, so nothing
+changes in code), and the proxy span is now named after the route
+(`middleware GET /dashboard/[x]`), so an alert in Sentry that matches the
+plain `middleware GET` name has to be renamed there. Playwright 1.66 asks
+for a newer Chromium build than the web sandbox ships, so the DEPS-4
+`executablePath` fallback moved from `playwright.config.ts` to
+`e2e/chromium-fallback.ts`, which both `playwright.config.ts` and the
+design-audit `playwright.audit.config.ts` import. The audit sweep had no
+fallback before and would have failed to launch a browser after this bump.
+DEPS-20 cleared a high `mysql2` advisory (GHSA-f763-mv98-7rv9, SQL injection
+through `?` placeholders when the MySQL server runs in
+`NO_BACKSLASH_ESCAPES` mode, fixed in 3.25.0) that turned CI's audit step red
+on every PR. Squirrel was never exposed: it runs on Postgres, and `mysql2` is
+only there because the Prisma CLI loads it for `prisma studio` against a
+MySQL database. `prisma` 7.10.1, the latest 7.x, pins `mysql2` to exactly
+3.24.4, so a lockfile update can't move it and npm's own suggestion is a
+downgrade to Prisma 6. `package.json` therefore has an `overrides` entry
+giving `prisma` `mysql2 ^3.25.0`, which resolves to 3.27.0. The only other
+lockfile moves are what that release's own ranges require (`sql-escaper`
+1.10.5, and `named-placeholders` dropped). Remove the override once the
+installed `prisma` asks for `mysql2` 3.25.0 or newer by itself.
+`npm audit --omit=dev` is clean again.
 
 ## Navigation & responsive layout
 
@@ -9984,6 +10621,21 @@ components directly.
   started free" sits inside the first screen (it was at ~y 885);
   `landing.spec.ts` asserts the button's bottom edge is within 720 px on
   `desktop`.
+- **AI band on the landing page**: between the feature cards and "How it
+  works", a tinted `primary` panel tells non-technical visitors that
+  Squirrel works with their AI assistant (the MCP server above): "Just ask
+  — Works with your AI assistant.", what it can do in plain words (Claude,
+  ChatGPT or another assistant; pantry, list, dinner, chores, spending, as
+  you, in your household), three connect steps that match the Profile's
+  "AI assistants" card and the consent page (open Profile → AI assistants,
+  add the link as a connector, sign in and Allow; disconnect any time),
+  and the word "MCP" only in one footnote for the technically minded.
+  Beside it from `lg` (under it on a phone) `AssistantChat`
+  (`src/components/landing/assistant-chat.tsx`) draws an example chat in
+  the app's tokens, one `role="img"` with a descriptive label like
+  `PhonePreview`. Copy is in `landing.ai`. Covered by `e2e/landing.spec.ts`
+  (the heading, the chat's label, the three steps, the footnote, no
+  horizontal overflow).
 - **404 and invalid-link titles (UX-65)**: `src/app/not-found.tsx` is a
   Server Component that checks the session. A logged-out visitor gets the
   `StatusCard` (brand mark, compass icon, "Page not found") with a "Go to
@@ -10019,7 +10671,12 @@ components directly.
   "couldn't send … try resending it below" text show only until "Resend
   verification email" has answered: after that the view shows the mail
   icon and the resend's message alone, never both. Covered by
-  `e2e/ux-195.spec.ts` (`en` and `sv`).
+  `e2e/ux-195.spec.ts` (`en` and `sv`). Submitting the form and pressing
+  Resend are each a server round trip (the sign-up's bcrypt hash and
+  transaction, then the failed send), so the spec waits up to 20 s for
+  each answer, not Playwright's 5 s default: a nightly `mobile` run in
+  `sv` once ran past the default on both tries right after the join
+  form's submit (MAINT-134).
 - **Signing in from the verification link (UX-135).** ⚠️ Auth. A visitor
   with no session who opens `/verify-email/<token>` is signed in by it and
   lands on `/dashboard?welcome=1`, where `WelcomeToast` shows "Welcome to
@@ -10328,6 +10985,14 @@ components directly.
   spec's `touchDrag` stamps CDP timestamps on its touch events so a
   flick's release velocity (Base UI dismisses at >= 0.5 px/ms) doesn't
   depend on how loaded the machine is.
+  Every test that measures or probes the sheet first waits for its
+  open animation to finish (`getAnimations()` on the dialog): the sheet
+  is visible, and `data-expanded`, from its first frame, about 200px
+  below where it rests, and climbs there over the 150ms open. The
+  grabber hit-area test read the grabber mid-slide and probed after the
+  sheet had settled more than the hit area's 16px of slack higher, so
+  the probe landed on the body on a loaded runner (MAINT-135, reproduced
+  by slowing animations to 0.2× over CDP).
 
 ### Command palette (UX-41a)
 
@@ -10481,9 +11146,17 @@ version or the notes by hand.
   --from-config-datasource --to-schema prisma/schema.prisma --exit-code`.
   Any difference between what the migrations build and `schema.prisma`
   fails it, which catches a schema edit committed without its migration.
-  Node is pinned in one place, `.nvmrc` (`22`), which every
+  Node is pinned to 24, the active LTS (DEPS-15; Node 22 leaves
+  maintenance on 2027-04-30). `.nvmrc` (`24`) is what every
   `actions/setup-node` step reads through `node-version-file`;
-  `package.json` `engines.node` is `>=22`. `.github/dependabot.yml` opens
+  `package.json` `engines.node` is `24.x`, so Vercel builds and serves on
+  the same major CI tests on instead of picking whatever `>=` allows, and
+  `@types/node` is `^24`. The Vercel project's own Node.js Version
+  setting (Project → Settings → Build and Deployment) is the owner's to
+  set to 24.x to match (DEPLOYMENT.md, "Migrations"), so the dashboard
+  and `engines` don't disagree.
+  Moving to the next LTS touches those four places together, plus the
+  dependabot comment below. `.github/dependabot.yml` opens
   weekly `chore(deps)` PRs for npm and GitHub Actions, minor and patch
   bumps grouped, majors separate. It skips `@types/node` majors (they
   follow the Node pin), ESLint majors until `eslint-config-next`'s
@@ -10976,7 +11649,11 @@ dismissing a second out-of-stock alert while already on
   shell — also calls `getActiveNotifications(household.id)` once per request
   (a pure read, no syncing — see above) and passes the resulting list down
   into both `Sidebar` and `BottomNav` as a `notifications` prop, the same
-  pattern used for `dict`/`locale`.
+  pattern used for `dict`/`locale`. The read is capped at the newest 100
+  unread alerts and skips retired `RESTOCKED` rows in the query (PERF-41),
+  since it runs on every dashboard navigation and an alert only clears by
+  dismissal. The badge shows "9+" above 9 either way, and "Dismiss all"
+  clears every unread row, listed or not. Covered by `e2e/perf-41.spec.ts`.
 - **UI**: `src/components/notifications/notification-bell.tsx` exports two
   presentational shapes sharing one alert-list renderer: `NotificationBell`
   (a standalone `DropdownMenu` for the sidebar, styled like the theme/language
@@ -11230,9 +11907,18 @@ than trust training data). `src/app/manifest.ts` is the app's manifest
     rolls back is an acceptable trade. The two cron-driven syncs **await**
     it instead: they have no surrounding transaction, and the cron route
     responds as soon as they resolve, at which point a serverless platform
-    may freeze the invocation and drop any send still in flight. A 404/410 response (the browser revoked/expired that
+    may freeze the invocation and drop any send still in flight. They
+    send through the batch form, `sendPushesToHousehold(householdId,
+    payloads)` (PERF-39), which reads the household's subscriptions and
+    applies quiet hours once for the whole run instead of once per alert,
+    and still sends one push per alert. Each sync inserts its rows in one
+    `createManyAndReturn` and pushes only for the rows that came back: for
+    meal-not-logged that's `skipDuplicates: true` on the
+    `mealPlanEntryId` unique key, so an entry a racing sync already filed
+    gets no second push. A 404/410 response (the browser revoked/expired that
     subscription) deletes the `PushSubscription` row so delivery stops
-    retrying it; any other error is just logged. Each send passes
+    retrying it, once per subscription however many of a batch's sends
+    bounced off it; any other error is just logged. Each send passes
     `{ timeout: 10_000 }` (SEC-3) so one slow or unreachable push service
     can't hang its socket indefinitely and, since every subscription's send
     runs under the same `Promise.all`, hold up the rest of the fan-out.
@@ -11889,10 +12575,27 @@ approximating them, so the email never disagrees with the app.
   concurrent requests can't both redeem it. Reset and verification tokens
   are stored as `sha256(token)` (`hashToken` in `src/lib/token-hash.ts`) in
   the existing `token` column; only the emailed link carries the raw UUID,
-  so a read-only DB leak can't be turned into a reset URL. Invitation tokens
-  stay in the clear because the owner's invite dialog must show the link
-  again. Tokens issued before this change stopped working (they lived an
-  hour, 36 hours for verification; users just request a new link).
+  so a read-only DB leak can't be turned into a reset URL. Reset and
+  verification tokens issued before this change stopped working (they lived
+  an hour, 36 hours for verification; users just request a new link).
+  Invitation tokens are hashed the same way (SEC-16): `createInviteAction`
+  writes `hashToken(raw)` and returns the raw token, which the invite dialog
+  shows once and hands back to `sendInviteEmailAction` for the email (the
+  pending-invites list and the data export never read the column).
+  `getValidInvitation` and `sendInviteEmailAction` hash the token before the
+  lookup, and the emailed URL is built from the raw token passed in. The
+  data migration `20261215030000_hash_invitation_tokens` hashed every
+  pending invite in place (`encode(sha256(convert_to(token, 'UTF8')),
+  'hex')`, the same value `hashToken` gives), so links already sent kept
+  working; accepted invites kept their old value, since they can't be
+  redeemed again. `e2e/invite-join.spec.ts` walks the round trip: the
+  owner makes the link, and the invitee opens it in a browser context of
+  its own with no session. Clearing the owner's cookies instead isn't a
+  logout: the household page's nav-link prefetches were still answering,
+  and every response re-sends the Auth.js session cookie, so one that
+  landed after the clear signed the owner back in and `/join` showed the
+  signed-in "Join household" form, not the signup (MAINT-136, reproduced
+  1 in 30 locally, the trace showing the prefetch's `Set-Cookie`).
 - Base UI's `<Select.Value>` (`SelectValue` in `src/components/ui/select.tsx`)
   renders the raw selected `value` as text by default — it does **not** look
   up the matching `SelectItem`'s label. Any `Select` whose `value`s aren't
@@ -11939,7 +12642,11 @@ approximating them, so the email never disagrees with the app.
   route in `e2e/routes.ts`, in English and Swedish.
   **Swedish on budget and shopping (UX-160)**: `PageTitle` sets `hyphens-auto`
   (with `<html lang>`), so "Hushållsbudget" hyphenates instead of breaking
-  mid-word. `TextScaleFlag` (dashboard layout) sets `data-large-text` on
+  mid-word. Its H1 is also `min-w-0`: the shopping list and inventory item
+  pages put it in a flex row, and a flex item never shrinks below its
+  min-content width (which `break-words` doesn't reduce), so one unbroken
+  word in a name used to widen the whole page on a phone
+  (`e2e/shopping-long-names.spec.ts`). `TextScaleFlag` (dashboard layout) sets `data-large-text` on
   `<html>` while the root font-size is past 24 px (150 % text), read in
   Tailwind as the `large-text:` variant (`globals.css`); a media query can't
   see it. Above that, `PrimaryAction` (always capped at 60 % of the screen)
@@ -12175,11 +12882,26 @@ runs after every commit of a list:
   rounding: at 1e-3 the tail of the ease back (0.99934) was taken as no
   scale, and every row from the seventh down glided over half a pixel at
   the next tick (MAINT-116).
-- A new row rises in.
+- A new row rises in. Until it has, it takes no presses: it's laid out at
+  its final place at once, which can be over a row that is still drawn there
+  ("In the cart" on a trip's first tick, over the last row).
 - A removed row's node is put back in its list, absolutely positioned and
   inert, to fade where it was (not table rows, which don't lay out alone).
 - Section labels, inventory group rows and the task list itself (below the
   recap) are keyed too.
+- The rows hold still under a press (UX-218). A press takes 80 ms or so,
+  and a row that kept gliding under it was released somewhere else: a mouse
+  ticked nothing, a touch could tick the next row. From `pointerdown` on the
+  list every glide pauses where it's drawn, and plays on once the press's
+  click has been sent, or 150 ms after the release if none comes. A list
+  that changes meanwhile (the ticked row leaving, another member's change)
+  keeps its rows where they're drawn and glides them from there afterwards,
+  and what it adds rises in only then.
+  A scroll or a native drag ends the press (`pointercancel`), as do a long
+  press's menu and the window losing focus. The next change after the
+  release still starts a row from its laid-out place, as above. Under
+  `prefers-reduced-motion` there is no glide to hold: rows jump, and a press
+  held across that jump can still miss.
 - A new view of the list doesn't animate: inventory passes its search,
   filters and grouping as the hook's `view`, and when that changes the rows
   are re-measured without playing anything (hidden rows haven't gone
@@ -12206,8 +12928,9 @@ at its own place, with the rows rising into it painted over it), so the
 aisle closes up with a
 glide at tap time, inside the 500 ms the layout-shift metric forgives;
 dropping the row from the DOM after the 250 ms moves nothing (MAINT-39). Since it animates the real element and not
-a snapshot, a row stays tappable at the place it's drawn while it moves. A view transition, which
-this first used, makes an animating element untappable, and that's the row
+a snapshot, a tap reaches a row at the place it's drawn while it moves, and
+the list holds still until the press ends (UX-218, above). A view
+transition, which this first used, makes an animating element untappable, and that's the row
 the thumb goes to next. Used on the shopping list, the shopping lists
 overview, tasks, and inventory (table rows and phone cards).
 
@@ -12272,9 +12995,10 @@ delay to 0. Every change happens at once.
 - With every save held at the server well past 500 ms
   (`holdServerActions`, now shared in `e2e/ui.ts`), a shopping tick moves
   the row to "Purchased" before the save answers, the rows below glide, the
-  row that slid up takes a tap mid-glide, and a delete removes and fades
-  the row. CLS is strictly 0, an added row rises in, and a reload shows it
-  all saved.
+  row that slid up takes a tap mid-glide (made in one step in the page;
+  `ux-218.spec.ts`, below, makes a real press), and a delete removes and
+  fades the row. CLS is strictly
+  0, an added row rises in, and a reload shows it all saved.
 - A task completed with its save held moves to "Completed" at once.
 - Both morphs and the tab fade animate (each navigation retried up to three
   times from where it started, for the reason above).
@@ -12290,7 +13014,13 @@ Completed and rightly glides (MAINT-111). Its four fillers share one
 `createdAt`, under twenty older open tasks: over a list that long Postgres
 can return tied rows in a new order on each refresh, which glided two
 fillers past each other on the tick until the page ordered ties by id
-(MAINT-114). `renderedScale` is unit-tested.
+(MAINT-114). The added task pushes the one to tick down a row, so the
+test waits for that glide to finish before ticking (`waitForGlidesDone`
+in `e2e/ui.ts`): without the wait, most loaded runs clicked a checkbox
+still on its way there, and one desktop run failed (MAINT-129).
+`waitForSheetClosed` ends with the same wait, so the specs that tick a
+task they've just added (below) never tap it while it glides in.
+`renderedScale` is unit-tested.
 
 `e2e/task-tick-undo.spec.ts` (UX-104) ticks each task straight after adding
 it through the sheet, so it first waits for the sheet to be gone, its
@@ -12304,8 +13034,37 @@ all-caught-up test closes the household's other open tasks one at a time,
 each save awaited, and counts only those, never its own row.
 
 Unit tests cover `applyLocalRowChanges`, `withLocalTick` and
-`withLocalCompletion`. `e2e/optimistic-ticking.spec.ts` still covers
-UX-14's rapid ticks and the rollback toast.
+`withLocalCompletion`. `e2e/optimistic-ticking.spec.ts` covers the rollback
+toast and UX-14's rapid ticks: three shopping items clicked in the same
+instant, from inside the page, all count before any save answers, and
+share-link rows and the inventory stepper, which don't move a row, are
+tapped in quick succession. Its other shopping test and its tasks test
+tick row by row, with every save held.
+
+Those two, the failed task tick beside them, and the tests in
+`shopping-mode`, `shopping-offline`, `shopping-urgent-item` and
+`task-tick-undo` that tap a row just after its list changed, let the glide
+end (`waitForGlidesDone`) before the next tap (MAINT-137). Playwright presses and releases the mouse in two steps, and a
+row still gliding can slide out from under the pointer in between: the
+press lands on the checkbox, the release beside it, and the browser never
+clicks the box. That left the third of three quick shopping ticks undone
+in 2 of 196 loaded runs, both pressed mid-glide on a hydrated row; with
+the wait, none of 140 loaded runs failed. The app has since stopped rows
+gliding under a press (UX-218, above); the waits stay, so those specs
+test one thing each. Two specs press mid-glide on purpose. `motion.spec.ts`
+finds what is drawn at the checkbox's centre and clicks it in one step in
+the page. `e2e/ux-218.spec.ts` ticks one shopping item, presses the next
+row's checkbox where it's drawn as its glide starts, holds for 80 ms and
+releases, and presses it before the rows move and holds it through the
+move: the pressed row, and no other, joins the first in "In the cart". On a
+two-item list it also presses the last row through the first tick, where "In
+the cart" enters over it, and releases during that entrance; and again with
+another member's new row entering there, held past its entrance. It stops the rows between finding that place and the press landing there, since
+a press sent from the test arrives a few frames late, when another row may be
+there. It uses the mouse on both projects and emulated touch on `mobile`; WebKit and
+real phones aren't covered. The two "a failed tick rolls back at once"
+tests hold the failing save until the second tick shows, not for a fixed
+second, so the wait can't outlast it.
 
 ## Testing
 
@@ -12446,12 +13205,12 @@ UX-14's rapid ticks and the rollback toast.
   that wants a random far-off week takes it from `farDay()` in
   `e2e/far-weeks.ts`, never from an offset of its own: each such spec
   owns a fixed band of 300 weeks (the first starts on 2036-01-07, the
-  last ends in 2099), absolute rather than counted from today, so the
+  last ends in 2105), absolute rather than counted from today, so the
   bands never overlap each other or drift onto the weeks specs pick by
   hand, which all sit in 2019, 2030-2034 or 2199 (MAINT-117:
   `plan-leftovers.spec.ts`'s random 1-14 years ahead put a cooked dinner
   in `ux-19.mobile.spec.ts`'s 2031-06-02, and ux-19 timed out waiting for
-  "Add first dinner"). A new hand-picked week stays out of 2036-2099, and
+  "Add first dinner"). A new hand-picked week stays out of 2036-2105, and
   a new spec that needs a random far-off week adds its name to the list
   there. A spec that seeds a fixed week also clears that week's plan,
   scoped to its worker's household, *before* the insert as well as after:
@@ -12478,6 +13237,10 @@ UX-14's rapid ticks and the rollback toast.
   (check + build + e2e) runs the same gate in a working session. In
   Claude Code on the web, `.claude/hooks/session-start.sh` starts the
   image's Postgres 16 and migrates it, so agents can run the suite too.
+  It first puts `/opt/node<major>/bin` for the `.nvmrc` major on PATH
+  (and on the agent shell's, through `CLAUDE_ENV_FILE`), since the image
+  defaults to Node 22 and its npm can't `npm ci` a lockfile written for
+  the pinned major.
 - **One database and naming helper (MAINT-108)**: `e2e/db.ts` is the
   only way a spec reaches Postgres and names its rows. `withDb(run)` opens
   a connection, runs `run` and always closes it. `unique(label)` is
@@ -12654,6 +13417,16 @@ UX-14's rapid ticks and the rollback toast.
   slow on a cold WebKit, never lost. The palette's "Add
   task" test under a held history entry waits the same way for the tasks
   page's dialog, its strip request and then the stripped URL (MAINT-125).
+  So does the test whose replace lands during the repair (MAINT-130). Its
+  holds keep the repair's first `forward()` back until the strip's
+  replace is written, so the browser stays on `/dashboard` for both
+  round trips, and a nightly WebKit run once ran past the default 5 s
+  that way: the URL was still `/dashboard` and `<html>` still had
+  `data-dialog-back-pending`. Slowing the strip's request by 5.5 s gives
+  the same failure in Chromium, and the staged waits fix it. The app's
+  repair was correct the whole time. Every palette "Add task" test now
+  waits this way, the plain one and the strip-in-flight one (MAINT-118)
+  included, through the spec's shared `stripRequested` helper.
   A CSS
   locator (`#id`) also matches the hidden copy Next.js parks outside
   `main` while a reload streams in, so fields are found by role and name
@@ -12710,6 +13483,19 @@ UX-14's rapid ticks and the rollback toast.
   land between that check and the press, which then closed it:
   `toBeVisible` passed on the sheet sliding out, the arrow keys and the
   `fill` still worked, and "No matching commands." never came (MAINT-99).
+  A check that measures a dialog's contents with a one-shot read
+  (`evaluateAll`, `evaluate`) doesn't wait the way a locator assertion
+  does, so it polls until what it measures is there. On a loaded
+  `ci:local` run `form-field-room.mobile.spec.ts` found no combobox in
+  the shopping list's Edit sheet, read straight after the sheet passed
+  `toBeVisible`; its helper now polls the measured combobox count
+  (`expect.poll`, 20 s) before checking each field's room, and its tests
+  wait for the opener to be hydrated before they tap it, as `openAddItem`
+  already did: the shopping row's ⋯ and the inventory header's "More
+  inventory actions" through `expectHydrated` and `expectRouterPatched`.
+  `openRecipesTab` proves only the tab hydrated, so every spec that taps
+  "New recipe" after it awaits `expectHydrated` on that button first
+  (MAINT-74).
   `clickListSetting` waits for each menu's 100 ms open animation to end
   before it clicks in it. `click()` waits for a moving target by
   retrying, and from its third attempt Playwright scrolls the target

@@ -18,6 +18,7 @@ import { ListChecks, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useDismissedLocalStorage } from "@/components/shared/use-dismissed-local-storage";
 import { TASKS_RECAP_DISMISSED_STORAGE_KEY } from "@/lib/cookie-inventory";
+import { localDateKey } from "@/lib/budget-transaction-days";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 
 export type WeeklyRecapGroupView = { memberName: string | null; titles: string[] };
@@ -26,10 +27,7 @@ function currentWeekKey(): string {
   const now = new Date();
   const daysSinceMonday = (now.getDay() + 6) % 7; // getDay(): 0 (Sun) .. 6 (Sat)
   const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysSinceMonday);
-  const y = monday.getFullYear();
-  const m = String(monday.getMonth() + 1).padStart(2, "0");
-  const d = String(monday.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+  return localDateKey(monday);
 }
 
 export function TasksWeeklyRecap({

@@ -95,8 +95,6 @@ enough to trust.
 
 Parallel-safe except where noted.
 
-### Bugs
-
 ### Dependencies
 
 ### Performance
@@ -111,32 +109,8 @@ Parallel-safe except where noted.
       declare `eslint` peers up to `^9`, so 10 only installs by overriding
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
-- [ ] **MAINT-74. Flaky: a phone dialog's comboboxes aren't there yet when `form-field-room` measures them** (low, S) `[!]` —
-      `e2e/form-field-room.mobile.spec.ts:89` ("the shopping edit item dialog gives every combobox room on a phone") and `:98` ("the new recipe dialog gives the ingredient row room on a phone"), `mobile` project. Seen on release commit b13ba5e (2026-11-01). Line 89 failed in the local `ci:local` gate with `dialog has at least one combobox` expected `> 0`, received `0` (`expectComboboxesHaveRoom`, line 30) and passed on a re-run; line 98 failed once in the GitHub e2e job and passed on its retry. The helper measures the comboboxes once, right after the dialog opens, so it can run before the dialog's fields have rendered. Wait for the fields (`expect(...).not.toHaveCount(0)` or the dialog's heading and a field) before measuring, and check the click on the row's ⋯ menu is hydrated first (`expectHydrated`).
-      The fix is in the app or the test's waiting, never a loosened assertion, a skip or a retry.
-      Further sighting (2026-11-14, UX-191 builder run on 47d2ee9, PR #1429): line 89 failed once in the full locked `ci:local` run with the same `dialog has at least one combobox` error. It passed `--repeat-each=10` (52 passed) on clean `next` d52d120 and in the next full gate on the same commit.
-      Further sighting (2026-11-15, release PR #1449 on 57e93f4, carrying #1446 and #1447, neither of which touches the shopping list or this spec): line 89 failed once in the reviewer's locked `ci:local` run with the same `dialog has at least one combobox` expected `> 0`, received `0` (`expectComboboxesHaveRoom`, line 30). It passed in a re-run of the spec on the same commit (`npx playwright test e2e/form-field-room.mobile.spec.ts --project=mobile`, 7 passed) and in the GitHub e2e job.
-      Further sighting (2026-11-18, PR #1581 (UX-203) on 58d2867, which touches neither the shopping list nor this spec): line 89 failed once on `mobile` in the builder's locked `ci:local` (the shopping edit dialog had 0 comboboxes). It passed when re-run alone, and a second full `ci:local` on the same commit was clean.
-      Further sighting (2026-11-24, PR #1727 (UX-210) on 5e8807d, which touches only the auth and first-run household forms, not the shopping list or this spec): line 89 failed once on `mobile` in the builder's locked `ci:local` with the same `dialog has at least one combobox` expected `> 0`, received `0`. It passed when re-run alone (`--repeat-each=3`, 17 passed), and a second full `ci:local` on the same commit was clean.
-      Acceptance: `npx playwright test e2e/form-field-room.mobile.spec.ts --project=mobile --repeat-each=30` passes 30/30.
-- [ ] **MAINT-77. Flaky: the chunk-retry tap doesn't open Add inventory item on desktop** (low, S) `[!]` —
-      `e2e/inventory-lazy-dialogs.spec.ts:52` ("a failed chunk load › says so, and the next tap retries"), `desktop` project. In the GitHub e2e job on release commit b13ba5e (2026-11-01) it failed on both attempts (the retry limit, 7.7 s and 8.6 s) at line 95: `getByRole("dialog", { name: "Add inventory item" })` not visible within 5 s after the retry tap. It passed on a local re-run of the same commit. This is a new shape: MAINT-66 hardened this spec for `mobile` (merged in the same release as #968, which pre-fetches the chunks the abort refused), and MAINT-69 and MAINT-71 covered the history race and the route harness. Desktop still fails, so look at what differs there: chunks the retry needs that the abort never refused (so they are not warmed), or the dialog opening and being closed again by a history rewrite. Start from the failing run's trace.
-      Seen again on release commit 2f0ac69 (2026-11-04): it failed once in the local `ci:local` gate on the `mobile` project (so mobile is not fully fixed either) and passed on a re-run of the same commit; the GitHub e2e job was green.
-      It also failed once on the `mobile` project in the local `ci:local` run on d31e8ac (2026-11-01) and passed on re-run, so the fix covers both.
-      Further sighting (2026-11-02, release PR #1061 on commit 059436759a9e): `mobile` project, line 95 again (`getByRole("dialog", { name: "Add inventory item" })` not visible within 5 s), in the local `ci:local` run only; it passed on a re-run of the same commit. It was also seen failing once in #1059's own `ci:local` run. Third mobile sighting after d31e8ac, so MAINT-66's hardening has not closed it.
-      Further sighting (2026-11-03, GAP-69 builder run on b6238113): `mobile` project, failed once in the full local `ci:local` run and passed on the rerun and 32/32 with `--repeat-each=10`.
-      Further sighting (2026-11-08, release PR #1222 on 25d14b4): `mobile` project, failed once in the full local `ci:local` run at line 95 (dialog not visible within 5 s) and passed on a re-run of the same commit; the GitHub e2e job was green.
-      The fix is in the app or the test's waiting, never a loosened assertion, a skip or a retry.
-      Acceptance: `npx playwright test e2e/inventory-lazy-dialogs.spec.ts --project=desktop --project=mobile --repeat-each=30` passes 30/30.
-      Further sighting (2026-11-08, builder run): `mobile` project too. Failed once in a full `ci:local` on the GAP-79 head (7e3afdc) and once on the UX-178 head (9137847), each passing on the re-run; 32/32 and 38/38 in isolation.
-      Further sighting (2026-11-11, release PR #1315 on 86ae1b0): `mobile` project, failed once in the full local `ci:local` run (dialog not visible within 5 s) and passed on a `--project=mobile` re-run of the same commit; the GitHub e2e job didn't run (docs-only release).
-      Further sighting (2026-11-12, release PR #1352 on 1599687): `mobile` project, failed once in the full local `ci:local` run (`Add inventory item` dialog not visible within 5 s) and passed on a `--project=mobile` re-run of the same commit; the GitHub e2e job was green.
-      Further sighting (2026-11-12, UX-184 builder run on d39f82f): `mobile` project, failed once in the full local `ci:local` run (`Add inventory item` dialog not visible in time) and passed on a focused re-run and on a second full run of the same commit.
-      Further sighting (2026-11-13, release PR #1382 on 80cc114): `desktop` project again, in the GitHub e2e job (run 43409406202): the first attempt failed at line 95 (`Add inventory item` dialog not visible within 5 s) and passed on the retry in 3.7 s. The full local `ci:local` run of the same commit was green.
-      Further sighting (2026-11-13, release PR #1392 on 3fd5a0e, GitHub run 43461814529, job 132010436927): `desktop` project again, in the GitHub e2e job: the first attempt failed at line 95 (`Add inventory item` dialog not visible within 5 s) and passed on its retry, so the job was green. That is two release runs in a row on 2026-11-13 where `desktop` failed its first attempt, so desktop is not fixed.
-      Further sighting (2026-11-13, MAINT-92 builder run on 3b2fb5b, PR #1390): `mobile` project, failed once in the full local `ci:local` run (`Add inventory item` dialog not visible within 5 s) and passed on a second full run of the same commit.
-      Further sighting (2026-11-13, release PR #1399 on ccaa00e): `mobile` project, failed once in the reviewer's full local `ci:local` run at line 95 (`Add inventory item` dialog not visible within 5 s) and passed on a focused re-run of the spec on the same commit; the GitHub e2e job was green.
-      Further sighting (2026-11-14, MAINT-97 builder run on a5fc3e8, PR #1418): `mobile` project, failed once in the second full local `ci:local` run (`Add inventory item` dialog not visible within 5 s) and passed on a locked `--project=mobile --repeat-each=10` rerun of the spec on the same commit (32 passed).
+
+### UX
 
 ---
 
@@ -340,19 +314,6 @@ out to be a product-scope question rather than a scoped task should move to
 
 ### 2026-09-24 scan
 
-- [ ] **GAP-19. Geofenced "you're near the store" reminder** `[!]` — needs
-      a product decision before scoping. Bring! prompts a push notification
-      when it detects you're near a saved store, using the phone's
-      background location. This app has zero geolocation code today and the
-      always-on household list (AUTO-8, shipped — see REQUIREMENTS.md) already covers
-      most of the same need without asking for a location permission at
-      all. Real background geofencing on iOS Safari PWAs is unreliable
-      without a native wrapper (`INFRA-3`), and even a foreground-only
-      version (checking location when the app is opened, prompting "add
-      items to this trip?") is a privacy-sensitive feature this app hasn't
-      needed to reason about before — worth deciding whether it's in scope
-      at all before estimating it.
-
 - [ ] **GAP-20. A "we're away" pause on automation** `[!]` — needs a
       product decision. Several of this app's automations assume normal
       household rhythm — expiring-soon alerts, meal-not-logged nudges, and
@@ -388,76 +349,6 @@ out to be a product-scope question rather than a scoped task should move to
       one-shot OS notifications). Worth deciding the mechanism before
       committing, rather than treating it as a routine feature slice.
 
-### 2026-09-26 scan
-
-- [ ] **GAP-36. "Give every dollar a job" zero-based budgeting** `[!]` —
-      needs a product decision. YNAB's defining feature is requiring the
-      month's income to be fully assigned across categories (a
-      "To be budgeted" figure that must reach zero), a materially
-      different philosophy from the envelope-style `monthlyLimit`/
-      `rolloverEnabled` system already built (GAP-12/GAP-21,
-      `BudgetCategory`/`PersonalBudgetCategory`) — that system caps
-      category spending, but nothing requires or tracks whether *all*
-      income has a category. Adopting it would mean reconciling a new
-      "unassigned" figure against `computeSafeToSpend`
-      (`src/lib/safe-to-spend-calc.ts`), which already answers a similar
-      but distinct question ("what's left to spend"); worth deciding
-      whether the app wants two budgeting philosophies side by side
-      before scoping either the schema or the math.
-
-- [ ] **GAP-37. Splitting an expense with someone outside the household** `[!]` —
-      needs a product decision. Splitwise's core model is splitting a bill
-      with any "friend," not just people who share your account.
-      `TransactionSplit` (`prisma/schema.prisma`) is keyed to
-      `HouseholdMember`, so every split participant must already be a full
-      household member — there's no way to record "the trip to Ikea, split
-      three ways with a friend who isn't on Squirrel." Supporting it breaks
-      the tenancy assumption every domain row here relies on (a split
-      party scoped by `householdId` via its member), and would need a real
-      design for a non-member participant's identity (a name-only row with
-      no login, most likely) before it's a scoped task rather than an
-      open-ended one.
-
-### 2026-09-27 scan
-
-- [ ] **GAP-38. Per-transaction currency for expenses paid in a different currency** `[!]` —
-      needs a product decision. Splitwise records each expense in whatever
-      currency it was actually paid in and offers currency conversion on
-      top; Squirrel's whole money model is one `Household.currencyCode`
-      (GAP-13, `src/lib/currency.ts`) that every `Transaction` and
-      `TransactionSplit` is assumed to be denominated in — there's no
-      per-transaction currency field or exchange rate anywhere in
-      `prisma/schema.prisma`. This bites hardest exactly where household
-      expense splitting is most useful (`TransactionSplit`/
-      `MemberSettlement`, `src/lib/settle-up-calc.ts`): a shared trip
-      abroad, where the bill was paid in a currency the household doesn't
-      use day to day, today has no honest way to be logged. Supporting it
-      means deciding whether to store a frozen FX rate at entry time or
-      convert live, and whether `computeBillPositions`/the settle-up
-      balances stay single-currency internally with only the display layer
-      converting — a currency-model change, not a UI tweak.
-
-### 2026-09-28 scan
-
-- [ ] **GAP-41. Itemized expense splitting (assign receipt lines, not just the total)** `[!]` —
-      needs a product decision. Splitwise's itemization lets a group split
-      a bill by who actually had which line item, not just an even or
-      fixed-share split of the total. `TransactionSplit`
-      (`prisma/schema.prisma`) only ever divides one flat
-      `Transaction.amount` per member (`amountOwed`/`amountPaid`) — there's
-      no link from a split row to the individual `PriceHistory` rows or
-      shopping-list items a receipt produced, so `SplitEditor`
-      (`src/components/budget/split-editor.tsx`) can't offer "Alex had the
-      wine, Sam had the snacks" today. This touches the money-computing
-      surface AUTOPILOT.md flags as human-only (`*split*`, `*transaction*`),
-      and needs decisions the flat-split feature didn't: whether
-      itemization only makes sense off the receipt-scan flow
-      (`applyReceiptScanAction`) where line items already exist, how it
-      reconciles with tax/fees that aren't tied to one item, and whether
-      per-item assignment replaces or layers on top of the existing
-      share/paid model — a schema and UX design question, not a routine
-      slice.
-
 ### 2026-10-31 scan
 
 - [ ] **GAP-68. Store loyalty-card numbers on a shopping store** `[!]` —
@@ -472,6 +363,7 @@ out to be a product-scope question rather than a scoped task should move to
       Acceptance (if approved): a per-user card on a store, shown as a
       Code 128/EAN barcode at full brightness on `mobile`, never
       visible to other members and never in logs.
+      Recommendation (2026-12-07): keep not doing it (option 1). See #2037.
 
 ### 2026-11-25 scan
 
@@ -505,7 +397,7 @@ calendar").
 
 Checked Splitwise (its October 2026 Itemize release), Out of Milk,
 OurGroceries and FamilyWall. Nearly all of it is already here or already
-filed: itemized receipt splitting (GAP-41), percentage-free absolute
+filed: itemized receipt splitting (GAP-41, since dropped), percentage-free absolute
 shares with partial payments, simplified debts and Swish settle-up
 (GAP-7), a running shopping-list total (`sumEstimatedPendingTotal`),
 pantry lists, barcode scanning, voice assistants (GAP-10), the notes
@@ -522,10 +414,8 @@ the Cook soon queue (GAP-51), expense splitting, best-before and freezer
 tracking, the waste recap, and recurring chores (which cover Grocy's
 battery reminders). Mealie's meal-planner rules showed two gaps in
 "Fill empty days", since built (GAP-94 and GAP-95, see REQUIREMENTS.md,
-"Fill empty days"), and Grocy's equipment register one question:
-
-- GAP-96 (an equipment and warranty register) needs a product call, so
-  it is under "Needs a decision before building".
+"Fill empty days"), and Grocy's equipment register one question,
+GAP-96, since turned down (PRODUCT.md, Decision log, 2026-11-30).
 
 ### 2026-11-30 scan
 
@@ -609,31 +499,6 @@ outside the opt-in Acorn stash). That left two gaps in the budget:
       inbound and accepts temporary storage of receipt content; once they
       say that's done, it becomes a buildable Phase 3 item.
 
-- [ ] **PRICE-1. Should manual purchase-checking ever collect a price?** `[!]`
-      The cheap version has shipped (an honest empty-state hint in Cost
-      analyzer), and **AUTO-4 covers most of the need without a new field**:
-      prices prefill from `lastKnownPrice` and are tappable to correct. So
-      decide this only after AUTO-4 ships and there's a sense of whether
-      prefilled estimates plus receipt scanning populate enough cost data.
-      The bigger option: an optional, low-friction price field in the
-      everyday "check item off" interaction (not just receipt scan/barcode
-      lookup) so Cost analyzer and the Groceries auto-expense work for
-      households that shop the old-fashioned way. This is explicitly a
-      flow-design trade-off — every additional field on the fastest, most
-      repeated interaction in the app (checking off a shopping item) has a
-      real friction cost — so it needs a product decision on whether
-      "sometimes-populated cost data" is worth it, not just an engineering
-      estimate.
-
-- [ ] **BUDGET-6. Shared action-layer abstraction for both budgets?** `[!]`
-      Whether to also unify `src/app/dashboard/budget/actions.ts` and
-      `.../personal-budget/actions.ts` behind a thin repository-style
-      abstraction (an injected `{ findCategory, createCategory,
-      deleteCategory, ... }` object per scope). The archived spike argues
-      against merging the underlying Prisma models, but left this smaller
-      question open. BUDGET-2 → BUDGET-5 (the merged components) have
-      shipped, so the real prop surface is now known.
-
 - [ ] **GAP-88b. Hour-scale reminders for calendar events** `[!]` —
       the rest of GAP-88 (split 2026-11-25): "the dentist, an hour
       before". `/api/cron/sync-notifications` runs once a day (`0 6 * * *`
@@ -652,6 +517,7 @@ outside the opt-in Acorn stash). That left two gaps in the budget:
       - Keep reminders day-scale only (GAP-88a) and don't build this.
       Hosting plan and secrets are the owner's call (AUTOPILOT.md,
       `never_decide`). GAP-88a has shipped (`src/lib/event-reminders.ts`).
+      Recommendation (2026-11-30): keep reminders day-scale for now (option 3); no new paid infrastructure yet. See #1896.
 
 - [ ] **GAP-90. Record a refund against an expense category** `[!]` —
       Found in the 2026-11-25 competitors scan.
@@ -677,24 +543,7 @@ outside the opt-in Acorn stash). That left two gaps in the budget:
       half. An e2e test on `mobile` adds a refund and sees the
       category's spent amount drop and the row shown as a refund (a "+"
       amount, labelled "Refund").
-
-- [ ] **GAP-96. An equipment and warranty register** `[!]` —
-      Found in the 2026-11-29 competitors scan. Grocy keeps a list of
-      household equipment (the dishwasher, the drill) with its manual,
-      purchase date and warranty end, and a household app is where
-      people look when the dishwasher breaks in month 23. Squirrel
-      tracks consumables only: nothing in REQUIREMENTS.md mentions a
-      warranty or an appliance, though receipt scanning already has the
-      purchase date and store. It's a new area, and a manual or a
-      receipt photo needs blob storage (INFRA-1), so it needs the
-      owner's call on scope. Recommended: not now (PRODUCT.md's
-      direction is the everyday shopping → pantry → meals → budget
-      loop); if ever, a text-only first version (name, bought on,
-      warranty until, store, a link) with a recurring task for upkeep,
-      and no file upload. Acceptance (if approved): an item with a
-      warranty date shows "Warranty ends in N months" and, a month
-      before it ends, one entry in the notification center; e2e on
-      `mobile` adds one and sees it after reload.
+      Recommendation (2026-11-30): yes, the refund switch storing a negative amount (option 1). See #1895.
 
 ### Infrastructure (moved from REQUIREMENTS.md's "Deferred" list)
 

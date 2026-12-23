@@ -29,7 +29,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return titleOnlyMetadata(dict.meta.privacyTitle);
 }
 
-const LAST_UPDATED = "November 24, 2026";
+const LAST_UPDATED = "December 9, 2026";
 
 const SECTIONS: LegalJumpItem[] = [
   { id: "overview", title: "1. Overview" },
@@ -100,7 +100,8 @@ export default async function PrivacyPage() {
               <li>Your password — never in plain text. It&apos;s hashed with bcrypt before storage, so we can verify it at login but can&apos;t see or recover the original password;</li>
               <li>Your display name;</li>
               <li>Your Swish number, only if you add one in your Profile — it&apos;s shown to the members of your households so they can pay you back with Swish, and you can remove it there at any time;</li>
-              <li>Which households you belong to and your role in each (owner or contributor).</li>
+              <li>Which households you belong to and your role in each (owner or contributor);</li>
+              <li>Any access tokens you create for AI assistants in your Profile — stored only as a hash, so we can check a token when an assistant uses it but can&apos;t see or recover it — with the name you gave each one, its first few characters, the household it&apos;s for, and when it was created and last used. You can revoke any of them there at any time.</li>
             </ul>
             <p>Beyond your account, Squirrel stores the content you and your household enter to use its features:</p>
             <ul className="list-disc pl-5">

@@ -24,7 +24,7 @@ import {
   ComboboxTrigger,
   createComboboxItems,
 } from "@/components/ui/combobox";
-import { seedShares, shareRemainder, type SplitSeed } from "@/components/budget/split-amounts";
+import { savedOrSeededShares, seedShares, shareRemainder, type SplitSeed } from "@/components/budget/split-amounts";
 import { ShareRemainderNote, SplitResetButtons } from "@/components/budget/split-editor";
 import { useKeptFormValues } from "@/components/shared/use-kept-form-values";
 import { todayLocalDateKey } from "@/lib/local-date";
@@ -57,17 +57,6 @@ const initialState: ActionState = {};
  * date is the day the user picked, in any time zone. */
 function dueDateInputValue(dueDate: Date): string {
   return dueDate.toISOString().slice(0, 10);
-}
-
-function buildInitialSplitAmounts(
-  bill: PlannedExpenseRow | undefined,
-  members: MemberOption[],
-): Record<string, string> {
-  if (bill && bill.splits.length > 0) {
-    const byMember = new Map(bill.splits.map((s) => [s.householdMemberId, s.amountOwed]));
-    return Object.fromEntries(members.map((m) => [m.id, (byMember.get(m.id) ?? 0).toFixed(2)]));
-  }
-  return seedShares(bill?.amount ?? 0, members);
 }
 
 // Add or edit a planned bill (BUDGET-8). Modelled on RecurringTemplateDialog,
@@ -126,7 +115,7 @@ export function PlannedExpenseDialog({
   const [dueDate, setDueDate] = useState(() => (bill ? dueDateInputValue(bill.dueDate) : todayLocalDateKey()));
   const [splitEnabled, setSplitEnabled] = useState(canSplit && !!bill && bill.splits.length > 0);
   const [splitAmounts, setSplitAmounts] = useState<Record<string, string>>(() =>
-    buildInitialSplitAmounts(bill, members),
+    savedOrSeededShares(bill?.splits, bill?.amount ?? 0, members),
   );
   // Until the user edits a share, the shares follow the amount (the
   // household's default split, GAP-93, or an even one), so ticking "Split
@@ -175,7 +164,7 @@ export function PlannedExpenseDialog({
     setAmount(bill ? String(bill.amount) : "");
     setDueDate(bill ? dueDateInputValue(bill.dueDate) : todayLocalDateKey());
     setSplitEnabled(canSplit && !!bill && bill.splits.length > 0);
-    setSplitAmounts(buildInitialSplitAmounts(bill, members));
+    setSplitAmounts(savedOrSeededShares(bill?.splits, bill?.amount ?? 0, members));
     setSharesTouched(!!bill && bill.splits.length > 0);
     setSplitSeed("default");
     kept.reset();

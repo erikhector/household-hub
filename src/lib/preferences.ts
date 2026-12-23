@@ -3,6 +3,7 @@ import { cache } from "react";
 import { connection } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { getAgentPrincipal } from "@/lib/agent-context";
 
 // Account-level UI preferences (theme, locale, inventory view). Cached per
 // request the same way requireUserId/requireHousehold are (src/lib/session.ts)
@@ -15,11 +16,13 @@ export const getUserPreferences = cache(async () => {
   // crypto.getRandomValues() for a visitor with no session cookie. Next logs
   // that as an unstable value read while prerendering (Cache Components).
   await connection();
-  const session = await auth();
-  if (!session?.user?.id) return null;
+  // MCP-1: an AI assistant's request has no session cookie; its token's
+  // user decides the language its tool results and errors come back in.
+  const userId = getAgentPrincipal()?.userId ?? (await auth())?.user?.id;
+  if (!userId) return null;
 
   return prisma.user.findUnique({
-    where: { id: session.user.id },
+    where: { id: userId },
     select: { theme: true, locale: true, inventoryViewPrefs: true },
   });
 });

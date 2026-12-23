@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { hashToken } from "@/lib/token-hash";
 import { withDb } from "./db";
 import { E2E_HOUSEHOLD } from "./seed";
 import { E2E_WORKER } from "./seed-data";
@@ -17,7 +18,7 @@ const email = `ux55-${stamp}@example.com`.toLowerCase();
 async function cleanup() {
   await withDb(async (c) => {
     await c.query(`DELETE FROM "User" WHERE "email" = $1`, [email]);
-    await c.query(`DELETE FROM "Invitation" WHERE "token" = $1`, [token]);
+    await c.query(`DELETE FROM "Invitation" WHERE "token" = $1`, [hashToken(token)]);
   });
 }
 
@@ -27,7 +28,7 @@ test.beforeEach(async ({ context, baseURL }) => {
   await withDb((c) =>
     c.query(
       `INSERT INTO "Invitation" ("id", "householdId", "token", "expiresAt") VALUES ($1, $2, $3, now() + interval '1 day')`,
-      [`inv-${token}`, E2E_HOUSEHOLD.id, token],
+      [`inv-${token}`, E2E_HOUSEHOLD.id, hashToken(token)],
     ),
   );
 });

@@ -44,6 +44,10 @@ Stop at the first real problem in a hunk, note it, move on.
 - [ ] You ran that new spec yourself and it passed. A spec that never ran
       reached the release PR broken (UX-112's inserted a role,
       `MEMBER`, that isn't in `HouseholdRole`; #602 was reverted).
+- [ ] Changed behaviour of an existing action, route or MCP tool ⇒ also
+      ran the specs that already cover it (`grep -rl <its name> e2e/`).
+      #2107 changed a retried prep's answer and left `mcp-meals.spec.ts`
+      expecting the old one, which turned release PR #2111 red.
 - [ ] The spec waits for hydration (`expectHydrated`, `gotoRevealed`,
       `waitForDialogHistory`; see AGENTS.md "Shared checks") before it
       clicks a React-driven control or reloads. MAINT-34, 40, 43, 44,
@@ -55,10 +59,12 @@ Stop at the first real problem in a hunk, note it, move on.
 - [ ] A spec that signs up through the UI gives each run its own email
       (`uniqueId`) and deletes the household it created, not only the user
       (#1727 collided on one email; #1738 left a household behind per run).
-- [ ] Layout/CSS change ⇒ ran the full `npm run test:e2e` (or at least the
-      specs near the area, e.g. `form-control-sizes`) once, not only
+- [ ] Layout/CSS change or new page ⇒ ran the full `npm run test:e2e` (or
+      at least the specs near the area, e.g. `form-control-sizes`, and
+      `smoke`/`public` plus `cls` for a new page) once, not only
       `test:e2e:quick`: the landscape and tablet reruns have broken the
-      release PR (#269, #336) after fast CI was green, and e2e runs only there.
+      release PR (#269, #336, and #2105 for the new `/oauth/authorize`
+      page) after fast CI was green, and e2e runs only there.
 - [ ] A spec that changes the worker's shared seeded rows (renames the e2e
       user, adds rows to a week or list, flips a setting) restores them in
       `afterEach`/`finally`, and one that reads such rows doesn't assume the

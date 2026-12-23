@@ -25,6 +25,8 @@ import {
 } from "@/components/ui/select";
 import {
   checkSplitForm,
+  savedOrDefaultPaid,
+  savedOrSeededShares,
   seedShares,
   type SplitSeed,
   type SplitSeedMember,
@@ -97,30 +99,7 @@ function buildInitialSplitAmounts(
   // of silently dropping it), then the household's default split (GAP-93;
   // even when none is saved) of whatever amount is known.
   const splits = transaction && transaction.splits.length > 0 ? transaction.splits : prefillFromTemplate?.splits;
-  if (splits && splits.length > 0) {
-    const byMember = new Map(splits.map((s) => [s.householdMemberId, s.amountOwed]));
-    return Object.fromEntries(members.map((m) => [m.id, (byMember.get(m.id) ?? 0).toFixed(2)]));
-  }
-  return seedShares(transaction?.amount ?? prefillFromTemplate?.amount ?? 0, members);
-}
-
-/** Who has paid what so far. Editing keeps the saved payments; a new split
- * defaults to the signed-in member paying the whole amount — the same
- * default the old single "Paid by" select had — and the user lowers it (or
- * adds another member's payment) when the bill was paid partly. */
-function buildInitialPaidAmounts(
-  transaction: TransactionRow | undefined,
-  amount: string,
-  members: MemberOption[],
-  currentMemberId: string,
-): Record<string, string> {
-  if (transaction && transaction.splits.length > 0) {
-    const byMember = new Map(transaction.splits.map((s) => [s.householdMemberId, s.amountPaid ?? 0]));
-    return Object.fromEntries(members.map((m) => [m.id, (byMember.get(m.id) ?? 0).toFixed(2)]));
-  }
-  return Object.fromEntries(
-    members.map((m) => [m.id, m.id === currentMemberId ? amount || "0" : "0"]),
-  );
+  return savedOrSeededShares(splits, transaction?.amount ?? prefillFromTemplate?.amount ?? 0, members);
 }
 
 function hasSplit(
@@ -315,10 +294,10 @@ export function TransactionDialog({
     buildInitialSplitAmounts(transaction, prefillFromTemplate, members),
   );
   const [paidAmounts, setPaidAmounts] = useState<Record<string, string>>(() =>
-    buildInitialPaidAmounts(transaction, amount, members, currentMemberId),
+    savedOrDefaultPaid(transaction?.splits, amount, members, currentMemberId),
   );
   // Until the user edits a payment, a new split's "paid" column follows the
-  // amount field (see buildInitialPaidAmounts), so typing the amount after
+  // amount field (see savedOrDefaultPaid), so typing the amount after
   // ticking "Split this expense" doesn't leave a stale 0 behind.
   const [paidTouched, setPaidTouched] = useState(false);
   // UX-111: likewise the shares follow the amount (the household's default
@@ -406,8 +385,8 @@ export function TransactionDialog({
     setSplitAmounts(buildInitialSplitAmounts(transaction, prefillFromTemplate, members));
     setSplitSeed("default");
     setPaidAmounts(
-      buildInitialPaidAmounts(
-        transaction,
+      savedOrDefaultPaid(
+        transaction?.splits,
         transaction ? String(transaction.amount) : prefillFromTemplate ? String(prefillFromTemplate.amount) : "",
         members,
         currentMemberId,
@@ -445,7 +424,7 @@ export function TransactionDialog({
     shared.onAmountChange(next);
     if (!sharesTouched) reseedShares(next);
     if (!isEdit && !paidTouched) {
-      setPaidAmounts(buildInitialPaidAmounts(undefined, next, members, currentMemberId));
+      setPaidAmounts(savedOrDefaultPaid(undefined, next, members, currentMemberId));
     }
   }
 

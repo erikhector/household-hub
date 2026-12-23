@@ -1,5 +1,192 @@
 [
   {
+    "version": "0.173.9",
+    "date": "2026-12-22",
+    "pr": 2367,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Ticking items quickly is more reliable: if you press a row while the list is still moving, that row is the one that gets ticked.",
+      "sv": "Det går säkrare att bocka av snabbt: om du trycker på en rad medan listan fortfarande rör sig är det den raden som bockas av."
+    }
+  },
+  {
+    "version": "0.173.8",
+    "date": "2026-12-22",
+    "pr": 2358,
+    "kind": "perf",
+    "breaking": false,
+    "notes": {
+      "en": "Meal planning has less to load when your household has a long shopping history. Recipe cost estimates are the same as before.",
+      "sv": "Måltidsplaneringen har mindre att läsa in när hushållet har en lång inköpshistorik. Kostnadsuppskattningarna för recept är desamma som tidigare."
+    }
+  },
+  {
+    "version": "0.173.7",
+    "date": "2026-12-22",
+    "pr": 2352,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Updated a third-party component behind the scenes to a version with a security fix. Squirrel wasn't affected by the problem, and nothing changes in how the app works.\n\nMoving between pages stays quick even if you have a lot of unread notifications. The bell now lists your 100 newest ones.\n\nMeal planning loads less data, so it opens faster when you have many recipes. A recipe's instructions and notes now load when you open it.",
+      "sv": "Uppdaterade en tredjepartskomponent bakom kulisserna till en version med en säkerhetsfix. Squirrel påverkades inte av problemet, och appen fungerar precis som förut.\n\nDet går fortsatt snabbt att byta sida även om du har många olästa notiser. Klockan visar nu de 100 senaste.\n\nMåltidsplaneringen laddar mindre data och öppnas därför snabbare när du har många recept. Ett recepts instruktioner och anteckningar laddas nu när du öppnar det."
+    }
+  },
+  {
+    "version": "0.173.6",
+    "date": "2026-12-20",
+    "pr": 2321,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "AI assistants that use the newest MCP protocol version can now connect to Squirrel on their first try.",
+      "sv": "AI-assistenter som använder den senaste versionen av MCP-protokollet kan nu ansluta till Squirrel direkt."
+    }
+  },
+  {
+    "version": "0.173.5",
+    "date": "2026-12-19",
+    "pr": 2293,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Updated the app's underlying libraries, including a security fix in an image-processing dependency.",
+      "sv": "Appens underliggande bibliotek har uppdaterats, bland annat med en säkerhetsrättning i ett beroende för bildbehandling."
+    }
+  },
+  {
+    "version": "0.173.4",
+    "date": "2026-12-19",
+    "pr": 2288,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "A behind-the-scenes security update to one of the tools Squirrel is built with. Nothing changes in how the app works.",
+      "sv": "En säkerhetsuppdatering bakom kulisserna av ett av verktygen Squirrel byggs med. Inget ändras i hur appen fungerar."
+    }
+  },
+  {
+    "version": "0.173.3",
+    "date": "2026-12-15",
+    "pr": 2224,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Shopping lists read better on phones: item names get their own line and no longer break mid-word, nothing shows through the add bar as you scroll, and you can hide the Next up panel. Price estimates for items counted in grams are no longer wildly off (500 g of mince was showing over 40 000 kr).",
+      "sv": "Inköpslistor är lättare att läsa i mobilen: varornas namn får en egen rad och bryts inte mitt i ordet, inget syns igenom sökfältet när du scrollar, och du kan dölja panelen Näst på tur. Prisuppskattningar för varor som räknas i gram är inte längre helt fel (500 g färs visades som över 40 000 kr)."
+    }
+  },
+  {
+    "version": "0.173.2",
+    "date": "2026-12-15",
+    "pr": 2211,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Invite links are now stored more securely: the app keeps only a fingerprint of each link, so links you've already sent keep working but can't be read back from our database.",
+      "sv": "Inbjudningslänkar sparas nu säkrare: appen sparar bara ett fingeravtryck av varje länk, så länkar du redan har skickat fungerar som vanligt men kan inte läsas ut ur vår databas."
+    }
+  },
+  {
+    "version": "0.173.1",
+    "date": "2026-12-11",
+    "pr": 2139,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Security update: a component the app is built with was updated to fix a reported vulnerability. Nothing changes in how Squirrel works.",
+      "sv": "Säkerhetsuppdatering: en komponent som appen byggs med har uppdaterats för att åtgärda en rapporterad sårbarhet. Inget ändras i hur Squirrel fungerar."
+    }
+  },
+  {
+    "version": "0.173.0",
+    "date": "2026-12-10",
+    "pr": 2127,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "The home page now explains that Squirrel works with AI assistants like Claude and ChatGPT, and how to connect yours in three steps.",
+      "sv": "Startsidan berättar nu att Squirrel fungerar med AI-assistenter som Claude och ChatGPT, och hur du kopplar in din på tre steg."
+    }
+  },
+  {
+    "version": "0.172.1",
+    "date": "2026-12-10",
+    "pr": 2115,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Cooking a meal or recording meal prep can no longer take the ingredients out of your pantry twice, even if it gets confirmed twice or an assistant repeats the request.\n\nWhen an AI assistant cooks a recipe and then preps it again right after, a retried prep no longer records the batch twice.",
+      "sv": "Att laga en måltid eller registrera matlådor kan inte längre dra av ingredienserna från skafferiet två gånger, inte ens om det bekräftas två gånger eller en assistent upprepar begäran.\n\nNär en AI-assistent lagar ett recept och direkt därefter förbereder det igen, sparas ett omförsök av förberedelsen inte längre två gånger."
+    }
+  },
+  {
+    "version": "0.172.0",
+    "date": "2026-12-10",
+    "pr": 2110,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "Your \"Export my data\" download now also lists the AI-assistant access tokens you've created, with when each was last used. The tokens themselves are never included.\n\nAI assistants connected to Squirrel can now manage your whole pantry: edit items, count stock, mark items opened or frozen, change units, merge duplicates and look up barcodes.\n\nAI assistants connected to Squirrel can now manage your budgets. They can edit categories and transactions, split bills, handle recurring items and planned bills, see who owes whom and record repayments. They can also work with your personal budget, which stays private to you.\n\nAI assistants connected to Squirrel can now read and post on the notes board, manage calendar events, check and clear notifications, and change your reminder choices and the household settings any member can change.\n\nAI assistants connected to Squirrel can now manage your recipes and meal plan in full: add, edit and import recipes, plan, move and copy meals, use week picks and templates, mark meals as cooked (taking the ingredients out of the pantry), record meal prep and put what's missing on a shopping list.\n\nYou can now add Squirrel as a connector in Claude or ChatGPT: paste the server URL from your Profile, sign in, and allow access to your household. Connected apps are listed under AI assistants on your Profile, where you can disconnect them at any time.\n\nAI assistants connected to Squirrel can now do almost everything on your shopping lists: finish and reopen a trip, put things away, move items between lists, set prices and categories, use templates, share a list and enter a receipt you show them.\n\nDisconnecting Squirrel from an AI assistant such as Claude or ChatGPT now works reliably, even when many people disconnect at once.\n\nThe Terms and Privacy links at the bottom of the sign-in and public pages are now easier to tap on tablets.",
+      "sv": "Nedladdningen \"Exportera mina data\" visar nu också de åtkomstnycklar för AI-assistenter som du har skapat och när de senast användes. Själva nycklarna ingår aldrig.\n\nAI-assistenter som är kopplade till Squirrel kan nu sköta hela skafferiet: redigera varor, räkna lagret, markera varor som öppnade eller frysta, byta enhet, slå ihop dubbletter och slå upp streckkoder.\n\nAI-assistenter som är kopplade till Squirrel kan nu sköta era budgetar. De kan ändra kategorier och transaktioner, dela upp räkningar, hantera återkommande poster och planerade räkningar, se vem som är skyldig vem och registrera återbetalningar. De kan också arbeta med din privata budget, som bara du ser.\n\nAI-assistenter som är kopplade till Squirrel kan nu läsa och skriva på anslagstavlan, hantera händelser i kalendern, läsa och rensa notiser och ändra dina påminnelser och de hushållsinställningar som alla medlemmar får ändra.\n\nAI-assistenter som är kopplade till Squirrel kan nu sköta dina recept och din matsedel fullt ut: lägga till, redigera och importera recept, planera, flytta och kopiera måltider, använda veckans val och mallar, markera måltider som lagade (ingredienserna dras från skafferiet), registrera matlådor och lägga det som saknas på en inköpslista.\n\nNu kan du lägga till Squirrel som koppling i Claude eller ChatGPT: klistra in serveradressen från din profil, logga in och ge åtkomst till ditt hushåll. Kopplade appar visas under AI-assistenter på din profil, där du kan koppla bort dem när som helst.\n\nAI-assistenter som är kopplade till Squirrel kan nu göra nästan allt med era inköpslistor: avsluta och öppna en inköpsrunda igen, ställa in varor, flytta varor mellan listor, sätta priser och kategorier, använda mallar, dela en lista och föra in ett kvitto du visar dem.\n\nAtt koppla bort Squirrel från en AI-assistent som Claude eller ChatGPT fungerar nu pålitligt, även när många kopplar bort samtidigt.\n\nLänkarna Villkor och Integritet längst ner på inloggningssidan och de publika sidorna är nu lättare att trycka på med surfplatta."
+    }
+  },
+  {
+    "version": "0.171.0",
+    "date": "2026-12-09",
+    "pr": 2089,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "You can now connect an AI assistant such as Claude to Squirrel. Create an access token under Profile → AI assistants, and the assistant can check your pantry, add to the shopping list, plan meals, tick off chores and log expenses for you.",
+      "sv": "Nu kan du koppla en AI-assistent som Claude till Squirrel. Skapa en åtkomstnyckel under Profil → AI-assistenter, så kan assistenten kolla skafferiet, lägga till på inköpslistan, planera måltider, bocka av sysslor och föra in utgifter åt dig."
+    }
+  },
+  {
+    "version": "0.170.4",
+    "date": "2026-12-08",
+    "pr": 2067,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Long shopping list and item names now wrap on phones instead of pushing the page off the side of the screen.",
+      "sv": "Långa namn på inköpslistor och varor radbryts nu på mobilen i stället för att skjuta sidan utanför skärmen."
+    }
+  },
+  {
+    "version": "0.170.3",
+    "date": "2026-12-01",
+    "pr": 1933,
+    "kind": "perf",
+    "breaking": false,
+    "notes": {
+      "en": "The shopping lists page loads a little faster: the Register receipt tools now load only when you need them.",
+      "sv": "Sidan med inköpslistor laddar lite snabbare: verktygen för att registrera kvitton laddas nu först när du behöver dem."
+    }
+  },
+  {
+    "version": "0.170.2",
+    "date": "2026-12-01",
+    "pr": 1930,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Security update: a component the app is built with was updated to fix a reported vulnerability. Nothing changes in how Squirrel works.",
+      "sv": "Säkerhetsuppdatering: en komponent som appen byggs med har uppdaterats för att åtgärda en rapporterad sårbarhet. Inget ändras i hur Squirrel fungerar."
+    }
+  },
+  {
+    "version": "0.170.1",
+    "date": "2026-12-01",
+    "pr": 1922,
+    "kind": "perf",
+    "breaking": false,
+    "notes": {
+      "en": "Morning reminders about expiring food and unlogged meals are sent more efficiently, so they're less likely to be delayed when a lot of them are due at once.\n\nRegistering a long receipt is faster, and very long receipts no longer fail partway through.",
+      "sv": "Morgonpåminnelser om mat som snart går ut och måltider som inte loggats skickas nu effektivare, så de försenas mer sällan när många ska ut samtidigt.\n\nAtt registrera ett långt kvitto går snabbare, och mycket långa kvitton misslyckas inte längre på vägen."
+    }
+  },
+  {
     "version": "0.170.0",
     "date": "2026-11-29",
     "pr": 1880,

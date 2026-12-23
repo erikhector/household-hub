@@ -30,7 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { seedShares, shareRemainder, type SplitSeed } from "@/components/budget/split-amounts";
+import { savedOrSeededShares, seedShares, shareRemainder, type SplitSeed } from "@/components/budget/split-amounts";
 import { ShareRemainderNote, SplitResetButtons } from "@/components/budget/split-editor";
 import { format } from "@/lib/i18n/format";
 import type { ActionState } from "@/lib/actions/auth";
@@ -69,17 +69,6 @@ export type RecurringTemplateRow = {
 };
 
 const initialState: ActionState = {};
-
-function buildInitialSplitAmounts(
-  template: RecurringTemplateRow | undefined,
-  members: MemberOption[],
-): Record<string, string> {
-  if (template && template.splits.length > 0) {
-    const byMember = new Map(template.splits.map((s) => [s.householdMemberId, s.amountOwed]));
-    return Object.fromEntries(members.map((m) => [m.id, (byMember.get(m.id) ?? 0).toFixed(2)]));
-  }
-  return seedShares(template?.amount ?? 0, members);
-}
 
 export function RecurringTemplateDialog({
   dict,
@@ -133,7 +122,7 @@ export function RecurringTemplateDialog({
     canSplit && !!template && template.splits.length > 0,
   );
   const [splitAmounts, setSplitAmounts] = useState<Record<string, string>>(() =>
-    buildInitialSplitAmounts(template, memberOptions),
+    savedOrSeededShares(template?.splits, template?.amount ?? 0, memberOptions),
   );
   // GAP-93 (UX-111's pattern, as in PlannedExpenseDialog): until a share is
   // edited, a new template's shares follow the amount, from the household's
@@ -189,7 +178,7 @@ export function RecurringTemplateDialog({
   function resetForTemplate() {
     setAmount(template ? String(template.amount) : "");
     setSplitEnabled(canSplit && !!template && template.splits.length > 0);
-    setSplitAmounts(buildInitialSplitAmounts(template, memberOptions));
+    setSplitAmounts(savedOrSeededShares(template?.splits, template?.amount ?? 0, memberOptions));
     setSharesTouched(!!template && template.splits.length > 0);
     setSplitSeed("default");
     kept.reset();

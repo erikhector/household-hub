@@ -132,6 +132,11 @@ afterEach(() => {
 });
 
 describe("createTaskAction", () => {
+  // The action answers with the new row's id (MCP-1's create_task tool).
+  beforeEach(() => {
+    householdTaskCreateMock.mockResolvedValue({ id: "task-1" });
+  });
+
   it("rejects an empty title", async () => {
     requireHouseholdMock.mockResolvedValue({ household });
 
@@ -190,6 +195,7 @@ describe("createTaskAction", () => {
         dueDate: null,
       },
     });
+    expect(result.createdId).toBe("task-1");
     expect(revalidatePathMock).toHaveBeenCalledWith("/dashboard/tasks");
   });
 

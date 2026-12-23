@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { unique } from "./db";
-import { dismissCookieNotice, expectHydrated, expectRouterPatched, waitForSheetClosed } from "./ui";
+import { dismissCookieNotice, expectHydrated, expectRouterPatched, waitForGlidesDone, waitForSheetClosed } from "./ui";
 
 // UX-104: ticking a task says so and offers Undo (the row leaves for
 // "Completed" below the fold), the weekly recap never appears or grows under
@@ -89,6 +89,8 @@ test("ticking then unticking a never-done task leaves no 'Last done by'", async 
   await (await hydratedCheckbox(page, `Mark ${title} as done`)).click();
   await expect(page.getByRole("checkbox", { name: `Mark ${title} as not done` })).toBeChecked();
   await tickSaved;
+  // The ticked row glides to "Completed"; tap it once it's there (MAINT-137).
+  await waitForGlidesDone(page);
   const untickSaved = toggleSaved(page);
   await page.getByRole("checkbox", { name: `Mark ${title} as not done` }).click();
   await expect(page.getByRole("checkbox", { name: `Mark ${title} as done` })).not.toBeChecked();

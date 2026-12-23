@@ -27,8 +27,8 @@ import type { ShoppingListDict } from "@/components/shopping/shopping-list-types
  * there is no Save.
  *
  * On a desktop the row shows − amount +. On a phone only the amount shows
- * (as a 44 px target): a 412 px shopping-mode row has room for the name,
- * one more control and the ⋯ on its line (UX-79), not three. The sheet it
+ * (as a 44 px target): a shopping-mode row keeps its control line under
+ * the name short (UX-79), with room for the amount, a price and the ⋯. The sheet it
  * opens has the same −/+ at full size, plus chips that set a usual amount
  * in one tap.
  *
@@ -82,7 +82,7 @@ export function RowQuantityStepper({
         type="button"
         className={cn(
           "touch-target max-w-28 shrink-0 justify-center truncate rounded px-1 tabular-nums underline-offset-2 hover:underline",
-          large ? "text-base max-sm:text-lg pointer-coarse:text-lg" : "text-sm",
+          large ? "text-base" : "text-sm",
           isDefault && "text-muted-foreground",
         )}
         disabled={disabled}

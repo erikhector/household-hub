@@ -13,11 +13,9 @@
 //   - "Today" is the viewer's own local calendar day: the day the
 //     transaction dialog defaults a new date to (toLocalDateKey).
 
-type TransactionKind = "INCOME" | "EXPENSE" | "SAVINGS";
+import { pad2, toMonthKey } from "@/lib/budget-date-utils";
 
-function pad2(n: number): string {
-  return String(n).padStart(2, "0");
-}
+type TransactionKind = "INCOME" | "EXPENSE" | "SAVINGS";
 
 /** "YYYY-MM-DD" of `date`'s UTC calendar day. */
 export function utcDateKey(date: Date): string {
@@ -26,7 +24,7 @@ export function utcDateKey(date: Date): string {
 
 /** "YYYY-MM-DD" of `date`'s calendar day in the runtime's own time zone. */
 export function localDateKey(date: Date): string {
-  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+  return `${toMonthKey(date)}-${pad2(date.getDate())}`;
 }
 
 export type DayGroup<T> = { key: string; net: number; rows: T[] };

@@ -11,6 +11,24 @@ fi
 
 cd "$CLAUDE_PROJECT_DIR"
 
+# The web image puts Node 22 first on PATH but ships other majors under
+# /opt/node<major>. Use the one `.nvmrc` pins, so `npm ci` (npm's lockfile
+# format follows the npm that ships with Node) and `engines.node` agree
+# with CI. Reading `.nvmrc` rather than naming a major means the next LTS
+# move can't silently break every cloud session again, as DEPS-15 (#1980)
+# did. CLAUDE_ENV_FILE carries the PATH into the agent's own shell.
+NODE_MAJOR="$(tr -d '[:space:]v' < .nvmrc)"
+NODE_MAJOR="${NODE_MAJOR%%.*}"
+if [ -x "/opt/node${NODE_MAJOR}/bin/node" ]; then
+  export PATH="/opt/node${NODE_MAJOR}/bin:$PATH"
+  if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
+    echo "export PATH=\"/opt/node${NODE_MAJOR}/bin:\$PATH\"" >> "$CLAUDE_ENV_FILE"
+  fi
+fi
+if [ "$(node -p 'process.versions.node.split(".")[0]')" != "$NODE_MAJOR" ]; then
+  echo "session-start: Node $(node -v) is not the .nvmrc major ($NODE_MAJOR); npm ci may fail" >&2
+fi
+
 # `npm ci` also runs `prisma generate` via postinstall (no DB needed).
 # Quiet flags keep the install log out of the agent's context.
 if [ ! -d node_modules/.bin ]; then
