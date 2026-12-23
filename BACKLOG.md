@@ -433,50 +433,71 @@ outside the opt-in Acorn stash). That left two gaps in the budget:
       have a similar privacy mode, because people open their budget on the
       bus, in a shop queue or with someone looking over their shoulder.
       Squirrel always shows every figure in full on `/dashboard/budget` and
-      `/dashboard/budget/personal`: Safe to spend, period totals, category
-      rows and transaction amounts all go through `createMoneyFormat`
-      (`src/lib/currency.ts:60`). Proposed: an eye toggle in the budget
-      header (an icon button with an `aria-label` and a 44 px target, M3)
-      that swaps every money figure on the budget pages for a fixed
-      placeholder (e.g. "•••• kr", the currency kept so the layout doesn't
-      jump) and shows a visible "Amounts hidden" state. Bars, sparklines
-      and limit colours stay, so the page is still useful. It's a per-device
-      view preference with no server state, so it needs a
-      `src/lib/cookie-inventory.ts` entry (preference) and a privacy-page
-      line. Input fields in the Log/Edit dialogs keep showing what the user
-      types. Doesn't touch the shopping list or the cost analyzer's prices.
+      `/dashboard/personal-budget`, and Home (`src/app/dashboard/page.tsx`)
+      shows Safe to spend for both. Proposed: an eye toggle in the header of
+      both budget pages (an icon button with an `aria-label` and a 44 px
+      target, M3) that swaps every money figure there for a fixed
+      placeholder and shows a visible "Amounts hidden" state. The household
+      placeholder keeps the currency ("•••• kr") so the layout doesn't jump;
+      personal amounts have no currency, so theirs is "••••". Home is in
+      scope: its Safe to spend tiles and the balances under them follow the
+      same setting, without a toggle of their own. Bars, trend shapes and
+      limit colours stay, so the page is still useful, but the figures in
+      charts are masked too: readouts, hidden tables, button names, and
+      `BarChart`'s axis labels, which use their own compact
+      `Intl.NumberFormat` (`src/components/charts/bar-chart.tsx:92`) rather
+      than `createMoneyFormat` (`src/lib/currency.ts:60`). Don't mask inside
+      `createMoneyFormat` for everyone: shopping, recipes and inventory use
+      it as well and are out of scope, as are the cost analyzer's item
+      prices. Input fields in the Log/Edit dialogs keep showing what the
+      user types. It's a per-device view preference with no database state:
+      a cookie, so the server renders the page already masked, with a
+      `src/lib/cookie-inventory.ts` entry (preference), which the privacy
+      page lists.
       Acceptance: an `e2e/` test on `mobile` and `desktop` turns the toggle
       on, asserts the Safe to spend figure and a transaction row's amount
-      no longer show the seeded number but the placeholder, reloads, finds
+      no longer show the seeded number but the placeholder, opens Home and
+      finds its Safe to spend tiles masked, reloads the budget page, finds
       it still hidden, turns it off and sees the numbers again; en and sv.
 
 - [ ] **GAP-98. Income vs expenses over the last months on Insights** (impact: med, effort: M) —
       YNAB brought its income-vs-spending report to mobile, and Monarch
       shipped mobile reports in June 2026. Both answer "are we spending
       more than we earn, month after month?" Squirrel's Insights tab
-      (`src/components/budget/budget-tabs.tsx:304`) only compares the
-      selected month with the one before (`month-at-a-glance.tsx`). Its
-      only multi-month views are per-category sparklines, the fixed-cost
-      trend and grocery spending over time ("Cost analyzer"), so the
-      budget's overall direction is never shown. Proposed: a card on
-      Insights, for both the household and the personal budget, with one
-      paired bar per month for the last 6 months ending at the selected
-      month (income `success`, expenses neutral, per DESIGN.md Colour and
-      UX-115), and a net line or number under each pair. It's hand-rolled
-      SVG like the existing sparkline (no chart library), and each month
-      links to that month (`?month=YYYY-MM`). Months use the same budget
-      month start day (UX-134) and income/expense totals as
-      `PeriodSummary`, through one pure, unit-tested calculator. A month
-      with no transactions draws as empty, not zero-height-and-hidden, and
-      the card is hidden when fewer than 2 months have data (UX-114). Fits
-      at 320 px without horizontal scroll, and every bar has a text
-      equivalent for screen readers.
-      Acceptance: a unit test for the calculator (month-start-day
-      boundaries, a month with income only, savings excluded from
-      expenses); an `e2e/` test on `mobile` seeds income and expenses in
-      two months, opens Insights, finds a "Income vs expenses" card whose
-      accessible text gives both months' totals, and tapping a month
-      opens Insights for that `?month=`; en and sv.
+      (`src/components/budget/budget-tabs.tsx:304`) answers it only in part:
+      `month-at-a-glance.tsx` compares the selected month with the one
+      before, and `FixedBudgetSummary` charts income per month split into
+      costs, savings and what's left, but only for what was logged against
+      the recurring items. The gap is the same view for everything logged,
+      one-off income and spending included. Proposed: a card on Insights,
+      for both the household and the personal budget, covering the last 6
+      months ending at the selected month. It sits beside the fixed-budget
+      chart, which stays, and its title and subtitle say it counts
+      everything logged, so the two can't be confused. It reuses the shared
+      `BarChart` (`src/components/charts/bar-chart.tsx`), which already has
+      the tap targets, scale, hidden table and phone scrolling, with two
+      series side by side: expenses in `FLOW_FILL.spent` and income in the
+      neutral `CONTEXT_FILL` (`chart-colors.ts`). Not green, which means
+      unspent money, and not `chart-4`, which marks the item in focus on
+      this same tab. Tapping a month selects it, as in every `BarChart`;
+      beside the readout, the card shows what was left that month and a link
+      to it (`?month=YYYY-MM`), so `BarChart` has to report its selected
+      month. The sums come from `totalsOf` (`src/lib/month-comparison.ts`),
+      over months cut by the budget month start day (UX-134). On the
+      personal budget they must include the user's shares of shared
+      household bills, which aren't in `lookbackTransactions`, so load those
+      for all 6 months or the card won't match the page's own totals. The
+      card is hidden when fewer than 2 months have data (UX-114), and
+      doesn't widen the page at 320 px.
+      Acceptance: a unit test for the grouping into months (month-start-day
+      boundaries, a month with income only, savings not counted as
+      expenses); an `e2e/` test on `mobile` seeds one-off income and
+      expenses in two months, opens Insights, finds the "Income vs expenses"
+      card whose accessible text gives both months' totals, taps the earlier
+      month, sees its values in the readout, and follows the link beside it
+      to Insights for that `?month=`; en and sv. A personal-budget case
+      includes a shared household expense and asserts the user's share is in
+      the month's total.
 
 ## Needs a decision before building
 
