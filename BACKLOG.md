@@ -112,6 +112,60 @@ Parallel-safe except where noted.
 
 ### UX
 
+- [ ] **UX-215. Keep the Inventory title whole at 200% text** (impact: med, effort: S) —
+      at 200% text on a phone the page title breaks mid-word as "Inventor" / "y"
+      (`text-200-dashboard-inventory.png`, design-audit `text-200` project, Pixel 7).
+      Inventory is the only page whose header is `max-sm:flex-row`
+      (`src/app/dashboard/inventory/page.tsx:273`), so the ⋯ actions button sits
+      beside the title and leaves it about 150 px. `PageTitle`'s
+      `break-words hyphens-auto` (`src/components/dashboard/page-title.tsx:143`, UX-160)
+      can't hyphenate a word that short, so `break-words` splits off the last letter.
+      Breaks DESIGN.md "Hierarchy" (the page title is the first thing read) and the
+      200% text rule in REQUIREMENTS.md "200% text size (UX-9)". Fix: under the
+      `large-text:` variant, let the header wrap (actions drop below the title) or
+      keep the row and let the title column take the free width, never by shrinking
+      the title below `text-large-title`.
+      Acceptance: an `e2e/text-size.mobile.spec.ts` case (`mobile` project, en and sv)
+      with `html { font-size: 200% }` on `/dashboard/inventory` asserts the `h1`
+      renders on one line (its height is under 1.5× its line-height), and the ⋯
+      "More inventory actions" button is still visible and at least 44 × 44 px.
+- [ ] **UX-216. Show full bill names in the budget's Needs attention card on phones** (impact: med, effort: S) —
+      on a 320 px phone a recurring bill named "Broadband and streaming bundle with
+      Telia" reads "Broadband and stre…" on the Overview tab (both budgets, en and sv;
+      seen with the design-audit `small-phone` project). The full name is only in
+      `title`, which never shows on touch, and the row itself isn't tappable (only
+      Log and ⋯ are): `src/components/budget/due-recurring-widget.tsx:223`
+      (recurring), `:310` (planned bill, where the category beside it also
+      truncates, `:313`) and `:350` (shared rows). The same item wraps in full on the
+      Setup tab (`recurring-templates-panel.tsx:254`, `break-words`), so the two tabs
+      disagree. REQUIREMENTS.md "Long names" says names use
+      `line-clamp-2 break-words sm:line-clamp-1` instead of `truncate` and that "the
+      budget components … are not yet covered". Breaks DESIGN.md M9 (wrap or
+      truncate with the full value reachable). Fix: on phones the names wrap with
+      `break-words` and no line clamp, as on the Setup tab and in Cook now (UX-214),
+      since at 320 px two lines can't hold a long name and the row has nowhere to
+      open the rest. Update "Long names" to record this card as the unclamped case.
+      Acceptance: an `e2e/` budget spec (`mobile` project, plus a 320 px viewport
+      case) seeds a due recurring item with a 40-character name, opens Overview and
+      asserts the whole name is visible (the name element's `scrollWidth` is not
+      larger than its `clientWidth`, nor its `scrollHeight` than its `clientHeight`,
+      so neither an ellipsis nor a clamp can cut it), in en and sv.
+- [ ] **UX-217. One primary action on the budget's Insights tab** (impact: low, effort: S) —
+      with no income or fixed costs planned, Insights' "Fixed budget" card shows a
+      filled `primary` "Add income" button (`src/components/budget/fixed-budget-summary.tsx:91`,
+      the UX-154 not-set-up state) while the floating "Add transaction" primary
+      button is on screen too (Insights tab at 320 px and on Pixel 7, both budgets).
+      Overview's Safe to spend card already renders its own "Add income" as
+      `variant="outline"` for exactly this reason (`safe-to-spend.tsx:245`, "one
+      primary per view"). Breaks DESIGN.md "Hierarchy": one primary action per view.
+      Fix: `variant="outline"` with the same `border-muted-foreground` setup class.
+      Acceptance: an `e2e/` budget spec (`mobile` and `desktop` projects) on
+      `/dashboard/budget?tab=insights`, for a household with at least one budget
+      category but no income, recurring items or transactions (without a category
+      "Add transaction" isn't rendered, UX-23), asserts the "Add income" link is
+      visible and does not carry the primary button's filled background (its
+      computed `background-color` differs from "Add transaction"'s).
+
 ---
 
 ## Phase 2 — schema changes, one at a time
@@ -416,6 +470,88 @@ battery reminders). Mealie's meal-planner rules showed two gaps in
 "Fill empty days", since built (GAP-94 and GAP-95, see REQUIREMENTS.md,
 "Fill empty days"), and Grocy's equipment register one question,
 GAP-96, since turned down (PRODUCT.md, Decision log, 2026-11-30).
+
+### 2026-11-30 scan
+
+Checked YNAB's 2026 updates, Monarch Money's 2026 releases, Todoist's
+2026 changelog and the pantry apps KitchenPal and Pantry Check. Most of it
+is already here or already turned down: savings goals with a target date
+(GAP-22), category limits and rollover, receipt scanning, transactions
+filtered by category, pantry/fridge/freezer locations with expiry alerts,
+CSV export, and shared task lists. Todoist's per-person completion
+insights stay out ("Household tasks" rules out counts and leaderboards
+outside the opt-in Acorn stash). That left two gaps in the budget:
+
+- [ ] **GAP-97. Hide amounts on the budget pages** (impact: med, effort: M) —
+      YNAB added "hide amounts" in June 2026, and Monarch and Copilot Money
+      have a similar privacy mode, because people open their budget on the
+      bus, in a shop queue or with someone looking over their shoulder.
+      Squirrel always shows every figure in full on `/dashboard/budget` and
+      `/dashboard/personal-budget`, and Home (`src/app/dashboard/page.tsx`)
+      shows Safe to spend for both. Proposed: an eye toggle in the header of
+      both budget pages (an icon button with an `aria-label` and a 44 px
+      target, M3) that swaps every money figure there for a fixed
+      placeholder and shows a visible "Amounts hidden" state. The household
+      placeholder keeps the currency ("•••• kr") so the layout doesn't jump;
+      personal amounts have no currency, so theirs is "••••". Home is in
+      scope: its Safe to spend tiles and the balances under them follow the
+      same setting, without a toggle of their own. Bars, trend shapes and
+      limit colours stay, so the page is still useful, but the figures in
+      charts are masked too: readouts, hidden tables, button names, and
+      `BarChart`'s axis labels, which use their own compact
+      `Intl.NumberFormat` (`src/components/charts/bar-chart.tsx:92`) rather
+      than `createMoneyFormat` (`src/lib/currency.ts:60`). Don't mask inside
+      `createMoneyFormat` for everyone: shopping, recipes and inventory use
+      it as well and are out of scope, as are the cost analyzer's item
+      prices. Input fields in the Log/Edit dialogs keep showing what the
+      user types. It's a per-device view preference with no database state:
+      a cookie, so the server renders the page already masked, with a
+      `src/lib/cookie-inventory.ts` entry (preference), which the privacy
+      page lists.
+      Acceptance: an `e2e/` test on `mobile` and `desktop` turns the toggle
+      on, asserts the Safe to spend figure and a transaction row's amount
+      no longer show the seeded number but the placeholder, opens Home and
+      finds its Safe to spend tiles masked, reloads the budget page, finds
+      it still hidden, turns it off and sees the numbers again; en and sv.
+
+- [ ] **GAP-98. Income vs expenses over the last months on Insights** (impact: med, effort: M) —
+      YNAB brought its income-vs-spending report to mobile, and Monarch
+      shipped mobile reports in June 2026. Both answer "are we spending
+      more than we earn, month after month?" Squirrel's Insights tab
+      (`src/components/budget/budget-tabs.tsx:304`) answers it only in part:
+      `month-at-a-glance.tsx` compares the selected month with the one
+      before, and `FixedBudgetSummary` charts income per month split into
+      costs, savings and what's left, but only for what was logged against
+      the recurring items. The gap is the same view for everything logged,
+      one-off income and spending included. Proposed: a card on Insights,
+      for both the household and the personal budget, covering the last 6
+      months ending at the selected month. It sits beside the fixed-budget
+      chart, which stays, and its title and subtitle say it counts
+      everything logged, so the two can't be confused. It reuses the shared
+      `BarChart` (`src/components/charts/bar-chart.tsx`), which already has
+      the tap targets, scale, hidden table and phone scrolling, with two
+      series side by side: expenses in `FLOW_FILL.spent` and income in the
+      neutral `CONTEXT_FILL` (`chart-colors.ts`). Not green, which means
+      unspent money, and not `chart-4`, which marks the item in focus on
+      this same tab. Tapping a month selects it, as in every `BarChart`;
+      beside the readout, the card shows what was left that month and a link
+      to it (`?month=YYYY-MM`), so `BarChart` has to report its selected
+      month. The sums come from `totalsOf` (`src/lib/month-comparison.ts`),
+      over months cut by the budget month start day (UX-134). On the
+      personal budget they must include the user's shares of shared
+      household bills, which aren't in `lookbackTransactions`, so load those
+      for all 6 months or the card won't match the page's own totals. The
+      card is hidden when fewer than 2 months have data (UX-114), and
+      doesn't widen the page at 320 px.
+      Acceptance: a unit test for the grouping into months (month-start-day
+      boundaries, a month with income only, savings not counted as
+      expenses); an `e2e/` test on `mobile` seeds one-off income and
+      expenses in two months, opens Insights, finds the "Income vs expenses"
+      card whose accessible text gives both months' totals, taps the earlier
+      month, sees its values in the readout, and follows the link beside it
+      to Insights for that `?month=`; en and sv. A personal-budget case
+      includes a shared household expense and asserts the user's share is in
+      the month's total.
 
 ## Needs a decision before building
 
