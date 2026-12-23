@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.173.11",
+    "date": "2026-12-23",
+    "pr": 2387,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Long bill names now show in full under \"Needs attention\" in your budgets, instead of being cut off.\n\nWhen your budget has no income planned yet, the Insights tab now has one highlighted button, Add transaction. Add income is still there, in a quieter style.",
+      "sv": "Långa namn på räkningar visas nu i sin helhet under \"Att ta hand om\" i dina budgetar, i stället för att kapas.\n\nNär din budget inte har någon planerad inkomst än har fliken Insikter nu bara en framhävd knapp, Lägg till transaktion. Lägg till inkomst finns kvar, i en lugnare stil."
+    }
+  },
+  {
     "version": "0.173.10",
     "date": "2026-12-23",
     "pr": 2383,
