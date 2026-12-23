@@ -30,7 +30,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { CONTEXT_FILL, EMPHASIS_FILL } from "@/components/charts/chart-colors";
 import { format } from "@/lib/i18n/format";
 import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
-import { createMoneyFormat } from "@/lib/currency";
+import { createBudgetMoneyFormat } from "@/lib/currency";
 import { amountChangeOf, changeOf, type MonthTotals, type StandOut } from "@/lib/month-comparison";
 
 type GlanceDict = Dictionary["budget"]["glance"];
@@ -57,6 +57,7 @@ export function MonthAtAGlance({
   standOuts,
   dict,
   locale,
+  hideAmounts,
   currencyCode,
 }: {
   current: MonthTotals;
@@ -69,9 +70,11 @@ export function MonthAtAGlance({
   standOuts: StandOut[];
   dict: GlanceDict;
   locale: Locale;
+  /** GAP-97: the viewer's "Hide amounts" choice (getHideAmounts). */
+  hideAmounts: boolean;
   currencyCode?: string | null;
 }) {
-  const numberFormat = createMoneyFormat(locale, currencyCode);
+  const numberFormat = createBudgetMoneyFormat(locale, currencyCode, hideAmounts);
   // Nothing logged in either month: nothing to compare.
   if (ROWS.every(({ key }) => current[key] === 0 && previous[key] === 0)) return null;
   // One scale for every row, so bar lengths compare down the card too.

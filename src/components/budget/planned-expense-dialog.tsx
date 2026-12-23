@@ -39,6 +39,7 @@ import { PendingLabel } from "@/components/ui/pending-label";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
 import { parseMoney } from "@/lib/decimal-input";
+import type { BudgetMoneyFormat } from "@/lib/currency";
 
 // createPlannedExpenseAction / updatePlannedExpenseAction
 // (src/app/dashboard/budget/planned-expense-actions.ts), or the personal
@@ -96,8 +97,8 @@ export function PlannedExpenseDialog({
   bill?: PlannedExpenseRow;
   createAction: PlannedExpenseFormAction;
   updateAction: PlannedExpenseFormAction;
-  /** createMoneyFormat(locale, currencyCode), for the split mismatch line. */
-  numberFormat: Intl.NumberFormat;
+  /** useBudgetMoneyFormat(locale, currencyCode), for the split mismatch line. */
+  numberFormat: BudgetMoneyFormat;
 }) {
   const t = plannedTexts(dict, kind);
   const isEdit = !!bill;

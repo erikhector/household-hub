@@ -27,7 +27,7 @@ import { CategoryBreakdown, type CategoryTotal } from "@/components/budget/categ
 import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
 import type { BudgetBalanceStatus } from "@/lib/recurring-template-calc";
 import { format } from "@/lib/i18n/format";
-import { createMoneyFormat } from "@/lib/currency";
+import { createBudgetMoneyFormat } from "@/lib/currency";
 import { BarChart } from "@/components/charts/bar-chart";
 import { FLOW_FILL } from "@/components/charts/chart-colors";
 
@@ -54,6 +54,7 @@ export function FixedBudgetSummary({
   addIncomeHref,
   dict,
   locale,
+  hideAmounts,
   currencyCode,
 }: {
   monthlyIncome: number;
@@ -67,10 +68,12 @@ export function FixedBudgetSummary({
   addIncomeHref: string;
   dict: Dictionary["budget"]["fixedSummary"];
   locale: Locale;
+  /** GAP-97: the viewer's "Hide amounts" choice (getHideAmounts). */
+  hideAmounts: boolean;
   // GAP-13: the household's display currency; null keeps plain numbers.
   currencyCode?: string | null;
 }) {
-  const numberFormat = createMoneyFormat(locale, currencyCode);
+  const numberFormat = createBudgetMoneyFormat(locale, currencyCode, hideAmounts);
   const monthFormat = new Intl.DateTimeFormat(locale, { month: "short", year: "2-digit" });
   const netFixed = monthlyIncome - monthlyExpense;
   const hasTrendData = monthlyTotals.some((m) => m.income > 0 || m.expense > 0 || m.savings > 0);

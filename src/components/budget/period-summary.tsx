@@ -15,7 +15,7 @@ import { BreakdownSwitch } from "@/components/budget/breakdown-switch";
 import { DonutChart, type DonutNote, type DonutNoteTone, type DonutSlice } from "@/components/charts/donut-chart";
 import { limitProgress } from "@/lib/budget-category-limit";
 import { usualFor } from "@/lib/chart-calc";
-import { createMoneyFormat } from "@/lib/currency";
+import { createBudgetMoneyFormat } from "@/lib/currency";
 import { format } from "@/lib/i18n/format";
 
 export type { CategoryTotal };
@@ -29,6 +29,7 @@ export function PeriodSummary({
   savingsByCategory,
   dict,
   locale,
+  hideAmounts,
   currencyCode,
   categoryHref,
 }: {
@@ -45,6 +46,8 @@ export function PeriodSummary({
   // personal budget too — see personal-budget/page.tsx.
   dict: Dictionary["budget"]["summary"];
   locale: Locale;
+  /** GAP-97: the viewer's "Hide amounts" choice (getHideAmounts). */
+  hideAmounts: boolean;
   // GAP-13: the household's display currency; null keeps plain numbers.
   currencyCode?: string | null;
   /** Phone pass (Oct 2026), P3: the Transactions tab filtered to a
@@ -53,7 +56,7 @@ export function PeriodSummary({
   categoryHref?: (categoryId: string) => string | null;
 }) {
   const hrefFor = categoryHref ? (item: CategoryTotal) => categoryHref(item.id) : undefined;
-  const numberFormat = createMoneyFormat(locale, currencyCode);
+  const numberFormat = createBudgetMoneyFormat(locale, currencyCode, hideAmounts);
   // The card's point in one line: what most of the money went on.
   const top = expenseByCategory.reduce<CategoryTotal | null>(
     (max, item) => (item.total > (max?.total ?? 0) ? item : max),

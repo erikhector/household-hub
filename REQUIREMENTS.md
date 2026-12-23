@@ -2810,7 +2810,8 @@ every lookup the old one did.
 - **Display currency (GAP-13)**: every on-screen amount goes through one
   formatter, `createMoneyFormat(locale, currencyCode)` in
   `src/lib/currency.ts` (locale-aware decimal separator, always 2
-  decimals). `Household.currencyCode` (`String?`, default null) picks the
+  decimals). The budget pages and Home's Safe to spend use it through
+  `createBudgetMoneyFormat`, which can hide the figure (see "Hide amounts"). `Household.currencyCode` (`String?`, default null) picks the
   label:
   - **Unset**: the plain symbol-free number every amount used before
     GAP-13. Existing households stay here until the owner opts in, and a new
@@ -3520,6 +3521,44 @@ change); everyone sees the current value.
   `household-safe-to-spend` tests, the budget, personal budget and household
   action tests, `personal-budget-position.test.ts`, and
   `e2e/ux-134.spec.ts` plus `e2e/personal-budget-month.spec.ts`.
+
+### Hide amounts (GAP-97)
+
+An eye button in the header of both budget pages (`BudgetPageHeader`) swaps
+every money figure for "••••", for opening the budget with someone looking
+over your shoulder. An "Amounts hidden" line under the title says so while
+it's on.
+
+- **The placeholder** has one length and no minus sign, so it doesn't say how
+  big an amount is. It keeps the household's currency where the locale puts
+  it ("•••• kr", "SEK ••••"); personal amounts have none.
+- **What hides**: both budget pages on every tab, with tooltips, button
+  names, toasts, the charts' readouts, hidden tables and scale. Home's Safe
+  to spend tiles and the balances under them follow the same choice, without
+  a toggle there. In the grocery analysis every total hides (spending, the
+  basket per store, stock, expired food).
+- **What stays**: bars, trend shapes, status colours, percentages, the "+",
+  "−" and "→" signs in front of rows, and the price of a single item in a
+  shop (price trends, "Cheapest store"). In dialogs the fields show what's in
+  them, and so do lines worked out from those fields ("12.50 of 100.00 left
+  to split"), which couldn't help anyone fix a split otherwise. Shopping,
+  recipes, inventory, notifications and the CSV export aren't affected.
+- **Stored** per device in the `hide_amounts` cookie (a preference in
+  `cookie-inventory.ts`; removed when amounts are shown again), so the server
+  renders the page already masked. `setHideAmountsAction` writes it: a cookie
+  set in a Server Action also empties the browser's client cache, so going
+  back to Home never shows an older copy with the figures on.
+- **In code**: `createBudgetMoneyFormat` (`src/lib/currency.ts`) is the only
+  formatter for budget money. Client Components get it from
+  `useBudgetMoneyFormat` (`hide-amounts-context.tsx`), which masks at the tap
+  and falls back with a toast if the save fails; Server Components take a
+  required `hideAmounts` prop from `getHideAmounts()`. Its type isn't
+  `Intl.NumberFormat`, so a plain `createMoneyFormat` can't be passed to a
+  budget component, and `hide-amounts-guard.test.ts` fails if one formats
+  money on its own.
+
+Covered by `e2e/budget-hide-amounts.spec.ts`, which also scans the whole page
+for a figure left behind.
 
 ### Safe to spend
 

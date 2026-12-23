@@ -20,6 +20,7 @@
 import { TriangleAlert } from "lucide-react";
 import { format } from "@/lib/i18n/format";
 import type { MonthProjection } from "@/lib/chart-calc";
+import type { BudgetMoneyFormat } from "@/lib/currency";
 
 export type ProjectionDict = {
   projectionTitle: string;
@@ -41,7 +42,7 @@ export function ProjectionChart({
   dict,
 }: {
   projection: MonthProjection;
-  numberFormat: Intl.NumberFormat;
+  numberFormat: BudgetMoneyFormat;
   dict: ProjectionDict;
 }) {
   const { daysInMonth, daysElapsed, start, actual, dailyPace, projected } = projection;

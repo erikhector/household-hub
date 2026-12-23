@@ -47,7 +47,7 @@ import type { ExpiredWasteSummary } from "@/lib/inventory/expired-waste";
 import type { StockValueSummary } from "@/lib/inventory/stock-value";
 import { format, plural } from "@/lib/i18n/format";
 import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
-import { createMoneyFormat } from "@/lib/currency";
+import { createBudgetMoneyFormat, createMoneyFormat, type BudgetMoneyFormat } from "@/lib/currency";
 import { BarChart } from "@/components/charts/bar-chart";
 import { Sparkline } from "@/components/charts/sparkline";
 
@@ -71,6 +71,7 @@ export function CostAnalyzer({
   stockValue,
   dict,
   locale,
+  hideAmounts,
   currencyCode,
 }: {
   monthlySpending: MonthlySpendPoint[];
@@ -82,10 +83,16 @@ export function CostAnalyzer({
   stockValue: StockValueSummary;
   dict: Dictionary["budget"]["costAnalyzer"];
   locale: Locale;
+  /** GAP-97: the viewer's "Hide amounts" choice (getHideAmounts). */
+  hideAmounts: boolean;
   // GAP-13: the household's display currency; null keeps plain numbers.
   currencyCode?: string | null;
 }) {
-  const numberFormat = createMoneyFormat(locale, currencyCode);
+  const numberFormat = createBudgetMoneyFormat(locale, currencyCode, hideAmounts);
+  // GAP-97: what one item costs in a shop isn't the household's money, so
+  // the price trends and "Cheapest store" keep their prices. Every total
+  // (spending, the basket, stock and expired food) hides with the rest.
+  const itemPriceFormat = createMoneyFormat(locale, currencyCode);
   const monthFormat = new Intl.DateTimeFormat(locale, { month: "short", year: "2-digit" });
   const dateFormat = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
   // UX-15: "+12,5 %" in sv, "+12.5%" in en — the locale decides the decimal
@@ -155,7 +162,7 @@ export function CostAnalyzer({
                     key={item.id}
                     item={item}
                     dict={dict}
-                    numberFormat={numberFormat}
+                    itemPriceFormat={itemPriceFormat}
                     dateFormat={dateFormat}
                     percentFormat={percentFormat}
                   />
@@ -179,7 +186,7 @@ export function CostAnalyzer({
                     <span className="shrink-0 text-xs text-muted-foreground">
                       {format(dict.cheapestStoreLabel, { store: c.cheapestStore })}{" "}
                       <span className="tabular-nums text-success">
-                        {numberFormat.format(c.cheapestPrice)}
+                        {itemPriceFormat.format(c.cheapestPrice)}
                       </span>
                     </span>
                   </div>
@@ -223,7 +230,7 @@ function StockValueCard({
 }: {
   stockValue: StockValueSummary;
   dict: Dictionary["budget"]["costAnalyzer"];
-  numberFormat: Intl.NumberFormat;
+  numberFormat: BudgetMoneyFormat;
 }) {
   const { value, pricedCount, inStockCount } = stockValue;
 
@@ -263,7 +270,7 @@ function BasketComparisonCard({
 }: {
   comparison: BasketComparison;
   dict: Dictionary["budget"]["costAnalyzer"];
-  numberFormat: Intl.NumberFormat;
+  numberFormat: BudgetMoneyFormat;
 }) {
   const { itemCount, stores } = comparison;
   const fullyPriced = stores.filter((s) => s.pricedCount === itemCount);
@@ -330,7 +337,7 @@ function ExpiredWasteCard({
   thisMonth: ExpiredWasteSummary;
   lastMonth: ExpiredWasteSummary;
   dict: Dictionary["budget"]["costAnalyzer"];
-  numberFormat: Intl.NumberFormat;
+  numberFormat: BudgetMoneyFormat;
   dateFormat: Intl.DateTimeFormat;
 }) {
   const shown = thisMonth.items.slice(0, MAX_EXPIRED_ITEMS_SHOWN);
@@ -427,13 +434,13 @@ function ExpiredWasteCard({
 function ItemTrendCard({
   item,
   dict,
-  numberFormat,
+  itemPriceFormat,
   dateFormat,
   percentFormat,
 }: {
   item: ItemPriceTrend;
   dict: Dictionary["budget"]["costAnalyzer"];
-  numberFormat: Intl.NumberFormat;
+  itemPriceFormat: Intl.NumberFormat;
   dateFormat: Intl.DateTimeFormat;
   percentFormat: Intl.NumberFormat;
 }) {
@@ -456,14 +463,14 @@ function ItemTrendCard({
       <Sparkline
         points={item.points.map((p) => p.price)}
         label={item.points
-          .map((p) => `${dateFormat.format(p.date)} ${numberFormat.format(p.price)}`)
+          .map((p) => `${dateFormat.format(p.date)} ${itemPriceFormat.format(p.price)}`)
           .join(", ")}
       />
       <div className="flex items-center justify-between text-xs text-muted-foreground">
         <span>
           {dict.latestPrice} · {dateFormat.format(latest.date)}
         </span>
-        <span className="tabular-nums text-foreground">{numberFormat.format(latest.price)}</span>
+        <span className="tabular-nums text-foreground">{itemPriceFormat.format(latest.price)}</span>
       </div>
     </div>
   );

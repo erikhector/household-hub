@@ -3406,6 +3406,12 @@ export const en = {
       skip: "Skip this time",
     },
   },
+  // GAP-97: the eye button in the header of both budget pages.
+  hideAmounts: {
+    hide: "Hide amounts",
+    show: "Show amounts",
+    hidden: "Amounts hidden",
+  },
   budget: {
     title: "Household budget",
     subtitle: "Track household income and expenses, one-time or recurring.",

@@ -28,9 +28,10 @@ import type { Locale } from "@/lib/i18n/get-dictionary";
 import { plannedTexts, type BudgetDict, type PlannedDict } from "@/components/budget/budget-dict";
 import type { CategoryRow } from "@/components/budget/category-manager";
 import type { PlannedExpenseStatus, PlannedItemType } from "@/lib/planned-expense-calc";
-import { createMoneyFormat } from "@/lib/currency";
+import { useBudgetMoneyFormat } from "@/components/budget/hide-amounts-context";
 import { cn } from "@/lib/utils";
 import { LazyTransactionDialog, LazyPlannedExpenseDialog } from "@/components/budget/lazy-budget-dialogs";
+import type { BudgetMoneyFormat } from "@/lib/currency";
 
 export type PlannedExpenseRow = {
   id: string;
@@ -112,7 +113,7 @@ export function PlannedItemList({
   createTransactionAction: TransactionFormAction;
   updateTransactionAction: TransactionFormAction;
 }) {
-  const numberFormat = createMoneyFormat(locale, currencyCode);
+  const numberFormat = useBudgetMoneyFormat(locale, currencyCode);
   // Due dates are calendar days stored at UTC noon, so they're shown in UTC:
   // the viewer's own time zone could otherwise move the day.
   const dateFormat = new Intl.DateTimeFormat(locale, {
@@ -173,7 +174,7 @@ function PlannedExpenseItem({
 }: {
   bill: PlannedExpenseRow;
   dict: BudgetDict;
-  numberFormat: Intl.NumberFormat;
+  numberFormat: BudgetMoneyFormat;
   dateFormat: Intl.DateTimeFormat;
   categories: CategoryRow[];
   kindCategories: CategoryRow[];
@@ -333,7 +334,7 @@ export function PlannedBillAmountLine({
   t,
 }: {
   bill: PlannedExpenseRow;
-  numberFormat: Intl.NumberFormat;
+  numberFormat: BudgetMoneyFormat;
   /** Due dates are UTC-noon calendar days: build it with `timeZone: "UTC"`. */
   dateFormat: Intl.DateTimeFormat;
   t: PlannedDict;
@@ -391,7 +392,7 @@ export function PlannedBillLogPayment({
   bill: PlannedExpenseRow;
   dict: BudgetDict;
   t: PlannedDict;
-  numberFormat: Intl.NumberFormat;
+  numberFormat: BudgetMoneyFormat;
   categories: CategoryRow[];
   members: MemberOption[];
   currentMemberId: string;

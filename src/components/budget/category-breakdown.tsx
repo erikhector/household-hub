@@ -21,6 +21,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { format } from "@/lib/i18n/format";
 import { limitProgress } from "@/lib/budget-category-limit";
 import { usualFor } from "@/lib/chart-calc";
+import type { BudgetMoneyFormat } from "@/lib/currency";
 
 export type CategoryTotal = {
   id: string;
@@ -78,7 +79,7 @@ export function CategoryBreakdown({
   items: CategoryTotal[];
   total: number;
   emptyMessage: string;
-  numberFormat: Intl.NumberFormat;
+  numberFormat: BudgetMoneyFormat;
   limitDict?: CategoryLimitDict;
   /** Rows carrying a `history` say how this month compares with usual. */
   usualDict?: CategoryUsualDict;

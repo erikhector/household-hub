@@ -25,8 +25,9 @@ import type { ActionState } from "@/lib/actions/auth";
 import type { BudgetDict } from "@/components/budget/budget-dict";
 import type { CategoryRow } from "@/components/budget/category-manager";
 import type { Locale } from "@/lib/i18n/get-dictionary";
-import { createMoneyFormat } from "@/lib/currency";
+import { useBudgetMoneyFormat } from "@/components/budget/hide-amounts-context";
 import { LazyRecurringTemplateDialog } from "@/components/budget/lazy-budget-dialogs";
+import type { BudgetMoneyFormat } from "@/lib/currency";
 
 export type RecurringTemplateListRow = RecurringTemplateRow & {
   categoryName: string;
@@ -100,7 +101,7 @@ export function RecurringTemplateList({
   updateTemplateAction: RecurringTemplateFormAction;
 }) {
   const [isPending, startTransition] = useTransition();
-  const numberFormat = createMoneyFormat(locale, currencyCode);
+  const numberFormat = useBudgetMoneyFormat(locale, currencyCode);
 
   // Due first (it wants doing), then accounted for (it can be undone), then
   // logged; paused last.
@@ -212,7 +213,7 @@ function TemplateRow({
 }: {
   template: RecurringTemplateListRow;
   dict: BudgetDict;
-  numberFormat: Intl.NumberFormat;
+  numberFormat: BudgetMoneyFormat;
   isPending: boolean;
   onDelete: (id: string) => void;
   onTogglePause: (id: string, active: boolean) => void;

@@ -65,6 +65,53 @@ export function createMoneyFormat(locale: string | undefined, currencyCode?: str
   return new Intl.NumberFormat(locale, decimals);
 }
 
+// --- Hidden amounts (GAP-97) ----------------------------------------------
+
+/** What stands in for a hidden figure. Always the same length, so it says
+ * nothing about how big the amount is, or whether it's negative. */
+export const HIDDEN_AMOUNT = "••••";
+
+/**
+ * The formatter for everything on the budget pages and Home's Safe to spend.
+ * Its own type rather than Intl.NumberFormat, so a plain createMoneyFormat
+ * can't be handed to a budget component by mistake: that would print the
+ * figure whatever the viewer chose, and `formatTyped` is missing from it.
+ */
+export type BudgetMoneyFormat = {
+  /** The amount, or the placeholder while amounts are hidden. */
+  format: (value: number) => string;
+  /** Always the amount. Only for a line in a dialog that works out something
+   * from the fields right above it ("12.50 of 100.00 left to split"): the
+   * same figures are on screen as typed text, and masked it couldn't help
+   * anyone fix the split. */
+  formatTyped: (value: number) => string;
+};
+
+/**
+ * createMoneyFormat with the viewer's "Hide amounts" choice applied. The
+ * placeholder keeps the currency where the locale puts it ("•••• kr",
+ * "SEK ••••"), so the layout doesn't jump. Deliberately not a flag on
+ * createMoneyFormat itself: shopping, recipes and inventory use that one
+ * and never hide their prices.
+ */
+export function createBudgetMoneyFormat(
+  locale: string | undefined,
+  currencyCode: string | null | undefined,
+  hideAmounts: boolean,
+): BudgetMoneyFormat {
+  const plain = createMoneyFormat(locale, currencyCode);
+  const formatTyped = (value: number) => plain.format(value);
+  if (!hideAmounts) return { format: formatTyped, formatTyped };
+  const placeholder = plain
+    .formatToParts(0)
+    .map((part) => {
+      if (part.type === "integer") return HIDDEN_AMOUNT;
+      return part.type === "currency" || part.type === "literal" ? part.value : "";
+    })
+    .join("");
+  return { format: () => placeholder, formatTyped };
+}
+
 // --- Default currency for a new household (UX-73) -------------------------
 //
 // A new household used to start with currencyCode null, so every amount was

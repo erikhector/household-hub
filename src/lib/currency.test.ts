@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createMoneyFormat, defaultCurrencyForNewHousehold, isSupportedCurrency, parseHouseholdCurrency, SUPPORTED_CURRENCIES } from "./currency";
+import { createBudgetMoneyFormat, createMoneyFormat, defaultCurrencyForNewHousehold, isSupportedCurrency, parseHouseholdCurrency, SUPPORTED_CURRENCIES } from "./currency";
 
 // Intl separates a currency symbol from the number with a (narrow) no-break
 // space, and sv-SE groups thousands with one too. Normalized to a plain
@@ -62,6 +62,29 @@ describe("createMoneyFormat", () => {
   it("falls back to the plain format for an unrecognized stored code", () => {
     expect(() => createMoneyFormat("en", "NOT-A-CODE")).not.toThrow();
     expect(plain(createMoneyFormat("en", "JPY").format(5))).toBe("5.00");
+  });
+});
+
+describe("createBudgetMoneyFormat (GAP-97)", () => {
+  it("is createMoneyFormat while amounts are shown", () => {
+    const shown = createBudgetMoneyFormat("sv", "SEK", false);
+    expect(shown.format(1234.5)).toBe(createMoneyFormat("sv", "SEK").format(1234.5));
+  });
+
+  it("hides the figure but keeps the currency where the locale puts it", () => {
+    expect(plain(createBudgetMoneyFormat("sv", "SEK", true).format(1234.5))).toBe("•••• kr");
+    expect(plain(createBudgetMoneyFormat("en", "SEK", true).format(1234.5))).toBe("SEK ••••");
+    expect(createBudgetMoneyFormat("en", "USD", true).format(1234.5)).toBe("$••••");
+    expect(createBudgetMoneyFormat("sv", null, true).format(1234.5)).toBe("••••");
+  });
+
+  it("gives nothing away about the size or the sign", () => {
+    const hidden = createBudgetMoneyFormat("sv", "SEK", true);
+    expect(new Set([-98765.43, -1, 0, 7, 1_000_000].map(hidden.format)).size).toBe(1);
+  });
+
+  it("still formats what's worked out from typed fields", () => {
+    expect(createBudgetMoneyFormat("en", null, true).formatTyped(12.5)).toBe("12.50");
   });
 });
 

@@ -16,7 +16,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { format } from "@/lib/i18n/format";
 import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
 import type { SavingsGoalProgress } from "@/lib/savings-goal-calc";
-import { createMoneyFormat } from "@/lib/currency";
+import { createBudgetMoneyFormat } from "@/lib/currency";
 
 export type SavingsGoalRow = {
   id: string;
@@ -29,11 +29,14 @@ export function SavingsGoals({
   goals,
   dict,
   locale,
+  hideAmounts,
   currencyCode,
 }: {
   goals: SavingsGoalRow[];
   dict: Dictionary["budget"]["savingsGoals"];
   locale: Locale;
+  /** GAP-97: the viewer's "Hide amounts" choice (getHideAmounts). */
+  hideAmounts: boolean;
   /** GAP-13: the viewed household's display currency. Left unset by the
    * personal budget page (no single household currency), so its amounts
    * stay symbol-free like the rest of that page. */
@@ -41,7 +44,7 @@ export function SavingsGoals({
 }) {
   if (goals.length === 0) return null;
 
-  const numberFormat = createMoneyFormat(locale, currencyCode);
+  const numberFormat = createBudgetMoneyFormat(locale, currencyCode, hideAmounts);
   // goalDate is UTC midnight of the picked day (goalDateField), so it's
   // formatted in UTC to show that same day in every time zone.
   const dateFormat = new Intl.DateTimeFormat(locale, {

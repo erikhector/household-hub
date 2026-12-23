@@ -35,7 +35,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { ChevronRight, TriangleAlert } from "lucide-react";
 import { CONTEXT_FILL, CONTEXT_STROKE, EMPHASIS_FILL, EMPHASIS_STROKE } from "@/components/charts/chart-colors";
-import { createMoneyFormat } from "@/lib/currency";
+import { useBudgetMoneyFormat } from "@/components/budget/hide-amounts-context";
 import { format } from "@/lib/i18n/format";
 
 export type DonutNoteTone = "warning" | "destructive";
@@ -94,7 +94,7 @@ export function DonutChart({
   locale: string;
   currencyCode?: string | null;
 }) {
-  const numberFormat = createMoneyFormat(locale, currencyCode);
+  const numberFormat = useBudgetMoneyFormat(locale, currencyCode);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const total = slices.reduce((sum, s) => sum + s.value, 0);
   if (total <= 0) return null;

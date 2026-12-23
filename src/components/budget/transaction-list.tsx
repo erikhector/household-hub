@@ -28,13 +28,14 @@ import type { ActionState } from "@/lib/actions/auth";
 import type { BudgetDict } from "@/components/budget/budget-dict";
 import type { CategoryRow } from "@/components/budget/category-manager";
 import type { Locale } from "@/lib/i18n/get-dictionary";
-import { createMoneyFormat } from "@/lib/currency";
+import { useBudgetMoneyFormat } from "@/components/budget/hide-amounts-context";
 import { SwipeRow } from "@/components/shared/swipe-row";
 import { startUndoableDelete } from "@/components/shared/start-undoable-delete";
 import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { dayHeading, groupByDay, localDateKey } from "@/lib/budget-transaction-days";
 import { resolveCategoryFilter } from "@/lib/budget-url";
 import { normalizeSearchTerm, transactionMatchesSearch } from "@/lib/budget-transaction-search";
+import type { BudgetMoneyFormat } from "@/lib/currency";
 
 export type TransactionListRow = TransactionRow & {
   categoryName: string;
@@ -163,7 +164,7 @@ export function TransactionList({
    * swipe isn't a button, so the rows need telling to stay put. */
   readOnly?: boolean;
 }) {
-  const numberFormat = createMoneyFormat(locale, currencyCode);
+  const numberFormat = useBudgetMoneyFormat(locale, currencyCode);
   // No year: the month is the one picked right above the list.
   const dateFormat = new Intl.DateTimeFormat(locale, {
     weekday: "short",
@@ -619,7 +620,7 @@ function TransactionPhoneRow({
   row: TransactionListRow;
   badges: ReactNode;
   amount: ReactNode;
-  numberFormat: Intl.NumberFormat;
+  numberFormat: BudgetMoneyFormat;
   dict: BudgetDict;
   categories: CategoryRow[];
   members: MemberOption[];
