@@ -12041,8 +12041,9 @@ than trust training data). `src/app/manifest.ts` is the app's manifest
   shows on touch, one ellipsised line from `sm` up. The due rows in the
   budget's Needs attention card are the unclamped case (UX-216): they wrap in
   full with `break-words` at every width, since two lines can't hold a long
-  name at 320 px and the row has nowhere to open the rest. The other budget
-  components and the inventory table rows are not yet covered; they belong to
+  name at 320 px and the row has nowhere to open the rest. A shared row's
+  "View in … Budget" link wraps the same way, so a long household name stays
+  inside the card. The other budget components and the inventory table rows are not yet covered; they belong to
   other in-flight work.
 - **Delete household** confirm field sets `autoCapitalize="off"`,
   `autoCorrect="off"`, `spellCheck={false}` and `enterKeyHint="go"`, compares

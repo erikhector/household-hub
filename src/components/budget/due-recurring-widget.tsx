@@ -360,12 +360,14 @@ export function DueRecurringWidget({
                       {dict.shared?.sharedBadge}
                     </Badge>
                   </div>
-                  <p className="text-xs text-muted-foreground tabular-nums">
+                  <p className="wrap-anywhere text-xs text-muted-foreground tabular-nums">
                     {dict.shared?.yourShare}: {numberFormat.format(row.amount)}
                     {showHouseholdName ? ` · ${row.householdName}` : ""}
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-3">
+                {/* The link names the household, so it wraps like the bill's
+                    name rather than running out of the card. */}
+                <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
                   {logSharedDialogDict &&
                     row.logPrefill &&
                     sharedExpenseHouseholds.some((h) => h.id === row.logPrefill!.householdId) && (
@@ -384,7 +386,7 @@ export function DueRecurringWidget({
                     )}
                   <Link
                     href={`/dashboard/budget?month=${monthKey}&household=${row.householdId}`}
-                    className="touch-target shrink-0 text-sm font-medium text-primary hover:underline"
+                    className="touch-target min-w-0 max-w-full wrap-anywhere text-sm font-medium text-primary hover:underline"
                   >
                     {format(dict.shared?.viewInHouseholdBudget ?? "", { household: row.householdName })}
                   </Link>

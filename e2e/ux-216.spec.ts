@@ -40,6 +40,31 @@ async function expectNotClipped(locator: Locator, what: string) {
 
 const CARD_TITLE = { en: /^Needs attention/, sv: /^Att ta hand om/ } as const;
 
+// Household names go up to 60 characters. Spaces only, no unique() tag: it's
+// the household itself that is renamed, for one test, then put back.
+const LONG_HOUSEHOLD = "Familjen Andersson Lindqvist i Sundbybergs trädgårdsstad";
+
+/** The shared row's household link stays inside its row. The card clips what
+ * sticks out, so the page never overflows and only the edges tell. */
+async function expectLinkInsideRow(page: Page, bill: string, width: number) {
+  const main = page.getByRole("main");
+  const link = main.getByRole("link", { name: LONG_HOUSEHOLD });
+  await expectNotClipped(link, `the household link at ${width} px`);
+  // The innermost element holding both the bill's name and the link.
+  const row = main
+    .locator("div")
+    .filter({ hasText: bill })
+    .filter({ has: page.getByRole("link", { name: LONG_HOUSEHOLD }) })
+    .last();
+  const contentRight = await row.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return el.getBoundingClientRect().right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+  });
+  const linkRight = await link.evaluate((el) => el.getBoundingClientRect().right);
+  // Half a pixel for sub-pixel layout.
+  expect(linkRight, `the household link ends inside its row at ${width} px`).toBeLessThanOrEqual(contentRight + 0.5);
+}
+
 /** At the project's own width and on a 320 px phone. */
 async function expectFullRows(page: Page, locale: (typeof LOCALES)[number], texts: string[], isMobile: boolean) {
   const card = page
@@ -83,6 +108,7 @@ for (const locale of LOCALES) {
     // splits go with it), then the category.
     test.afterEach(async () => {
       await withDb(async (client) => {
+        await client.query(`UPDATE "Household" SET name = $1 WHERE id = $2`, [E2E_HOUSEHOLD.name, E2E_HOUSEHOLD.id]);
         for (const table of ["RecurringTemplate", "PlannedExpense", "BudgetCategory"]) {
           const column = table === "BudgetCategory" ? "id" : "categoryId";
           await client.query(`DELETE FROM "${table}" WHERE "householdId" = $1 AND "${column}" = $2`, [
@@ -132,6 +158,7 @@ for (const locale of LOCALES) {
           `INSERT INTO "PersonalPlannedExpense" (id, "userId", "categoryId", name, amount, "dueDate") VALUES ($1, $2, $3, $4, 1250, $5)`,
           [uniqueId("e2e-pplan-ux216"), user.id, categoryId, planned, todayUtc().toISOString().replace("Z", "")],
         );
+        await client.query(`UPDATE "Household" SET name = $1 WHERE id = $2`, [LONG_HOUSEHOLD, E2E_HOUSEHOLD.id]);
         // A household bill split between the two members: the shared row.
         const templateId = uniqueId("e2e-stpl-ux216");
         await insertHouseholdCategory(client, { id: categoryId, name: sharedCategory });
@@ -144,7 +171,11 @@ for (const locale of LOCALES) {
         }
       });
       await gotoRevealed(page, "/dashboard/personal-budget");
+      const ownWidth = page.viewportSize()!.width;
+      await expectLinkInsideRow(page, shared, ownWidth);
       await expectFullRows(page, locale, [recurring, planned, shared, sharedCategory], !!isMobile);
+      // expectFullRows leaves the page at 320 px.
+      await expectLinkInsideRow(page, shared, 320);
     });
   });
 }
