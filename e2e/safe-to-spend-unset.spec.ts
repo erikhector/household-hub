@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import bcrypt from "bcryptjs";
 import { withDb } from "./db";
 import { dismissCookieNotice, expectNoHorizontalOverflow } from "./ui";
@@ -16,6 +16,22 @@ test.beforeEach(async ({ context, baseURL }) => {
   await dismissCookieNotice(context, baseURL!);
 });
 
+// UX-217: one filled `primary` per view (DESIGN.md "Hierarchy"). With a
+// category in place "Add transaction" already is it, so the Fixed income &
+// costs card's "Add income" must not carry the same fill.
+async function expectAddIncomeIsNotPrimary(page: Page) {
+  const addIncome = page
+    .getByRole("main")
+    .locator('[data-slot="card"]')
+    .filter({ has: page.getByRole("heading", { name: "Fixed income & costs", exact: true }) })
+    .getByRole("link", { name: "Add income" });
+  const addTransaction = page.getByRole("button", { name: "Add transaction", exact: true });
+  await expect(addIncome).toBeVisible();
+  await expect(addTransaction).toBeVisible();
+  const primaryFill = await addTransaction.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await expect(addIncome).not.toHaveCSS("background-color", primaryFill);
+}
+
 test("a budget with a category and no income reads as not set up, not as green", async ({ page }, testInfo) => {
   const tag = `${Date.now().toString(36)}-${testInfo.project.name}`;
   const ids = {
@@ -23,6 +39,7 @@ test("a budget with a category and no income reads as not set up, not as green",
     household: `e2e-un-household-${tag}`,
     member: `e2e-un-member-${tag}`,
     category: `e2e-un-cat-${tag}`,
+    personalCategory: `e2e-un-pcat-${tag}`,
     email: `e2e-un-${tag}@squirrel.test`,
   };
   const password = "e2e-password-123";
@@ -69,10 +86,20 @@ test("a budget with a category and no income reads as not set up, not as green",
         .locator('[data-slot="card"]')
         .filter({ has: page.getByRole("heading", { name: "Fixed income & costs", exact: true }) });
       await expect(fixed.getByText(/Nothing planned yet/)).toBeVisible();
-      await expect(fixed.getByRole("link", { name: "Add income" })).toBeVisible();
+      await expectAddIncomeIsNotPrimary(page);
       await expect(fixed.getByText("That leaves room in the budget.")).toHaveCount(0);
       await expect(fixed.getByText(/0[.,]00/)).toHaveCount(0);
       await expect(fixed.locator(".text-success")).toHaveCount(0);
+      await expectNoHorizontalOverflow(page);
+
+      // The personal budget shares the card. Its category is added only now,
+      // so Home above is still read with the household budget alone.
+      await client.query(
+        `INSERT INTO "PersonalBudgetCategory" (id, "userId", name, type) VALUES ($1, $2, 'Food', 'EXPENSE')`,
+        [ids.personalCategory, ids.user],
+      );
+      await page.goto("/dashboard/personal-budget?tab=insights");
+      await expectAddIncomeIsNotPrimary(page);
       await expectNoHorizontalOverflow(page);
     } finally {
       await client.query(`DELETE FROM "Household" WHERE id = $1`, [ids.household]);

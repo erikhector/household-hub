@@ -3559,7 +3559,9 @@ Component page function can't itself be unit-tested.
   planned and no history is one sentence ("Nothing planned yet. Add your
   income to see how the month adds up.") and an "Add income" button, in
   place of a planned "0.00 in, 0.00 out" under a green "room in the
-  budget". `e2e/safe-to-spend-unset.spec.ts` covers both.
+  budget". That button is outlined like Safe to spend's (UX-217), since
+  the page's Add transaction is already the one `primary`.
+  `e2e/safe-to-spend-unset.spec.ts` covers both.
 - **Categories near or over their limit (UX-108)**: on the budget
   Overview (household and personal), the rows at the top of the Needs
   attention card right under Safe to spend (budget redesign, Oct 2026: they
