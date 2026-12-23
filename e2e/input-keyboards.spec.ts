@@ -35,7 +35,7 @@ test("the budget transaction amount field asks for the decimal pad and the last 
   await page.goto("/dashboard/budget");
   await page.getByRole("button", { name: "Add transaction" }).first().click();
 
-  await expect(page.getByLabel("Amount")).toHaveAttribute("inputmode", "decimal");
+  await expect(page.getByRole("dialog").getByLabel("Amount", { exact: true })).toHaveAttribute("inputmode", "decimal");
   await expect(page.getByLabel("Description")).toHaveAttribute("enterkeyhint", "done");
 });
 

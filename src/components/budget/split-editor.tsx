@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { checkSplitForm, hasDefaultSplit, type SplitSeedMember } from "@/components/budget/split-amounts";
 import { format } from "@/lib/i18n/format";
 import { parseMoney } from "@/lib/decimal-input";
+import type { BudgetMoneyFormat } from "@/lib/currency";
 
 export type SplitEditorDict = {
   sharesLabel: string;
@@ -56,11 +57,11 @@ export function SplitEditor({
   onSplitEvenly: () => void;
   /** GAP-93: re-seeds the shares from the household's default split. */
   onUseDefault: () => void;
-  /** UX-15: the caller's createMoneyFormat(locale, currencyCode), so the
+  /** UX-15: the caller's useBudgetMoneyFormat(locale, currencyCode), so the
    * warnings read "12,50 kr" to a Swedish household rather than a bare
    * `toFixed(2)` "12.50". The inputs take "12,50" or "12.50" alike (UX-30,
    * DecimalInput), so totals are read with `parseMoney`. */
-  numberFormat: Intl.NumberFormat;
+  numberFormat: BudgetMoneyFormat;
   dict: SplitEditorDict;
 }) {
   const check = checkSplitForm(amount, shares, paid);
@@ -110,14 +111,14 @@ export function SplitEditor({
       {check.overpaid && (
         <p className="text-xs text-destructive">
           {format(dict.overpaidWarning, {
-            paid: numberFormat.format(check.paidTotal),
-            amount: numberFormat.format(parseMoney(amount) || 0),
+            paid: numberFormat.formatTyped(check.paidTotal),
+            amount: numberFormat.formatTyped(parseMoney(amount) || 0),
           })}
         </p>
       )}
       {!check.overpaid && check.leftDue > 0 && (
         <p className="text-xs text-muted-foreground">
-          {format(dict.leftDueHint, { amount: numberFormat.format(check.leftDue) })}
+          {format(dict.leftDueHint, { amount: numberFormat.formatTyped(check.leftDue) })}
         </p>
       )}
     </div>
@@ -189,23 +190,23 @@ export function ShareRemainderNote({
   amount: string;
   /** shareRemainder(amount, shares). */
   remainder: number;
-  numberFormat: Intl.NumberFormat;
+  numberFormat: BudgetMoneyFormat;
   /** "{amount} of {total} left to split." */
   leftHint: string;
   /** "The shares are {amount} more than the {total} total." */
   overWarning: string;
 }) {
-  const total = numberFormat.format(parseMoney(amount) || 0);
+  const total = numberFormat.formatTyped(parseMoney(amount) || 0);
   return (
     <div aria-live="polite">
       {remainder > 0 && (
         <p className="text-xs text-muted-foreground">
-          {format(leftHint, { amount: numberFormat.format(remainder), total })}
+          {format(leftHint, { amount: numberFormat.formatTyped(remainder), total })}
         </p>
       )}
       {remainder < 0 && (
         <p className="text-xs text-destructive">
-          {format(overWarning, { amount: numberFormat.format(-remainder), total })}
+          {format(overWarning, { amount: numberFormat.formatTyped(-remainder), total })}
         </p>
       )}
     </div>

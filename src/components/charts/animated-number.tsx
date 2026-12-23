@@ -15,8 +15,8 @@
 // Takes `locale`/`currencyCode` rather than an Intl.NumberFormat, since a
 // formatter can't cross from a Server Component into a Client one.
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { createMoneyFormat } from "@/lib/currency";
+import { useEffect, useRef, useState } from "react";
+import { useBudgetMoneyFormat, useHideAmounts } from "@/components/budget/hide-amounts-context";
 import { COUNT_UP_MS, countUpValue } from "@/lib/chart-calc";
 
 export function AnimatedNumber({
@@ -31,7 +31,8 @@ export function AnimatedNumber({
   /** Prefix a "+" on zero and positive values (Safe to spend, Remaining). */
   showPlus?: boolean;
 }) {
-  const numberFormat = useMemo(() => createMoneyFormat(locale, currencyCode), [locale, currencyCode]);
+  const numberFormat = useBudgetMoneyFormat(locale, currencyCode);
+  const { hidden } = useHideAmounts();
   // The in-between value while counting; null at rest, so the resting text
   // is always `value` itself and never a stale frame.
   const [frame, setFrame] = useState<number | null>(null);
@@ -68,7 +69,9 @@ export function AnimatedNumber({
   const shown = frame ?? value;
   return (
     <span className="tabular-nums">
-      {showPlus && shown >= 0 ? "+" : ""}
+      {/* Hidden amounts carry no sign: "+" or not would say which side of
+          zero the number is on. */}
+      {showPlus && !hidden && shown >= 0 ? "+" : ""}
       {numberFormat.format(shown)}
     </span>
   );

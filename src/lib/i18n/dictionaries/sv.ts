@@ -3205,6 +3205,12 @@ export const sv = {
       skip: "Hoppa över den här gången",
     },
   },
+  // GAP-97: the eye button in the header of both budget pages.
+  hideAmounts: {
+    hide: "Dölj belopp",
+    show: "Visa belopp",
+    hidden: "Beloppen är dolda",
+  },
   budget: {
     title: "Hushållsbudget",
     subtitle: "Håll koll på hushållets inkomster och utgifter, engångs eller återkommande.",

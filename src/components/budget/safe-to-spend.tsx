@@ -30,7 +30,7 @@ import type {
   SafeToSpendStatus,
 } from "@/lib/safe-to-spend-calc";
 import { incomeSplit, needsSafeToSpendSetup, type IncomeSplitPart } from "@/lib/safe-to-spend-calc";
-import { createMoneyFormat } from "@/lib/currency";
+import { useBudgetMoneyFormat } from "@/components/budget/hide-amounts-context";
 import type { DailyAllowance, MonthProjection } from "@/lib/chart-calc";
 import { AnimatedNumber } from "@/components/charts/animated-number";
 import { ProjectionChart } from "@/components/charts/projection-chart";
@@ -119,7 +119,7 @@ export function SafeToSpend({
   // GAP-13: the household's display currency; null keeps plain numbers.
   currencyCode?: string | null;
 }) {
-  const numberFormat = createMoneyFormat(locale, currencyCode);
+  const numberFormat = useBudgetMoneyFormat(locale, currencyCode);
   const setup = needsSafeToSpendSetup(breakdown, expectedRecurring);
   const split = incomeSplit(breakdown, amount);
   const splitLabel: Record<IncomeSplitPart["key"], string> = {

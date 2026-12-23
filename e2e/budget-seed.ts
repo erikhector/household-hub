@@ -77,11 +77,16 @@ function nextCreatedAt(): string {
 
 export async function insertPersonalCategory(
   client: Client,
-  { id, name, type = "EXPENSE" }: { id: string; name: string; type?: "INCOME" | "EXPENSE" | "SAVINGS" },
+  {
+    id,
+    name,
+    type = "EXPENSE",
+    userId = E2E_USER.id,
+  }: { id: string; name: string; type?: "INCOME" | "EXPENSE" | "SAVINGS"; userId?: string },
 ) {
   await client.query(`INSERT INTO "PersonalBudgetCategory" (id, "userId", name, type) VALUES ($1, $2, $3, $4)`, [
     id,
-    E2E_USER.id,
+    userId,
     name,
     type,
   ]);
@@ -96,6 +101,7 @@ export async function insertPersonalTransaction(
     description = null,
     date = todayUtc(),
     type = "EXPENSE",
+    userId = E2E_USER.id,
   }: {
     id: string;
     categoryId: string;
@@ -103,12 +109,13 @@ export async function insertPersonalTransaction(
     description?: string | null;
     date?: Date;
     type?: "INCOME" | "EXPENSE" | "SAVINGS";
+    userId?: string;
   },
 ) {
   await client.query(
     `INSERT INTO "PersonalTransaction" (id, "userId", "categoryId", amount, type, description, date, "createdAt")
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-    [id, E2E_USER.id, categoryId, amount, type, description, date.toISOString().replace("Z", ""), nextCreatedAt()],
+    [id, userId, categoryId, amount, type, description, date.toISOString().replace("Z", ""), nextCreatedAt()],
   );
 }
 

@@ -5,6 +5,9 @@ import { loadBudgetTabsData } from "@/lib/budget/load-budget-tabs-data";
 import { categoryTotals, pausedTemplateRows } from "@/lib/budget/category-totals";
 import { requireHousehold } from "@/lib/session";
 import { getDictionary, getLocale, type Dictionary, type Locale } from "@/lib/i18n/get-dictionary";
+import { getHideAmounts } from "@/lib/get-hide-amounts";
+import { HideAmountsProvider } from "@/components/budget/hide-amounts-context";
+import { BudgetPageHeader } from "@/components/budget/budget-page-header";
 import { format } from "@/lib/i18n/format";
 import { ExportButton } from "@/components/export/export-button";
 import { BudgetTabs } from "@/components/budget/budget-tabs";
@@ -138,11 +141,13 @@ async function CostAnalyzerSection({
   householdId,
   dict,
   locale,
+  hideAmounts,
   currencyCode,
 }: {
   householdId: string;
   dict: Dictionary["budget"]["costAnalyzer"];
   locale: Locale;
+  hideAmounts: boolean;
   currencyCode: string | null;
 }) {
   // `store` (GAP-6) is optional and mostly null on older rows — it's only
@@ -274,6 +279,7 @@ async function CostAnalyzerSection({
       stockValue={stockValue}
       dict={dict}
       locale={locale}
+      hideAmounts={hideAmounts}
       currencyCode={currencyCode}
     />
   );
@@ -312,6 +318,7 @@ async function BudgetTabsSection({
   userId,
   dict,
   locale,
+  hideAmounts,
   currencyCode,
   monthStart,
   monthEnd,
@@ -332,6 +339,7 @@ async function BudgetTabsSection({
   userId: string;
   dict: Dictionary;
   locale: Locale;
+  hideAmounts: boolean;
   // GAP-13: the *viewed* household's display currency (see BudgetPage).
   currencyCode: string | null;
   monthStart: Date;
@@ -762,6 +770,7 @@ async function BudgetTabsSection({
       standOuts={standOuts(expenseRows)}
       dict={dict.budget.glance}
       locale={locale}
+      hideAmounts={hideAmounts}
       currencyCode={currencyCode}
     />
   );
@@ -793,6 +802,7 @@ async function BudgetTabsSection({
       }
       dict={dict.budget.summary}
       locale={locale}
+      hideAmounts={hideAmounts}
       currencyCode={currencyCode}
     />
   );
@@ -808,6 +818,7 @@ async function BudgetTabsSection({
       )}
       dict={dict.budget.savingsGoals}
       locale={locale}
+      hideAmounts={hideAmounts}
       currencyCode={currencyCode}
     />
   );
@@ -849,6 +860,7 @@ async function BudgetTabsSection({
         addIncomeHref={budgetHref("/dashboard/budget", { month: monthKey, household: householdParam, tab: "transactions" })}
         dict={dict.budget.fixedSummary}
         locale={locale}
+        hideAmounts={hideAmounts}
         currencyCode={currencyCode}
       />
       {/* Budget redesign (Oct 2026): up to six cards about groceries,
@@ -867,6 +879,7 @@ async function BudgetTabsSection({
               householdId={householdId}
               dict={dict.budget.costAnalyzer}
               locale={locale}
+              hideAmounts={hideAmounts}
               currencyCode={currencyCode}
             />
           </Suspense>
@@ -956,11 +969,12 @@ function BudgetTabsSkeleton({ label }: { label: string }) {
 }
 
 export default async function BudgetPage(props: PageProps<"/dashboard/budget">) {
-  const [{ household, userId, role, households }, dict, locale, searchParams] = await Promise.all([
+  const [{ household, userId, role, households }, dict, locale, searchParams, hideAmounts] = await Promise.all([
     requireHousehold(),
     getDictionary(),
     getLocale(),
     props.searchParams,
+    getHideAmounts(),
   ]);
 
   const monthParam = searchParams.month;
@@ -1007,52 +1021,55 @@ export default async function BudgetPage(props: PageProps<"/dashboard/budget">) 
   const trendWindowEnd = periodBounds(currentMonthKey, startDay).end;
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <PageTitle>{dict.budget.title}</PageTitle>
-        {/* Phone pass (Oct 2026), P6: hidden on phones, where the title,
-            month bar and tabs already filled ~40% of the first screen
-            before any number showed. */}
-        <p className="text-sm text-muted-foreground max-sm:hidden">{dict.budget.subtitle}</p>
-        {/* UX-110: phones get one line saying what this budget is for. */}
-        <p className="text-sm text-muted-foreground sm:hidden">
-          {format(dict.budget.purpose, { household: viewedHouseholdName })}
-        </p>
+    <HideAmountsProvider hiddenOnServer={hideAmounts} saveFailedToast={dict.errors.requestFailed}>
+      <div className="flex flex-col gap-6">
+        <BudgetPageHeader dict={dict.hideAmounts}>
+          <PageTitle>{dict.budget.title}</PageTitle>
+          {/* Phone pass (Oct 2026), P6: hidden on phones, where the title,
+              month bar and tabs already filled ~40% of the first screen
+              before any number showed. */}
+          <p className="text-sm text-muted-foreground max-sm:hidden">{dict.budget.subtitle}</p>
+          {/* UX-110: phones get one line saying what this budget is for. */}
+          <p className="text-sm text-muted-foreground sm:hidden">
+            {format(dict.budget.purpose, { household: viewedHouseholdName })}
+          </p>
+        </BudgetPageHeader>
+
+        {readOnly && (
+          <ReadOnlyHouseholdBanner
+            householdId={householdId}
+            householdName={viewedHouseholdName}
+            activeHouseholdName={household.name}
+            returnTo={`/dashboard/budget?month=${monthKey}`}
+            dict={dict.budget.readOnlyHousehold}
+          />
+        )}
+
+        <Suspense fallback={<BudgetTabsSkeleton label={dict.common.loading} />}>
+          <BudgetTabsSection
+            householdId={householdId}
+            householdName={viewedHouseholdName}
+            userId={userId}
+            dict={dict}
+            locale={locale}
+            hideAmounts={hideAmounts}
+            currencyCode={currencyCode}
+            monthStart={monthStart}
+            monthEnd={monthEnd}
+            monthKey={monthKey}
+            currentMonthKey={currentMonthKey}
+            startDay={startDay}
+            recurringLookbackStart={recurringLookbackStart}
+            trendWindowStart={trendWindowStart}
+            trendWindowEnd={trendWindowEnd}
+            now={now}
+            readOnly={readOnly}
+            canChangeCurrency={!readOnly && role === "OWNER"}
+            householdParam={householdParam}
+            openPrices={searchParams.prices === "1"}
+          />
+        </Suspense>
       </div>
-
-      {readOnly && (
-        <ReadOnlyHouseholdBanner
-          householdId={householdId}
-          householdName={viewedHouseholdName}
-          activeHouseholdName={household.name}
-          returnTo={`/dashboard/budget?month=${monthKey}`}
-          dict={dict.budget.readOnlyHousehold}
-        />
-      )}
-
-      <Suspense fallback={<BudgetTabsSkeleton label={dict.common.loading} />}>
-        <BudgetTabsSection
-          householdId={householdId}
-          householdName={viewedHouseholdName}
-          userId={userId}
-          dict={dict}
-          locale={locale}
-          currencyCode={currencyCode}
-          monthStart={monthStart}
-          monthEnd={monthEnd}
-          monthKey={monthKey}
-          currentMonthKey={currentMonthKey}
-          startDay={startDay}
-          recurringLookbackStart={recurringLookbackStart}
-          trendWindowStart={trendWindowStart}
-          trendWindowEnd={trendWindowEnd}
-          now={now}
-          readOnly={readOnly}
-          canChangeCurrency={!readOnly && role === "OWNER"}
-          householdParam={householdParam}
-          openPrices={searchParams.prices === "1"}
-        />
-      </Suspense>
-    </div>
+    </HideAmountsProvider>
   );
 }

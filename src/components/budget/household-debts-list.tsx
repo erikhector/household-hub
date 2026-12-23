@@ -17,6 +17,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { format } from "@/lib/i18n/format";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import type { HouseholdDebt } from "@/lib/safe-to-spend-calc";
+import type { BudgetMoneyFormat } from "@/lib/currency";
 
 export type HouseholdDebtsDict = Pick<
   Dictionary["budget"]["safeToSpend"],
@@ -32,7 +33,7 @@ export function HouseholdDebtsList({
   debts: HouseholdDebt[];
   /** Name the household on each line — only once the user is in more than one. */
   showHouseholdName: boolean;
-  numberFormat: Intl.NumberFormat;
+  numberFormat: BudgetMoneyFormat;
   dict: HouseholdDebtsDict;
 }) {
   if (debts.length === 0) return null;
@@ -55,7 +56,7 @@ export function HouseholdDebtsCard({
 }: {
   debts: HouseholdDebt[];
   showHouseholdName: boolean;
-  numberFormat: Intl.NumberFormat;
+  numberFormat: BudgetMoneyFormat;
   dict: HouseholdDebtsDict;
 }) {
   if (debts.length === 0) return null;
@@ -79,7 +80,7 @@ function DebtLines({
 }: {
   debts: HouseholdDebt[];
   showHouseholdName: boolean;
-  numberFormat: Intl.NumberFormat;
+  numberFormat: BudgetMoneyFormat;
   dict: HouseholdDebtsDict;
 }) {
   return (

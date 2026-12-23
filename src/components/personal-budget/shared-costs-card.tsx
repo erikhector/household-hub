@@ -12,7 +12,7 @@ import Link from "next/link";
 import { Users } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { HouseholdDebtsList } from "@/components/budget/household-debts-list";
-import { createMoneyFormat } from "@/lib/currency";
+import { createBudgetMoneyFormat } from "@/lib/currency";
 import { format } from "@/lib/i18n/format";
 import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
 import type { HouseholdDebt } from "@/lib/safe-to-spend-calc";
@@ -26,6 +26,7 @@ export function SharedCostsCard({
   monthLabel,
   dict,
   locale,
+  hideAmounts,
 }: {
   summary: SharedCostsSummary;
   debts: HouseholdDebt[];
@@ -36,8 +37,10 @@ export function SharedCostsCard({
   monthLabel?: string;
   dict: Dictionary["personalBudget"];
   locale: Locale;
+  /** GAP-97: the viewer's "Hide amounts" choice (getHideAmounts). */
+  hideAmounts: boolean;
 }) {
-  const numberFormat = createMoneyFormat(locale, null);
+  const numberFormat = createBudgetMoneyFormat(locale, null, hideAmounts);
   return (
     <Card>
       <CardHeader>

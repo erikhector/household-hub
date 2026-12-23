@@ -2,6 +2,9 @@ import { Suspense } from "react";
 import { prisma } from "@/lib/prisma";
 import { requireUserId } from "@/lib/session";
 import { getDictionary, getLocale, type Dictionary, type Locale } from "@/lib/i18n/get-dictionary";
+import { getHideAmounts } from "@/lib/get-hide-amounts";
+import { HideAmountsProvider } from "@/components/budget/hide-amounts-context";
+import { BudgetPageHeader } from "@/components/budget/budget-page-header";
 import { ExportButton } from "@/components/export/export-button";
 import { FixedBudgetSummary } from "@/components/budget/fixed-budget-summary";
 import { BudgetTabs } from "@/components/budget/budget-tabs";
@@ -83,6 +86,7 @@ async function PersonalBudgetTabsSection({
   userId,
   dict,
   locale,
+  hideAmounts,
   monthStart,
   monthEnd,
   monthKey,
@@ -93,6 +97,7 @@ async function PersonalBudgetTabsSection({
   userId: string;
   dict: Dictionary;
   locale: Locale;
+  hideAmounts: boolean;
   monthStart: Date;
   monthEnd: Date;
   monthKey: string;
@@ -431,6 +436,7 @@ async function PersonalBudgetTabsSection({
       }
       dict={dict.personalBudget.summary}
       locale={locale}
+      hideAmounts={hideAmounts}
     />
   );
 
@@ -470,6 +476,7 @@ async function PersonalBudgetTabsSection({
       standOuts={standOuts(expenseRows)}
       dict={dict.personalBudget.glance}
       locale={locale}
+      hideAmounts={hideAmounts}
     />
   );
 
@@ -478,6 +485,7 @@ async function PersonalBudgetTabsSection({
       goals={savingsGoalRows(categories, savedByCategory, now)}
       dict={dict.personalBudget.savingsGoals}
       locale={locale}
+      hideAmounts={hideAmounts}
     />
   );
 
@@ -496,6 +504,7 @@ async function PersonalBudgetTabsSection({
         addIncomeHref="/dashboard/personal-budget?tab=transactions"
         dict={dict.personalBudget.fixedSummary}
         locale={locale}
+        hideAmounts={hideAmounts}
       />
     </div>
   );
@@ -555,6 +564,7 @@ async function PersonalBudgetTabsSection({
               }
               dict={dict.personalBudget}
               locale={locale}
+              hideAmounts={hideAmounts}
             />
           ) : null
         }
@@ -590,11 +600,12 @@ function PersonalBudgetTabsSkeleton({ label }: { label: string }) {
 }
 
 export default async function PersonalBudgetPage(props: PageProps<"/dashboard/personal-budget">) {
-  const [userId, dict, locale, searchParams] = await Promise.all([
+  const [userId, dict, locale, searchParams, hideAmounts] = await Promise.all([
     requireUserId(),
     getDictionary(),
     getLocale(),
     props.searchParams,
+    getHideAmounts(),
   ]);
 
   const monthParam = searchParams.month;
@@ -610,30 +621,33 @@ export default async function PersonalBudgetPage(props: PageProps<"/dashboard/pe
   const { start: monthStart, end: monthEnd } = periodBounds(monthKey, startDay);
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <PageTitle>{dict.personalBudget.title}</PageTitle>
-        {/* Phone pass (Oct 2026), P6: hidden on phones, where the title,
-            month bar and tabs already filled ~40% of the first screen
-            before any number showed. */}
-        <p className="text-sm text-muted-foreground max-sm:hidden">{dict.personalBudget.subtitle}</p>
-        {/* UX-110: phones get one line saying what this budget is for. */}
-        <p className="text-sm text-muted-foreground sm:hidden">{dict.personalBudget.purpose}</p>
-      </div>
+    <HideAmountsProvider hiddenOnServer={hideAmounts} saveFailedToast={dict.errors.requestFailed}>
+      <div className="flex flex-col gap-6">
+        <BudgetPageHeader dict={dict.hideAmounts}>
+          <PageTitle>{dict.personalBudget.title}</PageTitle>
+          {/* Phone pass (Oct 2026), P6: hidden on phones, where the title,
+              month bar and tabs already filled ~40% of the first screen
+              before any number showed. */}
+          <p className="text-sm text-muted-foreground max-sm:hidden">{dict.personalBudget.subtitle}</p>
+          {/* UX-110: phones get one line saying what this budget is for. */}
+          <p className="text-sm text-muted-foreground sm:hidden">{dict.personalBudget.purpose}</p>
+        </BudgetPageHeader>
 
-      <Suspense fallback={<PersonalBudgetTabsSkeleton label={dict.common.loading} />}>
-        <PersonalBudgetTabsSection
-          userId={userId}
-          dict={dict}
-          locale={locale}
-          monthStart={monthStart}
-          monthEnd={monthEnd}
-          monthKey={monthKey}
-          currentMonthKey={currentMonthKey}
-          startDay={startDay}
-          now={now}
-        />
-      </Suspense>
-    </div>
+        <Suspense fallback={<PersonalBudgetTabsSkeleton label={dict.common.loading} />}>
+          <PersonalBudgetTabsSection
+            userId={userId}
+            dict={dict}
+            locale={locale}
+            hideAmounts={hideAmounts}
+            monthStart={monthStart}
+            monthEnd={monthEnd}
+            monthKey={monthKey}
+            currentMonthKey={currentMonthKey}
+            startDay={startDay}
+            now={now}
+          />
+        </Suspense>
+      </div>
+    </HideAmountsProvider>
   );
 }

@@ -31,6 +31,7 @@ import { format } from "@/lib/i18n/format";
 import type { ShareableHousehold } from "@/components/personal-budget/log-shared-expense-dialog";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import { parseMoney } from "@/lib/decimal-input";
+import type { BudgetMoneyFormat } from "@/lib/currency";
 
 /** GAP-93: the household's default split (even when none is saved), or an
  * even split after "Split evenly". */
@@ -141,7 +142,7 @@ export function SharedSplitFields({
    * shared expense, so the switch is on and fixed. */
   forced: boolean;
   dict: Dictionary["personalBudget"]["logShared"];
-  numberFormat: Intl.NumberFormat;
+  numberFormat: BudgetMoneyFormat;
 }) {
   const { household, households } = split;
   if (!household) return null;
@@ -203,7 +204,7 @@ export function SharedSplitFields({
                   <p key={m.id}>
                     {format(dict.splitShare, {
                       name: m.displayName,
-                      amount: numberFormat.format(parseMoney(split.shares[m.id]) || 0),
+                      amount: numberFormat.formatTyped(parseMoney(split.shares[m.id]) || 0),
                     })}
                   </p>
                 ))}
