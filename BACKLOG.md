@@ -454,7 +454,7 @@ outside the opt-in Acorn stash). That left two gaps in the budget:
       YNAB brought its income-vs-spending report to mobile, and Monarch
       shipped mobile reports in June 2026. Both answer "are we spending
       more than we earn, month after month?" Squirrel's Insights tab
-      (`src/components/budget/budget-tabs.tsx:22`) only compares the
+      (`src/components/budget/budget-tabs.tsx:304`) only compares the
       selected month with the one before (`month-at-a-glance.tsx`). Its
       only multi-month views are per-category sparklines, the fixed-cost
       trend and grocery spending over time ("Cost analyzer"), so the
