@@ -109,12 +109,14 @@ test("the trend chart's bars are tappable and say their values", async ({ page, 
   const lastMonth = monthLabel.format(dayIn(1, 1));
 
   // The latest month starts selected, so the values show before any tap.
-  const current = main.getByRole("button", { name: new RegExp(`^${thisMonth}: Income `) });
+  // Scoped to its card: "Income vs expenses" (GAP-98) has a bar per month too.
+  const card = main.locator('[data-slot="card"]').filter({ hasText: "Fixed income & costs" });
+  const current = card.getByRole("button", { name: new RegExp(`^${thisMonth}: Income `) });
   await expect(current).toHaveAttribute("aria-pressed", "true");
 
   // Tapping last month selects it and the readout switches to its values
   // (the 300 bill counts in its costs).
-  const previous = main.getByRole("button", { name: new RegExp(`^${lastMonth}: Income .+, Costs `) });
+  const previous = card.getByRole("button", { name: new RegExp(`^${lastMonth}: Income .+, Costs `) });
   await previous.click();
   await expect(previous).toHaveAttribute("aria-pressed", "true");
   await expect(current).toHaveAttribute("aria-pressed", "false");
@@ -129,7 +131,6 @@ test("the trend chart's bars are tappable and say their values", async ({ page, 
   // Chart redesign (Oct 2026): a scale from 0 to a clean top gives the bars
   // their meaning, and the chart starts at the first month with anything in
   // it rather than on a row of empty ones.
-  const card = main.locator('[data-slot="card"]').filter({ hasText: "Fixed income & costs" });
   await expect(card.getByText("0", { exact: true })).toBeVisible();
   const months = card.getByRole("button", { name: /^\w{3} \d{2}: Income / });
   await expect(months.first()).not.toHaveAccessibleName(/Income 0\.00, Costs 0\.00, Savings 0\.00$/);

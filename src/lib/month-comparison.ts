@@ -10,6 +10,7 @@
 // against a whole one.
 
 import { usualFor } from "@/lib/chart-calc";
+import { addMonths, parseMonthKey, periodKeyOf, toMonthKey } from "@/lib/budget-date-utils";
 
 export type MonthTotals = { income: number; expense: number; savings: number; left: number };
 
@@ -28,6 +29,40 @@ export function totalsOf(entries: { type: ComparisonEntry["type"]; amount: numbe
     else savings += e.amount;
   }
   return { income, expense, savings, left: income - expense - savings };
+}
+
+// --- Income vs expenses (GAP-98) --------------------------------------------
+
+/** How many months the Insights card "Income vs expenses" covers. */
+const INCOME_VS_EXPENSES_MONTHS = 6;
+
+/** The first of the `months` month keys ending at `monthKey`. */
+export function firstMonthOf(monthKey: string, months: number = INCOME_VS_EXPENSES_MONTHS): string {
+  return toMonthKey(addMonths(parseMonthKey(monthKey), -(months - 1)));
+}
+
+export type MonthlyTotals = MonthTotals & { month: string };
+
+/** Each month's totals, oldest first, for the `months` budget months ending
+ * at `monthKey`. A month runs from `startDay` (UX-134), as everywhere on the
+ * budget pages; one with nothing logged is there with zeros, and an entry
+ * outside the window is ignored. */
+export function monthlyTotalsOf(
+  entries: ComparisonEntry[],
+  { monthKey, startDay, months = INCOME_VS_EXPENSES_MONTHS }: { monthKey: string; startDay: number; months?: number },
+): MonthlyTotals[] {
+  const first = parseMonthKey(firstMonthOf(monthKey, months));
+  const byMonth = new Map<string, ComparisonEntry[]>(
+    Array.from({ length: months }, (_, i) => [toMonthKey(addMonths(first, i)), []]),
+  );
+  for (const entry of entries) byMonth.get(periodKeyOf(entry.date, startDay))?.push(entry);
+  return [...byMonth].map(([month, monthEntries]) => ({ month, ...totalsOf(monthEntries) }));
+}
+
+/** Whether at least two months have income or expenses: one alone is
+ * nothing to compare. Savings don't count, since the card draws none. */
+export function hasMonthsToCompare(points: MonthTotals[]): boolean {
+  return points.filter((p) => p.income !== 0 || p.expense !== 0).length >= 2;
 }
 
 /** Where to cut the previous period so it covers as many days as the
