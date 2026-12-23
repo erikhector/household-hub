@@ -88,7 +88,14 @@ export function FixedBudgetSummary({
           <p className="text-sm text-muted-foreground">{dict.notSetUp}</p>
         </CardHeader>
         <CardContent>
-          <Button render={<Link href={addIncomeHref} />} className="max-sm:min-h-11 pointer-coarse:min-h-11">
+          {/* UX-217: outlined, not the filled `primary`, because the page's
+              Add transaction already is (one primary per view, DESIGN.md
+              "Hierarchy"). Same edge as SafeToSpend's setup buttons. */}
+          <Button
+            variant="outline"
+            render={<Link href={addIncomeHref} />}
+            className="border-muted-foreground max-sm:min-h-11 pointer-coarse:min-h-11"
+          >
             {dict.addIncome}
           </Button>
         </CardContent>

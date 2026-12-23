@@ -112,22 +112,6 @@ Parallel-safe except where noted.
 
 ### UX
 
-- [ ] **UX-217. One primary action on the budget's Insights tab** (impact: low, effort: S) —
-      with no income or fixed costs planned, Insights' "Fixed budget" card shows a
-      filled `primary` "Add income" button (`src/components/budget/fixed-budget-summary.tsx:91`,
-      the UX-154 not-set-up state) while the floating "Add transaction" primary
-      button is on screen too (Insights tab at 320 px and on Pixel 7, both budgets).
-      Overview's Safe to spend card already renders its own "Add income" as
-      `variant="outline"` for exactly this reason (`safe-to-spend.tsx:245`, "one
-      primary per view"). Breaks DESIGN.md "Hierarchy": one primary action per view.
-      Fix: `variant="outline"` with the same `border-muted-foreground` setup class.
-      Acceptance: an `e2e/` budget spec (`mobile` and `desktop` projects) on
-      `/dashboard/budget?tab=insights`, for a household with at least one budget
-      category but no income, recurring items or transactions (without a category
-      "Add transaction" isn't rendered, UX-23), asserts the "Add income" link is
-      visible and does not carry the primary button's filled background (its
-      computed `background-color` differs from "Add transaction"'s).
-
 ---
 
 ## Phase 2 — schema changes, one at a time
