@@ -1001,7 +1001,7 @@ every lookup the old one did.
   - **Inventory on a phone (UX-20)**: below `sm` the page header shows a
     labelled "Add item" plus an icon-only "More inventory actions" ⋯ menu
     (UX-166: sits beside the page title, not as a full-width button of its
-    own), grouped into "Add by scanning" (Scan, Scan multiple, Scan a
+    own; below it above 150 % text, UX-215), grouped into "Add by scanning" (Scan, Scan multiple, Scan a
     shelf) and "Manage" (Paste a list, Export CSV, Manage items). The manage-items entry keeps the duplicate-group badge and the
     `?filter=duplicates` deep link: `InventoryActionButtons` computes the
     count (one cached `countDuplicateGroups` per render, shared with the
@@ -12666,6 +12666,12 @@ approximating them, so the email never disagrees with the app.
   `e2e/text-size.mobile.spec.ts`: the month switcher stays uncovered, the pill
   stays small, the field stays 220 px+ wide and a list row stays above the
   dock.
+  **Inventory title (UX-215)**: the Inventory header is the one that stays a
+  row on a phone, with the ⋯ actions button beside the title. Above 150 % text
+  it stacks (`large-text:max-sm:flex-col`) and the button drops below, so the
+  title has the full width and stays on one line at its full size instead of
+  breaking mid-word ("Inventor/y"). Covered in `e2e/text-size.mobile.spec.ts`
+  (en and sv).
 - Form fields never go below 16 px on touch screens (UX-10, UX-8): iOS zooms
   the page when a smaller field is focused, at any width (an iPad, a phone in
   landscape). `Input`, `Combobox`/`Autocomplete` input groups

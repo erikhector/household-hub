@@ -332,6 +332,41 @@ for (const locale of LOCALES) {
     });
   });
 
+  // UX-215: Inventory keeps its ⋯ button beside the title on a phone, which
+  // at 200% left the title too narrow for its one word ("Inventor/y"). The
+  // actions now drop below it, so the title gets the whole width.
+  test.describe(`inventory title at 200% text (${locale})`, () => {
+    test.use({ storageState: locale === "sv" ? STORAGE_STATE_SV : STORAGE_STATE });
+    test("stays on one line, with the actions button still in reach", async ({ page, context, baseURL }) => {
+      await dismissCookieNotice(context, baseURL!);
+      await page.goto("/dashboard/inventory");
+      await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+      await page.waitForLoadState("networkidle");
+      await expect(page.locator("html")).toHaveAttribute("data-large-text", "", { timeout: 20_000 });
+      const title = page.getByRole("heading", { level: 1 });
+      await expect(title).toBeVisible();
+      const m = await title.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return {
+          lines: el.getBoundingClientRect().height / parseFloat(style.lineHeight),
+          fontSize: parseFloat(style.fontSize),
+        };
+      });
+      expect(m.lines, "the title wraps").toBeLessThan(1.5);
+      // One line because it has the room, not because it was shrunk:
+      // `text-large-title` is 1.875rem, 60 px at 200%.
+      expect(m.fontSize, "the title keeps its size").toBeCloseTo(60, 0);
+      const more = page
+        .getByRole("main")
+        .getByRole("button", { name: locale === "sv" ? "Fler lageråtgärder" : "More inventory actions", exact: true });
+      await expect(more).toBeInViewport({ ratio: 1 });
+      const box = (await more.boundingBox())!;
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      await expectNoHorizontalOverflow(page);
+    });
+  });
+
   test.describe(`public pages at 200% text (${locale})`, () => {
     test.use({ storageState: { cookies: [], origins: [] } });
     test.beforeEach(async ({ context, baseURL }) => {

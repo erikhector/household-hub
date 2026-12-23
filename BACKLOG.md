@@ -112,23 +112,6 @@ Parallel-safe except where noted.
 
 ### UX
 
-- [ ] **UX-215. Keep the Inventory title whole at 200% text** (impact: med, effort: S) —
-      at 200% text on a phone the page title breaks mid-word as "Inventor" / "y"
-      (`text-200-dashboard-inventory.png`, design-audit `text-200` project, Pixel 7).
-      Inventory is the only page whose header is `max-sm:flex-row`
-      (`src/app/dashboard/inventory/page.tsx:273`), so the ⋯ actions button sits
-      beside the title and leaves it about 150 px. `PageTitle`'s
-      `break-words hyphens-auto` (`src/components/dashboard/page-title.tsx:143`, UX-160)
-      can't hyphenate a word that short, so `break-words` splits off the last letter.
-      Breaks DESIGN.md "Hierarchy" (the page title is the first thing read) and the
-      200% text rule in REQUIREMENTS.md "200% text size (UX-9)". Fix: under the
-      `large-text:` variant, let the header wrap (actions drop below the title) or
-      keep the row and let the title column take the free width, never by shrinking
-      the title below `text-large-title`.
-      Acceptance: an `e2e/text-size.mobile.spec.ts` case (`mobile` project, en and sv)
-      with `html { font-size: 200% }` on `/dashboard/inventory` asserts the `h1`
-      renders on one line (its height is under 1.5× its line-height), and the ⋯
-      "More inventory actions" button is still visible and at least 44 × 44 px.
 - [ ] **UX-217. One primary action on the budget's Insights tab** (impact: low, effort: S) —
       with no income or fixed costs planned, Insights' "Fixed budget" card shows a
       filled `primary` "Add income" button (`src/components/budget/fixed-budget-summary.tsx:91`,

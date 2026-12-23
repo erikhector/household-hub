@@ -270,7 +270,10 @@ export default async function InventoryPage(props: PageProps<"/dashboard/invento
     // already on screen moves.
     <LazyDialogErrorMessage message={dict.errors.generic}>
     <div className="@container flex flex-col gap-6 roomy:h-[calc(100dvh-4rem)] roomy:min-h-0">
-      <div className="flex flex-col gap-3 sm:shrink-0 max-sm:flex-row max-sm:items-start max-sm:justify-between @min-[90rem]:flex-row @min-[90rem]:items-center @min-[90rem]:justify-between">
+      {/* UX-215: on a phone the ⋯ button sits beside the title, but above
+          150 % text that leaves too little width for one word ("Inventor/y"),
+          so there the button drops below and the title gets the full width. */}
+      <div className="flex flex-col gap-3 sm:shrink-0 max-sm:flex-row max-sm:items-start max-sm:justify-between large-text:max-sm:flex-col @min-[90rem]:flex-row @min-[90rem]:items-center @min-[90rem]:justify-between">
         <div className="min-w-0">
           <PageTitle>{dict.inventory.title}</PageTitle>
           <p className="text-sm text-muted-foreground">{dict.inventory.subtitle}</p>
