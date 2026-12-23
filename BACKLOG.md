@@ -118,7 +118,7 @@ Parallel-safe except where noted.
       Inventory is the only page whose header is `max-sm:flex-row`
       (`src/app/dashboard/inventory/page.tsx:273`), so the ⋯ actions button sits
       beside the title and leaves it about 150 px. `PageTitle`'s
-      `break-words hyphens-auto` (`src/components/dashboard/page-title.tsx:139`, UX-160)
+      `break-words hyphens-auto` (`src/components/dashboard/page-title.tsx:143`, UX-160)
       can't hyphenate a word that short, so `break-words` splits off the last letter.
       Breaks DESIGN.md "Hierarchy" (the page title is the first thing read) and the
       200% text rule in REQUIREMENTS.md "200% text size (UX-9)". Fix: under the
@@ -140,13 +140,16 @@ Parallel-safe except where noted.
       Setup tab (`recurring-templates-panel.tsx:254`, `break-words`), so the two tabs
       disagree. REQUIREMENTS.md "Long names" says names use
       `line-clamp-2 break-words sm:line-clamp-1` instead of `truncate` and that "the
-      budget components … are not yet covered"; this covers Needs attention and
-      updates that sentence. Breaks DESIGN.md's no-`title`-only-text rule and M7
-      (nothing reachable only by hover).
+      budget components … are not yet covered". Breaks DESIGN.md M9 (wrap or
+      truncate with the full value reachable). Fix: on phones the names wrap with
+      `break-words` and no line clamp, as on the Setup tab and in Cook now (UX-214),
+      since at 320 px two lines can't hold a long name and the row has nowhere to
+      open the rest. Update "Long names" to record this card as the unclamped case.
       Acceptance: an `e2e/` budget spec (`mobile` project, plus a 320 px viewport
       case) seeds a due recurring item with a 40-character name, opens Overview and
       asserts the whole name is visible (the name element's `scrollWidth` is not
-      larger than its `clientWidth` and it spans at most two lines), in en and sv.
+      larger than its `clientWidth`, nor its `scrollHeight` than its `clientHeight`,
+      so neither an ellipsis nor a clamp can cut it), in en and sv.
 - [ ] **UX-217. One primary action on the budget's Insights tab** (impact: low, effort: S) —
       with no income or fixed costs planned, Insights' "Fixed budget" card shows a
       filled `primary` "Add income" button (`src/components/budget/fixed-budget-summary.tsx:91`,
@@ -156,8 +159,10 @@ Parallel-safe except where noted.
       `variant="outline"` for exactly this reason (`safe-to-spend.tsx:245`, "one
       primary per view"). Breaks DESIGN.md "Hierarchy": one primary action per view.
       Fix: `variant="outline"` with the same `border-muted-foreground` setup class.
-      Acceptance: an `e2e/` budget spec (`mobile` and `desktop` projects) on a fresh
-      household's `/dashboard/budget?tab=insights` asserts the "Add income" link is
+      Acceptance: an `e2e/` budget spec (`mobile` and `desktop` projects) on
+      `/dashboard/budget?tab=insights`, for a household with at least one budget
+      category but no income, recurring items or transactions (without a category
+      "Add transaction" isn't rendered, UX-23), asserts the "Add income" link is
       visible and does not carry the primary button's filled background (its
       computed `background-color` differs from "Add transaction"'s).
 
