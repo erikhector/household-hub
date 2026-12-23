@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.174.0",
+    "date": "2026-12-23",
+    "pr": 2391,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "You can now hide the amounts in your budgets, handy when someone is looking over your shoulder. Tap the eye at the top of Household budget or Personal budget. Safe to spend on Home hides too, and it stays that way on this device until you show the amounts again.",
+      "sv": "Nu kan du dölja beloppen i dina budgetar, praktiskt när någon tittar över axeln. Tryck på ögat högst upp i Hushållsbudget eller Personlig budget. Säkert att spendera på Hem döljs också, och det förblir så på den här enheten tills du visar beloppen igen."
+    }
+  },
+  {
     "version": "0.173.11",
     "date": "2026-12-23",
     "pr": 2387,
