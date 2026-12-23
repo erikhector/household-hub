@@ -45,7 +45,7 @@ import type { ActionState } from "@/lib/actions/auth";
 import { plannedTexts, type BudgetDict } from "@/components/budget/budget-dict";
 import type { CategoryRow } from "@/components/budget/category-manager";
 import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
-import { createMoneyFormat } from "@/lib/currency";
+import { useBudgetMoneyFormat } from "@/components/budget/hide-amounts-context";
 import { LazyTransactionDialog, LazyLogSharedExpenseDialog } from "@/components/budget/lazy-budget-dialogs";
 import { LimitAlertList, type LimitAlertRow } from "@/components/budget/limit-alerts";
 
@@ -162,7 +162,7 @@ export function DueRecurringWidget({
   updateTransactionAction: TransactionFormAction;
 }) {
   const [isPending, startTransition] = useTransition();
-  const numberFormat = createMoneyFormat(locale, currencyCode);
+  const numberFormat = useBudgetMoneyFormat(locale, currencyCode);
   // Due dates are UTC-noon calendar days, so they're shown in UTC (as in
   // PlannedExpensesPanel).
   const dateFormat = new Intl.DateTimeFormat(locale, {

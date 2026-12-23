@@ -49,7 +49,7 @@ import type { ActionState } from "@/lib/actions/auth";
 import type { BudgetDict } from "@/components/budget/budget-dict";
 import type { CategoryRow } from "@/components/budget/category-manager";
 import type { Locale } from "@/lib/i18n/get-dictionary";
-import { createMoneyFormat } from "@/lib/currency";
+import { useBudgetMoneyFormat } from "@/components/budget/hide-amounts-context";
 import { createDialogHandle } from "@/components/ui/dialog";
 import { openLazyDialog } from "@/components/ui/lazy-dialog";
 import { LazyPlannedExpenseDialog, LazyRecurringTemplateDialog } from "@/components/budget/lazy-budget-dialogs";
@@ -104,7 +104,7 @@ export function BillsAndIncomePanel({
   updateTransactionAction: TransactionFormAction;
 }) {
   const t = dict.billsAndIncome;
-  const numberFormat = createMoneyFormat(locale, currencyCode);
+  const numberFormat = useBudgetMoneyFormat(locale, currencyCode);
   const addRef = useRef<HTMLButtonElement | null>(null);
   const [repeatsHandle] = useState(() => createDialogHandle());
   const [billHandle] = useState(() => createDialogHandle());

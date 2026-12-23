@@ -23,6 +23,7 @@ import { HouseholdDebtsList, type HouseholdDebtsDict } from "@/components/budget
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import type { HouseholdDebt, SafeToSpendStatus } from "@/lib/safe-to-spend-calc";
 import { cn } from "@/lib/utils";
+import type { BudgetMoneyFormat } from "@/lib/currency";
 
 export type SafeToSpendTile = { amount: string; status: SafeToSpendStatus };
 
@@ -118,7 +119,7 @@ export function SafeToSpendTiles({
   household: SafeToSpendTile | null;
   debts: HouseholdDebt[];
   showHouseholdName: boolean;
-  numberFormat: Intl.NumberFormat;
+  numberFormat: BudgetMoneyFormat;
   dict: Dictionary["dashboard"]["money"];
   debtsDict: HouseholdDebtsDict;
 }) {

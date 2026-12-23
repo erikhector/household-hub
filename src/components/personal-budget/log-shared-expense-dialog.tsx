@@ -57,6 +57,7 @@ import { PendingLabel } from "@/components/ui/pending-label";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
 import { parseMoney } from "@/lib/decimal-input";
+import type { BudgetMoneyFormat } from "@/lib/currency";
 
 /** `defaultSplitWeight` (GAP-93) seeds a new split's shares. */
 type ShareableHouseholdMember = SplitSeedMember & { displayName: string };
@@ -137,9 +138,9 @@ export function LogSharedExpenseDialog({
   // this dialog loads on first use (PERF-30, ui/lazy-dialog.tsx).
   handle: DialogHandle;
   prefill?: SharedExpensePrefill;
-  /** The caller's createMoneyFormat(locale, currencyCode), for "Your share"
+  /** The caller's useBudgetMoneyFormat(locale, currencyCode), for "Your share"
    * and SplitEditor's warnings (UX-15). */
-  numberFormat: Intl.NumberFormat;
+  numberFormat: BudgetMoneyFormat;
 }) {
   const [open, setOpen] = useState(false);
   const [householdId, setHouseholdId] = useState(prefill?.householdId ?? households[0]?.id ?? "");
@@ -334,7 +335,7 @@ export function LogSharedExpenseDialog({
               <FieldError fieldId="shared-expense-amount">{req.messageFor("amount")}</FieldError>
               {myShare !== undefined && (
                 <p className="text-xs text-muted-foreground">
-                  {dict.shared.yourShare}: {numberFormat.format(myShare)}
+                  {dict.shared.yourShare}: {numberFormat.formatTyped(myShare)}
                 </p>
               )}
             </div>

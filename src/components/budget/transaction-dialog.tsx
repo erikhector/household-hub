@@ -49,6 +49,7 @@ import { PendingLabel } from "@/components/ui/pending-label";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
 import { parseMoney } from "@/lib/decimal-input";
+import type { BudgetMoneyFormat } from "@/lib/currency";
 
 type RecurrenceFrequency = "WEEKLY" | "MONTHLY" | "YEARLY";
 
@@ -226,9 +227,9 @@ export function TransactionDialog({
    * on phones the row itself opens this sheet, so this is the row's named
    * Delete (the swipe is the quick path, DESIGN.md M7). */
   onDelete?: () => void;
-  /** The caller's createMoneyFormat(locale, currencyCode) — only read by
+  /** The caller's useBudgetMoneyFormat(locale, currencyCode) — only read by
    * SplitEditor's warnings (UX-15). */
-  numberFormat: Intl.NumberFormat;
+  numberFormat: BudgetMoneyFormat;
   /** UX-109: the categories used most recently (newest first). They lead
    * their group in the picker, and the first one is preselected on a new
    * transaction. */

@@ -20,6 +20,7 @@ import { ChevronRight, TriangleAlert } from "lucide-react";
 import { format } from "@/lib/i18n/format";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import type { LimitAlert } from "@/lib/budget-category-limit";
+import type { BudgetMoneyFormat } from "@/lib/currency";
 
 export type LimitAlertsDict = Pick<
   Dictionary["budget"]["safeToSpend"],
@@ -38,7 +39,7 @@ export function LimitAlertList({
   dict,
 }: {
   alerts: LimitAlertRow[];
-  numberFormat: Intl.NumberFormat;
+  numberFormat: BudgetMoneyFormat;
   dict: LimitAlertsDict;
 }) {
   if (alerts.length === 0) return null;

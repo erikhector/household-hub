@@ -426,39 +426,8 @@ is already here or already turned down: savings goals with a target date
 filtered by category, pantry/fridge/freezer locations with expiry alerts,
 CSV export, and shared task lists. Todoist's per-person completion
 insights stay out ("Household tasks" rules out counts and leaderboards
-outside the opt-in Acorn stash). That left two gaps in the budget:
-
-- [ ] **GAP-97. Hide amounts on the budget pages** (impact: med, effort: M) —
-      YNAB added "hide amounts" in June 2026, and Monarch and Copilot Money
-      have a similar privacy mode, because people open their budget on the
-      bus, in a shop queue or with someone looking over their shoulder.
-      Squirrel always shows every figure in full on `/dashboard/budget` and
-      `/dashboard/personal-budget`, and Home (`src/app/dashboard/page.tsx`)
-      shows Safe to spend for both. Proposed: an eye toggle in the header of
-      both budget pages (an icon button with an `aria-label` and a 44 px
-      target, M3) that swaps every money figure there for a fixed
-      placeholder and shows a visible "Amounts hidden" state. The household
-      placeholder keeps the currency ("•••• kr") so the layout doesn't jump;
-      personal amounts have no currency, so theirs is "••••". Home is in
-      scope: its Safe to spend tiles and the balances under them follow the
-      same setting, without a toggle of their own. Bars, trend shapes and
-      limit colours stay, so the page is still useful, but the figures in
-      charts are masked too: readouts, hidden tables, button names, and
-      `BarChart`'s axis labels, which use their own compact
-      `Intl.NumberFormat` (`src/components/charts/bar-chart.tsx:92`) rather
-      than `createMoneyFormat` (`src/lib/currency.ts:60`). Don't mask inside
-      `createMoneyFormat` for everyone: shopping, recipes and inventory use
-      it as well and are out of scope, as are the cost analyzer's item
-      prices. Input fields in the Log/Edit dialogs keep showing what the
-      user types. It's a per-device view preference with no database state:
-      a cookie, so the server renders the page already masked, with a
-      `src/lib/cookie-inventory.ts` entry (preference), which the privacy
-      page lists.
-      Acceptance: an `e2e/` test on `mobile` and `desktop` turns the toggle
-      on, asserts the Safe to spend figure and a transaction row's amount
-      no longer show the seeded number but the placeholder, opens Home and
-      finds its Safe to spend tiles masked, reloads the budget page, finds
-      it still hidden, turns it off and sees the numbers again; en and sv.
+outside the opt-in Acorn stash). That left two gaps in the budget,
+one since built (GAP-97, see REQUIREMENTS.md, "Hide amounts"):
 
 - [ ] **GAP-98. Income vs expenses over the last months on Insights** (impact: med, effort: M) —
       YNAB brought its income-vs-spending report to mobile, and Monarch

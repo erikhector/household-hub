@@ -42,6 +42,7 @@ import { FieldError, fieldErrorId } from "@/components/auth/field-error";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
 import { useKeptFormValues } from "@/components/shared/use-kept-form-values";
 import { parseMoney } from "@/lib/decimal-input";
+import type { BudgetMoneyFormat } from "@/lib/currency";
 
 // Shared by both createRecurringTemplateAction/updateRecurringTemplateAction
 // (household) and createPersonalRecurringTemplateAction/
@@ -101,9 +102,9 @@ export function RecurringTemplateDialog({
    * (personal) — see RecurringTemplateFormAction's doc comment. */
   createAction: RecurringTemplateFormAction;
   updateAction: RecurringTemplateFormAction;
-  /** The caller's createMoneyFormat(locale, currencyCode), for the split
+  /** The caller's useBudgetMoneyFormat(locale, currencyCode), for the split
    * mismatch warning (UX-15). */
-  numberFormat: Intl.NumberFormat;
+  numberFormat: BudgetMoneyFormat;
 }) {
   const isEdit = !!template;
   const memberOptions = members ?? [];

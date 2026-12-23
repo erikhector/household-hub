@@ -42,7 +42,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { chartFill } from "@/components/charts/chart-colors";
 import { barHeightPercent, niceCeiling, trimLeadingEmpty } from "@/lib/chart-calc";
-import { createMoneyFormat } from "@/lib/currency";
+import { HIDDEN_AMOUNT } from "@/lib/currency";
+import { useBudgetMoneyFormat, useHideAmounts } from "@/components/budget/hide-amounts-context";
 
 export type BarSeries = {
   key: string;
@@ -87,7 +88,8 @@ export function BarChart({
   /** What each group's `total` is ("Income"), shown first in the readout. */
   totalLabel?: string;
 }) {
-  const numberFormat = useMemo(() => createMoneyFormat(locale, currencyCode), [locale, currencyCode]);
+  const numberFormat = useBudgetMoneyFormat(locale, currencyCode);
+  const { hidden } = useHideAmounts();
   const tickFormat = useMemo(
     () => new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }),
     [locale],
@@ -171,7 +173,8 @@ export function BarChart({
                 className="absolute right-0 -translate-y-1/2 text-xs leading-none text-muted-foreground tabular-nums"
                 style={{ top: `${100 - (tick / top) * 100}%` }}
               >
-                {tickFormat.format(tick)}
+                {/* GAP-97: the scale alone would tell what every bar is worth. */}
+                {hidden ? HIDDEN_AMOUNT : tickFormat.format(tick)}
               </span>
             ))}
           </div>

@@ -19,7 +19,8 @@ import { getPersonalBudgetStartDay } from "@/lib/personal-budget-period";
 import { periodBounds, periodKeyOf } from "@/lib/budget-date-utils";
 import { isTaskOpen } from "@/app/dashboard/tasks/recurrence";
 import { daysOverdue, getTaskDueDay, sortByUrgency, todayDayNumber } from "@/app/dashboard/tasks/task-due";
-import { createMoneyFormat } from "@/lib/currency";
+import { createBudgetMoneyFormat } from "@/lib/currency";
+import { getHideAmounts } from "@/lib/get-hide-amounts";
 import { withCommonUnits } from "@/lib/units";
 import { loadIncomingByItem } from "@/lib/incoming-stock";
 import { loadHomeData } from "@/lib/home-data";
@@ -46,12 +47,13 @@ const MISSING_NAMES_LIMIT = 3;
 // ("checking") the right. Everything is loaded here in one parallel batch
 // and handed to the cards as plain values.
 export default async function DashboardOverviewPage(props: PageProps<"/dashboard">) {
-  const [{ household, userId }, dict, locale, searchParams, timeZone] = await Promise.all([
+  const [{ household, userId }, dict, locale, searchParams, timeZone, hideAmounts] = await Promise.all([
     requireHousehold(),
     getDictionary(),
     getLocale(),
     props.searchParams,
     getTimeZone(),
+    getHideAmounts(),
   ]);
   // UX-135: set by the verification link's sign-in (verifyEmailAction).
   const showWelcome = searchParams.welcome === "1";
@@ -240,17 +242,21 @@ export default async function DashboardOverviewPage(props: PageProps<"/dashboard
   const useSoon = pickUseSoon(items, now, timeZone, USE_SOON_LIMIT);
 
   // --- Safe to spend -------------------------------------------------------
+  // GAP-97: these follow the budget pages' "Hide amounts" (the toggle is
+  // there, not here). Personal amounts carry no currency, as on Personal budget.
+  const personalFormat = createBudgetMoneyFormat(locale, null, hideAmounts);
   const personalTile =
     personalBudgetCategoryCount > 0
       ? {
-          // Personal amounts carry no currency, as on Personal budget.
-          amount: createMoneyFormat(locale, null).format(personalPosition.safeToSpend),
+          amount: personalFormat.format(personalPosition.safeToSpend),
           status: personalPosition.safeToSpendStatus,
         }
       : null;
   const householdTile = householdBudget.safeToSpend
     ? {
-        amount: createMoneyFormat(locale, household.currencyCode).format(householdBudget.safeToSpend.amount),
+        amount: createBudgetMoneyFormat(locale, household.currencyCode, hideAmounts).format(
+          householdBudget.safeToSpend.amount,
+        ),
         status: householdBudget.safeToSpend.status,
       }
     : null;
@@ -410,7 +416,7 @@ export default async function DashboardOverviewPage(props: PageProps<"/dashboard
               household={householdTile}
               debts={debts}
               showHouseholdName={personalPosition.showHouseholdName}
-              numberFormat={createMoneyFormat(locale, null)}
+              numberFormat={personalFormat}
               dict={dict.dashboard.money}
               debtsDict={dict.budget.safeToSpend}
             />

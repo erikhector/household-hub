@@ -42,6 +42,12 @@ export const TASKS_FILTER_STORAGE_KEY = "tasks.filter";
 // shopper (so it doesn't cover a third of a phone screen) or shown in full.
 export const NEXT_UP_DOCK_STORAGE_KEY = "shopping.nextUpDock";
 
+// GAP-97: "1" while the viewer keeps the amounts on the budget pages and
+// Home's Safe to spend hidden. A cookie rather than localStorage, so the
+// server renders the page already masked instead of flashing the figures.
+export const HIDE_AMOUNTS_COOKIE = "hide_amounts";
+export const HIDE_AMOUNTS_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
+
 export type PreferenceStorageKey = typeof TASKS_FILTER_STORAGE_KEY | typeof NEXT_UP_DOCK_STORAGE_KEY;
 
 // UX-36: the service worker's Cache Storage bucket holding the shopping list
@@ -151,6 +157,15 @@ export const STORAGE_INVENTORY: readonly StorageEntry[] = [
     purposeSv: "Minns om du fällde ihop sidofältet på datorn.",
     duration: "1 year",
     durationSv: "1 år",
+  },
+  {
+    name: HIDE_AMOUNTS_COOKIE,
+    kind: "cookie",
+    category: "preference",
+    purpose: "Remembers that you chose to hide the amounts on the budget pages on this device.",
+    purposeSv: "Minns att du har valt att dölja beloppen på budgetsidorna på den här enheten.",
+    duration: "1 year, or until you show the amounts again",
+    durationSv: "1 år, eller tills du visar beloppen igen",
   },
   {
     name: "email_verification_dismissed",

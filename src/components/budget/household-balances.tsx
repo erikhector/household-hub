@@ -48,7 +48,7 @@ import { todayLocalDateKey } from "@/lib/local-date";
 import { format } from "@/lib/i18n/format";
 import type { ActionState } from "@/lib/actions/auth";
 import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
-import { createMoneyFormat } from "@/lib/currency";
+import { useBudgetMoneyFormat } from "@/components/budget/hide-amounts-context";
 import { PendingLabel } from "@/components/ui/pending-label";
 
 export type MemberLabel = { id: string; displayName: string };
@@ -207,11 +207,11 @@ export function HouseholdBalances({
   onRecordRepayment: (prevState: ActionState, formData: FormData) => Promise<ActionState>;
   onDeleteRepayment: (id: string) => Promise<ActionState>;
 }) {
-  const numberFormat = createMoneyFormat(locale, currencyCode);
+  const numberFormat = useBudgetMoneyFormat(locale, currencyCode);
   // The Swish aria label already says "kr" itself (Swish only moves SEK,
   // and the link only shows when the household is SEK or unset), so it
   // takes the plain number rather than a second currency symbol.
-  const swishAmountFormat = createMoneyFormat(locale, null);
+  const swishAmountFormat = useBudgetMoneyFormat(locale, null);
   const dateFormat = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" });
   const memberName = (id: string) => members.find((m) => m.id === id)?.displayName ?? "?";
   // Re-checks the payer here too rather than trusting swishNumbers alone,

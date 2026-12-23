@@ -88,7 +88,7 @@ import type {
 import type { DailyAllowance, MonthProjection } from "@/lib/chart-calc";
 import type { ActionState } from "@/lib/actions/auth";
 import { createSharedExpenseFromPersonalBudgetAction } from "@/app/dashboard/budget/transaction-actions";
-import { createMoneyFormat } from "@/lib/currency";
+import { useBudgetMoneyFormat } from "@/components/budget/hide-amounts-context";
 import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
 import { BudgetStartDayProvider } from "@/components/budget/budget-period-context";
 import { PrimaryAction } from "@/components/dashboard/primary-action";
@@ -295,7 +295,7 @@ export function BudgetTabs({
   const canLogShared = sharedExpenseHouseholds.length > 0 && !!logSharedDialogDict;
 
   // UX-15: the split warnings in the two dialogs below.
-  const numberFormat = createMoneyFormat(locale, currencyCode);
+  const numberFormat = useBudgetMoneyFormat(locale, currencyCode);
 
   const tabItems: TabItem<Tab>[] = [
     { value: "overview", label: dict.tabOverview },
