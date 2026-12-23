@@ -4870,11 +4870,14 @@ due widget and savings goals:
   holds the full arithmetic, the caveat and the "Still due this month"
   list. Due amounts in the list
   are plain text (income stays `success`).
-- `DueRecurringWidget` is the one list of what's due, one line per item:
-  the name, then amount and category in caption size, a "Log" button
+- `DueRecurringWidget` is the one list of what's due, one compact row per
+  item: the name, then amount and category in caption size, a "Log" button
   (opens the prefilled transaction sheet) and a "More actions for {name}"
   menu holding "Log as-is" and "Mark as accounted for". Three buttons per
-  item used to wrap each one to about 370 px on a phone.
+  item used to wrap each one to about 370 px on a phone. A long name or
+  category wraps in full in every due row (recurring, planned and shared),
+  as on Setup, with no `title` tooltip, which touch can't open (UX-216,
+  M9). Covered by `e2e/ux-216.spec.ts`.
 - `PeriodSummary` moved to Insights (see "Period summary").
 
 Covered by `e2e/budget-overview.spec.ts`.
@@ -12035,9 +12038,13 @@ than trust training data). `src/app/manifest.ts` is the app's manifest
 - **Long names** (shopping lists, recipes, members, items, notifications and
   similar) use `line-clamp-2 break-words sm:line-clamp-1` instead of
   `truncate`: two wrapped lines on phones, where the `title` tooltip never
-  shows on touch, one ellipsised line from `sm` up. The budget components and
-  the inventory table rows are not yet covered; they belong to other in-flight
-  work.
+  shows on touch, one ellipsised line from `sm` up. The due rows in the
+  budget's Needs attention card are the unclamped case (UX-216): they wrap in
+  full with `break-words` at every width, since two lines can't hold a long
+  name at 320 px and the row has nowhere to open the rest. A shared row's
+  "View in … Budget" link wraps the same way, so a long household name stays
+  inside the card. The other budget components and the inventory table rows are not yet covered; they belong to
+  other in-flight work.
 - **Delete household** confirm field sets `autoCapitalize="off"`,
   `autoCorrect="off"`, `spellCheck={false}` and `enterKeyHint="go"`, compares
   trimmed text against the trimmed name, and has a Cancel button.
