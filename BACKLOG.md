@@ -112,9 +112,6 @@ Parallel-safe except where noted.
 
 ### UX
 
-
-### UX
-
 - [ ] **UX-215. Keep the Inventory title whole at 200% text** (impact: med, effort: S) —
       at 200% text on a phone the page title breaks mid-word as "Inventor" / "y"
       (`text-200-dashboard-inventory.png`, design-audit `text-200` project, Pixel 7).
@@ -141,7 +138,7 @@ Parallel-safe except where noted.
       (recurring), `:310` (planned bill, where the category beside it also
       truncates, `:313`) and `:350` (shared rows). The same item wraps in full on the
       Setup tab (`recurring-templates-panel.tsx:254`, `break-words`), so the two tabs
-      disagree. REQUIREMENTS.md "Long names" (line ~10391) says names use
+      disagree. REQUIREMENTS.md "Long names" says names use
       `line-clamp-2 break-words sm:line-clamp-1` instead of `truncate` and that "the
       budget components … are not yet covered"; this covers Needs attention and
       updates that sentence. Breaks DESIGN.md's no-`title`-only-text rule and M7
