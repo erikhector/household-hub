@@ -4644,7 +4644,8 @@ Insights, three Add panels on Manage). No data model changed.
   compact `Tabs` size, smaller than the page's tab bar so it doesn't read
   as a second row of page tabs, 44 px to touch on phones through a hit
   area past the pill, and each breakdown is a `tabpanel` labelled by its
-  tab) and "Fixed income & costs" (`FixedBudgetSummary`).
+  tab), "Income vs expenses" (`IncomeVsExpenses`) and "Fixed income &
+  costs" (`FixedBudgetSummary`).
   - "{Month} at a glance" (`MonthAtAGlance`, `src/lib/month-comparison.ts`)
     leads the tab. It sat on the Overview until the design review (Oct
     2026), which found it made the Overview too long for a phone (M6). It
@@ -4671,8 +4672,26 @@ Insights, three Add panels on Manage). No data model changed.
     nothing under 10%, and up to the same day while the month runs). The
     household page reads last month from its lookback window; Personal
     Budget adds the user's share of last month's shared bills (one
-    `TransactionSplit` query), since this month's totals include them.
-    Hidden when neither month has anything logged.
+    `TransactionSplit` query, shared with "Income vs expenses"), since this
+    month's totals include them. Hidden when neither month has anything
+    logged.
+  - "Income vs expenses" (GAP-98, `IncomeVsExpenses`) answers "are we
+    spending more than we earn, month after month?" for the 6 months ending
+    at the viewed one, on both budgets. It counts everything logged, one-offs
+    included, and its subtitle says so, since the fixed chart under it counts
+    only what was logged against recurring items. Each month has income
+    (`CONTEXT_FILL` grey) beside expenses (`FLOW_FILL.spent`) in the shared
+    `BarChart`. Beside the readout stand that month's "Not spent or saved"
+    (income less expenses and savings, as in "at a glance") and, once a month
+    other than the viewed one is picked, "See {month}", a link to Insights
+    for it. Savings aren't expenses and have no bar.
+    `monthlyTotalsOf` (`month-comparison.ts`) groups the entries into months
+    cut by the budget month start day and sums each with `totalsOf`. The
+    household page reads its lookback window; Personal Budget adds the user's
+    share of shared household bills for all 6 months, so each month matches
+    the page's own totals. Hidden when fewer than 2 of the months have income
+    or expenses (`hasMonthsToCompare`). Covered by
+    `e2e/income-vs-expenses.spec.ts`.
   - The fixed card is one sentence about the plan, its recurring items
     ("Planned each month: {income} in and {costs} out, so {net} is left
     over", or "{net} more goes out than comes in" for a deficit), a status
@@ -4953,7 +4972,7 @@ in `src/components/charts/` (plain CSS bars and inline SVG, no chart
 library), so household and personal never diverge:
 
 - `BarChart` (client): `FixedBudgetSummary`'s trend ("Fixed income and
-  costs by month") and `CostAnalyzer`'s grocery spend. The fixed trend is
+  costs by month"), `IncomeVsExpenses` and `CostAnalyzer`'s grocery spend. The fixed trend is
   `stacked`: one column per month, its income split into costs, savings and
   what was left over (from the baseline up), with "Income" named first in
   the readout (`totalLabel`, each group's `total`), so how much a month left
@@ -4982,7 +5001,9 @@ library), so household and personal never diverge:
   scroll; bars at most 24 px wide (10 px each when grouped), 2 px apart,
   with 4 px rounded tops; months before the first one with data are left
   out (`trimLeadingEmpty`); with a mouse, pointing at a month previews its
-  values in the readout (tapping still selects).
+  values in the readout (tapping still selects). `aside` puts a card's own
+  content beside the readout (under it below `lg`), told which month the
+  readout shows and which is picked (GAP-98).
 - **"Vs usual"** (chart redesign, Oct 2026): each expense row in
   `CategoryBreakdown` says how this month compares with the category's
   usual — "18% more than usual", "12% less than usual", or "About as usual"
@@ -5050,7 +5071,8 @@ library), so household and personal never diverge:
   drawn (`FLOW_FILL`: spent `chart-1`, saved `chart-3`, due `chart-2`,
   kept for limits `chart-2` at 45%, left over `chart-5`). A chart about one
   item against its context uses emphasis (`EMPHASIS_*` `chart-4`, the rest
-  `CONTEXT_*` grey): the donut and "at a glance". Anything else takes
+  `CONTEXT_*` grey): the donut and "at a glance"; "Income vs expenses" uses
+  the same grey for income, beside expenses in their flow colour. Anything else takes
   `chart-1` … `chart-5` in series order. They're checked with the
   dataviz palette validator: in light all five sit in its lightness band;
   in dark they were stepped down to OKLCH L 0.64–0.66 (chart redesign,

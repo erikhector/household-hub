@@ -24,7 +24,8 @@ import { RECENT_CATEGORY_SAMPLE, recentCategoryIds } from "@/lib/recent-categori
 import type { ShareableHousehold } from "@/components/personal-budget/log-shared-expense-dialog";
 import { PeriodSummary } from "@/components/budget/period-summary";
 import { MonthAtAGlance } from "@/components/budget/month-at-a-glance";
-import { previousCutoff, standOuts, totalsOf } from "@/lib/month-comparison";
+import { IncomeVsExpenses } from "@/components/budget/income-vs-expenses";
+import { firstMonthOf, monthlyTotalsOf, previousCutoff, standOuts, totalsOf } from "@/lib/month-comparison";
 import { SavingsGoals } from "@/components/budget/savings-goals";
 import { savingsGoalRows } from "@/lib/savings-goal-calc";
 import { categoriesNearLimit, withCategoryLimits } from "@/lib/budget-category-limit";
@@ -449,27 +450,30 @@ async function PersonalBudgetTabsSection({
   // "{Month} at a glance", leading Insights — see the household page's
   // identical card. This month's totals already include the user's share of
   // shared household bills (the loader's sharedPostedRows), so last month's
-  // do too: one more query for those shares, cut at the same day.
+  // do too, cut at the same day. GAP-98's "Income vs expenses" needs them for
+  // its 6 months as well, so one query reads that whole window for both.
   const previousPeriod = periodBounds(toMonthKey(addMonths(parseMonthKey(monthKey), -1)), startDay);
   const cutoff = previousCutoff({ current: { start: monthStart, end: monthEnd }, previous: previousPeriod, today: now });
-  const previousSharedShares =
+  const sharedShares =
     memberships.length > 0
       ? await prisma.transactionSplit.findMany({
           where: {
             householdMemberId: { in: memberships.map((m) => m.id) },
-            transaction: { date: { gte: previousPeriod.start, lt: cutoff.end } },
+            transaction: { date: { gte: periodBounds(firstMonthOf(monthKey), startDay).start, lt: monthEnd } },
           },
-          select: { amountOwed: true, transaction: { select: { type: true } } },
+          select: { amountOwed: true, transaction: { select: { type: true, date: true } } },
         })
       : [];
+  const loggedEntries = [
+    ...lookbackTransactions,
+    ...sharedShares.map((s) => ({ type: s.transaction.type, amount: s.amountOwed, date: s.transaction.date })),
+  ];
+  const incomeVsExpenses = monthlyTotalsOf(loggedEntries, { monthKey, startDay });
   const monthNameFormat = new Intl.DateTimeFormat(locale, { month: "long" });
   const glance = (
     <MonthAtAGlance
       current={{ income, expense, savings, left: income - expense - savings }}
-      previous={totalsOf([
-        ...lookbackTransactions.filter((t) => t.date >= previousPeriod.start && t.date < cutoff.end),
-        ...previousSharedShares.map((s) => ({ type: s.transaction.type, amount: s.amountOwed })),
-      ])}
+      previous={totalsOf(loggedEntries.filter((t) => t.date >= previousPeriod.start && t.date < cutoff.end))}
       partial={cutoff.partial}
       monthName={monthNameFormat.format(parseMonthKey(monthKey))}
       previousMonthName={monthNameFormat.format(addMonths(parseMonthKey(monthKey), -1))}
@@ -493,6 +497,13 @@ async function PersonalBudgetTabsSection({
     <div className="flex flex-col gap-6">
       {glance}
       {periodSummary}
+      <IncomeVsExpenses
+        points={incomeVsExpenses}
+        monthKey={monthKey}
+        basePath="/dashboard/personal-budget"
+        dict={dict.personalBudget.incomeVsExpenses}
+        locale={locale}
+      />
       <FixedBudgetSummary
         monthlyIncome={fixedInsights.summary.monthlyIncome}
         monthlyExpense={fixedInsights.summary.monthlyExpense}

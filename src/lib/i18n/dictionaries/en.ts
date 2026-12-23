@@ -3957,6 +3957,19 @@ export const en = {
       deletedToast: "{name} deleted.",
       overdueBadge: "Not received",
     },
+    // GAP-98: the subtitle keeps it apart from "Fixed income & costs" below it,
+    // which counts only what was logged against the recurring items.
+    incomeVsExpenses: {
+      title: "Income vs expenses",
+      subtitle: "Everything logged each month, one-off income and spending included.",
+      chartCaption: "Income and expenses by month",
+      chartMonth: "Month",
+      income: "Income",
+      expenses: "Expenses",
+      left: "Not spent or saved",
+      // {month} is short, as under the bars ("Nov 26").
+      seeMonth: "See {month}",
+    },
     fixedSummary: {
       title: "Fixed income & costs",
       // Budget redesign (Oct 2026): one sentence in place of four stat cards
@@ -4455,6 +4468,17 @@ export const en = {
       savedToast: "{name} saved.",
       deletedToast: "{name} deleted.",
       overdueBadge: "Not received",
+    },
+    incomeVsExpenses: {
+      title: "Income vs expenses",
+      subtitle: "Everything logged each month, one-offs and your share of shared bills included.",
+      chartCaption: "Income and expenses by month",
+      chartMonth: "Month",
+      income: "Income",
+      expenses: "Expenses",
+      left: "Not spent or saved",
+      // {month} is short, as under the bars ("Nov 26").
+      seeMonth: "See {month}",
     },
     fixedSummary: {
       title: "Fixed income & costs",
