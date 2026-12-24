@@ -1,11 +1,15 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
+import { unstable_rethrow } from "next/navigation";
 import { Plus } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
+import { guardFormAction } from "@/components/shared/guard-form-action";
+import { useKeptFormValues } from "@/components/shared/use-kept-form-values";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
 import {
   Dialog,
@@ -23,9 +27,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { createHouseholdAction, switchHouseholdAction } from "@/lib/actions/household";
 import type { ActionState } from "@/lib/actions/auth";
-import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import { PendingLabel } from "@/components/ui/pending-label";
-import { HouseholdSwitcherTrigger, type HouseholdOption } from "@/components/household/household-switcher";
+import {
+  HouseholdSwitcherTrigger,
+  type HouseholdOption,
+  type SwitcherDictionary,
+} from "@/components/household/household-switcher";
 
 // PERF-27: the switcher's popups, loaded on first use. household-switcher.tsx
 // keeps the trigger in every page's chunk; this file is the dropdown with
@@ -44,29 +51,37 @@ export function CreateHouseholdDialog({
   open,
   setOpen,
 }: {
-  dict: Dictionary["household"]["switcher"];
+  dict: SwitcherDictionary;
   open: boolean;
   setOpen: (open: boolean) => void;
 }) {
   // UX-183b: an empty name is worded under the field in the page's language
   // (`noValidate`), not by the browser's own bubble.
   const req = useRequiredFields();
-  const [state, formAction, pending] = useActionState(async (
-    prevState: ActionState,
-    formData: FormData,
-  ) => {
-    const result = await createHouseholdAction(prevState, formData);
-    if (!result.error) setOpen(false);
-    return result;
-  }, initialState);
+  const [state, formAction, pending] = useActionState(
+    // UX-220: a dropped connection is an error line, not the crash page, and
+    // the name typed survives it (as it does a server-side error).
+    guardFormAction(async (prevState: ActionState, formData: FormData) => {
+      const result = await createHouseholdAction(prevState, formData);
+      if (!result.error) setOpen(false);
+      return result;
+    }, dict.requestFailed),
+    initialState,
+  );
+  const kept = useKeptFormValues(["name"]);
+  const [staleState, setStaleState] = useState<ActionState | null>(null);
+  const error = state === staleState ? undefined : state.error;
 
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
         // The dialog stays mounted while closed, so a message left by an
-        // empty submit must not greet the next opening.
+        // empty submit must not greet the next opening, nor the error and
+        // the name kept from a failed one.
         req.clear();
+        kept.reset();
+        setStaleState(state);
         setOpen(next);
       }}
     >
@@ -76,9 +91,11 @@ export function CreateHouseholdDialog({
         </DialogHeader>
         <form
           action={formAction}
-          onSubmit={(event) =>
-            req.check(event, [{ name: "name", id: "new-household-name", message: dict.nameRequired }])
-          }
+          onSubmit={(event) => {
+            if (!req.check(event, [{ name: "name", id: "new-household-name", message: dict.nameRequired }])) {
+              kept.onSubmit(event);
+            }
+          }}
           onInput={req.onInput}
           noValidate
           className="flex flex-col gap-4"
@@ -92,12 +109,13 @@ export function CreateHouseholdDialog({
               name="name"
               required
               maxLength={60}
+              defaultValue={kept.values.name}
               aria-invalid={req.messageFor("name") ? true : undefined}
               aria-describedby={req.messageFor("name") ? fieldErrorId("new-household-name") : undefined}
             />
             <FieldError fieldId="new-household-name">{req.messageFor("name")}</FieldError>
           </div>
-          {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
             <Button type="submit" disabled={pending}>
               <PendingLabel pending={pending} busy={dict.creating} idle={dict.create} />
@@ -116,10 +134,24 @@ export function HouseholdSwitcherMenu({
 }: {
   current: HouseholdOption;
   households: HouseholdOption[];
-  dict: Dictionary["household"]["switcher"];
+  dict: SwitcherDictionary;
 }) {
   const [isPending, startTransition] = useTransition();
   const [createOpen, setCreateOpen] = useState(false);
+
+  // UX-220: a dropped connection toasts and leaves the page as it was,
+  // instead of the crash page. A switch that works redirects, which rejects
+  // too, so that goes on to the router.
+  function handleSwitch(householdId: string) {
+    startTransition(async () => {
+      try {
+        await switchHouseholdAction(householdId);
+      } catch (error) {
+        unstable_rethrow(error);
+        toast.error(dict.requestFailed);
+      }
+    });
+  }
 
   return (
     <>
@@ -131,7 +163,7 @@ export function HouseholdSwitcherMenu({
               key={h.id}
               className="min-w-0"
               disabled={isPending || h.id === current.id}
-              onClick={() => startTransition(() => switchHouseholdAction(h.id))}
+              onClick={() => handleSwitch(h.id)}
             >
               <span className="min-w-0 line-clamp-2 break-words sm:line-clamp-1" title={h.name}>
                 {h.name}

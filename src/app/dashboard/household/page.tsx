@@ -56,10 +56,12 @@ async function DefaultSplitSection({
   householdId,
   isOwner,
   dict,
+  requestFailed,
 }: {
   householdId: string;
   isOwner: boolean;
   dict: Dictionary["household"]["defaultSplit"];
+  requestFailed: string;
 }) {
   const members = await getHouseholdMembers(householdId);
   if (members.length < 2) return null;
@@ -67,6 +69,7 @@ async function DefaultSplitSection({
     <DefaultSplitSetting
       canEdit={isOwner}
       dict={dict}
+      requestFailed={requestFailed}
       members={members.map((m) => ({ id: m.id, displayName: m.displayName, defaultSplitWeight: m.defaultSplitWeight }))}
     />
   );
@@ -253,36 +256,40 @@ export default async function HouseholdPage() {
         settings={
           <>
             {/* Owner-only (see renameHouseholdAction). */}
-            {isOwner && <RenameHousehold name={household.name} dict={dict.household.rename} />}
+            {isOwner && <RenameHousehold name={household.name} dict={dict.household.rename} requestFailed={dict.errors.requestFailed} />}
             {/* Not owner-gated (see setAutoAddLowStockToListAction): day-to-day
                 shopping behaviour every member already fully operates. */}
-            <AutoAddSetting enabled={household.autoAddLowStockToList} dict={dict.household.shoppingSettings} />
+            <AutoAddSetting enabled={household.autoAddLowStockToList} dict={dict.household.shoppingSettings} requestFailed={dict.errors.requestFailed} />
             {/* Not owner-gated (see setRequiredTagsAction). */}
             <RequiredDietSetting
               tags={parseRecipeTags(household.requiredTags)}
               dict={dict.household.requiredDiet}
+              requestFailed={dict.errors.requestFailed}
               tagLabels={dict.mealPlanning.recipeTags}
             />
             {/* Not owner-gated (see setWeekdayTagAction). */}
             <WeekdayThemesSetting
               tags={parseWeekdayTags(household.weekdayTags)}
               dict={dict.household.weekdayThemes}
+              requestFailed={dict.errors.requestFailed}
               tagLabels={dict.mealPlanning.recipeTags}
             />
             {/* Not owner-gated (see setAcornStashEnabledAction). */}
-            <AcornStashSetting enabled={household.acornStashEnabled} dict={dict.household.acornStash} />
+            <AcornStashSetting enabled={household.acornStashEnabled} dict={dict.household.acornStash} requestFailed={dict.errors.requestFailed} />
             {/* Owner-gated inside (see setInventorySyncModeAction); contributors
                 see the current value read-only. */}
             <InventorySyncSetting
               mode={household.inventorySyncMode}
               isOwner={isOwner}
               dict={dict.household.inventorySync}
+              requestFailed={dict.errors.requestFailed}
             />
             {/* Not owner-gated (see setShoppingExpenseCategoryAction). */}
             <ShoppingExpenseSetting
               categoryId={household.shoppingExpenseCategoryId}
               categories={expenseCategories}
               dict={dict.household.shoppingExpense}
+              requestFailed={dict.errors.requestFailed}
             />
             {/* Owner-gated inside (see setHouseholdCurrencyAction); contributors
                 see the current value read-only. */}
@@ -291,6 +298,7 @@ export default async function HouseholdPage() {
               isOwner={isOwner}
               locale={locale}
               dict={dict.household.currency}
+              requestFailed={dict.errors.requestFailed}
             />
             {/* Owner-gated inside (see setBudgetMonthStartDayAction). */}
             <BudgetMonthSetting
@@ -299,13 +307,20 @@ export default async function HouseholdPage() {
               canEdit={isOwner}
               action={setBudgetMonthStartDayAction}
               dict={dict.household.budgetMonth}
+              requestFailed={dict.errors.requestFailed}
             />
             {/* GAP-93. Owner-gated inside (see setDefaultSplitAction). */}
-            <DefaultSplitSection householdId={household.id} isOwner={isOwner} dict={dict.household.defaultSplit} />
+            <DefaultSplitSection
+              householdId={household.id}
+              isOwner={isOwner}
+              dict={dict.household.defaultSplit}
+              requestFailed={dict.errors.requestFailed}
+            />
             <CalendarFeedSetting
               feedUrl={feedUrl}
               isOwner={isOwner}
               dict={dict.household.calendarFeed}
+              requestFailed={dict.errors.requestFailed}
             />
             {isOwner && (
               <div className="list-bleed flex flex-col gap-3 rounded-md border border-destructive/30 bg-destructive/5 p-4">
@@ -332,7 +347,12 @@ export default async function HouseholdPage() {
                   </p>
                 ) : (
                   <div>
-                    <DeleteHouseholdDialog householdName={household.name} dict={dict.household.delete} />
+                    <DeleteHouseholdDialog
+                      householdId={household.id}
+                      householdName={household.name}
+                      dict={dict.household.delete}
+                      requestFailed={dict.errors.requestFailed}
+                    />
                   </div>
                 )}
               </div>

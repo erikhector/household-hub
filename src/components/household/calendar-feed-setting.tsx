@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CopyLinkButton } from "@/components/ui/copy-link-button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import {
   disableCalendarFeedAction,
   enableCalendarFeedAction,
@@ -27,18 +28,20 @@ export function CalendarFeedSetting({
   feedUrl,
   isOwner,
   dict,
+  requestFailed,
 }: {
   feedUrl: string | null;
   isOwner: boolean;
   dict: Dictionary["household"]["calendarFeed"];
+  /** `errors.requestFailed`, for a save that never arrives (UX-220). */
+  requestFailed: string;
 }) {
   const [isEnabling, startEnable] = useTransition();
 
   function handleEnable() {
     startEnable(async () => {
-      const result = await enableCalendarFeedAction();
-      if (result.error) toast.error(result.error);
-      else toast.success(dict.enabledToast);
+      const result = await settleOptimisticAction(() => enableCalendarFeedAction(), requestFailed);
+      if (result) toast.success(dict.enabledToast);
     });
   }
 

@@ -3,6 +3,7 @@
 import { useOptimistic, useTransition } from "react";
 import { toast } from "sonner";
 import { Checkbox } from "@/components/ui/checkbox";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { setAcornStashEnabledAction } from "@/lib/actions/household";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 
@@ -13,9 +14,12 @@ import type { Dictionary } from "@/lib/i18n/get-dictionary";
 export function AcornStashSetting({
   enabled,
   dict,
+  requestFailed,
 }: {
   enabled: boolean;
   dict: Dictionary["household"]["acornStash"];
+  /** `errors.requestFailed`, for a save that never arrives (UX-220). */
+  requestFailed: string;
 }) {
   const [isPending, startTransition] = useTransition();
   const [optimisticEnabled, setOptimisticEnabled] = useOptimistic(enabled);
@@ -23,9 +27,8 @@ export function AcornStashSetting({
   function handleChange(next: boolean) {
     startTransition(async () => {
       setOptimisticEnabled(next);
-      const result = await setAcornStashEnabledAction(next);
-      if (result.error) toast.error(result.error);
-      else toast.success(next ? dict.enabledToast : dict.disabledToast);
+      const result = await settleOptimisticAction(() => setAcornStashEnabledAction(next), requestFailed);
+      if (result) toast.success(next ? dict.enabledToast : dict.disabledToast);
     });
   }
 

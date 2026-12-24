@@ -473,7 +473,9 @@ function escape(value: string) {
 
 // Holds every Server Action POST to `path` until release() is called, and
 // counts the ones that have come back. Next sends a page's actions one at a
-// time, so holding the first one holds the queue behind it too.
+// time, so holding the first one holds the queue behind it too. Block the
+// service worker in specs that use it (test.use({ serviceWorkers: "block" })),
+// or an action can slip past page.route() (MAINT-138).
 export async function holdServerActions(page: Page, path: string) {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
@@ -660,4 +662,27 @@ export async function openBell(page: Page, isMobile: boolean) {
   const trigger = page.getByRole("menuitem", { name: new RegExp(`^${title}`) });
   await trigger.click();
   return trigger;
+}
+
+// The shortcut listener attaches on hydration, which a press right after
+// page.goto can beat. Press again only while the palette isn't up, so a slow
+// hydration doesn't toggle it open and shut.
+//
+// Open, not just visible (MAINT-99). The palette's chunk is lazy (PERF-27),
+// so it can show up between the isVisible() check and the press, and that
+// press then closes it. A closing sheet stays visible while it slides out
+// (about 100 ms on desktop, long enough on a phone for the arrow keys and
+// a fill to pass), so toBeVisible handed back a palette that was on its
+// way out, and the next thing asked of it was never there. Base UI puts
+// `data-open` on the popup only while it's open and swaps it for
+// `data-closed` the moment it starts to close, so a press that closed it
+// fails this check and the loop opens it again.
+/** Opens the ⌘K / Ctrl+K command palette and returns it. */
+export async function openPalette(page: Page) {
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await expect(async () => {
+    if (!(await palette.isVisible())) await page.keyboard.press("ControlOrMeta+k");
+    await expect(palette).toHaveAttribute("data-open", "", { timeout: 1000 });
+  }).toPass();
+  return palette;
 }

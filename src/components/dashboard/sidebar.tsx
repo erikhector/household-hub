@@ -7,7 +7,7 @@ import { ChevronLeft, ChevronRight, Languages, LogOut, Nut, Sparkles } from "luc
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
-import { HouseholdSwitcher } from "@/components/household/household-switcher";
+import { HouseholdSwitcher, type SwitcherDictionary } from "@/components/household/household-switcher";
 import { navItems, isNavItemActive, NAV_ICON_TILE_CLASSES, SIDEBAR_COOKIE, type ShellDictionary } from "@/components/dashboard/nav-items";
 import { useLogout } from "@/lib/push-client";
 import { useThemeCycle } from "@/components/theme/use-theme-cycle";
@@ -98,7 +98,7 @@ export function Sidebar({
   current: HouseholdOption;
   households: HouseholdOption[];
   dict: ShellDictionary;
-  switcherDict: Dictionary["household"]["switcher"];
+  switcherDict: SwitcherDictionary;
   locale: Locale;
   notifications: Promise<NotificationItem[]>;
   unseenRelease: boolean;

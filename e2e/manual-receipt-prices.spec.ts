@@ -4,6 +4,10 @@ import { E2E_HOUSEHOLD } from "./seed";
 import { E2E_WORKER } from "./seed-data";
 import { dismissCookieNotice } from "./ui";
 
+// No service worker: a fresh page's Server Action can slip past page.route()
+// while the app's worker is around (MAINT-138, budget-hide-amounts.spec.ts).
+test.use({ serviceWorkers: "block" });
+
 // UX-140: when the receipt photo can't be read, the dialog offers "Enter
 // prices by hand" next to "Try another photo", and Register receipt gets an
 // "Add line". The vision call is mocked to fail (a provider error), so the

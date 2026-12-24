@@ -170,6 +170,8 @@ export const en = {
     cantRemoveSelf: "You can't remove yourself",
     ownerCantBeRemoved: "The owner can't be removed",
     deleteOwnerOnly: "Only the household owner can delete the household",
+    deleteHouseholdChanged:
+      "You switched household in another tab, so nothing was deleted. Reload this page and try again.",
     onlyHouseholdDelete: "You can't delete your only household. Create another one first.",
     transferBeforeLeaving: "Transfer ownership to another member before leaving, or delete the household instead",
     onlyHouseholdLeave: "You can't leave your only household. Create another one first.",

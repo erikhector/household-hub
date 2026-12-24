@@ -109,67 +109,9 @@ Parallel-safe except where noted.
       declare `eslint` peers up to `^9`, so 10 only installs by overriding
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
-- [ ] **MAINT-138. Flaky: hiding amounts offline never says the save failed** (impact: med, effort: S) —
-      `e2e/budget-hide-amounts.spec.ts:249` ("a tap that can't be saved shows
-      the amounts again and says so"), project `mobile`, failed 1 of 2 full
-      `ci:local` runs on 2cce85cd (#2404, BACKLOG.md only) on 2026-12-24.
-      Also failed once on `desktop` in that day's Nightly e2e run
-      (51549456797, on 5f90fec7) and passed on its retry; a full `ci:local`
-      at a7ec6c59 (#2409) passed on both. The release gate at ae3fb4b9
-      (#2415) then failed once on `desktop` with the same assertion, and the
-      spec file passed 18/18 when re-run on that commit; the GitHub shards
-      passed.
-      Failing assertion, line 257:
-      `expect(getByText("That didn't go through")).toBeVisible()`, not found
-      after 5 s. In the trace the tap switched the page to "Amounts hidden",
-      but no POST to `/dashboard/budget` was recorded, and the amounts were
-      still masked at the timeout, so the rollback and its toast hadn't
-      happened. The cause isn't known: find out whether the action was
-      never sent, was held up, or was aborted without the client hearing of
-      it (`src/components/budget/hide-amounts-context.tsx`) before changing
-      anything. Fix it in the app or in the test's waiting, never with a
-      looser assertion, a skip or a retry.
-      Acceptance: `npx playwright test e2e/budget-hide-amounts.spec.ts:249
-      --project=mobile --repeat-each=30` passes 30/30, and the same with
-      `--project=desktop`.
 
 ### UX
 
-- [ ] **UX-220. Keep the task form and household settings on screen when a save doesn't get through** (impact: high, effort: M) —
-      on a dropped connection, Add in the task sheet replaces the whole page
-      with "This page hit a problem" (or "You're offline") and the typed task
-      is lost. Saving the household name, currency, a weekday theme, the
-      auto-add tick or the calendar feed does the same (reproduced on Pixel 7
-      by aborting the POST; the task form at 320 px too). Nothing catches the
-      rejected action in `src/components/tasks/task-form-dialog.tsx:263` or in
-      `src/components/household/` `rename-household.tsx`,
-      `currency-setting.tsx`, `weekday-themes-setting.tsx`,
-      `auto-add-setting.tsx` and `calendar-feed-setting.tsx` (enable). By
-      reading, these have the same gap: `required-diet-setting.tsx`,
-      `acorn-stash-setting.tsx`, `inventory-sync-setting.tsx`,
-      `shopping-expense-setting.tsx`, `default-split-setting.tsx` (save,
-      Clear and its Undo, which today fails without a word),
-      `delete-household-dialog.tsx` (the check before it opens, and the
-      delete), the create dialog and the switch in
-      `household-switcher-menu.tsx`, and `budget/budget-month-setting.tsx`.
-      Breaks M8 and M5. Fix, with `errors.requestFailed` as the message:
-      `guardFormAction` (UX-210) for the three `useActionState` forms (task,
-      default split, create household), plus `useKeptFormValues(["name"])` in
-      the create dialog, whose field React otherwise resets, as in
-      `create-first-household-form.tsx`; a catch that sets the existing error
-      line in `rename-household.tsx`; and a caught error toast for the click
-      actions, as the notes board does (UX-205). The switch, the delete and
-      the create redirect when they work, so a catch there calls
-      `unstable_rethrow` first (`guardFormAction` already does). Other areas'
-      forms are out of scope here.
-      Acceptance: in `mobile` and `desktop`, with the action's POST aborted,
-      the task sheet stays open with its title, notes and repeat still filled
-      in and an error line, and a retry saves it; the household name, the
-      default split's save and the create dialog keep what was typed and show
-      an error line; every other setting above shows an error toast and goes
-      back to its saved value; Clear, its Undo, the household switch, and the
-      delete dialog's check and its delete each show an error toast and
-      change nothing; and the error boundary never shows.
 - [ ] **UX-221. Make "Next week" reachable on the planner at 200% text** (impact: med, effort: S) —
       with text at 200% on Pixel 7, the ⋯ button lies on top of the planner's
       "Next week" arrow, so it can't be seen and a tap opens the ⋯ menu

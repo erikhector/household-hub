@@ -4,6 +4,10 @@ import { unique } from "./db";
 import { E2E_ITEM } from "./seed-data";
 import { clickRowAction, dismissCookieNotice, expectHydrated, holdServerActions, waitForSheetClosed } from "./ui";
 
+// No service worker: a fresh page's Server Action can slip past page.route()
+// while the app's worker is around (MAINT-138, budget-hide-amounts.spec.ts).
+test.use({ serviceWorkers: "block" });
+
 // UX-33: the motion system. Two kinds of motion, two recorders:
 //
 // - List rows move at tap time and glide there with the Web Animations API
