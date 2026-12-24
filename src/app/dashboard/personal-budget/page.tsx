@@ -351,6 +351,7 @@ async function PersonalBudgetTabsSection({
         canEdit
         action={setPersonalBudgetMonthStartDayAction}
         dict={dict.personalBudget.budgetMonth}
+        requestFailed={dict.errors.requestFailed}
       />
     </div>
   );

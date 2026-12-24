@@ -9,6 +9,11 @@ import type { Dictionary } from "@/lib/i18n/get-dictionary";
 
 export type HouseholdOption = { id: string; name: string; role: string };
 
+/** The switcher's strings plus `errors.requestFailed`, which its switch and
+ * its create form show when the request never arrives (UX-220). One object,
+ * because it passes through the sidebar and the More menu unread. */
+export type SwitcherDictionary = Dictionary["household"]["switcher"] & { requestFailed: string };
+
 /**
  * The switcher's button. Rendered twice with the same look: here as the
  * stand-in every page ships, and inside the lazy menu (household-switcher-menu
@@ -51,7 +56,7 @@ export function HouseholdSwitcher({
 }: {
   current: HouseholdOption;
   households: HouseholdOption[];
-  dict: Dictionary["household"]["switcher"];
+  dict: SwitcherDictionary;
 }) {
   // PERF-27: the dropdown and the create form load on the first tap (see
   // household-switcher-menu.tsx). Until then the trigger is a stand-in that

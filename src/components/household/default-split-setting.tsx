@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PendingLabel } from "@/components/ui/pending-label";
+import { guardFormAction } from "@/components/shared/guard-form-action";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { evenSplitAmounts } from "@/components/budget/split-amounts";
 import {
   clearDefaultSplitAction,
@@ -51,19 +53,26 @@ export function DefaultSplitSetting({
   members,
   canEdit,
   dict,
+  requestFailed,
 }: {
   members: Member[];
   canEdit: boolean;
   dict: Dictionary["household"]["defaultSplit"];
+  /** `errors.requestFailed`, for a save that never arrives (UX-220). */
+  requestFailed: string;
 }) {
   const hasDefault = members.some((m) => m.defaultSplitWeight != null);
   const [weights, setWeights] = useState(() => (hasDefault ? savedWeights(members) : evenWeights(members)));
   const [clearing, startClearing] = useTransition();
-  const [state, formAction, saving] = useActionState(async (prev: ActionState, formData: FormData) => {
-    const result = await setDefaultSplitAction(prev, formData);
-    if (!result.error) toast.success(dict.savedToast);
-    return result;
-  }, initialState);
+  const [state, formAction, saving] = useActionState(
+    // UX-220: a dropped connection is an error line, not the crash page.
+    guardFormAction(async (prev: ActionState, formData: FormData) => {
+      const result = await setDefaultSplitAction(prev, formData);
+      if (!result.error) toast.success(dict.savedToast);
+      return result;
+    }, requestFailed),
+    initialState,
+  );
 
   const remainder = 100 - members.reduce((sum, m) => sum + toPercent(weights[m.id] ?? ""), 0);
   // Someone who joined after the default was saved: their share is 0 %
@@ -84,22 +93,15 @@ export function DefaultSplitSetting({
   function handleClear() {
     const snapshot = members.map((m) => ({ memberId: m.id, weight: m.defaultSplitWeight }));
     startClearing(async () => {
-      const result = await clearDefaultSplitAction();
-      if (result.error) {
-        toast.error(result.error);
-        return;
-      }
+      const result = await settleOptimisticAction(() => clearDefaultSplitAction(), requestFailed);
+      if (!result) return;
       setWeights(evenWeights(members));
       toast.success(dict.clearedToast, {
         action: {
           label: dict.undo,
           onClick: () => {
-            void restoreDefaultSplitAction(snapshot).then((undone) => {
-              if (undone.error) {
-                toast.error(undone.error);
-                return;
-              }
-              setWeights(savedWeights(members));
+            void settleOptimisticAction(() => restoreDefaultSplitAction(snapshot), requestFailed).then((undone) => {
+              if (undone) setWeights(savedWeights(members));
             });
           },
         },
@@ -175,7 +177,7 @@ export function DefaultSplitSetting({
           )}
         </div>
       )}
-      {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+      {state.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
       {canEdit ? (
         <div className="flex flex-col gap-2 sm:flex-row">
           {/* Outline, not primary: the page's one primary action is Invite

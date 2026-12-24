@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, type FormEvent } from "react";
+import { unstable_rethrow } from "next/navigation";
 import { Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -22,9 +23,12 @@ import type { Dictionary } from "@/lib/i18n/get-dictionary";
 export function RenameHousehold({
   name,
   dict,
+  requestFailed,
 }: {
   name: string;
   dict: Dictionary["household"]["rename"];
+  /** `errors.requestFailed`, for a save that never arrives (UX-220). */
+  requestFailed: string;
 }) {
   const [value, setValue] = useState(name);
   const [error, setError] = useState<string | null>(null);
@@ -38,9 +42,16 @@ export function RenameHousehold({
     if (req.check(event, [{ name: "name", id: "household-name", message: dict.nameRequired }])) return;
     setError(null);
     startTransition(async () => {
-      const result = await renameHouseholdAction(value);
-      if (result.error) setError(result.error);
-      else toast.success(dict.savedToast);
+      try {
+        const result = await renameHouseholdAction(value);
+        if (result.error) setError(result.error);
+        else toast.success(dict.savedToast);
+      } catch (error) {
+        // UX-220: a dropped connection is an error line under the field, not
+        // the crash page; the typed name stays for the retry (M8).
+        unstable_rethrow(error);
+        setError(requestFailed);
+      }
     });
   }
 
@@ -69,7 +80,7 @@ export function RenameHousehold({
           className="sm:w-72"
         />
         <FieldError fieldId="household-name">{req.messageFor("name")}</FieldError>
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       </div>
       <div>
         <Button type="submit" disabled={isPending || value.trim() === name} className="w-full sm:w-auto">

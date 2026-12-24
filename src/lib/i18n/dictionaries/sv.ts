@@ -161,6 +161,8 @@ export const sv = {
     cantRemoveSelf: "Du kan inte ta bort dig själv",
     ownerCantBeRemoved: "Ägaren kan inte tas bort",
     deleteOwnerOnly: "Bara hushållets ägare kan ta bort hushållet",
+    deleteHouseholdChanged:
+      "Du bytte hushåll i en annan flik, så inget togs bort. Ladda om sidan och försök igen.",
     onlyHouseholdDelete: "Du kan inte ta bort ditt enda hushåll. Skapa ett nytt först.",
     transferBeforeLeaving: "Överlåt ägarskapet till en annan medlem innan du lämnar, eller ta bort hushållet i stället",
     onlyHouseholdLeave: "Du kan inte lämna ditt enda hushåll. Skapa ett nytt först.",
@@ -1033,7 +1035,8 @@ export const sv = {
       undo: "Ångra",
     },
     editItemAriaLabel: "Redigera {name}",
-    // Phone only: the row's Edit and Delete behind one ⋯ (RowActionsMenu).
+    // The row's Edit and Delete behind one ⋯ (RowActionsMenu, which says
+    // where it shows).
     rowActionsAriaLabel: "Fler åtgärder för {name}",
     moveItem: {
       menuLabel: "Flytta till lista…",

@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.176.1",
+    "date": "2026-12-24",
+    "pr": 2419,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "On a tablet, or a phone held sideways, the shopping list now shows each item's full name instead of squeezing it out behind the buttons. Edit and Delete are in the row's ⋯ menu there.",
+      "sv": "På en surfplatta, eller en mobil på tvären, visar inköpslistan nu hela namnet på varje vara i stället för att det trängs undan av knapparna. Redigera och Ta bort finns där i radens ⋯-meny."
+    }
+  },
+  {
     "version": "0.176.0",
     "date": "2026-12-24",
     "pr": 2415,

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import type { DialogHandle } from "@/components/ui/dialog";
 import { openLazyDialog, preloadOnIntent } from "@/components/ui/lazy-dialog";
 import { loadShoppingItemFormDialog } from "@/components/shopping/lazy-dialogs";
+import { cn } from "@/lib/utils";
 
 /**
  * A row's openers for its edit dialog: the pencil, and for a row that isn't
@@ -19,12 +20,16 @@ export function ShoppingItemEditTriggers({
   unlinked,
   editAriaLabel,
   matchItemLabel,
+  editClassName,
 }: {
   handle: DialogHandle;
   /** No inventory item behind the row: offer "Match item". */
   unlinked: boolean;
   editAriaLabel: string;
   matchItemLabel: string;
+  /** Extra classes for the pencil: where, besides a phone, the row hides
+   * it because its ⋯ has Edit (UX-219). */
+  editClassName?: string;
 }) {
   const open = () => openLazyDialog(handle);
   const intent = preloadOnIntent(loadShoppingItemFormDialog);
@@ -37,7 +42,7 @@ export function ShoppingItemEditTriggers({
         size="icon"
         // Phones reach it through the row's ⋯ (RowActionsMenu) or
         // its left swipe instead.
-        className="size-7 shrink-0 text-muted-foreground hover:text-foreground max-sm:hidden"
+        className={cn("size-7 shrink-0 text-muted-foreground hover:text-foreground max-sm:hidden", editClassName)}
         aria-label={editAriaLabel}
         aria-haspopup="dialog"
         onClick={open}

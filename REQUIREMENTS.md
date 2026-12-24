@@ -575,7 +575,13 @@ locale-specific URLs) — it's a considered tradeoff, not an oversight.
     button while the action runs, and on a failure toasts and stays open
     to retry.
   - `deleteHouseholdAction` — deletes the household and everything in it
-    (cascades through every domain table via `onDelete: Cascade`). Fails if
+    (cascades through every domain table via `onDelete: Cascade`). What it
+    deletes is always the session's household. The dialog also sends the id
+    of the household it asked about, only as a check (UX-220): if the user
+    is no longer in that household it is already gone, so the action goes to
+    the dashboard and deletes nothing, and if another household is active
+    now (switched in another tab) it refuses. Without that, a retry after a
+    delete whose answer was lost would delete the next household. Fails if
     the caller isn't the owner, or if it's the only household they belong to
     (a user can't give up their last household on their own — though an
     owner removing them can still leave them with none; see "Users with no
@@ -722,6 +728,32 @@ outbound email to arbitrary addresses via this app's sending domain.
   member list. Hidden entirely when the household has only the current
   user. (Home dropped its copy of the strip in the Home redesign: the
   household switcher and More › Household already cover it.)
+- **Dropped requests** (UX-220, M8/M5): a save that never arrives (offline,
+  a flaky mobile connection) leaves the Household page, the switcher and
+  the task sheet on screen instead of reaching the dashboard error
+  boundary, and says `errors.requestFailed`:
+  - The forms show it as an error line and keep what was typed: the
+    household name (`RenameHousehold`), the default split's save, "Create
+    household" in the switcher and the More menu, and the add/edit task
+    sheet, which also scrolls to the line. The last three wrap their
+    action in `guardFormAction` (UX-210). The create dialog and the task
+    sheet open clean again after a cancelled attempt, the sheet also from
+    the command palette's "Add task".
+  - The settings that save on a tap or a change (auto-add, acorn stash,
+    household diet, weekday themes, inventory sync, shopping category,
+    currency, budget month and turning on the calendar feed), and the
+    default split's "Split evenly instead" and its Undo, go through
+    `settleOptimisticAction`: an error toast, and the control goes back to
+    the saved value. Personal Budget's budget month card is the same
+    component.
+  - The household switch, and the delete dialog's check and its delete,
+    toast and leave the page as it was; a dropped delete leaves the dialog
+    open with the name typed. The delete may have gone through with only its
+    answer lost, so a retry never deletes a second household (see
+    `deleteHouseholdAction`). When they work they redirect, so their catch
+    calls `unstable_rethrow` first.
+  - `e2e/ux-220.spec.ts` aborts the Server Action requests for each, and
+    for the delete also only the answer.
 - **Home greeting (UX-72)**: Home's heading greets by first name
   ("Good afternoon, Åsa", never the full display name) and by the hour in the
   user's own time zone. The server runs in UTC and doesn't know the zone, so
@@ -1499,6 +1531,20 @@ every lookup the old one did.
       ≈ price button stays on the row. `e2e/ux-79.spec.ts` checks the name
       stays on one line, the row height, the ⋯'s place and that no row
       paints over the add bar.
+    - *Two lines below `lg` too (UX-219)*: every row on a list, ticked and
+      read-only ones included, keeps its name on a line of its own until
+      1024 px, as the inventory list keeps its cards (UX-141). From 640 px
+      the controls used to share the name's line, and on a tablet with the
+      sidebar open an unmatched row's ("Match item", the stepper, the
+      price, edit, ⋯, delete) left the name 0 px. On a touch
+      screen in that band an unticked row on an active list also drops the
+      pencil and the trash, as a phone does: its ⋯, pinned to the right
+      edge, has Edit and Delete, so the controls fit on one line at 810 px.
+      With a mouse, whose controls are smaller, the icons stay. A long name
+      wraps instead of being cut. From `lg` name and controls share a line
+      and a long name truncates, with the whole of it in its `title`.
+      `e2e/ux-219.spec.ts` asserts it in both languages, on `tablet` and
+      `landscape` too.
     - *Price errors under the field (UX-202)*: the inline price editor's
       form is `noValidate`, so a negative or empty price never gets the
       browser's own bubble (in the browser's language, and under the dock
@@ -8863,7 +8909,8 @@ this section still holds.
   or more members, a "Take turns" list with add, remove and up/down; the
   first person added starts from the assignee as #1, and a one-person
   list shows "Add at least one more person" as an error and disables
-  Add) and a
+  Add; a save that never arrives keeps the sheet and what was typed, see
+  "Dropped requests" (UX-220) under the household switcher) and a
   flat list split into open/completed sections, matching
   `ShoppingListClient`'s shape. An unassigned task shows a neutral
   "Unassigned" badge; a completed task credits its completer by name, never
@@ -12150,7 +12197,7 @@ than trust training data). `src/app/manifest.ts` is the app's manifest
   inside the card. The other budget components and the inventory table rows are not yet covered; they belong to
   other in-flight work.
 - **Delete household** confirm field sets `autoCapitalize="off"`,
-  `autoCorrect="off"`, `spellCheck={false}` and `enterKeyHint="go"`, compares
+  `autoCorrect="off"`, `spellCheck={false}` and `enterKeyHint="done"` (Enter doesn't delete), compares
   trimmed text against the trimmed name, and has a Cancel button.
 - **Invite by email** is a real `<form>`, so Enter on the email field sends.
 - **Household-data text fields** carry `autoComplete="off"` (M4), so the
@@ -12240,7 +12287,9 @@ Todoist-style. Built as one shared wrapper,
   `sm` up the icons show as before, and the ⋯ is hidden unless the row
   also offers "Move to list…" (GAP-82, below) or "Mark urgent" (GAP-86, on
   every unbought row), which have no icon of their own: then it shows at
-  every width, between the edit and delete icons, so delete stays last. Task rows have no ⋯ at all (UX-106):
+  every width, between the edit and delete icons, so delete stays last.
+  An unticked shopping row on a touch screen keeps the phone's way up to
+  `lg` (UX-219): only the ⋯, no icons beside it. Task rows have no ⋯ at all (UX-106):
   the edit sheet has a Delete button instead.
 - **Touch only.** Mouse and pen are ignored, so desktop is unchanged.
   `touch-action: pan-y` leaves vertical scrolling to the browser, the
@@ -12465,7 +12514,8 @@ approximating them, so the email never disagrees with the app.
   include a password: password fields still clear after an error (so the
   reset-password form, which has nothing else, is unchanged). A dialog
   calls `kept.reset()` when it reopens. Used by signup, login, forgot
-  password and the first household's name (UX-210), the invite sign-up
+  password and the first household's name (UX-210), the switcher's create
+  dialog (UX-220), the invite sign-up
   form, the display-name form, add/edit
   item (quantity, low-stock threshold, expiry, use-within), the
   transaction description, the planned bill's name and category, the
@@ -13382,11 +13432,13 @@ second, so the wait can't outlast it.
   only Chromium is installed by default).
   `*.desktop.spec.ts` / `*.mobile.spec.ts` run in only one of them.
   Two more touch projects cover the in-between sizes (UX-7): `landscape`
-  (Pixel 7 at 863×393) and `tablet` (810×1080). They run only
+  (Pixel 7 at 863×393) and `tablet` (810×1080). They run
   `smoke.spec.ts`, `navigation.desktop.spec.ts` and
   `form-control-sizes.mobile.spec.ts` (every page without horizontal
   overflow and with 44 px touch targets (UX-8), every sidebar control
-  reachable by scrolling the aside, back-links on one line, 16 px fields).
+  reachable by scrolling the aside, back-links on one line, 16 px fields),
+  and the `ux-*` specs about a layout at those widths that each project's
+  `testMatch` names.
   A fifth, `iphone` (WebKit, iPhone 15; UX-32), runs `smoke.spec.ts`,
   `flows.spec.ts`, `form-control-sizes.mobile.spec.ts` (the 16 px
   field-zoom check iOS needs) and `command-palette.spec.ts` to catch iOS
@@ -13550,7 +13602,10 @@ second, so the wait can't outlast it.
   inside `main` (the item page's "Try it" unit field got its missing
   `aria-label` for that). A row's Edit and Delete go through
   `clickRowAction`, which takes the icon from `sm` up and the ⋯ menu below
-  (the landscape and tablet projects are touch but `sm` and up). A test
+  (the landscape and tablet projects are touch but `sm` and up). Not for
+  an unticked shopping row on those two projects: it has only the ⋯ there
+  (UX-219), so a spec opens the menu itself, as
+  `form-control-sizes.mobile.spec.ts` does. A test
   that plans rows in a shared week removes them in an `afterEach`, pass or
   fail, since the desktop and mobile runs and a retry share the household.
   A page measured or asserted straight after `goto` uses `gotoRevealed`,
