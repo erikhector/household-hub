@@ -27,10 +27,10 @@ const TRAY_GAP_PX = 8;
 //     elsewhere.
 //
 // Every gesture duplicates a button the row already has (DESIGN.md M7; on a
-// phone that button may sit behind the row's ⋯, RowActionsMenu, rather than
-// show as a second icon), so rather than take callbacks this clicks those
-// buttons: the row's element
-// marked `data-swipe-primary` and `data-swipe-edit`. That reuses each one's
+// phone, and for an unticked shopping row on a tablet (UX-219), that button
+// may sit behind the row's ⋯, RowActionsMenu, rather than show as a second
+// icon), so rather than take callbacks this clicks those buttons: the row's
+// element marked `data-swipe-primary` and `data-swipe-edit`. That reuses each one's
 // own handler, its optimistic update and rollback, and its disabled state,
 // and the Edit dialogs need no open/close plumbing (the same trick
 // ItemActions uses for its menu's Delete). The tray only exists while it's

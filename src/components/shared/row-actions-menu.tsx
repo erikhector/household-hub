@@ -10,13 +10,16 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 // shows both, so a phone row doesn't also carry their two icon buttons; but
 // nothing may be gesture-only (DESIGN.md M7), so this one ⋯ button is their
 // tap path. Below `sm` only: from there up the row shows the icons and
-// this is hidden.
+// this is hidden. UX-219: except an unticked shopping row, which on touch
+// screens hides both icons up to `lg`, so there too this is their tap path
+// and has to keep both Edit and Delete.
 //
 // Like SwipeRow, it clicks the row's own buttons rather than taking
 // callbacks: the one marked `data-swipe-edit`, and the one marked
 // `data-row-delete` (the trash button, which keeps its confirm dialog).
-// Those stay in the DOM on a phone, just `max-sm:hidden`, so their dialogs
-// and handlers are the same ones a desktop tap uses.
+// Those stay in the DOM where they're hidden, by class only (`max-sm:hidden`,
+// plus `pointer-coarse:max-lg:hidden` on that shopping row), so their
+// dialogs and handlers are the same ones a desktop tap uses.
 //
 // GAP-82: a row can also offer an action that has no icon of its own ("Move
 // to list…" on a shopping row). Then the ⋯ shows at every width, since on a

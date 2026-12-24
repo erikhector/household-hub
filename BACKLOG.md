@@ -115,7 +115,10 @@ Parallel-safe except where noted.
       `ci:local` runs on 2cce85cd (#2404, BACKLOG.md only) on 2026-12-24.
       Also failed once on `desktop` in that day's Nightly e2e run
       (51549456797, on 5f90fec7) and passed on its retry; a full `ci:local`
-      at a7ec6c59 (#2409) passed on both.
+      at a7ec6c59 (#2409) passed on both. The release gate at ae3fb4b9
+      (#2415) then failed once on `desktop` with the same assertion, and the
+      spec file passed 18/18 when re-run on that commit; the GitHub shards
+      passed.
       Failing assertion, line 257:
       `expect(getByText("That didn't go through")).toBeVisible()`, not found
       after 5 s. In the trace the tap switched the page to "Amounts hidden",
@@ -132,24 +135,6 @@ Parallel-safe except where noted.
 
 ### UX
 
-- [ ] **UX-219. Show item names on the shopping list on a tablet** (impact: high, effort: S) —
-      at 810 px with the sidebar open, a row that isn't matched to the pantry
-      shows no name at all, in both languages: the name is 0 px wide for
-      "Oat milk" and "Apples", "Match item" takes its place, and in Swedish
-      "Koppla vara" covers the checkbox. You can't tell what to buy. Measured
-      0 px from 660 to 810 px wide, still cut at 863 px (a phone in
-      landscape), whole from about 912 px. From `sm`,
-      `src/components/shopping/shopping-row.tsx:211` puts the name and its
-      controls on one line, where the name is `min-w-0` and the controls are
-      `shrink-0` with 44 px targets. Breaks M9 and M3; seen in the
-      `tablet-*-dashboard-shopping-list-id.png` screenshots. Fix: keep the
-      phone's two-line row until there is room (`lg`, as the inventory
-      list does), or give the name a minimum width and let the controls wrap.
-      Acceptance: in `tablet` and `landscape`, `en` and `sv`, an unmatched
-      item with a price and a stepper shows its whole short name ("Oat milk":
-      `scrollWidth <= clientWidth`, width above 0) and no control's box
-      overlaps the checkbox's. Add the spec to both projects' `testMatch` in
-      `playwright.config.ts`.
 - [ ] **UX-220. Keep the task form and household settings on screen when a save doesn't get through** (impact: high, effort: M) —
       on a dropped connection, Add in the task sheet replaces the whole page
       with "This page hit a problem" (or "You're offline") and the typed task

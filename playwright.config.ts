@@ -97,7 +97,8 @@ export default defineConfig({
       use: { ...devices["Pixel 7"], viewport: { width: 863, height: 393 }, storageState: STORAGE_STATE },
       dependencies: ["setup"],
       // ux-199: the unfolded filter row's selects show their whole value.
-      testMatch: /(smoke|navigation\.desktop|form-control-sizes\.mobile|ux-199)\.spec\.ts$/,
+      // ux-219: a shopping row's name isn't squeezed out by its controls.
+      testMatch: /(smoke|navigation\.desktop|form-control-sizes\.mobile|ux-199|ux-219)\.spec\.ts$/,
     },
     {
       name: "tablet",
@@ -114,7 +115,8 @@ export default defineConfig({
       // ux-199: the filter row's selects show their whole value.
       // ux-203: a recipe sheet's linked ingredients are 44 px rows.
       // ux-212: no seam in the page ground one screen down on touch.
-      testMatch: /(smoke|navigation\.desktop|form-control-sizes\.mobile|ux-141|ux-196|ux-199|ux-203|ux-212\.mobile)\.spec\.ts$/,
+      // ux-219: a shopping row's name isn't squeezed out by its controls.
+      testMatch: /(smoke|navigation\.desktop|form-control-sizes\.mobile|ux-141|ux-196|ux-199|ux-203|ux-212\.mobile|ux-219)\.spec\.ts$/,
     },
     // UX-32: iOS Safari renders and zooms differently from Chromium
     // (16 px field zoom, 100vh, number inputs, safe areas), so the Pixel 7
