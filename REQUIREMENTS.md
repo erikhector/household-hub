@@ -6837,8 +6837,8 @@ imported recipe" requirement.
     ISO-8859-1/windows-1252 pages keep their å/ä/ö; an unknown label falls
     back to UTF-8).
   - **Errors**: HTTP 401/403/429 come back as `siteBlocked` (shown as
-    `importErrorSiteBlocked`, which points to "Import from a photo" or
-    typing the recipe in), any other non-2xx as `fetchFailed`. A failed
+    `importErrorSiteBlocked`, which points to "Paste a recipe", "Import from
+    a photo" or typing the recipe in), any other non-2xx as `fetchFailed`. A failed
     result also carries the HTTP `status` or the connection's error `code`
     (`"timeout"` when the deadline hit) for the log below; neither is shown
     to the user. A body that isn't read (a redirect's, a non-2xx's, or one
@@ -6919,6 +6919,39 @@ imported recipe" requirement.
   `photo.test.ts`, `recipe-photo-actions.test.ts`; e2e:
   `e2e/recipe-photo-import.spec.ts` (the action is mocked; Playwright's
   webServer sets a placeholder `GEMINI_API_KEY` so the button shows).
+- **Paste a recipe (GAP-100)**: a "Paste a recipe" button beside "Import
+  from a photo" (create and edit, always shown) opens a text box in the
+  same import section for a recipe from a message, an email, a PDF or a
+  site that blocks the URL import. "Fill in recipe" runs `parseRecipeText`
+  (`src/lib/recipe-import/parse-text.ts`, pure) in the browser: no request,
+  no AI, and nothing saved until Save.
+  - **Sections**: the first line is the name (chat and Markdown marks
+    removed), then each section under the headings the page heuristic knows
+    (`INGREDIENTS_HEADING_RE` / `INSTRUCTIONS_HEADING_RE`), plus "Notes" /
+    "Anteckningar" / "Tips". Bullets and one step number per line are
+    stripped. Servings are read from a line of their own or from the
+    ingredients heading ("4 portions", "Serves 4", "Ingredienser (4
+    portioner)"), and the source from a "Source:" / "Källa:" line or an
+    address above the ingredients. Other text above the first heading is
+    left out. "Copy as text" (GAP-43) reads back in full, in both
+    languages, except that an ingredient with no amount becomes 1 pcs.
+  - **Amounts**: each line goes through `parseIngredientLine`, after the
+    module has rewritten grouped thousands: "1 500 g" (plain or no-break
+    space), "1 250,5 g" and "1,250.5 g". A container after the measure
+    ("2 400 g tins") keeps the first number as a count, and a number grouped
+    with plain spaces needs a unit after it. It also reads the display units
+    the shared tokenizer lacks (kopp, fl oz, pint, quart, gallon). This stays
+    in the module, so smart add, "Paste ingredients" and the other imports
+    read amounts as before.
+  - **Errors**: shown under the box, which keeps its text while the form
+    stays as it was. `noIngredients` when nothing is found under an
+    ingredients heading; `tooLong` past 20,000 characters or more than a
+    recipe can hold (method 4000, notes 2000, 100 ingredients), refused
+    rather than cut short.
+  - **Tests**: `recipe-import/parse-text.test.ts` (round trip of
+    `formatRecipeText` in both locales, thousands and pack counts, caps);
+    `e2e/recipe-paste-text.spec.ts` (fill in, save, reload, and the error,
+    in `en` and `sv`).
 
 ### Import recipes from a file (GAP-67)
 
@@ -8387,6 +8420,8 @@ the recipe on the clipboard as plain text and confirms with a toast.
   the dictionary (`ingredientsLabel`, `instructionsLabel`, `servingsCount`),
   so the text is in the viewer's language; amounts use `formatCookQuantity`
   and the household's unit labels.
+- **Pasting it back**: "Paste a recipe" (GAP-100) reads this format, so a
+  change to it needs the round-trip test in `parse-text.test.ts` to pass.
 - **Deliberately not built**: no public share link or token, no import into
   another household. Every read stays behind `requireHousehold()` (decided
   2026-10-05, see PRODUCT.md). No schema change, no new browser storage.

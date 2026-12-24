@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Camera, ClipboardPaste, Link2, Plus, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowLeft, Camera, ClipboardPaste, FileText, Link2, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -58,6 +58,7 @@ import { RECIPE_TAGS, type RecipeTag } from "@/lib/recipe-tags";
 import { MEAL_TYPES, type MealType } from "@/app/dashboard/meal-planning/meal-types";
 import { cn } from "@/lib/utils";
 import type { ActionState } from "@/lib/actions/auth";
+import { parseRecipeText } from "@/lib/recipe-import/parse-text";
 import type { FileRecipe } from "@/lib/recipe-import/parse-file";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import { parseDecimal } from "@/lib/decimal-input";
@@ -249,6 +250,18 @@ export function RecipeFormDialog({
   const [pasteText, setPasteText] = useState("");
   const pasteRef = useRef<HTMLTextAreaElement>(null);
   const pasteButtonRef = useRef<HTMLButtonElement>(null);
+  // GAP-100: "Paste a recipe", the same kind of inline box for a whole
+  // recipe as text, in the import section.
+  const [recipeTextOpen, setRecipeTextOpen] = useState(false);
+  const [recipeText, setRecipeText] = useState("");
+  const [recipeTextError, setRecipeTextError] = useState<string | null>(null);
+  const recipeTextRef = useRef<HTMLTextAreaElement>(null);
+  const recipeTextButtonRef = useRef<HTMLButtonElement>(null);
+  const closeRecipeText = () => {
+    setRecipeTextOpen(false);
+    setRecipeText("");
+    setRecipeTextError(null);
+  };
   // GAP-29: a Set for the toggle logic; rendered in RECIPE_TAGS order below
   // regardless of click order, and posted as one hidden `tags` input each.
   const [tags, setTags] = useState<Set<RecipeTag>>(() => new Set(recipe?.tags ?? []));
@@ -406,6 +419,7 @@ export function RecipeFormDialog({
         setIngredients([blankRow()]);
         setPasteOpen(false);
         setPasteText("");
+        closeRecipeText();
         setComponents([]);
         setTags(new Set());
         setMealTypes(new Set());
@@ -432,16 +446,18 @@ export function RecipeFormDialog({
   // action wrapper above: state updates happen right after the action
   // resolves, not in a useEffect (which would set state synchronously
   // during a render pass).
-  // Shared by the URL and photo imports (GAP-54): both hand over this shape.
+  // Shared by the URL, photo (GAP-54) and pasted-text (GAP-100) imports: all
+  // hand over this shape.
   const applyImportedRecipe = (recipe: {
     name: string;
-    /** Only a file/Discover recipe carries servings; the URL and photo
-     * imports leave the field as it is. */
-    servings?: number;
+    /** Only a file/Discover recipe or a pasted text carries servings; the
+     * URL and photo imports leave the field as it is. */
+    servings?: number | null;
     instructions: string;
     ingredients: ImportedRecipeIngredient[];
     tags?: RecipeTag[];
-    /** GAP-70: the imported address (URL import, file or Discover recipe). */
+    /** GAP-70: the imported address (URL import, file or Discover recipe,
+     * pasted text). */
     sourceUrl?: string | null;
     notes?: string | null;
   }) => {
@@ -477,11 +493,15 @@ export function RecipeFormDialog({
       setTags((current) => new Set([...current, ...imported]));
     }
   };
+  // The URL import's result line, once a pasted text has filled in the form
+  // instead: "This site doesn't allow imports" no longer describes it.
+  const [importResultStale, setImportResultStale] = useState(false);
   const [importState, importFormAction, importPending] = useActionState(async (
     prevState: ImportRecipeState,
     formData: FormData,
   ) => {
     const result = await importRecipeFromUrlAction(prevState, formData);
+    setImportResultStale(false);
     if (result.recipe) applyImportedRecipe(result.recipe);
     return result;
   }, initialImportState);
@@ -507,6 +527,27 @@ export function RecipeFormDialog({
     } finally {
       setPhotoPending(false);
     }
+  };
+
+  // GAP-100: "Paste a recipe". Read in the browser, with no request; a text
+  // it can't read changes nothing and keeps the text for another try.
+  useEffect(() => {
+    if (recipeTextOpen) recipeTextRef.current?.focus();
+  }, [recipeTextOpen]);
+  const applyRecipeText = () => {
+    const result = parseRecipeText(recipeText);
+    if (!result.ok) {
+      setRecipeTextError(
+        result.error === "tooLong" ? dict.pasteRecipeErrorTooLong : dict.pasteRecipeErrorNoIngredients,
+      );
+      recipeTextRef.current?.focus();
+      return;
+    }
+    applyImportedRecipe(result.recipe);
+    setImportResultStale(true);
+    closeRecipeText();
+    nameInputRef.current?.focus();
+    toast.success(dict.pasteRecipeSuccess);
   };
 
   // MATCH-5: "Review ingredient matches" runs the same read-only preview
@@ -559,6 +600,7 @@ export function RecipeFormDialog({
       setIngredients(rowsFromRecipe(recipe));
       setPasteOpen(false);
       setPasteText("");
+      closeRecipeText();
       setComponents(componentRowsFromRecipe(recipe));
       setTags(new Set(recipe?.tags ?? []));
       setMealTypes(new Set(recipe?.mealTypes ?? []));
@@ -724,41 +766,102 @@ export function RecipeFormDialog({
               {importPending ? dict.importing : dict.importButton}
             </Button>
           </div>
-          {photoImportConfigured && (
-            <>
-              <input
-                ref={photoInputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                aria-label={dict.importPhotoButton}
-                tabIndex={-1}
+          <div className="flex flex-wrap gap-2">
+            {photoImportConfigured && (
+              <>
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  aria-label={dict.importPhotoButton}
+                  tabIndex={-1}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (file) void importFromPhoto(file);
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="flex-1"
+                  disabled={photoPending}
+                  onClick={() => photoInputRef.current?.click()}
+                >
+                  <Camera className="size-3.5" />
+                  {photoPending ? dict.importPhotoReading : dict.importPhotoButton}
+                </Button>
+              </>
+            )}
+            <Button
+              ref={recipeTextButtonRef}
+              type="button"
+              variant="outline"
+              className="flex-1"
+              aria-expanded={recipeTextOpen}
+              aria-controls="recipe-paste-text-panel"
+              onClick={() => (recipeTextOpen ? closeRecipeText() : setRecipeTextOpen(true))}
+            >
+              <FileText className="size-3.5" />
+              {dict.pasteRecipe}
+            </Button>
+          </div>
+          {recipeTextOpen && (
+            <div id="recipe-paste-text-panel" className="flex flex-col gap-2 pt-1">
+              <Label htmlFor="recipe-paste-text">{dict.pasteRecipeLabel}</Label>
+              {/* No `name`: the text is never posted. No `maxLength` either,
+                  which would cut a long paste short without a word. */}
+              <Textarea
+                ref={recipeTextRef}
+                id="recipe-paste-text"
+                autoComplete="off"
+                value={recipeText}
                 onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = "";
-                  if (file) void importFromPhoto(file);
+                  setRecipeText(e.target.value);
+                  setRecipeTextError(null);
                 }}
+                placeholder={dict.pasteRecipePlaceholder}
+                rows={8}
+                aria-invalid={recipeTextError ? true : undefined}
+                aria-describedby={
+                  recipeTextError
+                    ? `${fieldErrorId("recipe-paste-text")} recipe-paste-text-hint`
+                    : "recipe-paste-text-hint"
+                }
               />
-              <Button
-                type="button"
-                variant="outline"
-                disabled={photoPending}
-                onClick={() => photoInputRef.current?.click()}
-              >
-                <Camera className="size-3.5" />
-                {photoPending ? dict.importPhotoReading : dict.importPhotoButton}
-              </Button>
-            </>
+              <FieldError fieldId="recipe-paste-text">{recipeTextError}</FieldError>
+              <p id="recipe-paste-text-hint" className="text-xs text-muted-foreground">
+                {dict.pasteRecipeHint}
+              </p>
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    closeRecipeText();
+                    recipeTextButtonRef.current?.focus();
+                  }}
+                >
+                  {dict.pasteRecipeCancel}
+                </Button>
+                {/* Outline like the box's other imports: Save stays the
+                    form's one primary action. */}
+                <Button type="button" variant="outline" onClick={applyRecipeText} disabled={!recipeText.trim()}>
+                  {dict.pasteRecipeApply}
+                </Button>
+              </div>
+            </div>
           )}
-          {importState.error && <p className="text-sm text-destructive">{importState.error}</p>}
+          {!importResultStale && importState.error && <p className="text-sm text-destructive">{importState.error}</p>}
           {/* Only a JSON-LD import is the site's own structured data; the
               Microdata and heading-heuristic fallbacks (GAP-31) are guesses,
               so they get a louder, explicit "review before saving" notice
               instead of the plain success line. */}
-          {!importState.error && importState.recipe && importState.recipe.source === "jsonld" && (
+          {!importResultStale && !importState.error && importState.recipe && importState.recipe.source === "jsonld" && (
             <p className="text-sm text-success">{dict.importSuccess}</p>
           )}
-          {!importState.error && importState.recipe && importState.recipe.source !== "jsonld" && (
+          {!importResultStale && !importState.error && importState.recipe && importState.recipe.source !== "jsonld" && (
             <p
               role="status"
               className="flex items-start gap-1.5 rounded-md border border-warning/40 bg-warning/5 p-2 text-sm text-warning"
