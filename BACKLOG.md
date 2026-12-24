@@ -134,17 +134,24 @@ time.
       `saveWeekAsTemplateAction` (`template-actions.ts:59`) don't select
       them. "Copy last week" already carries both. Fix: nullable `note` and
       `freeformIngredients` on both models, carried by unplace, place
-      and Place all, by saving and applying a template, and
-      by the undo snapshots of a removed pick or template (re-validated to
-      the meal form's caps). A recipe meal carries only its note. A
-      custom pick's ingredients count in "Add missing ingredients" as a
-      recipe pick's do (`missing-for-range.ts:84`). Out of
+      and Place all, by saving and applying a template, and by a deleted
+      template's undo snapshot (`deleteMealPlanTemplateAction` /
+      `restoreMealPlanTemplateAction`, re-validated to the meal form's
+      caps). A recipe meal carries only its note. A custom pick's
+      ingredients count in "Add missing ingredients" as a recipe pick's
+      do, which takes two changes: the loader's picks query and its
+      recipe-only handling of picks (`missing-for-range.ts:84`), and the
+      planner's check that skips the "Add N missing" count when no pick
+      has a recipe (`src/app/dashboard/meal-planning/page.tsx:274`). Out of
       scope: editing either field in the tray or template picker, and
       "Fill empty days". Update the "not carried" lines in REQUIREMENTS.md
       ("Meal note", "Custom meal ingredients").
       Acceptance: in `desktop` and `mobile`, a custom meal with two
-      ingredient lines and a note goes back to picks, is placed on another
-      day, and after a reload its form still shows both; the same week
+      ingredient lines (neither in stock) and a note goes back to picks;
+      while it is still in the tray with nothing else planned, the week's
+      "Add N missing" count is 2 and the review lists both ingredients;
+      placed on another day, after a reload its form still shows the
+      ingredients and the note; the same week
       saved as a template and applied to an empty week shows both there,
       and that week's missing-ingredients review lists the two
       ingredients.
@@ -487,13 +494,21 @@ migration, and this one:
       already knows (`parse-heuristic.ts:5`, English and Swedish), each
       ingredient through `parseIngredientLine`, bullets and step numbers
       stripped, and `formatRecipeText`'s servings, notes and source lines
-      read back. No AI and no fetch. With no ingredients heading, change
+      read back. Grouped thousands must be read too: `formatRecipeText`
+      writes 1500 g as "1 500 g" in Swedish (with a no-break space), which
+      `parseIngredientLine` reads as 1 pcs of "500 g …", and it misreads
+      "1,250.5 g" as well. Read "1 500 g" (plain or no-break space),
+      "1 250,5 g" and "1,250.5 g" in full, in the new parser so smart add
+      and the other imports don't change; a pack count ("2 400 g tins")
+      is not a thousand. No AI and no fetch. With no ingredients heading, change
       nothing and say what is needed. Like the other imports it only fills
       in the form, and nothing is saved until Save. Text is capped at a
       sensible length. Point `importErrorSiteBlocked` at it too. No new
       dependency or schema change. Out of scope: file uploads, and
       changing where shared text goes.
-      Acceptance: unit tests round-trip `formatRecipeText` in both locales.
+      Acceptance: unit tests round-trip `formatRecipeText` in both locales,
+      with a 1500 g and a 1250.5 g row in each (a row with no amount comes
+      back as 1 pcs, as in the other imports).
       In `desktop` and `mobile`, `en` and `sv`, pasting a recipe with a
       title, three ingredients and two steps fills in the name, three rows
       with amounts and units, and the method, and it's still there after
