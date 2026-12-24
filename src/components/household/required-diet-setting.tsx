@@ -2,6 +2,7 @@
 
 import { useOptimistic, useTransition } from "react";
 import { toast } from "sonner";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { setRequiredTagsAction } from "@/lib/actions/household";
 import { RECIPE_TAGS, type RecipeTag } from "@/lib/recipe-tags";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
@@ -14,10 +15,13 @@ import { cn } from "@/lib/utils";
 export function RequiredDietSetting({
   tags,
   dict,
+  requestFailed,
   tagLabels,
 }: {
   tags: RecipeTag[];
   dict: Dictionary["household"]["requiredDiet"];
+  /** `errors.requestFailed`, for a save that never arrives (UX-220). */
+  requestFailed: string;
   tagLabels: Dictionary["mealPlanning"]["recipeTags"];
 }) {
   const [isPending, startTransition] = useTransition();
@@ -29,9 +33,8 @@ export function RequiredDietSetting({
       : RECIPE_TAGS.filter((t) => t === tag || optimisticTags.includes(t));
     startTransition(async () => {
       setOptimisticTags(next);
-      const result = await setRequiredTagsAction(next);
-      if (result.error) toast.error(result.error);
-      else toast.success(dict.savedToast);
+      const result = await settleOptimisticAction(() => setRequiredTagsAction(next), requestFailed);
+      if (result) toast.success(dict.savedToast);
     });
   }
 

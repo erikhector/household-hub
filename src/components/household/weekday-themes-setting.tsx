@@ -3,6 +3,7 @@
 import { useOptimistic, useTransition } from "react";
 import { ChevronDown } from "lucide-react";
 import { toast } from "sonner";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { setWeekdayTagAction } from "@/lib/actions/household";
 import { RECIPE_TAGS, type RecipeTag } from "@/lib/recipe-tags";
 import { format } from "@/lib/i18n/format";
@@ -28,11 +29,14 @@ const WEEKDAY_KEYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "s
 export function WeekdayThemesSetting({
   tags,
   dict,
+  requestFailed,
   tagLabels,
 }: {
   // parseWeekdayTags' output: seven entries, Monday first.
   tags: (RecipeTag | null)[];
   dict: WeekdayThemesDict;
+  /** `errors.requestFailed`, for a save that never arrives (UX-220). */
+  requestFailed: string;
   tagLabels: Dictionary["mealPlanning"]["recipeTags"];
 }) {
   const [isPending, startTransition] = useTransition();
@@ -43,9 +47,8 @@ export function WeekdayThemesSetting({
     const next = optimisticTags.map((current, i) => (i === dayIndex ? dayTag : current));
     startTransition(async () => {
       setOptimisticTags(next);
-      const result = await setWeekdayTagAction(dayIndex, dayTag);
-      if (result.error) toast.error(result.error);
-      else toast.success(dict.savedToast);
+      const result = await settleOptimisticAction(() => setWeekdayTagAction(dayIndex, dayTag), requestFailed);
+      if (result) toast.success(dict.savedToast);
     });
   }
 

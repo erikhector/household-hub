@@ -722,6 +722,28 @@ outbound email to arbitrary addresses via this app's sending domain.
   member list. Hidden entirely when the household has only the current
   user. (Home dropped its copy of the strip in the Home redesign: the
   household switcher and More › Household already cover it.)
+- **Dropped requests** (UX-220, M8/M5): a save that never arrives (offline,
+  a flaky mobile connection) leaves the Household page, the switcher and
+  the task sheet on screen instead of reaching the dashboard error
+  boundary, and says `errors.requestFailed`:
+  - The forms show it as an error line and keep what was typed: the
+    household name (`RenameHousehold`), the default split's save, "Create
+    household" in the switcher and the More menu, and the add/edit task
+    sheet, which also scrolls to the line. The last three wrap their
+    action in `guardFormAction` (UX-210). The create dialog and the task
+    sheet open clean again after a cancelled attempt.
+  - The settings that save on a tap or a change (auto-add, acorn stash,
+    household diet, weekday themes, inventory sync, shopping category,
+    currency, budget month and turning on the calendar feed), and the
+    default split's "Split evenly instead" and its Undo, go through
+    `settleOptimisticAction`: an error toast, and the control goes back to
+    the saved value. Personal Budget's budget month card is the same
+    component.
+  - The household switch, and the delete dialog's check and its delete,
+    toast and change nothing; a dropped delete leaves the dialog open with
+    the name typed. When they work they redirect, so their catch calls
+    `unstable_rethrow` first.
+  - `e2e/ux-220.spec.ts` aborts the Server Action requests for each.
 - **Home greeting (UX-72)**: Home's heading greets by first name
   ("Good afternoon, Åsa", never the full display name) and by the hour in the
   user's own time zone. The server runs in UTC and doesn't know the zone, so
@@ -8822,7 +8844,8 @@ this section still holds.
   or more members, a "Take turns" list with add, remove and up/down; the
   first person added starts from the assignee as #1, and a one-person
   list shows "Add at least one more person" as an error and disables
-  Add) and a
+  Add; a save that never arrives keeps the sheet and what was typed, see
+  "Dropped requests" (UX-220) under the household switcher) and a
   flat list split into open/completed sections, matching
   `ShoppingListClient`'s shape. An unassigned task shows a neutral
   "Unassigned" badge; a completed task credits its completer by name, never
@@ -12424,7 +12447,8 @@ approximating them, so the email never disagrees with the app.
   include a password: password fields still clear after an error (so the
   reset-password form, which has nothing else, is unchanged). A dialog
   calls `kept.reset()` when it reopens. Used by signup, login, forgot
-  password and the first household's name (UX-210), the invite sign-up
+  password and the first household's name (UX-210), the switcher's create
+  dialog (UX-220), the invite sign-up
   form, the display-name form, add/edit
   item (quantity, low-stock threshold, expiry, use-within), the
   transaction description, the planned bill's name and category, the

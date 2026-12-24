@@ -3,9 +3,9 @@ import { Plus } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { requireHousehold } from "@/lib/session";
 import { getTimeZone } from "@/lib/get-time-zone";
-import { getDictionary, getLocale, type Dictionary, type Locale } from "@/lib/i18n/get-dictionary";
+import { getDictionary, getLocale, type Locale } from "@/lib/i18n/get-dictionary";
 import { Button } from "@/components/ui/button";
-import { TaskFormDialog, type PantryItemOption } from "@/components/tasks/task-form-dialog";
+import { TaskFormDialog, type PantryItemOption, type TasksDictionary } from "@/components/tasks/task-form-dialog";
 import { TasksClient } from "@/components/tasks/tasks-client";
 import type { AcornStashRow } from "@/components/tasks/acorn-stash-card";
 import { loadAcornStash } from "@/lib/tasks/acorn-stash";
@@ -132,7 +132,7 @@ async function getAcornStash(
 function addTaskDialog(
   memberOptions: { id: string; displayName: string }[],
   pantryItems: PantryItemOption[],
-  dict: Dictionary["tasks"],
+  dict: TasksDictionary,
   todayWeekday: number,
 ) {
   return (
@@ -156,7 +156,7 @@ function addTaskDialog(
 
 // UX-50: with no tasks at all the empty state below holds "Add task" (see
 // TasksClient), so the header leaves it out: one primary on screen, not two.
-async function AddTaskButton({ householdId, dict }: { householdId: string; dict: Dictionary["tasks"] }) {
+async function AddTaskButton({ householdId, dict }: { householdId: string; dict: TasksDictionary }) {
   const { memberOptions, pantryItems, tasks, todayWeekday } = await getTasksData(householdId);
   if (tasks.length === 0) return null;
   return <PrimaryAction>{addTaskDialog(memberOptions, pantryItems, dict, todayWeekday)}</PrimaryAction>;
@@ -181,7 +181,7 @@ async function TasksSection({
 }: {
   householdId: string;
   userId: string;
-  dict: Dictionary["tasks"];
+  dict: TasksDictionary;
   locale: Locale;
   acornStashEnabled: boolean;
 }) {
@@ -206,6 +206,7 @@ async function TasksSection({
 
 export default async function TasksPage() {
   const [{ household, userId }, dict, locale] = await Promise.all([requireHousehold(), getDictionary(), getLocale()]);
+  const tasksDict: TasksDictionary = { ...dict.tasks, requestFailed: dict.errors.requestFailed };
 
   return (
     <div className="flex flex-col gap-6">
@@ -223,14 +224,14 @@ export default async function TasksPage() {
             </PrimaryAction>
           }
         >
-          <AddTaskButton householdId={household.id} dict={dict.tasks} />
+          <AddTaskButton householdId={household.id} dict={tasksDict} />
         </Suspense>
       </div>
       <Suspense fallback={<TasksListSkeleton label={dict.common.loading} />}>
         <TasksSection
           householdId={household.id}
           userId={userId}
-          dict={dict.tasks}
+          dict={tasksDict}
           locale={locale}
           acornStashEnabled={household.acornStashEnabled}
         />

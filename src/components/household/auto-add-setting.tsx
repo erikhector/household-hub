@@ -3,6 +3,7 @@
 import { useOptimistic, useTransition } from "react";
 import { toast } from "sonner";
 import { Checkbox } from "@/components/ui/checkbox";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { setAutoAddLowStockToListAction } from "@/lib/actions/household";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 
@@ -14,9 +15,12 @@ import type { Dictionary } from "@/lib/i18n/get-dictionary";
 export function AutoAddSetting({
   enabled,
   dict,
+  requestFailed,
 }: {
   enabled: boolean;
   dict: Dictionary["household"]["shoppingSettings"];
+  /** `errors.requestFailed`, for a save that never arrives (UX-220). */
+  requestFailed: string;
 }) {
   const [isPending, startTransition] = useTransition();
   const [optimisticEnabled, setOptimisticEnabled] = useOptimistic(enabled);
@@ -24,9 +28,8 @@ export function AutoAddSetting({
   function handleChange(next: boolean) {
     startTransition(async () => {
       setOptimisticEnabled(next);
-      const result = await setAutoAddLowStockToListAction(next);
-      if (result.error) toast.error(result.error);
-      else toast.success(next ? dict.enabledToast : dict.disabledToast);
+      const result = await settleOptimisticAction(() => setAutoAddLowStockToListAction(next), requestFailed);
+      if (result) toast.success(next ? dict.enabledToast : dict.disabledToast);
     });
   }
 

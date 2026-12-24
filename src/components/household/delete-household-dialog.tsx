@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { unstable_rethrow } from "next/navigation";
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -23,9 +24,12 @@ import { PendingLabel } from "@/components/ui/pending-label";
 export function DeleteHouseholdDialog({
   householdName,
   dict,
+  requestFailed,
 }: {
   householdName: string;
   dict: Dictionary["household"]["delete"];
+  /** `errors.requestFailed`, for a request that never arrives (UX-220). */
+  requestFailed: string;
 }) {
   const [open, setOpen] = useState(false);
   const [confirmText, setConfirmText] = useState("");
@@ -33,26 +37,45 @@ export function DeleteHouseholdDialog({
   const [isChecking, startCheckTransition] = useTransition();
   const [blockedReason, setBlockedReason] = useState<string | null>(null);
 
+  // UX-220: a dropped connection rejects the action. Uncaught, that throws to
+  // the dashboard error boundary and takes the page with it (M8). A delete
+  // that works redirects, which is a rejection too, so it goes on to the
+  // router first.
+  function toastFailedRequest(error: unknown) {
+    unstable_rethrow(error);
+    toast.error(requestFailed);
+  }
+
   // Checked up front, before the type-to-confirm flow ever opens, so a sole
   // owner learns this is blocked immediately instead of after typing the
   // household's name to confirm — see A9 in docs/archive/UX_AUDIT_IMPLEMENTATION_PLAN.md.
   function handleTriggerClick() {
     startCheckTransition(async () => {
-      const result = await getHouseholdDeleteEligibilityAction();
-      if (result.blocked) {
-        setBlockedReason(result.reason ?? null);
-      } else {
-        setOpen(true);
+      try {
+        const result = await getHouseholdDeleteEligibilityAction();
+        if (result.blocked) {
+          setBlockedReason(result.reason ?? null);
+        } else {
+          setOpen(true);
+        }
+      } catch (error) {
+        toastFailedRequest(error);
       }
     });
   }
 
   function handleDelete() {
     startTransition(async () => {
-      const result = await deleteHouseholdAction();
-      if (result.error) {
-        toast.error(result.error);
-        setOpen(false);
+      try {
+        const result = await deleteHouseholdAction();
+        if (result.error) {
+          toast.error(result.error);
+          setOpen(false);
+        }
+      } catch (error) {
+        // The dialog stays open, name typed, so a retry is one tap (as
+        // ConfirmDialog does).
+        toastFailedRequest(error);
       }
     });
   }

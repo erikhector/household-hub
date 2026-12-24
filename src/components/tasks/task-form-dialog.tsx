@@ -26,7 +26,7 @@
 // much off the shelf (see src/app/dashboard/tasks/task-item-use.ts). Opt-in:
 // nothing is picked until the user picks it, and "Use nothing" unlinks it.
 
-import { useActionState, useEffect, useState, type FormEvent, type ReactElement } from "react";
+import { useActionState, useEffect, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowDown, ArrowUp, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -46,6 +46,7 @@ import {
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
 import { ItemCombobox } from "@/components/inventory/item-combobox";
 import { useUnitLabel } from "@/components/units-provider";
+import { guardFormAction } from "@/components/shared/guard-form-action";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
 import { ADD_PARAM } from "@/components/dashboard/command-palette-commands";
 import { createTaskAction, updateTaskAction } from "@/app/dashboard/tasks/actions";
@@ -85,7 +86,10 @@ type EditableTask = {
   consumesQuantity: number | null;
 };
 
-type TasksDict = Dictionary["tasks"];
+/** The Tasks page's strings plus `errors.requestFailed`, which this form
+ * shows when its save never arrives (UX-220). One object, because it passes
+ * through the list and its rows unread. */
+export type TasksDictionary = Dictionary["tasks"] & { requestFailed: string };
 
 const initialState: ActionState = {};
 // Base UI's Select doesn't accept an empty-string item value, so "no
@@ -116,7 +120,7 @@ export function TaskFormDialog({
   task?: EditableTask;
   members: MemberOption[];
   pantryItems: PantryItemOption[];
-  dict: TasksDict;
+  dict: TasksDictionary;
   trigger: ReactElement;
   /** Today's weekday (0 Sunday … 6 Saturday) in the household's zone, the server's view of "today". */
   todayWeekday: number;
@@ -260,18 +264,39 @@ export function TaskFormDialog({
           });
         };
 
-  const [state, formAction, pending] = useActionState(async (
-    prevState: ActionState,
-    formData: FormData,
-  ) => {
-    const result = await action(prevState, formData);
-    if (result.error) return result;
-    handleOpenChange(false);
-    return {};
-  }, initialState);
+  const [state, formAction, pending] = useActionState(
+    // UX-220: a dropped connection is an error line in the sheet, not the
+    // crash page. Every field is controlled, so what was typed stays for the
+    // retry.
+    guardFormAction(async (prevState: ActionState, formData: FormData): Promise<ActionState> => {
+      const result = await action(prevState, formData);
+      if (result.error) return result;
+      handleOpenChange(false);
+      return {};
+    }, dict.requestFailed),
+    initialState,
+  );
+  // The action's state outlives a cancelled sheet, so the last attempt's
+  // error must not greet the next opening.
+  const [staleState, setStaleState] = useState<ActionState | null>(null);
+  const error = state === staleState ? undefined : state.error;
+  // On a phone the error line can be far below the title, behind the sticky
+  // Add button (as in the recipe form), so bring it into view.
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (!state.error) return;
+    errorRef.current?.scrollIntoView({ block: "center" });
+    errorRef.current?.focus();
+  }, [state]);
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setStaleState(state);
+        handleOpenChange(next);
+      }}
+    >
       <DialogTrigger render={trigger} />
       <DialogContent>
         <DialogHeader>
@@ -584,7 +609,11 @@ export function TaskFormDialog({
               <p className="text-xs text-muted-foreground">{dict.usesUpHint}</p>
             </div>
           )}
-          {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+          {error && (
+            <p ref={errorRef} tabIndex={-1} role="alert" className="text-sm text-destructive outline-none">
+              {error}
+            </p>
+          )}
           <DialogFooter>
             {/* UX-106 (M7): a phone row has no trash icon, so the sheet is
                 the visible path to Delete (the swipe tray is the quick one).
