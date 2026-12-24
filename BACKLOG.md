@@ -109,6 +109,26 @@ Parallel-safe except where noted.
       declare `eslint` peers up to `^9`, so 10 only installs by overriding
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
+- [ ] **MAINT-138. Flaky: hiding amounts offline never says the save failed** (impact: med, effort: S) —
+      `e2e/budget-hide-amounts.spec.ts:249` ("a tap that can't be saved shows
+      the amounts again and says so"), project `mobile`, failed 1 of 2 full
+      `ci:local` runs on 2cce85cd (#2404, BACKLOG.md only) on 2026-12-24.
+      Also failed once on `desktop` in that day's Nightly e2e run
+      (51549456797, on 5f90fec7) and passed on its retry; a full `ci:local`
+      at a7ec6c59 (#2409) passed on both.
+      Failing assertion, line 257:
+      `expect(getByText("That didn't go through")).toBeVisible()`, not found
+      after 5 s. In the trace the tap switched the page to "Amounts hidden",
+      but no POST to `/dashboard/budget` was recorded, and the amounts were
+      still masked at the timeout, so the rollback and its toast hadn't
+      happened. The cause isn't known: find out whether the action was
+      never sent, was held up, or was aborted without the client hearing of
+      it (`src/components/budget/hide-amounts-context.tsx`) before changing
+      anything. Fix it in the app or in the test's waiting, never with a
+      looser assertion, a skip or a retry.
+      Acceptance: `npx playwright test e2e/budget-hide-amounts.spec.ts:249
+      --project=mobile --repeat-each=30` passes 30/30, and the same with
+      `--project=desktop`.
 
 ### UX
 
