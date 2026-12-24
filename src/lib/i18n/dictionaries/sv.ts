@@ -2464,7 +2464,7 @@ export const sv = {
     importErrorBlockedHost: "Den adressen kan inte hämtas.",
     importErrorFetchFailed: "Kunde inte läsa in sidan. Kontrollera länken och försök igen.",
     importErrorSiteBlocked:
-      "Den här sajten tillåter inte import. Prova ”Importera från ett foto” med en skärmbild av receptet, eller fyll i det nedan.",
+      "Den här sajten tillåter inte import. Kopiera receptets text och använd ”Klistra in ett recept”, prova ”Importera från ett foto” med en skärmbild, eller fyll i det nedan.",
     importErrorNoRecipeFound: "Kunde inte läsa ett recept från den sidan.",
     importErrorRateLimited: "För många receptimporter på kort tid — vänta lite och försök igen.",
     importPhotoButton: "Importera från ett foto",
@@ -2475,6 +2475,19 @@ export const sv = {
     importPhotoErrorBusy: "AI-tjänsten är upptagen just nu — vänta en stund och försök igen.",
     importPhotoErrorFailed: "Något gick fel när fotot lästes. Försök igen.",
     importPhotoErrorNotConfigured: "Fotoimport är inte konfigurerad.",
+    // GAP-100
+    pasteRecipe: "Klistra in ett recept",
+    pasteRecipeLabel: "Receptets text",
+    pasteRecipePlaceholder: "Pannkakor\n\nIngredienser\n3 dl mjöl\n6 dl mjölk\n\nInstruktioner\nVispa ihop smeten",
+    pasteRecipeHint:
+      "Namnet står först, sedan ingredienserna och tillagningen under varsin rubrik. Du kan kontrollera allt innan du sparar.",
+    pasteRecipeApply: "Fyll i receptet",
+    pasteRecipeCancel: "Avbryt",
+    pasteRecipeSuccess: "Ifyllt från din text — kontrollera varje fält nedan och spara sedan.",
+    pasteRecipeErrorNoIngredients:
+      "Hittade inga ingredienser. Skriv dem en per rad under en rad där det står ”Ingredienser”.",
+    pasteRecipeErrorTooLong:
+      "Det är mer text än ett recept rymmer. Klistra bara in receptet, utan texten runt omkring.",
     importFileButton: "Importera från en fil",
     importFileTitle: "Importera recept från en fil",
     importFileDescription:
