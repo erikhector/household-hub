@@ -86,6 +86,7 @@ const getMealPlanningCoreData = cache(async (householdId: string, weekStartKey: 
               id: true,
               recipeId: true,
               freeformName: true,
+              freeformIngredients: true,
               portions: true,
               carriedFromWeek: true,
               createdByUserId: true,
@@ -268,10 +269,11 @@ async function PlannerTabSection({
   // UX-91: the count behind the planner's "Add N missing" button. Skipped
   // (no query) for a week with no recipe and no custom-meal ingredients
   // (GAP-58) planned, where nothing can be missing.
-  // Week picks count too: a picked recipe is shopped for before it has a day.
+  // Week picks count too, by the same rule: a pick is shopped for before it
+  // has a day.
   const weekDates = parseMissingIngredientsRange(weekRange(weekStartKey));
   const [missingCount, picks] = await Promise.all([
-    weekDates && (entries.some((entry) => entry.recipeId || entry.freeformIngredients) || pickRows.some((pick) => pick.recipeId))
+    weekDates && [...entries, ...pickRows].some((meal) => meal.recipeId || meal.freeformIngredients)
       ? loadMissingIngredients(householdId, weekDates).then((result) => result.items.length)
       : 0,
     loadWeekPicks({ householdId, userId, picks: pickRows, recipes, inventoryItems, now: new Date() }),

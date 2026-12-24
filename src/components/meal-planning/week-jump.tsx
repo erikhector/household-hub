@@ -108,12 +108,14 @@ export function WeekJump({
         // h-auto on phones too: the button's fixed 44 px height would leave
         // a range wrapped onto three lines at 200% text spilling over the
         // bar above and the day cards below. min-h-11 keeps M3's target.
-        className="h-auto min-h-11 gap-2 whitespace-normal px-2 py-1 text-center font-heading text-lg font-semibold text-balance max-sm:h-auto pointer-coarse:h-auto"
+        // UX-221: with large text the padding and icon stay in px and the
+        // lines sit closer, so the range takes fewer, shorter lines.
+        className="h-auto min-h-11 gap-2 whitespace-normal px-2 py-1 text-center font-heading text-lg font-semibold text-balance max-sm:h-auto pointer-coarse:h-auto large-text:max-sm:gap-[8px] large-text:max-sm:px-[8px] large-text:max-sm:leading-tight"
       >
         {pending ? (
-          <Loader2 className="size-4 animate-spin text-muted-foreground" aria-hidden />
+          <Loader2 className="size-4 animate-spin text-muted-foreground large-text:max-sm:size-[16px]" aria-hidden />
         ) : (
-          <CalendarDays className="size-4 text-muted-foreground" aria-hidden />
+          <CalendarDays className="size-4 text-muted-foreground large-text:max-sm:size-[16px]" aria-hidden />
         )}
         <span className="sr-only">{dict.chooseWeek}: </span>
         <span>{label}</span>

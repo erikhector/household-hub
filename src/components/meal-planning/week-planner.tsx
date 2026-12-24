@@ -190,7 +190,9 @@ export function WeekPlanner({
           read as one bar. It used to be frosted (85% plus a backdrop
           blur), which left a smeared strip of the page under the top bar
           on iOS. */}
-      <div className="flex items-center gap-2 max-sm:sticky max-sm:top-[var(--compact-title-overlap,0px)] max-sm:z-10 max-sm:-mx-4 max-sm:bg-background max-sm:px-4 max-sm:py-2">
+      {/* UX-221: with large text the gap and the ⋯ button stay in px, so the
+          week label gets the room and the bar stays one row. */}
+      <div className="flex items-center gap-2 large-text:max-sm:gap-[8px] max-sm:sticky max-sm:top-[var(--compact-title-overlap,0px)] max-sm:z-10 max-sm:-mx-4 max-sm:bg-background max-sm:px-4 max-sm:py-2">
         <PeriodSwitcher
           className="min-w-0 flex-1"
           label={weekRange}
@@ -211,6 +213,7 @@ export function WeekPlanner({
                 type="button"
                 variant="outline"
                 size="icon-sm"
+                className="large-text:max-sm:size-[44px] large-text:max-sm:min-w-[44px]"
                 disabled={copyPending}
                 aria-label={dict.morePlannerActions}
                 aria-busy={copyPending || undefined}

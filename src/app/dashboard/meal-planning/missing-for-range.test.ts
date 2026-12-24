@@ -110,3 +110,33 @@ describe("loadMissingIngredients: unlinked names", () => {
     expect(itemAliasFindManyMock).not.toHaveBeenCalled();
   });
 });
+
+describe("loadMissingIngredients: week picks", () => {
+  it("counts a custom pick's typed lines, unscaled and marked as picks only (GAP-99)", async () => {
+    mealPlanPickFindManyMock.mockResolvedValue([
+      { recipeId: null, freeformIngredients: "2 tortillas\nsalsa", portions: 8, recipe: null },
+    ]);
+
+    const { items } = await loadMissingIngredients("household-1", range);
+
+    expect(items).toEqual([
+      expect.objectContaining({ name: "salsa", missingQuantity: 1, fromPicksOnly: true }),
+      expect.objectContaining({ name: "tortillas", missingQuantity: 2, fromPicksOnly: true }),
+    ]);
+    // One group per row, so the review doesn't head it "From custom meals" too.
+    for (const item of items) expect(item).not.toHaveProperty("fromCustomOnly");
+    // No recipe planned or picked, so no recipe graph is read.
+    expect(recipeFindManyMock).not.toHaveBeenCalled();
+  });
+
+  it("lists a line a planned custom meal needs too under custom meals, summed", async () => {
+    const tacos = { recipeId: null, freeformIngredients: "2 tortillas", portions: 4, recipe: null };
+    mealPlanEntryFindManyMock.mockResolvedValue([tacos]);
+    mealPlanPickFindManyMock.mockResolvedValue([tacos]);
+
+    const { items } = await loadMissingIngredients("household-1", range);
+
+    expect(items).toEqual([expect.objectContaining({ name: "tortillas", missingQuantity: 4, fromCustomOnly: true })]);
+    expect(items[0]).not.toHaveProperty("fromPicksOnly");
+  });
+});

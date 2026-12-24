@@ -149,16 +149,33 @@ export async function removePickAction(pickId: string): Promise<ActionState> {
 // removed since the tray was drawn, so the whole transaction rolls back.
 class PickGoneError extends Error {}
 
-type PickRow = { id: string; recipeId: string | null; freeformName: string | null; portions: number };
+type PickRow = {
+  id: string;
+  recipeId: string | null;
+  freeformName: string | null;
+  freeformIngredients: string | null;
+  note: string | null;
+  portions: number;
+};
+
+const PICK_ROW_SELECT = {
+  id: true,
+  recipeId: true,
+  freeformName: true,
+  freeformIngredients: true,
+  note: true,
+  portions: true,
+} as const;
 
 type TxClient = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
 // One pick onto one day and slot: the pick is deleted (guarded, so a double
 // tap or a second member placing it at the same time can't make two
-// entries) and an entry with its dish and portions is created in the
-// MealPlan of the date's own week. The week comes from the date, not the
-// client, the same rule as moveMealEntryAction, so "Mark as cooked" on a
-// pick can date it today even when the tray shows another week.
+// entries) and an entry with its dish, portions, note and typed ingredients
+// (GAP-99) is created in the MealPlan of the date's own week. The week comes
+// from the date, not the client, the same rule as moveMealEntryAction, so
+// "Mark as cooked" on a pick can date it today even when the tray shows
+// another week.
 async function placeInTx(
   tx: TxClient,
   householdId: string,
@@ -183,6 +200,8 @@ async function placeInTx(
       mealType,
       recipeId: pick.recipeId,
       freeformName: pick.recipeId ? null : pick.freeformName,
+      freeformIngredients: pick.recipeId ? null : pick.freeformIngredients,
+      note: pick.note,
       portions: pick.portions,
     },
     select: { id: true },
@@ -214,7 +233,7 @@ export async function placePickAction(
   try {
     const pick = await prisma.mealPlanPick.findFirst({
       where: { id: parsed.data.pickId, mealPlan: { householdId: household.id } },
-      select: { id: true, recipeId: true, freeformName: true, portions: true },
+      select: PICK_ROW_SELECT,
     });
     if (!pick) return await fail("pickNotFound");
     entryId = await prisma.$transaction((tx) =>
@@ -255,7 +274,7 @@ export async function placePicksAction(
   try {
     const picks = await prisma.mealPlanPick.findMany({
       where: { id: { in: parsed.data.map((p) => p.pickId) }, mealPlan: { householdId: household.id } },
-      select: { id: true, recipeId: true, freeformName: true, portions: true },
+      select: PICK_ROW_SELECT,
     });
     const byId = new Map(picks.map((p) => [p.id, p]));
     if (byId.size !== parsed.data.length) return await fail("pickNotFound");
@@ -303,12 +322,12 @@ const unplaceSchema = z.object({
 
 /**
  * "Back to picks": planned meals go back to the tray of the week they were
- * planned in, keeping their dish and portions. Also the Undo of a place and
- * of Place all. Only a meal that hasn't been cooked and doesn't eat from a
- * meal-prep batch can go back: a cooked one is a record of what was eaten
- * (moveMealEntryAction refuses it for the same reason), and a prepped one
- * holds batch portions a pick has no way to keep. Those are skipped; if
- * nothing could go back the call fails so the UI can say why. A meal in a
+ * planned in, keeping their dish, portions, note and typed ingredients. Also
+ * the Undo of a place and of Place all. Only a meal that hasn't been cooked
+ * and doesn't eat from a meal-prep batch can go back: a cooked one is a
+ * record of what was eaten (moveMealEntryAction refuses it for the same
+ * reason), and a prepped one holds batch portions a pick has no way to keep.
+ * Those are skipped; if nothing could go back the call fails so the UI can say why. A meal in a
  * week that's over is refused outright: picks belong to weeks still ahead.
  *
  * `origins` (an Undo's) restores each pick's picker and carry-over week.
@@ -346,6 +365,8 @@ export async function unplaceEntriesAction(
         mealPlanId: true,
         recipeId: true,
         freeformName: true,
+        freeformIngredients: true,
+        note: true,
         portions: true,
         mealPlan: { select: { weekStartDate: true } },
       },
@@ -408,6 +429,8 @@ export async function unplaceEntriesAction(
             mealPlanId: target.id,
             recipeId: entry.recipeId,
             freeformName: entry.recipeId ? null : entry.freeformName,
+            freeformIngredients: entry.recipeId ? null : entry.freeformIngredients,
+            note: entry.note,
             portions: entry.portions,
             // An origin with no picker (unknown) stays unknown.
             createdByUserId: origin && origin.createdByUserId === null ? null : (picker ?? userId),

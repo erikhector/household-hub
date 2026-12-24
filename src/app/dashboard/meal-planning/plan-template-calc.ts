@@ -16,6 +16,10 @@ export type TemplateEntryInput = {
   mealType: MealType;
   recipeId: string | null;
   freeformName: string | null;
+  // GAP-99: a custom meal's ingredient lines; null on a recipe entry.
+  freeformIngredients: string | null;
+  // GAP-81: the meal's one-line note, on either kind.
+  note: string | null;
   portions: number;
 };
 
@@ -37,6 +41,8 @@ export function buildTemplateEntries(
     mealType: MealType;
     recipeId: string | null;
     freeformName: string | null;
+    freeformIngredients: string | null;
+    note: string | null;
     portions: number;
   }[],
 ): TemplateEntryInput[] {
@@ -51,6 +57,8 @@ export function buildTemplateEntries(
           mealType: entry.mealType,
           recipeId: entry.recipeId,
           freeformName: entry.recipeId ? null : entry.freeformName,
+          freeformIngredients: entry.recipeId ? null : entry.freeformIngredients,
+          note: entry.note,
           portions: entry.portions,
         },
       ];
@@ -85,6 +93,8 @@ export function planTemplateRows(
         mealType: entry.mealType,
         recipeId,
         freeformName: recipeId ? null : entry.freeformName,
+        freeformIngredients: recipeId ? null : entry.freeformIngredients,
+        note: entry.note,
         portions: entry.portions,
       },
     ];

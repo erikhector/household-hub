@@ -147,7 +147,8 @@ export type MissingIngredientData = {
   // when any placed meal needs it too.
   fromPicksOnly?: true;
   // GAP-58: set when only custom meals' typed ingredients need this row, so
-  // the review dialog can list it under "From custom meals".
+  // the review dialog can list it under "From custom meals". Never set with
+  // fromPicksOnly, which wins for a custom pick's lines.
   fromCustomOnly?: true;
 };
 
