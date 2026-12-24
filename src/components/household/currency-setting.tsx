@@ -5,6 +5,7 @@ import { Coins } from "lucide-react";
 import { toast } from "sonner";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { setHouseholdCurrencyAction } from "@/lib/actions/household";
 import { SUPPORTED_CURRENCIES } from "@/lib/currency";
 import { format } from "@/lib/i18n/format";
@@ -27,11 +28,14 @@ export function CurrencySetting({
   isOwner,
   locale,
   dict,
+  requestFailed,
 }: {
   currencyCode: string | null;
   isOwner: boolean;
   locale: Locale;
   dict: Dictionary["household"]["currency"];
+  /** `errors.requestFailed`, for a save that never arrives (UX-220). */
+  requestFailed: string;
 }) {
   const [isPending, startTransition] = useTransition();
   const [optimisticValue, setOptimisticValue] = useOptimistic(currencyCode ?? NONE);
@@ -51,9 +55,8 @@ export function CurrencySetting({
     if (next === optimisticValue) return;
     startTransition(async () => {
       setOptimisticValue(next);
-      const result = await setHouseholdCurrencyAction(next === NONE ? null : next);
-      if (result.error) toast.error(result.error);
-      else toast.success(dict.savedToast);
+      const result = await settleOptimisticAction(() => setHouseholdCurrencyAction(next === NONE ? null : next), requestFailed);
+      if (result) toast.success(dict.savedToast);
     });
   }
 

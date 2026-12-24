@@ -17,6 +17,7 @@ import { useThemeCycle } from "@/components/theme/use-theme-cycle";
 import { format } from "@/lib/i18n/format";
 import { useLocaleToggle } from "@/components/language/use-locale-toggle";
 import { CreateHouseholdDialog } from "@/components/household/household-switcher-menu";
+import type { SwitcherDictionary } from "@/components/household/household-switcher";
 import { NotificationMenuItem } from "@/components/notifications/notification-bell";
 import type { NotificationItem } from "@/lib/notifications";
 import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
@@ -61,7 +62,7 @@ export function BottomNavMoreMenu({
   triggerContent: React.ReactNode;
   /** UX-158: set only for a single-household user, whose phone header has
    * no switcher, so "Create household" lives here instead. */
-  createHouseholdDict?: Dictionary["household"]["switcher"];
+  createHouseholdDict?: SwitcherDictionary;
 }) {
   const [createOpen, setCreateOpen] = useState(false);
   const { current: themeChoice, Icon: ThemeIcon, cycle: cycleTheme } = useThemeCycle();

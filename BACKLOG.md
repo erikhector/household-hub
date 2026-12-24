@@ -135,41 +135,6 @@ Parallel-safe except where noted.
 
 ### UX
 
-- [ ] **UX-220. Keep the task form and household settings on screen when a save doesn't get through** (impact: high, effort: M) —
-      on a dropped connection, Add in the task sheet replaces the whole page
-      with "This page hit a problem" (or "You're offline") and the typed task
-      is lost. Saving the household name, currency, a weekday theme, the
-      auto-add tick or the calendar feed does the same (reproduced on Pixel 7
-      by aborting the POST; the task form at 320 px too). Nothing catches the
-      rejected action in `src/components/tasks/task-form-dialog.tsx:263` or in
-      `src/components/household/` `rename-household.tsx`,
-      `currency-setting.tsx`, `weekday-themes-setting.tsx`,
-      `auto-add-setting.tsx` and `calendar-feed-setting.tsx` (enable). By
-      reading, these have the same gap: `required-diet-setting.tsx`,
-      `acorn-stash-setting.tsx`, `inventory-sync-setting.tsx`,
-      `shopping-expense-setting.tsx`, `default-split-setting.tsx` (save,
-      Clear and its Undo, which today fails without a word),
-      `delete-household-dialog.tsx` (the check before it opens, and the
-      delete), the create dialog and the switch in
-      `household-switcher-menu.tsx`, and `budget/budget-month-setting.tsx`.
-      Breaks M8 and M5. Fix, with `errors.requestFailed` as the message:
-      `guardFormAction` (UX-210) for the three `useActionState` forms (task,
-      default split, create household), plus `useKeptFormValues(["name"])` in
-      the create dialog, whose field React otherwise resets, as in
-      `create-first-household-form.tsx`; a catch that sets the existing error
-      line in `rename-household.tsx`; and a caught error toast for the click
-      actions, as the notes board does (UX-205). The switch, the delete and
-      the create redirect when they work, so a catch there calls
-      `unstable_rethrow` first (`guardFormAction` already does). Other areas'
-      forms are out of scope here.
-      Acceptance: in `mobile` and `desktop`, with the action's POST aborted,
-      the task sheet stays open with its title, notes and repeat still filled
-      in and an error line, and a retry saves it; the household name, the
-      default split's save and the create dialog keep what was typed and show
-      an error line; every other setting above shows an error toast and goes
-      back to its saved value; Clear, its Undo, the household switch, and the
-      delete dialog's check and its delete each show an error toast and
-      change nothing; and the error boundary never shows.
 - [ ] **UX-221. Make "Next week" reachable on the planner at 200% text** (impact: med, effort: S) —
       with text at 200% on Pixel 7, the ⋯ button lies on top of the planner's
       "Next week" arrow, so it can't be seen and a tap opens the ⋯ menu

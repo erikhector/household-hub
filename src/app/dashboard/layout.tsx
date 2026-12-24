@@ -81,6 +81,7 @@ async function DashboardShell({ children }: { children: React.ReactNode }) {
     language: dict.language,
     theme: dict.theme,
   };
+  const switcherDict = { ...dict.household.switcher, requestFailed: dict.errors.requestFailed };
   const current = { id: household.id, name: household.name, role };
   // UX-158: with one household the phone header has nothing to switch, so it
   // doesn't render the switcher (it cost ~90 px above every page's title);
@@ -149,7 +150,7 @@ async function DashboardShell({ children }: { children: React.ReactNode }) {
         current={current}
         households={households}
         dict={shellDict}
-        switcherDict={dict.household.switcher}
+        switcherDict={switcherDict}
         locale={locale}
         notifications={notifications}
         unseenRelease={unseenRelease}
@@ -181,7 +182,7 @@ async function DashboardShell({ children }: { children: React.ReactNode }) {
           )}
         >
           {!soloHousehold && (
-            <HouseholdSwitcher current={current} households={households} dict={dict.household.switcher} />
+            <HouseholdSwitcher current={current} households={households} dict={switcherDict} />
           )}
           <div id={COMPACT_TITLE_SLOT_ID} className="contents" />
         </header>
@@ -248,7 +249,7 @@ async function DashboardShell({ children }: { children: React.ReactNode }) {
         data-slot="status-bar-backdrop"
         className="fixed inset-x-0 top-0 z-40 h-[max(1px,env(safe-area-inset-top))] bg-background sm:hidden print:hidden"
       />
-      <BottomNav dict={shellDict} locale={locale} notifications={notifications} unseenRelease={unseenRelease} version={CURRENT_VERSION} createHouseholdDict={soloHousehold ? dict.household.switcher : undefined} />
+      <BottomNav dict={shellDict} locale={locale} notifications={notifications} unseenRelease={unseenRelease} version={CURRENT_VERSION} createHouseholdDict={soloHousehold ? switcherDict : undefined} />
     </div>
     </LazyDialogErrorMessage>
   );

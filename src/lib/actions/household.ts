@@ -583,8 +583,24 @@ export async function getHouseholdDeleteEligibilityAction(): Promise<{ blocked: 
   return { blocked: false };
 }
 
-export async function deleteHouseholdAction(): Promise<ActionState> {
+// `shownHouseholdId` is the household the dialog asked about. It can only
+// stop the delete, never aim it: what gets deleted is the session's household,
+// as everywhere else. It's here because the session's household can change
+// under an open dialog. If the delete worked but its answer got lost
+// (UX-220), the dialog offers a retry, and by then the session has moved on
+// to the user's next household, which that retry would delete.
+export async function deleteHouseholdAction(shownHouseholdId: string): Promise<ActionState> {
   const { household, role, households } = await requireHousehold();
+  // Already gone: finish what the first request started. Before the checks
+  // below, which would judge the next household instead ("You can't delete
+  // your only household" after a delete that worked).
+  if (!households.some((h) => h.id === shownHouseholdId)) {
+    revalidatePath("/dashboard");
+    redirect("/dashboard");
+  }
+  if (shownHouseholdId !== household.id) {
+    return await fail("deleteHouseholdChanged");
+  }
   if (role !== "OWNER") {
     return await fail("deleteOwnerOnly");
   }

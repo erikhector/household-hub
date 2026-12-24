@@ -20,7 +20,7 @@ import { WEEKDAY_KEYS, recurrenceText } from "@/app/dashboard/tasks/recurrence-l
 import { daysOverdue, getTaskUrgency, sortByUrgency, todayDayNumber } from "@/app/dashboard/tasks/task-due";
 import { TaskOverdueBadge } from "@/components/tasks/overdue-badge";
 import { isOlderCompletedOneOff } from "@/app/dashboard/tasks/older-completed";
-import { TaskFormDialog, type PantryItemOption } from "@/components/tasks/task-form-dialog";
+import { TaskFormDialog, type PantryItemOption, type TasksDictionary } from "@/components/tasks/task-form-dialog";
 import { usedToastText } from "@/components/tasks/used-toast";
 import { useUnitLabel } from "@/components/units-provider";
 import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
@@ -38,7 +38,7 @@ import { useFlipList } from "@/components/shared/use-flip-list";
 import { computeWeeklyTaskRecap } from "@/app/dashboard/tasks/weekly-recap-calc";
 import { withLocalCompletion } from "@/lib/task-rotation";
 import { format } from "@/lib/i18n/format";
-import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
+import type { Locale } from "@/lib/i18n/get-dictionary";
 import { MascotEmptyState, MascotMark } from "@/components/brand/mascot-empty-state";
 
 type MemberOption = { id: string; displayName: string };
@@ -73,8 +73,6 @@ type TaskRow = {
   consumesQuantity: number | null;
 };
 
-type TasksDict = Dictionary["tasks"];
-
 export function TasksClient({
   dict,
   members,
@@ -87,7 +85,7 @@ export function TasksClient({
   emptyAction,
   acornStash,
 }: {
-  dict: TasksDict;
+  dict: TasksDictionary;
   /** UX-50: the page's "Add task" trigger, passed only while the household
    * has no tasks so the empty state can hold it (the header leaves its own
    * out then). */
@@ -427,7 +425,7 @@ function TaskItemRow({
   onToggleCompleted: (task: TaskRow) => void;
   onDelete: (task: TaskRow) => void;
   onSkip: (task: TaskRow) => void;
-  dict: TasksDict;
+  dict: TasksDictionary;
   locale: Locale;
   timeZone: string;
   /** Today's local day number, for how late a task is. */

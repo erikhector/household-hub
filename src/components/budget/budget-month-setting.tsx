@@ -5,6 +5,7 @@ import { CalendarRange } from "lucide-react";
 import { toast } from "sonner";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { MAX_BUDGET_MONTH_START_DAY, MIN_BUDGET_MONTH_START_DAY } from "@/lib/budget-date-utils";
 import { format } from "@/lib/i18n/format";
 import type { ActionState } from "@/lib/actions/auth";
@@ -27,6 +28,7 @@ export function BudgetMonthSetting({
   canEdit,
   action,
   dict,
+  requestFailed,
 }: {
   /** The select's id, unique per page. */
   id: string;
@@ -36,6 +38,8 @@ export function BudgetMonthSetting({
   /** `ownerOnlyHint` shows under a disabled select; only the household's
    * card has one. */
   dict: Omit<Dictionary["household"]["budgetMonth"], "ownerOnlyHint"> & { ownerOnlyHint?: string };
+  /** `errors.requestFailed`, for a save that never arrives (UX-220). */
+  requestFailed: string;
 }) {
   const [isPending, startTransition] = useTransition();
   const [optimisticDay, setOptimisticDay] = useOptimistic(startDay);
@@ -47,9 +51,8 @@ export function BudgetMonthSetting({
     if (next === optimisticDay) return;
     startTransition(async () => {
       setOptimisticDay(next);
-      const result = await action(next);
-      if (result.error) toast.error(result.error);
-      else toast.success(dict.savedToast);
+      const result = await settleOptimisticAction(() => action(next), requestFailed);
+      if (result) toast.success(dict.savedToast);
     });
   }
 

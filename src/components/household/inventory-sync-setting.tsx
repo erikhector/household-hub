@@ -5,6 +5,7 @@ import { PackageCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { setInventorySyncModeAction } from "@/lib/actions/household";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 
@@ -21,10 +22,13 @@ export function InventorySyncSetting({
   mode,
   isOwner,
   dict,
+  requestFailed,
 }: {
   mode: Mode;
   isOwner: boolean;
   dict: Dictionary["household"]["inventorySync"];
+  /** `errors.requestFailed`, for a save that never arrives (UX-220). */
+  requestFailed: string;
 }) {
   const [isPending, startTransition] = useTransition();
   const [optimisticMode, setOptimisticMode] = useOptimistic<Mode>(mode);
@@ -34,9 +38,8 @@ export function InventorySyncSetting({
     if (next === optimisticMode) return;
     startTransition(async () => {
       setOptimisticMode(next);
-      const result = await setInventorySyncModeAction(next);
-      if (result.error) toast.error(result.error);
-      else toast.success(dict.savedToast);
+      const result = await settleOptimisticAction(() => setInventorySyncModeAction(next), requestFailed);
+      if (result) toast.success(dict.savedToast);
     });
   }
 

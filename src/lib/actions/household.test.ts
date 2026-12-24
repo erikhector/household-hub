@@ -848,7 +848,7 @@ describe("deleteHouseholdAction", () => {
     });
     getDictionaryMock.mockResolvedValueOnce(sv);
 
-    const result = await deleteHouseholdAction();
+    const result = await deleteHouseholdAction("household-1");
 
     expect(result.error).toBe(sv.errors.deleteOwnerOnly);
     expect(sv.errors.deleteOwnerOnly).not.toBe("Only the household owner can delete the household");
@@ -864,7 +864,7 @@ describe("deleteHouseholdAction", () => {
       ],
     });
 
-    const result = await deleteHouseholdAction();
+    const result = await deleteHouseholdAction("household-1");
 
     expect(result.error).toBe("Only the household owner can delete the household");
     expect(householdDeleteMock).not.toHaveBeenCalled();
@@ -877,7 +877,7 @@ describe("deleteHouseholdAction", () => {
       households: [{ id: "household-1", name: "The Hectors", role: "OWNER" }],
     });
 
-    const result = await deleteHouseholdAction();
+    const result = await deleteHouseholdAction("household-1");
 
     expect(result.error).toBe("You can't delete your only household. Create another one first.");
     expect(householdDeleteMock).not.toHaveBeenCalled();
@@ -894,7 +894,7 @@ describe("deleteHouseholdAction", () => {
     });
     householdDeleteMock.mockResolvedValue({});
 
-    await expect(deleteHouseholdAction()).rejects.toThrow("REDIRECT:/dashboard");
+    await expect(deleteHouseholdAction("household-1")).rejects.toThrow("REDIRECT:/dashboard");
 
     expect(householdDeleteMock).toHaveBeenCalledWith({ where: { id: "household-1" } });
     expect(cookieSetMock).toHaveBeenCalledWith(
@@ -902,6 +902,40 @@ describe("deleteHouseholdAction", () => {
       "household-2",
       expect.objectContaining({ path: "/" }),
     );
+  });
+
+  // UX-220: the first delete worked but its answer was lost, so the dialog,
+  // still about household-1, tries again. The session is on the next household.
+  it.each([
+    ["other households left", ["household-2", "household-3"]],
+    ["one household left", ["household-2"]],
+  ])("a retry after a delete that went through deletes nothing more (%s)", async (_label, left) => {
+    requireHouseholdMock.mockResolvedValue({
+      household: { id: "household-2", name: "Lake House" },
+      role: "OWNER",
+      households: left.map((id) => ({ id, name: id, role: "OWNER" })),
+    });
+
+    await expect(deleteHouseholdAction("household-1")).rejects.toThrow("REDIRECT:/dashboard");
+
+    expect(householdDeleteMock).not.toHaveBeenCalled();
+    expect(cookieSetMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses when the active household was switched since the dialog opened", async () => {
+    requireHouseholdMock.mockResolvedValue({
+      household: { id: "household-2", name: "Lake House" },
+      role: "OWNER",
+      households: [
+        { id: "household-1", name: "The Hectors", role: "OWNER" },
+        { id: "household-2", name: "Lake House", role: "OWNER" },
+      ],
+    });
+
+    const result = await deleteHouseholdAction("household-1");
+
+    expect(result.error).toBe(en.errors.deleteHouseholdChanged);
+    expect(householdDeleteMock).not.toHaveBeenCalled();
   });
 });
 
