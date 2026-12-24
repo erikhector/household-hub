@@ -117,6 +117,11 @@ export function ShoppingRow({
   // controls: sharing it with them (UX-79's first take) left a long name a
   // sliver of the row, and "Köttbullar" broke mid-word over three lines.
   const priceInMenu = large && !needsMapping && !(item.category !== null && !groupedByCategory);
+  // UX-219: a large row stacks on a tablet too, where the 44 px pencil and
+  // trash pushed its control line onto a third. Its ⋯ (always there on such
+  // a row, for "Mark urgent") has both, so touch screens below lg drop the
+  // icons, as a phone does. A mouse's smaller controls fit, and keep them.
+  const iconsInMenu = large ? "pointer-coarse:max-lg:hidden" : undefined;
   // PERF-25: the edit form is a lazily loaded chunk, so its openers (the pencil,
   // "Match item", the ⋯ menu's Edit and the swipe) reach it through this
   // row's own handle instead of sharing a Dialog root with it.
@@ -202,13 +207,15 @@ export function ShoppingRow({
             "pointer-events-none motion-safe:animate-out motion-safe:fade-out motion-safe:slide-out-to-bottom-4 motion-safe:fill-mode-forwards motion-safe:duration-250",
         )}
       >
-        {/* Below sm the row stacks: the name gets the full width on its own
+        {/* Below lg the row stacks: the name gets the full width on its own
             line and the controls drop to a second line, indented under it.
             On one line, the shrink-0 controls (category chip, price — wider
             since GAP-13 added a currency symbol — edit, delete) left a phone
             only a few pixels of truncated name, the one part of the row you
-            actually need to read in the aisle. */}
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+            actually need to read in the aisle. UX-219: not from sm, since a
+            tablet has the sidebar too and its 44 px controls left an
+            unmatched row's name 0 px. */}
+        <div className="flex flex-col gap-1 lg:flex-row lg:items-center lg:justify-between lg:gap-2">
           <label
             className={cn(
               "flex min-w-0 flex-1 items-center gap-3",
@@ -218,7 +225,7 @@ export function ShoppingRow({
               // <input type="checkbox">) already gives this keyboard and
               // screen-reader semantics for free, no extra handler needed.
               // A large row's tap target is the whole row (below), so its
-              // name line can be just the name's height on a phone.
+              // name line can be just the name's height where it stacks.
               editable && "cursor-pointer self-stretch",
               editable && !large && "max-sm:min-h-11 pointer-coarse:min-h-11",
               // UX-37: and past the label to the whole row — its padding, the
@@ -241,7 +248,7 @@ export function ShoppingRow({
             />
             <span
               className={cn(
-                "min-w-0 flex-1 break-words sm:truncate",
+                "min-w-0 flex-1 break-words lg:truncate",
                 large && "text-base",
                 purchased && "text-muted-foreground line-through",
               )}
@@ -290,14 +297,16 @@ export function ShoppingRow({
               (UX-37), so these controls still get their own taps. */}
           <div
             className={cn(
-              "relative z-10 flex shrink-0 flex-wrap items-center gap-1 max-sm:gap-2 pointer-coarse:gap-2 empty:hidden sm:pl-0",
+              "relative z-10 flex shrink-0 flex-wrap items-center gap-1 max-sm:gap-2 pointer-coarse:gap-2 empty:hidden lg:pl-0",
               editable ? "pl-8" : "pl-7",
               // The ⋯'s 44 px target reaches into the row's padding, so the
-              // stacked phone row stays about 76 px instead of 90.
-              large && "max-sm:-mt-1 max-sm:-mb-2 max-sm:pl-9",
+              // stacked phone row stays about 76 px instead of 90. The same
+              // on a tablet, whose controls and checkbox are as big.
+              large &&
+                "max-sm:-mt-1 max-sm:-mb-2 max-sm:pl-9 pointer-coarse:max-lg:-mt-1 pointer-coarse:max-lg:-mb-2 pointer-coarse:max-lg:pl-9",
               // On its own full-width line, so the ⋯ can sit at the right
               // edge (ml-auto below) where every row's ⋯ lines up.
-              "max-sm:w-full",
+              "max-lg:w-full",
             )}
           >
             {/* AUTO-2b: the in-place fix for a wrong auto-category guess.
@@ -336,6 +345,7 @@ export function ShoppingRow({
                   unlinked={item.inventoryItemId === null}
                   editAriaLabel={format(dict.editItemAriaLabel, { name: item.name })}
                   matchItemLabel={dict.matchItemButton}
+                  editClassName={iconsInMenu}
                 />
                 <LazyDialog loader={loadShoppingItemFormDialog} handle={editHandle}>
                   {(ShoppingItemFormDialog) => (
@@ -350,8 +360,9 @@ export function ShoppingRow({
                     />
                   )}
                 </LazyDialog>
-                {/* On a phone the Edit and Delete icons are hidden (the
-                    row's left swipe shows both) and this ⋯ is their tap
+                {/* On a phone (and a large row on a tablet, UX-219) the Edit
+                    and Delete icons are hidden (the row's left swipe shows
+                    both) and this ⋯ is their tap
                     path, clicking those same buttons. With "Move to list…"
                     (GAP-82) or "Mark urgent" (GAP-86, every unbought row)
                     it shows on a desktop too, before the trash so delete
@@ -369,7 +380,7 @@ export function ShoppingRow({
                   urgentLabel={urgent ? dict.unmarkUrgent : dict.markUrgent}
                   onToggleUrgent={purchased ? undefined : toggleUrgent}
                   disabled={isPending}
-                  className="max-sm:ml-auto"
+                  className={cn("max-sm:ml-auto", large && "pointer-coarse:max-lg:ml-auto")}
                 />
                 {/* UX-49: removes at once with the swipe's Undo toast, not a
                     "can't be undone" confirm for an item that is one tap to
@@ -378,7 +389,7 @@ export function ShoppingRow({
                   variant="ghost"
                   size="icon"
                   data-row-delete
-                  className="size-7 text-muted-foreground hover:text-destructive max-sm:hidden"
+                  className={cn("size-7 text-muted-foreground hover:text-destructive max-sm:hidden", iconsInMenu)}
                   disabled={isPending}
                   aria-label={format(dict.deleteItemAriaLabel, { name: item.name })}
                   onClick={() => onDelete(item)}
@@ -391,7 +402,8 @@ export function ShoppingRow({
         </div>
         {/* GAP-5: the note as a muted second line, indented past the checkbox
             (size-5 + gap-3 on an editable row, size-6 on a large one on a
-            phone, size-4 + gap-3 otherwise) so it lines up under the item name.
+            phone or touch screen, size-4 + gap-3 otherwise) so it lines up
+            under the item name.
             Outside the label, but on an editable row the label's row-wide hit
             area (UX-37) covers it, so tapping it ticks the row like any other
             part of it. Wrapped rather than truncated — unlike the name, the
@@ -401,7 +413,7 @@ export function ShoppingRow({
             className={cn(
               "text-xs break-words whitespace-pre-line text-muted-foreground",
               editable ? "pl-8" : "pl-7",
-              large && "max-sm:pl-9",
+              large && "max-sm:pl-9 pointer-coarse:pl-9",
             )}
           >
             {item.note}
@@ -415,7 +427,7 @@ export function ShoppingRow({
             className={cn(
               "text-xs break-words text-muted-foreground",
               editable ? "pl-8" : "pl-7",
-              large && "max-sm:pl-9",
+              large && "max-sm:pl-9 pointer-coarse:pl-9",
             )}
           >
             {format(dict.addedBy, { name: item.addedByName })}

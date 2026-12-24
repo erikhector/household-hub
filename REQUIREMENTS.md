@@ -1499,6 +1499,20 @@ every lookup the old one did.
       ≈ price button stays on the row. `e2e/ux-79.spec.ts` checks the name
       stays on one line, the row height, the ⋯'s place and that no row
       paints over the add bar.
+    - *Two lines below `lg` too (UX-219)*: every row on a list, ticked and
+      read-only ones included, keeps its name on a line of its own until
+      1024 px, as the inventory list keeps its cards (UX-141). From 640 px
+      the controls used to share the name's line, and on a tablet with the
+      sidebar open an unmatched row's ("Match item", the stepper, the
+      price, edit, ⋯, delete) left the name 0 px. On a touch
+      screen in that band an unticked row on an active list also drops the
+      pencil and the trash, as a phone does: its ⋯, pinned to the right
+      edge, has Edit and Delete, so the controls fit on one line at 810 px.
+      With a mouse, whose controls are smaller, the icons stay. A long name
+      wraps instead of being cut. From `lg` name and controls share a line
+      and a long name truncates, with the whole of it in its `title`.
+      `e2e/ux-219.spec.ts` asserts it in both languages, on `tablet` and
+      `landscape` too.
     - *Price errors under the field (UX-202)*: the inline price editor's
       form is `noValidate`, so a negative or empty price never gets the
       browser's own bubble (in the browser's language, and under the dock
@@ -12199,7 +12213,9 @@ Todoist-style. Built as one shared wrapper,
   `sm` up the icons show as before, and the ⋯ is hidden unless the row
   also offers "Move to list…" (GAP-82, below) or "Mark urgent" (GAP-86, on
   every unbought row), which have no icon of their own: then it shows at
-  every width, between the edit and delete icons, so delete stays last. Task rows have no ⋯ at all (UX-106):
+  every width, between the edit and delete icons, so delete stays last.
+  An unticked shopping row on a touch screen keeps the phone's way up to
+  `lg` (UX-219): only the ⋯, no icons beside it. Task rows have no ⋯ at all (UX-106):
   the edit sheet has a Delete button instead.
 - **Touch only.** Mouse and pen are ignored, so desktop is unchanged.
   `touch-action: pan-y` leaves vertical scrolling to the browser, the
@@ -13341,11 +13357,13 @@ second, so the wait can't outlast it.
   only Chromium is installed by default).
   `*.desktop.spec.ts` / `*.mobile.spec.ts` run in only one of them.
   Two more touch projects cover the in-between sizes (UX-7): `landscape`
-  (Pixel 7 at 863×393) and `tablet` (810×1080). They run only
+  (Pixel 7 at 863×393) and `tablet` (810×1080). They run
   `smoke.spec.ts`, `navigation.desktop.spec.ts` and
   `form-control-sizes.mobile.spec.ts` (every page without horizontal
   overflow and with 44 px touch targets (UX-8), every sidebar control
-  reachable by scrolling the aside, back-links on one line, 16 px fields).
+  reachable by scrolling the aside, back-links on one line, 16 px fields),
+  and the `ux-*` specs about a layout at those widths that each project's
+  `testMatch` names.
   A fifth, `iphone` (WebKit, iPhone 15; UX-32), runs `smoke.spec.ts`,
   `flows.spec.ts`, `form-control-sizes.mobile.spec.ts` (the 16 px
   field-zoom check iOS needs) and `command-palette.spec.ts` to catch iOS
