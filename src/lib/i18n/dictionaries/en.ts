@@ -1106,8 +1106,8 @@ export const en = {
       undo: "Undo",
     },
     editItemAriaLabel: "Edit {name}",
-    // The row's Edit and Delete behind one ⋯ (RowActionsMenu): phone only,
-    // unless the row also offers "Move to list…" (GAP-82).
+    // The row's Edit and Delete behind one ⋯ (RowActionsMenu, which says
+    // where it shows).
     rowActionsAriaLabel: "More actions for {name}",
     // GAP-82: the row's ⋯ "Move to list…" and the sheet it opens.
     moveItem: {

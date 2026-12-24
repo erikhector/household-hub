@@ -1033,7 +1033,8 @@ export const sv = {
       undo: "Ångra",
     },
     editItemAriaLabel: "Redigera {name}",
-    // Phone only: the row's Edit and Delete behind one ⋯ (RowActionsMenu).
+    // The row's Edit and Delete behind one ⋯ (RowActionsMenu, which says
+    // where it shows).
     rowActionsAriaLabel: "Fler åtgärder för {name}",
     moveItem: {
       menuLabel: "Flytta till lista…",

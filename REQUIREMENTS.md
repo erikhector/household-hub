@@ -13527,7 +13527,10 @@ second, so the wait can't outlast it.
   inside `main` (the item page's "Try it" unit field got its missing
   `aria-label` for that). A row's Edit and Delete go through
   `clickRowAction`, which takes the icon from `sm` up and the ⋯ menu below
-  (the landscape and tablet projects are touch but `sm` and up). A test
+  (the landscape and tablet projects are touch but `sm` and up). Not for
+  an unticked shopping row on those two projects: it has only the ⋯ there
+  (UX-219), so a spec opens the menu itself, as
+  `form-control-sizes.mobile.spec.ts` does. A test
   that plans rows in a shared week removes them in an `afterEach`, pass or
   fail, since the desktop and mobile runs and a retry share the household.
   A page measured or asserted straight after `goto` uses `gotoRevealed`,
