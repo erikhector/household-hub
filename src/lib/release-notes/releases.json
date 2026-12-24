@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.177.0",
+    "date": "2026-12-24",
+    "pr": 2427,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "With larger text on your phone, you can see and tap the \"Next week\" arrow in the meal planner again. The ⋯ button no longer covers it.\n\nNotes and typed ingredients now stay with a meal when you move it back to your picks or save the week as a template. Ingredients on a custom meal in your picks also count when you add what's missing to the shopping list.",
+      "sv": "Med större text på mobilen går det åter att se och trycka på pilen \"Nästa vecka\" i matplaneringen. Knappen ⋯ täcker den inte längre.\n\nAnteckningar och ingredienser du har skrivit följer nu med när du flyttar tillbaka en måltid till veckans val eller sparar veckan som mall. Ingredienserna på en egen måltid bland dina val räknas också när du lägger till det som saknas på inköpslistan."
+    }
+  },
+  {
     "version": "0.176.2",
     "date": "2026-12-24",
     "pr": 2423,
