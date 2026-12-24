@@ -3,6 +3,10 @@ import { uniqueId, uniqueTag, withDb } from "./db";
 import { E2E_HOUSEHOLD } from "./seed";
 import { dismissCookieNotice, expectHydrated, holdServerActions } from "./ui";
 
+// No service worker: a fresh page's Server Action can slip past page.route()
+// while the app's worker is around (MAINT-138, budget-hide-amounts.spec.ts).
+test.use({ serviceWorkers: "block" });
+
 // UX-213: the planner's whole-week actions show they're running and say so
 // when the server can't be reached. Copy last week's menu item closes on
 // tap, so its pending state is on the ⋯ trigger; Fill empty days' submit

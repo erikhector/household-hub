@@ -2,6 +2,10 @@ import { expect, test } from "@playwright/test";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { dismissCookieNotice, expectNoHorizontalOverflow, expectTouchTargets } from "./ui";
 
+// No service worker: a fresh page's Server Action can slip past page.route()
+// while the app's worker is around (MAINT-138, budget-hide-amounts.spec.ts).
+test.use({ serviceWorkers: "block" });
+
 // UX-146: a failed invite link can be retried in place, and the failure
 // doesn't outlive the retry. The first create-invite action is dropped at
 // the network (what offline looks like); the second goes through.

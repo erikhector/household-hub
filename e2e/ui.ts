@@ -473,7 +473,9 @@ function escape(value: string) {
 
 // Holds every Server Action POST to `path` until release() is called, and
 // counts the ones that have come back. Next sends a page's actions one at a
-// time, so holding the first one holds the queue behind it too.
+// time, so holding the first one holds the queue behind it too. Block the
+// service worker in specs that use it (test.use({ serviceWorkers: "block" })),
+// or an action can slip past page.route() (MAINT-138).
 export async function holdServerActions(page: Page, path: string) {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));

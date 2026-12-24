@@ -13627,12 +13627,12 @@ second, so the wait can't outlast it.
   42-43 px. A test that holds a Server Action with `page.route` counts it
   as answered on its `response`, not when `route.continue()` resolves
   (that's when the request is sent, so a reload could beat the save).
-  `optimistic-ticking.spec.ts`, `shopping-mode.spec.ts` and `ux-51.spec.ts`,
-  which hold or abort saves with `page.route`, set
-  `test.use({ serviceWorkers: "block" })`: once the app's service worker
-  claims the page, its fetches skip the route, so a save meant to fail
-  went through, and a held language change never reached the route and
-  waited out the 30 s test timeout (MAINT-93).
+  A spec that holds, aborts or mocks a Server Action with `page.route` sets
+  `test.use({ serviceWorkers: "block" })`: while the app's service worker
+  is around, a fresh page's action now and then skips the route, so a save
+  meant to fail went through (MAINT-138, about one run in fifteen), and a
+  held language change never reached the route and waited out the 30 s test
+  timeout (MAINT-93).
   A test that goes offline on `/dashboard` or `/dashboard/tasks` first
   waits for the `time_zone` cookie: without it `TimeZoneCookie` refreshes
   the page once, and an RSC refresh that fails offline makes Next fall

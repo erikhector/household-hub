@@ -1,6 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { dismissCookieNotice, expectHydrated, openRecipesTab } from "./ui";
 
+// No service worker: a fresh page's Server Action can slip past page.route()
+// while the app's worker is around (MAINT-138, budget-hide-amounts.spec.ts).
+test.use({ serviceWorkers: "block" });
+
 // GAP-54: "Import from a photo" in the recipe form. The vision call is
 // mocked at the Server Action POST (the same technique as
 // manual-receipt-prices.spec.ts), so no provider is contacted. The webServer

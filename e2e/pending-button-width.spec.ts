@@ -3,6 +3,10 @@ import { withDb } from "./db";
 import { E2E_USER } from "./seed";
 import { dismissCookieNotice } from "./ui";
 
+// No service worker: a fresh page's Server Action can slip past page.route()
+// while the app's worker is around (MAINT-138, budget-hide-amounts.spec.ts).
+test.use({ serviceWorkers: "block" });
+
 // The save below renames this worker's seeded user, and every later spec in
 // the worker reads that name (task-due-nudge.spec.ts asserts the assignee in
 // its reminder entry), so the seeded name goes back afterwards, pass or
