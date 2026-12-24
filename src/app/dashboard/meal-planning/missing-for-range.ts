@@ -58,7 +58,8 @@ export async function loadMissingIngredients(
   // Week picks (meals chosen for a week but not on a day yet) count too, so
   // a household can shop for the week before deciding which day is which:
   // every pick of a MealPlan whose week overlaps the range, scaled by its
-  // portions exactly like an entry. A plan's week is [weekStartDate, +7
+  // portions exactly like an entry, and a custom pick's typed lines like a
+  // custom meal's (GAP-99). A plan's week is [weekStartDate, +7
   // days), so it overlaps `[from, to)` when it starts after `from - 7` and
   // before `to`. A pick has no slot, so a question about one meal of the
   // day (`mealType`, Home's tonight's dinner) leaves picks out.
@@ -84,15 +85,20 @@ export async function loadMissingIngredients(
       : prisma.mealPlanPick.findMany({
           where: {
             mealPlan: { householdId, weekStartDate: { gt: addDays(range.from, -7), lt: range.to } },
-            recipeId: { not: null },
+            OR: [{ recipeId: { not: null } }, { freeformIngredients: { not: null } }],
           },
-          select: { recipeId: true, portions: true, recipe: { select: { servings: true } } },
+          select: {
+            recipeId: true,
+            freeformIngredients: true,
+            portions: true,
+            recipe: { select: { servings: true } },
+          },
         }),
   ]);
   return loadMissingForMeals(householdId, entries, picks);
 }
 
-// One meal to shop for: a planned entry, or (recipe scope) the recipe sheet's
+// One meal to shop for: a planned entry, a week pick, or (recipe scope) the recipe sheet's
 // unplanned one. A custom meal has no recipe and lists its own lines.
 type MissingMeal = {
   recipeId: string | null;
@@ -106,15 +112,20 @@ async function loadMissingForMeals(
   entries: MissingMeal[],
   picks: MissingMeal[],
 ): Promise<{ items: MissingIngredientData[] }> {
+  const meals = [
+    ...entries.map((entry) => ({ ...entry, fromPick: false })),
+    ...picks.map((pick) => ({ ...pick, fromPick: true })),
+  ];
+  // A recipe meal's ingredients are its recipe's, whatever else is stored;
+  // only a recipe-less one reads its own typed lines.
+  const recipeMeals = meals.filter((meal) => meal.recipeId !== null);
+  const customLines = meals
+    .filter((meal) => meal.recipeId === null)
+    .flatMap((meal) =>
+      parseFreeformIngredients(meal.freeformIngredients).map((line) => ({ ...line, fromPick: meal.fromPick })),
+    );
 
-  // A recipe entry's ingredients are its recipe's, whatever else is stored;
-  // only a recipe-less entry reads its own typed lines.
-  const recipeEntries = entries.filter((entry) => entry.recipeId !== null);
-  const customLines = entries
-    .filter((entry) => entry.recipeId === null)
-    .flatMap((entry) => parseFreeformIngredients(entry.freeformIngredients));
-
-  if (recipeEntries.length === 0 && customLines.length === 0 && picks.length === 0) {
+  if (recipeMeals.length === 0 && customLines.length === 0) {
     return { items: [] };
   }
 
@@ -138,11 +149,8 @@ async function loadMissingForMeals(
   // query total.
   // Custom meals only (GAP-58) need no recipe graph, so skip its query.
   const recipesById =
-    recipeEntries.length + picks.length > 0 ? await loadRecipeGraph(householdId) : new Map<string, RecipeGraphNode>();
-  const expanded = [
-    ...recipeEntries.map((entry) => ({ ...entry, fromPick: false })),
-    ...picks.map((pick) => ({ ...pick, fromPick: true })),
-  ].flatMap((meal) =>
+    recipeMeals.length > 0 ? await loadRecipeGraph(householdId) : new Map<string, RecipeGraphNode>();
+  const expanded = recipeMeals.flatMap((meal) =>
     expandFromGraph(
       recipesById,
       meal.recipeId!,
@@ -220,6 +228,7 @@ async function loadMissingForMeals(
       onHandUnit: loose?.unit ?? null,
       conversions: loose?.unitConversions ?? [],
       note: null,
+      fromPick: line.fromPick,
       fromCustom: true,
     });
   }

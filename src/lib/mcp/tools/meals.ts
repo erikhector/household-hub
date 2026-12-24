@@ -306,6 +306,7 @@ export function registerMealTools(server: McpServer) {
             recipe: { select: { name: true } },
             freeformName: true,
             portions: true,
+            note: true,
             carriedFromWeek: true,
           },
         });
@@ -316,6 +317,7 @@ export function registerMealTools(server: McpServer) {
             recipeId: p.recipeId,
             dish: p.recipe?.name ?? p.freeformName,
             portions: p.portions,
+            note: p.note,
             carriedFromWeek: dayKey(p.carriedFromWeek),
           })),
         });
@@ -420,6 +422,7 @@ export function registerMealTools(server: McpServer) {
                 recipe: { select: { name: true } },
                 freeformName: true,
                 portions: true,
+                note: true,
               },
             },
           },
@@ -434,6 +437,7 @@ export function registerMealTools(server: McpServer) {
               recipeId: e.recipeId,
               dish: e.recipe?.name ?? e.freeformName,
               portions: e.portions,
+              note: e.note,
             })),
           })),
         );

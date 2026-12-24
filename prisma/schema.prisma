@@ -1138,6 +1138,12 @@ model MealPlanPick {
   // of `recipe` this pick is for, scaled against Recipe.servings by the
   // shopping-list bridge (missing-for-range.ts). Unused on a freeform pick.
   portions     Int      @default(4)
+  // GAP-99: what a planned meal had typed on it, kept while it sits in the
+  // tray so "Back to picks" and placing it again lose nothing. Same meaning
+  // and caps as MealPlanEntry's two columns; freeformIngredients is null on
+  // a recipe pick. The tray itself has no field for either.
+  freeformIngredients String?
+  note                String?
   // Carry-over: set to the week start of the plan a pick was left in when
   // that week ended unplaced, and the pick moved to the current week's plan
   // (carryOverPastPicks in week-picks.ts). Null for a pick made for the week
@@ -1214,9 +1220,8 @@ model MealPlanEntry {
   // GAP-81: a short reminder for this one meal ("thaw the chicken the night
   // before", "Anna cooks"), on a recipe or a custom meal alike. Capped at
   // MAX_MEAL_NOTE_LENGTH (meal-types.ts) and trimmed by the planner actions;
-  // null when there is none. Copy last week carries it. A template entry and
-  // a week pick have no such column, so saving a week as a template and
-  // "Back to picks" drop it.
+  // null when there is none. Copy last week, templates and week picks carry
+  // it (GAP-99).
   note String?
   // UX-136: batch id of the opt-in sample data this row came from (see
   // src/lib/sample-data.ts); null for everything a person made. "Clear sample
@@ -1262,6 +1267,10 @@ model MealPlanTemplateEntry {
   recipeId     String?
   freeformName String?
   portions     Int      @default(4)
+  // GAP-99: carried from the saved week and back onto the week it's applied
+  // to, as on MealPlanEntry. freeformIngredients is null on a recipe entry.
+  freeformIngredients String?
+  note                String?
 
   template MealPlanTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
   recipe   Recipe?          @relation(fields: [recipeId], references: [id], onDelete: Cascade)

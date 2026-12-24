@@ -138,42 +138,6 @@ Each item adds a migration (`npx prisma migrate dev --name <name>`, local
 only — production only ever runs `migrate deploy`), so land them one at a
 time.
 
-- [ ] **GAP-99. Keep a meal's note and custom ingredients in templates and picks** (impact: med, effort: M) —
-      adds a migration. "Back to picks" and "Save week as template" copy
-      only the recipe or name and the portions, so a custom meal's typed
-      ingredients (GAP-58) and any meal's note (GAP-81) are lost without a
-      word. A saved "Tacos" night then puts nothing on the shopping list,
-      and moving a meal to the tray and back, or undoing a placement after
-      an edit, wipes what someone typed. AnyList's notes hold ingredients
-      for exactly these no-recipe meals. `MealPlanPick` and
-      `MealPlanTemplateEntry` have no such columns
-      (`prisma/schema.prisma:1132`, `:1257`), and
-      `unplaceEntriesAction` (`pick-actions.ts:322`) and
-      `saveWeekAsTemplateAction` (`template-actions.ts:59`) don't select
-      them. "Copy last week" already carries both. Fix: nullable `note` and
-      `freeformIngredients` on both models, carried by unplace, place
-      and Place all, by saving and applying a template, and by a deleted
-      template's undo snapshot (`deleteMealPlanTemplateAction` /
-      `restoreMealPlanTemplateAction`, re-validated to the meal form's
-      caps). A recipe meal carries only its note. A custom pick's
-      ingredients count in "Add missing ingredients" as a recipe pick's
-      do, which takes two changes: the loader's picks query and its
-      recipe-only handling of picks (`missing-for-range.ts:84`), and the
-      planner's check that skips the "Add N missing" count when no pick
-      has a recipe (`src/app/dashboard/meal-planning/page.tsx:274`). Out of
-      scope: editing either field in the tray or template picker, and
-      "Fill empty days". Update the "not carried" lines in REQUIREMENTS.md
-      ("Meal note", "Custom meal ingredients").
-      Acceptance: in `desktop` and `mobile`, a custom meal with two
-      ingredient lines (neither in stock) and a note goes back to picks;
-      while it is still in the tray with nothing else planned, the week's
-      "Add N missing" count is 2 and the review lists both ingredients;
-      placed on another day, after a reload its form still shows the
-      ingredients and the note; the same week
-      saved as a template and applied to an empty week shows both there,
-      and that week's missing-ingredients review lists the two
-      ingredients.
-
 ## Phase 3 — larger items, own PR each
 
 ### State-of-the-art UI (2026-10-04 design audit)
@@ -494,10 +458,9 @@ menus (GAP-52), planner search (GAP-59), step timers (GAP-50), photo
 import (GAP-54), sharing a recipe link to the app, and combining
 ingredients across recipes. Samsung Food's disliked-foods list isn't
 filed: ingredient-name detection is out of scope (REQUIREMENTS.md,
-"Household required diet"). Two gaps were left: GAP-99 (templates and
-picks drop a meal's note and ingredients), under Phase 2 since it adds a
-migration, and GAP-100, since built (see REQUIREMENTS.md, "Paste a
-recipe").
+"Household required diet"). Two gaps were left, both since
+built: GAP-99 (templates and picks keep a meal's note and ingredients, see
+REQUIREMENTS.md, "Meal note") and GAP-100 (see "Paste a recipe" there).
 
 ## Needs a decision before building
 

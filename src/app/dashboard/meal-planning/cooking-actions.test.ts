@@ -450,7 +450,8 @@ describe("previewMissingIngredientsAction", () => {
             householdId: "household-1",
             weekStartDate: { gt: new Date("2025-12-29T00:00:00.000Z"), lt: new Date("2026-01-12T00:00:00.000Z") },
           },
-          recipeId: { not: null },
+          // GAP-99: a custom pick counts only when it lists ingredients.
+          OR: [{ recipeId: { not: null } }, { freeformIngredients: { not: null } }],
         },
       }),
     );
