@@ -1,4 +1,5 @@
 import { parseIngredientLine } from "@/lib/recipe-import/parse-ingredient";
+import { stripBullet } from "@/lib/recipe-import/parse-text";
 import { newUid } from "@/lib/uid";
 
 // Same caps as recipe-actions.ts's ingredient rawText/note (MATCH-2), and
@@ -56,12 +57,6 @@ export function blankRow(): IngredientRow {
   };
 }
 
-// A list copied from a page or a notes app often keeps its bullets
-// ("- 2 dl mjölk", "• 1 lök"), which would hide the leading quantity from
-// the parser and end up in the name. Numbered steps ("1. ") are left alone:
-// "1." could just as well be a quantity.
-const BULLET_RE = /^\s*[-*•·–—▪◦▢□☐]\s*/;
-
 /**
  * "Paste ingredients": each non-empty line through the same parser the
  * importers use (so "salt och peppar" is two rows), as form rows. The
@@ -73,7 +68,7 @@ const BULLET_RE = /^\s*[-*•·–—▪◦▢□☐]\s*/;
 export function rowsFromPastedText(text: string): IngredientRow[] {
   return text
     .split(/\r?\n/)
-    .map((line) => line.replace(BULLET_RE, "").trim())
+    .map(stripBullet)
     .filter(Boolean)
     .flatMap((line) => parseIngredientLine(line))
     .filter((parsed) => parsed.name.trim())

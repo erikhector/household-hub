@@ -1108,8 +1108,8 @@ export const en = {
       undo: "Undo",
     },
     editItemAriaLabel: "Edit {name}",
-    // The row's Edit and Delete behind one ⋯ (RowActionsMenu): phone only,
-    // unless the row also offers "Move to list…" (GAP-82).
+    // The row's Edit and Delete behind one ⋯ (RowActionsMenu, which says
+    // where it shows).
     rowActionsAriaLabel: "More actions for {name}",
     // GAP-82: the row's ⋯ "Move to list…" and the sheet it opens.
     moveItem: {
@@ -2628,7 +2628,7 @@ export const en = {
     importErrorBlockedHost: "That address can't be fetched.",
     importErrorFetchFailed: "Couldn't load that page. Check the link and try again.",
     importErrorSiteBlocked:
-      "This site doesn't allow imports. Try “Import from a photo” with a screenshot of the recipe, or fill it in below.",
+      "This site doesn't allow imports. Copy the recipe's text and use “Paste a recipe”, try “Import from a photo” with a screenshot, or fill it in below.",
     importErrorNoRecipeFound: "Couldn't read a recipe from that page.",
     importErrorRateLimited: "Too many recipe imports in a short time — wait a bit and try again.",
     importPhotoButton: "Import from a photo",
@@ -2639,6 +2639,19 @@ export const en = {
     importPhotoErrorBusy: "The AI service is busy right now — wait a moment and try again.",
     importPhotoErrorFailed: "Something went wrong reading that photo. Try again.",
     importPhotoErrorNotConfigured: "Photo import isn't set up.",
+    // GAP-100: a whole recipe pasted as text.
+    pasteRecipe: "Paste a recipe",
+    pasteRecipeLabel: "Recipe text",
+    pasteRecipePlaceholder: "Pancakes\n\nIngredients\n3 dl flour\n6 dl milk\n\nInstructions\nWhisk the batter",
+    pasteRecipeHint:
+      "The name goes first, then the ingredients and the method, each under its own heading. You can check everything before saving.",
+    pasteRecipeApply: "Fill in recipe",
+    pasteRecipeCancel: "Cancel",
+    pasteRecipeSuccess: "Filled in from your text — check every field below, then save.",
+    pasteRecipeErrorNoIngredients:
+      "Couldn't find the ingredients. Put them one per line under a line that says “Ingredients”.",
+    pasteRecipeErrorTooLong:
+      "That's more text than a recipe can hold. Paste only the recipe, without the text around it.",
     importFileButton: "Import from a file",
     importFileTitle: "Import recipes from a file",
     importFileDescription:

@@ -115,7 +115,10 @@ Parallel-safe except where noted.
       `ci:local` runs on 2cce85cd (#2404, BACKLOG.md only) on 2026-12-24.
       Also failed once on `desktop` in that day's Nightly e2e run
       (51549456797, on 5f90fec7) and passed on its retry; a full `ci:local`
-      at a7ec6c59 (#2409) passed on both.
+      at a7ec6c59 (#2409) passed on both. The release gate at ae3fb4b9
+      (#2415) then failed once on `desktop` with the same assertion, and the
+      spec file passed 18/18 when re-run on that commit; the GitHub shards
+      passed.
       Failing assertion, line 257:
       `expect(getByText("That didn't go through")).toBeVisible()`, not found
       after 5 s. In the trace the tap switched the page to "Amounts hidden",
@@ -132,24 +135,6 @@ Parallel-safe except where noted.
 
 ### UX
 
-- [ ] **UX-219. Show item names on the shopping list on a tablet** (impact: high, effort: S) —
-      at 810 px with the sidebar open, a row that isn't matched to the pantry
-      shows no name at all, in both languages: the name is 0 px wide for
-      "Oat milk" and "Apples", "Match item" takes its place, and in Swedish
-      "Koppla vara" covers the checkbox. You can't tell what to buy. Measured
-      0 px from 660 to 810 px wide, still cut at 863 px (a phone in
-      landscape), whole from about 912 px. From `sm`,
-      `src/components/shopping/shopping-row.tsx:211` puts the name and its
-      controls on one line, where the name is `min-w-0` and the controls are
-      `shrink-0` with 44 px targets. Breaks M9 and M3; seen in the
-      `tablet-*-dashboard-shopping-list-id.png` screenshots. Fix: keep the
-      phone's two-line row until there is room (`lg`, as the inventory
-      list does), or give the name a minimum width and let the controls wrap.
-      Acceptance: in `tablet` and `landscape`, `en` and `sv`, an unmatched
-      item with a price and a stepper shows its whole short name ("Oat milk":
-      `scrollWidth <= clientWidth`, width above 0) and no control's box
-      overlaps the checkbox's. Add the spec to both projects' `testMatch` in
-      `playwright.config.ts`.
 - [ ] **UX-221. Make "Next week" reachable on the planner at 200% text** (impact: med, effort: S) —
       with text at 200% on Pixel 7, the ⋯ button lies on top of the planner's
       "Next week" arrow, so it can't be seen and a tap opens the ⋯ menu
@@ -534,42 +519,8 @@ ingredients across recipes. Samsung Food's disliked-foods list isn't
 filed: ingredient-name detection is out of scope (REQUIREMENTS.md,
 "Household required diet"). Two gaps were left: GAP-99 (templates and
 picks drop a meal's note and ingredients), under Phase 2 since it adds a
-migration, and this one:
-
-- [ ] **GAP-100. Fill in a recipe from pasted text** (impact: med, effort: M) —
-      a recipe that arrives in a message, an email or a PDF, or from a site
-      that blocks the URL import, has to be split by hand: the form takes
-      pasted ingredients only (`recipe-form-dialog.tsx`, "Paste
-      ingredients"), and the name and method go in separately. Squirrel's
-      own "Copy as text" (GAP-43) can't be pasted back either. Mealie's
-      December 2026 release added PDF and Word import; pasted text covers
-      the same need with no file parser. Fix: a "Paste a recipe" button
-      beside "Import from a photo", opening a text box whose content goes
-      through a new pure parser in `src/lib/recipe-import/`: first line as
-      the name, then the sections under the headings the page heuristic
-      already knows (`parse-heuristic.ts:5`, English and Swedish), each
-      ingredient through `parseIngredientLine`, bullets and step numbers
-      stripped, and `formatRecipeText`'s servings, notes and source lines
-      read back. Grouped thousands must be read too: `formatRecipeText`
-      writes 1500 g as "1 500 g" in Swedish (with a no-break space), which
-      `parseIngredientLine` reads as 1 pcs of "500 g …", and it misreads
-      "1,250.5 g" as well. Read "1 500 g" (plain or no-break space),
-      "1 250,5 g" and "1,250.5 g" in full, in the new parser so smart add
-      and the other imports don't change; a pack count ("2 400 g tins")
-      is not a thousand. No AI and no fetch. With no ingredients heading, change
-      nothing and say what is needed. Like the other imports it only fills
-      in the form, and nothing is saved until Save. Text is capped at a
-      sensible length. Point `importErrorSiteBlocked` at it too. No new
-      dependency or schema change. Out of scope: file uploads, and
-      changing where shared text goes.
-      Acceptance: unit tests round-trip `formatRecipeText` in both locales,
-      with a 1500 g and a 1250.5 g row in each (a row with no amount comes
-      back as 1 pcs, as in the other imports).
-      In `desktop` and `mobile`, `en` and `sv`, pasting a recipe with a
-      title, three ingredients and two steps fills in the name, three rows
-      with amounts and units, and the method, and it's still there after
-      Save and a reload; text without an ingredients heading shows an error
-      by the box and keeps both the text and the form.
+migration, and GAP-100, since built (see REQUIREMENTS.md, "Paste a
+recipe").
 
 ## Needs a decision before building
 

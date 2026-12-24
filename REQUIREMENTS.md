@@ -1531,6 +1531,20 @@ every lookup the old one did.
       ≈ price button stays on the row. `e2e/ux-79.spec.ts` checks the name
       stays on one line, the row height, the ⋯'s place and that no row
       paints over the add bar.
+    - *Two lines below `lg` too (UX-219)*: every row on a list, ticked and
+      read-only ones included, keeps its name on a line of its own until
+      1024 px, as the inventory list keeps its cards (UX-141). From 640 px
+      the controls used to share the name's line, and on a tablet with the
+      sidebar open an unmatched row's ("Match item", the stepper, the
+      price, edit, ⋯, delete) left the name 0 px. On a touch
+      screen in that band an unticked row on an active list also drops the
+      pencil and the trash, as a phone does: its ⋯, pinned to the right
+      edge, has Edit and Delete, so the controls fit on one line at 810 px.
+      With a mouse, whose controls are smaller, the icons stay. A long name
+      wraps instead of being cut. From `lg` name and controls share a line
+      and a long name truncates, with the whole of it in its `title`.
+      `e2e/ux-219.spec.ts` asserts it in both languages, on `tablet` and
+      `landscape` too.
     - *Price errors under the field (UX-202)*: the inline price editor's
       form is `noValidate`, so a negative or empty price never gets the
       browser's own bubble (in the browser's language, and under the dock
@@ -6869,8 +6883,8 @@ imported recipe" requirement.
     ISO-8859-1/windows-1252 pages keep their å/ä/ö; an unknown label falls
     back to UTF-8).
   - **Errors**: HTTP 401/403/429 come back as `siteBlocked` (shown as
-    `importErrorSiteBlocked`, which points to "Import from a photo" or
-    typing the recipe in), any other non-2xx as `fetchFailed`. A failed
+    `importErrorSiteBlocked`, which points to "Paste a recipe", "Import from
+    a photo" or typing the recipe in), any other non-2xx as `fetchFailed`. A failed
     result also carries the HTTP `status` or the connection's error `code`
     (`"timeout"` when the deadline hit) for the log below; neither is shown
     to the user. A body that isn't read (a redirect's, a non-2xx's, or one
@@ -6951,6 +6965,40 @@ imported recipe" requirement.
   `photo.test.ts`, `recipe-photo-actions.test.ts`; e2e:
   `e2e/recipe-photo-import.spec.ts` (the action is mocked; Playwright's
   webServer sets a placeholder `GEMINI_API_KEY` so the button shows).
+- **Paste a recipe (GAP-100)**: a "Paste a recipe" button beside "Import
+  from a photo" (create and edit, always shown) opens a text box in the
+  same import section for a recipe from a message, an email, a PDF or a
+  site that blocks the URL import. "Fill in recipe" runs `parseRecipeText`
+  (`src/lib/recipe-import/parse-text.ts`, pure) in the browser: no request,
+  no AI, and nothing saved until Save.
+  - **Sections**: the first line is the name (chat and Markdown marks
+    removed), then each section under the headings the page heuristic knows
+    (`INGREDIENTS_HEADING_RE` / `INSTRUCTIONS_HEADING_RE`), plus "Notes" /
+    "Anteckningar" / "Tips". Bullets and one step number per line are
+    stripped. Servings are read from a line of their own or from the
+    ingredients heading ("4 portions", "Serves 4", "Ingredienser (4
+    portioner)"), and the source from a "Source:" / "Källa:" line or an
+    address above the ingredients. Other text above the first heading is
+    left out. "Copy as text" (GAP-43) can be pasted back, in both
+    languages; an ingredient with no amount comes back as 1 pcs and a name
+    with a comma is split into name and note, as in the other imports.
+  - **Amounts**: each line goes through `parseIngredientLine`, after the
+    module has rewritten grouped thousands: "1 500 g" (plain or no-break
+    space), "1 250,5 g" and "1,250.5 g". A container after the measure
+    ("2 400 g tins") keeps the first number as a count, and a number grouped
+    with plain spaces needs a unit after it. It also reads the display units
+    the shared tokenizer lacks (kopp, fl oz, pint, quart, gallon). This stays
+    in the module, so smart add, "Paste ingredients" and the other imports
+    read amounts as before.
+  - **Errors**: shown under the box, which keeps its text while the form
+    stays as it was. `noIngredients` when nothing is found under an
+    ingredients heading; `tooLong` past 20,000 characters or more than a
+    recipe can hold (method 4000, notes 2000, 100 ingredients), refused
+    rather than cut short.
+  - **Tests**: `recipe-import/parse-text.test.ts` (round trip of
+    `formatRecipeText` in both locales, thousands and pack counts, caps);
+    `e2e/recipe-paste-text.spec.ts` (fill in, save, reload, and the error,
+    in `en` and `sv`).
 
 ### Import recipes from a file (GAP-67)
 
@@ -8419,6 +8467,8 @@ the recipe on the clipboard as plain text and confirms with a toast.
   the dictionary (`ingredientsLabel`, `instructionsLabel`, `servingsCount`),
   so the text is in the viewer's language; amounts use `formatCookQuantity`
   and the household's unit labels.
+- **Pasting it back**: "Paste a recipe" (GAP-100) reads this format, so a
+  change to it needs the round-trip test in `parse-text.test.ts` to pass.
 - **Deliberately not built**: no public share link or token, no import into
   another household. Every read stays behind `requireHousehold()` (decided
   2026-10-05, see PRODUCT.md). No schema change, no new browser storage.
@@ -12232,7 +12282,9 @@ Todoist-style. Built as one shared wrapper,
   `sm` up the icons show as before, and the ⋯ is hidden unless the row
   also offers "Move to list…" (GAP-82, below) or "Mark urgent" (GAP-86, on
   every unbought row), which have no icon of their own: then it shows at
-  every width, between the edit and delete icons, so delete stays last. Task rows have no ⋯ at all (UX-106):
+  every width, between the edit and delete icons, so delete stays last.
+  An unticked shopping row on a touch screen keeps the phone's way up to
+  `lg` (UX-219): only the ⋯, no icons beside it. Task rows have no ⋯ at all (UX-106):
   the edit sheet has a Delete button instead.
 - **Touch only.** Mouse and pen are ignored, so desktop is unchanged.
   `touch-action: pan-y` leaves vertical scrolling to the browser, the
@@ -13375,11 +13427,13 @@ second, so the wait can't outlast it.
   only Chromium is installed by default).
   `*.desktop.spec.ts` / `*.mobile.spec.ts` run in only one of them.
   Two more touch projects cover the in-between sizes (UX-7): `landscape`
-  (Pixel 7 at 863×393) and `tablet` (810×1080). They run only
+  (Pixel 7 at 863×393) and `tablet` (810×1080). They run
   `smoke.spec.ts`, `navigation.desktop.spec.ts` and
   `form-control-sizes.mobile.spec.ts` (every page without horizontal
   overflow and with 44 px touch targets (UX-8), every sidebar control
-  reachable by scrolling the aside, back-links on one line, 16 px fields).
+  reachable by scrolling the aside, back-links on one line, 16 px fields),
+  and the `ux-*` specs about a layout at those widths that each project's
+  `testMatch` names.
   A fifth, `iphone` (WebKit, iPhone 15; UX-32), runs `smoke.spec.ts`,
   `flows.spec.ts`, `form-control-sizes.mobile.spec.ts` (the 16 px
   field-zoom check iOS needs) and `command-palette.spec.ts` to catch iOS
@@ -13543,7 +13597,10 @@ second, so the wait can't outlast it.
   inside `main` (the item page's "Try it" unit field got its missing
   `aria-label` for that). A row's Edit and Delete go through
   `clickRowAction`, which takes the icon from `sm` up and the ⋯ menu below
-  (the landscape and tablet projects are touch but `sm` and up). A test
+  (the landscape and tablet projects are touch but `sm` and up). Not for
+  an unticked shopping row on those two projects: it has only the ⋯ there
+  (UX-219), so a spec opens the menu itself, as
+  `form-control-sizes.mobile.spec.ts` does. A test
   that plans rows in a shared week removes them in an `afterEach`, pass or
   fail, since the desktop and mobile runs and a retry share the household.
   A page measured or asserted straight after `goto` uses `gotoRevealed`,

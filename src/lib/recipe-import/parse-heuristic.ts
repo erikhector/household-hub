@@ -2,9 +2,10 @@ import { htmlToLines, htmlToText, pageTitle, sliceElement } from "./html";
 import { parseIngredientLine } from "./parse-ingredient";
 import type { ParsedRecipe } from "./types";
 
-const INGREDIENTS_HEADING_RE =
+// Also the headings "Paste a recipe" splits a plain text by (parse-text.ts).
+export const INGREDIENTS_HEADING_RE =
   /^(?:the\s+)?(?:ingredients?|ingredienser|zutaten|ingrédients|ingrediënten|ingredienten|ingredientes|ingredienti|ainekset|du behöver|det här behöver du)(?:\s*\(.*\)|\s+(?:for|för|till|für|pour|voor|para|per)\s.*)?$/i;
-const INSTRUCTIONS_HEADING_RE =
+export const INSTRUCTIONS_HEADING_RE =
   /^(?:instructions?|directions?|method|preparation|steps|how to make it|gör så här|så här gör du|så gör du|instruktioner|tillagning|tillvägagångssätt|zubereitung|préparation|bereiding|preparación|preparazione|valmistus)$/i;
 
 const HEADING_OR_LIST_RE = /<(h[1-6]|ul|ol|p)\b[^>]*>/gi;

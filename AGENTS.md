@@ -358,7 +358,8 @@ loop".
 - **Shared checks** live in `e2e/ui.ts` (`collectErrors`,
   `expectRendersCleanly`, `expectNoHorizontalOverflow`, `saveScreenshot`,
   `dismissCookieNotice` for specs where the cookie notice would get in
-  the way, `clickRowAction` for a row's Edit/Delete at any width, and
+  the way, `clickRowAction` for a row's Edit/Delete at any width (except an
+  unticked shopping row on `landscape`/`tablet`, which has only its ⋯), and
   `waitForDialogHistory` before a reload or a scripted navigation that
   follows a dialog closing).
   Reuse them in new specs rather than re-implementing. Under a loaded
