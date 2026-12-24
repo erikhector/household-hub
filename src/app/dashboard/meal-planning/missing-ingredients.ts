@@ -153,8 +153,13 @@ export function computeMissingIngredients(needs: IngredientNeed[]): MissingIngre
           missingQuantity: round2(missing),
           unitMismatch,
           note: cluster.note,
-          ...(cluster.fromPicksOnly ? { fromPicksOnly: true as const } : {}),
-          ...(cluster.fromCustomOnly ? { fromCustomOnly: true as const } : {}),
+          // One group per row: a custom pick's line is both, and "Not on a
+          // day yet" says more about it than "From custom meals" (GAP-99).
+          ...(cluster.fromPicksOnly
+            ? { fromPicksOnly: true as const }
+            : cluster.fromCustomOnly
+              ? { fromCustomOnly: true as const }
+              : {}),
         });
       }
     }

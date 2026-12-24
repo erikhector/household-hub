@@ -67,7 +67,24 @@ describe("saveWeekAsTemplateAction", () => {
 
   it("reads only this household's week and stores offsets", async () => {
     m.entryFindMany.mockResolvedValue([
-      { date: new Date("2026-01-07T00:00:00Z"), mealType: "DINNER", recipeId: "r1", freeformName: null, portions: 4 },
+      {
+        date: new Date("2026-01-07T00:00:00Z"),
+        mealType: "DINNER",
+        recipeId: "r1",
+        freeformName: null,
+        freeformIngredients: null,
+        note: "Thaw it",
+        portions: 4,
+      },
+      {
+        date: new Date("2026-01-08T00:00:00Z"),
+        mealType: "DINNER",
+        recipeId: null,
+        freeformName: "Tacos",
+        freeformIngredients: "2 tortillas\nsalsa",
+        note: null,
+        portions: 4,
+      },
     ]);
     m.templateFindFirst.mockResolvedValue(null);
     m.templateCreate.mockResolvedValue({});
@@ -76,11 +93,34 @@ describe("saveWeekAsTemplateAction", () => {
 
     expect(result).toEqual({});
     expect(m.entryFindMany.mock.calls[0][0].where.mealPlan.householdId).toBe("household-1");
+    // GAP-99: the typed ingredients and the note are read and stored.
+    expect(m.entryFindMany.mock.calls[0][0].select).toMatchObject({ freeformIngredients: true, note: true });
     expect(m.templateCreate).toHaveBeenCalledWith({
       data: {
         householdId: "household-1",
         name: "School week",
-        entries: { create: [{ dayOffset: 2, mealType: "DINNER", recipeId: "r1", freeformName: null, portions: 4 }] },
+        entries: {
+          create: [
+            {
+              dayOffset: 2,
+              mealType: "DINNER",
+              recipeId: "r1",
+              freeformName: null,
+              freeformIngredients: null,
+              note: "Thaw it",
+              portions: 4,
+            },
+            {
+              dayOffset: 3,
+              mealType: "DINNER",
+              recipeId: null,
+              freeformName: "Tacos",
+              freeformIngredients: "2 tortillas\nsalsa",
+              note: null,
+              portions: 4,
+            },
+          ],
+        },
       },
     });
   });
@@ -103,7 +143,15 @@ describe("applyMealPlanTemplateAction", () => {
     id: "t1",
     entries: [
       { dayOffset: 0, mealType: "DINNER", recipeId: "r1", freeformName: null, portions: 4 },
-      { dayOffset: 1, mealType: "LUNCH", recipeId: null, freeformName: "Soup", portions: 2 },
+      {
+        dayOffset: 1,
+        mealType: "LUNCH",
+        recipeId: null,
+        freeformName: "Soup",
+        freeformIngredients: "1 leek",
+        note: "Anna cooks",
+        portions: 2,
+      },
     ],
   };
 
@@ -134,7 +182,13 @@ describe("applyMealPlanTemplateAction", () => {
     // Monday dinner was filled, so only Tuesday's soup is stamped.
     const data = m.entryCreateManyAndReturn.mock.calls[0][0].data;
     expect(data).toHaveLength(1);
-    expect(data[0]).toMatchObject({ mealPlanId: "plan-1", freeformName: "Soup", mealType: "LUNCH" });
+    expect(data[0]).toMatchObject({
+      mealPlanId: "plan-1",
+      freeformName: "Soup",
+      freeformIngredients: "1 leek",
+      note: "Anna cooks",
+      mealType: "LUNCH",
+    });
     expect(result).toEqual({ copied: 1, entryIds: ["e1"] });
   });
 
@@ -155,10 +209,19 @@ describe("applyMealPlanTemplateAction", () => {
 
 describe("deleteMealPlanTemplateAction", () => {
   it("is scoped to the household and hands back a snapshot", async () => {
+    const entry = {
+      dayOffset: 0,
+      mealType: "DINNER",
+      recipeId: null,
+      freeformName: "Soup",
+      freeformIngredients: "1 leek",
+      note: "Anna cooks",
+      portions: 2,
+    };
     m.templateFindFirst.mockResolvedValue({
       id: "t1",
       name: "School week",
-      entries: [{ dayOffset: 0, mealType: "DINNER", recipeId: null, freeformName: "Soup", portions: 2, id: "x" }],
+      entries: [{ ...entry, id: "x" }],
     });
     m.templateDeleteMany.mockResolvedValue({ count: 1 });
 
@@ -167,7 +230,7 @@ describe("deleteMealPlanTemplateAction", () => {
     expect(m.templateDeleteMany).toHaveBeenCalledWith({ where: { id: "t1", householdId: "household-1" } });
     expect(result.snapshot).toEqual({
       name: "School week",
-      entries: [{ dayOffset: 0, mealType: "DINNER", recipeId: null, freeformName: "Soup", portions: 2 }],
+      entries: [entry],
     });
   });
 
@@ -180,12 +243,28 @@ describe("deleteMealPlanTemplateAction", () => {
 });
 
 describe("restoreMealPlanTemplateAction", () => {
+  const recipeEntry = {
+    mealType: "DINNER" as const,
+    freeformName: null,
+    freeformIngredients: "salsa",
+    note: "Thaw it",
+    portions: 4,
+  };
+  const soup = {
+    dayOffset: 2,
+    mealType: "LUNCH" as const,
+    recipeId: null,
+    freeformName: "Soup",
+    freeformIngredients: " 1 leek \n\ncream",
+    note: "  ",
+    portions: 2,
+  };
   const snapshot = {
     name: "School week",
     entries: [
-      { dayOffset: 0, mealType: "DINNER" as const, recipeId: "mine", freeformName: null, portions: 4 },
-      { dayOffset: 1, mealType: "DINNER" as const, recipeId: "theirs", freeformName: null, portions: 4 },
-      { dayOffset: 2, mealType: "LUNCH" as const, recipeId: null, freeformName: "Soup", portions: 2 },
+      { ...recipeEntry, dayOffset: 0, recipeId: "mine" },
+      { ...recipeEntry, dayOffset: 1, recipeId: "theirs" },
+      soup,
     ],
   };
 
@@ -200,12 +279,23 @@ describe("restoreMealPlanTemplateAction", () => {
     expect(m.recipeFindMany.mock.calls[0][0].where.householdId).toBe("household-1");
     const created = m.templateCreate.mock.calls[0][0].data.entries.create;
     expect(created.map((e: { dayOffset: number }) => e.dayOffset)).toEqual([0, 2]);
+    // GAP-99: cleaned like the meal form's, and a recipe keeps only its note.
+    expect(created[0]).toMatchObject({ freeformIngredients: null, note: "Thaw it" });
+    expect(created[1]).toMatchObject({ freeformIngredients: "1 leek\ncream", note: null });
+  });
+
+  it("holds the note and ingredients to the meal form's caps (GAP-99)", async () => {
+    for (const over of [{ note: "x".repeat(201) }, { freeformIngredients: "x".repeat(1001) }]) {
+      const result = await restoreMealPlanTemplateAction({ name: "School week", entries: [{ ...soup, ...over }] });
+      expect(result.error).toBeDefined();
+    }
+    expect(m.templateCreate).not.toHaveBeenCalled();
   });
 
   it("rejects an invalid snapshot and a taken name", async () => {
     const bad = await restoreMealPlanTemplateAction({
       name: "x",
-      entries: [{ dayOffset: 9, mealType: "DINNER", recipeId: null, freeformName: "a", portions: 1 }],
+      entries: [{ ...soup, dayOffset: 9 }],
     });
     expect(bad.error).toBeDefined();
     expect(m.templateCreate).not.toHaveBeenCalled();

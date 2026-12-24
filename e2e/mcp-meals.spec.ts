@@ -135,7 +135,7 @@ test("an assistant can plan, cook and prep meals over MCP", async ({ page }) => 
     await callTool(request, token, "save_week_as_meal_plan_template", { date: key(weeks[0]), name: templateName });
     const templates = await callTool(request, token, "list_meal_plan_templates");
     const template = templates.find((t: { name: string }) => t.name === templateName);
-    expect(template.meals).toEqual([expect.objectContaining({ weekday: 0, mealType: "DINNER", dish: renamed })]);
+    expect(template.meals).toEqual([expect.objectContaining({ weekday: 0, mealType: "DINNER", dish: renamed, note: null })]);
     expect(await callTool(request, token, "apply_meal_plan_template", { templateId: template.templateId, date: key(weeks[2]) })).toMatchObject({ copied: 1 });
     expect((await plan(weeks[2])).map((e) => e.dish)).toEqual([renamed]);
     await callTool(request, token, "delete_meal_plan_template", { templateId: template.templateId });
@@ -148,8 +148,13 @@ test("an assistant can plan, cook and prep meals over MCP", async ({ page }) => 
     expect(picks.picks).toEqual([expect.objectContaining({ pickId: picked.pickIds[0], dish, portions: 3 })]);
     const placed = await callTool(request, token, "place_meal_pick", { pickId: picked.pickIds[0], date: key(plusDays(weeks[3], 2)) });
     expect((await plan(weeks[3])).map((e) => [e.id, e.dish, e.mealType])).toEqual([[placed.entryId, dish, "DINNER"]]);
+    // Sent back with a note on it, the pick keeps the note (GAP-99).
+    await callTool(request, token, "update_planned_meal", { entryId: placed.entryId, note: "Extra lime" });
     const back = await callTool(request, token, "return_meals_to_picks", { entryIds: [placed.entryId] });
     expect(await plan(weeks[3])).toEqual([]);
+    expect((await callTool(request, token, "list_meal_picks", { date: key(weeks[3]) })).picks).toEqual([
+      expect.objectContaining({ pickId: back.pickIds[0], dish, note: "Extra lime" }),
+    ]);
     await callTool(request, token, "remove_meal_pick", { pickId: back.pickIds[0] });
     expect((await callTool(request, token, "list_meal_picks", { date: key(weeks[3]) })).picks).toEqual([]);
 

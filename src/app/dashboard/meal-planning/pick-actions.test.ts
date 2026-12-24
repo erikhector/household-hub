@@ -165,7 +165,15 @@ describe("placePickAction", () => {
   });
 
   it("moves the pick onto the day in the date's own week and clears Cook soon", async () => {
-    m.pickFindFirst.mockResolvedValue({ id: "p1", recipeId: "r1", freeformName: null, portions: 2 });
+    m.pickFindFirst.mockResolvedValue({
+      id: "p1",
+      recipeId: "r1",
+      freeformName: null,
+      // A recipe meal carries only its note, whatever else is stored.
+      freeformIngredients: "salsa",
+      note: "Thaw the chicken",
+      portions: 2,
+    });
     m.pickDeleteMany.mockResolvedValue({ count: 1 });
     m.planUpsert.mockResolvedValue({ id: "plan-2" });
     m.entryCreate.mockResolvedValue({ id: "e1" });
@@ -184,12 +192,37 @@ describe("placePickAction", () => {
       mealType: "LUNCH",
       recipeId: "r1",
       freeformName: null,
+      freeformIngredients: null,
+      note: "Thaw the chicken",
       portions: 2,
     });
     expect(m.recipeUpdateMany.mock.calls[0][0].where).toEqual({
       id: "r1",
       householdId: "household-1",
       cookSoonAt: { not: null },
+    });
+  });
+
+  it("puts a custom pick's typed ingredients and note on the day (GAP-99)", async () => {
+    m.pickFindFirst.mockResolvedValue({
+      id: "p1",
+      recipeId: null,
+      freeformName: "Tacos",
+      freeformIngredients: "2 tortillas\nsalsa",
+      note: "Anna cooks",
+      portions: 4,
+    });
+    m.pickDeleteMany.mockResolvedValue({ count: 1 });
+    m.planUpsert.mockResolvedValue({ id: "plan-1" });
+    m.entryCreate.mockResolvedValue({ id: "e1" });
+
+    await placePickAction("p1", MONDAY, "DINNER");
+
+    expect(m.pickFindFirst.mock.calls[0][0].select).toMatchObject({ freeformIngredients: true, note: true });
+    expect(m.entryCreate.mock.calls[0][0].data).toMatchObject({
+      freeformName: "Tacos",
+      freeformIngredients: "2 tortillas\nsalsa",
+      note: "Anna cooks",
     });
   });
 
@@ -226,7 +259,7 @@ describe("placePicksAction", () => {
   it("puts every pick on its day's dinner and returns the entries", async () => {
     m.pickFindMany.mockResolvedValue([
       { id: "p1", recipeId: "r1", freeformName: null, portions: 4 },
-      { id: "p2", recipeId: null, freeformName: "Tacos", portions: 4 },
+      { id: "p2", recipeId: null, freeformName: "Tacos", freeformIngredients: "salsa", note: "Anna cooks", portions: 4 },
     ]);
     m.pickDeleteMany.mockResolvedValue({ count: 1 });
     m.planUpsert.mockResolvedValue({ id: "plan-1" });
@@ -249,6 +282,9 @@ describe("placePicksAction", () => {
       ["DINNER", null],
       ["DINNER", "Tacos"],
     ]);
+    // GAP-99: Place all keeps what was typed too.
+    expect(m.pickFindMany.mock.calls[0][0].select).toMatchObject({ freeformIngredients: true, note: true });
+    expect(m.entryCreate.mock.calls[1][0].data).toMatchObject({ freeformIngredients: "salsa", note: "Anna cooks" });
   });
 
   it("skips a dinner planned since the preview, leaving that pick in the tray", async () => {
@@ -293,7 +329,17 @@ describe("unplaceEntriesAction", () => {
 
   it("turns each meal back into a pick in the same week", async () => {
     m.entryFindMany.mockResolvedValue([
-      { id: "e1", mealPlanId: "plan-1", recipeId: "r1", freeformName: null, portions: 2, mealPlan: { weekStartDate: new Date("2026-11-02T00:00:00.000Z") } },
+      {
+        id: "e1",
+        mealPlanId: "plan-1",
+        recipeId: "r1",
+        freeformName: null,
+        // A recipe meal carries only its note, whatever else is stored.
+        freeformIngredients: "salsa",
+        note: "Thaw the chicken",
+        portions: 2,
+        mealPlan: { weekStartDate: new Date("2026-11-02T00:00:00.000Z") },
+      },
     ]);
     m.entryDeleteMany.mockResolvedValue({ count: 1 });
     m.pickCreate.mockResolvedValue({ id: "p9" });
@@ -306,9 +352,37 @@ describe("unplaceEntriesAction", () => {
       mealPlanId: "plan-1",
       recipeId: "r1",
       freeformName: null,
+      freeformIngredients: null,
+      note: "Thaw the chicken",
       portions: 2,
       createdByUserId: "user-1",
       carriedFromWeek: null,
+    });
+  });
+
+  it("keeps a custom meal's typed ingredients and note on the pick (GAP-99)", async () => {
+    m.entryFindMany.mockResolvedValue([
+      {
+        id: "e1",
+        mealPlanId: "plan-1",
+        recipeId: null,
+        freeformName: "Tacos",
+        freeformIngredients: "2 tortillas\nsalsa",
+        note: "Anna cooks",
+        portions: 4,
+        mealPlan: { weekStartDate: new Date("2026-11-02T00:00:00.000Z") },
+      },
+    ]);
+    m.entryDeleteMany.mockResolvedValue({ count: 1 });
+    m.pickCreate.mockResolvedValue({ id: "p9" });
+
+    await unplaceEntriesAction(["e1"]);
+
+    expect(m.entryFindMany.mock.calls[0][0].select).toMatchObject({ freeformIngredients: true, note: true });
+    expect(m.pickCreate.mock.calls[0][0].data).toMatchObject({
+      freeformName: "Tacos",
+      freeformIngredients: "2 tortillas\nsalsa",
+      note: "Anna cooks",
     });
   });
 

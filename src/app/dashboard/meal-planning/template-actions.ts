@@ -9,7 +9,11 @@ import { format } from "@/lib/i18n/format";
 import type { ActionState } from "@/lib/actions/auth";
 import { toFriendlyError } from "@/lib/actions/errors";
 import { isUniqueViolation } from "@/lib/prisma-errors";
-import { MEAL_TYPES } from "@/app/dashboard/meal-planning/meal-types";
+import { MAX_MEAL_NOTE_LENGTH, MEAL_TYPES } from "@/app/dashboard/meal-planning/meal-types";
+import {
+  MAX_FREEFORM_INGREDIENTS_LENGTH,
+  normalizeFreeformIngredients,
+} from "@/app/dashboard/meal-planning/custom-meal-ingredients";
 import { parseDateKey } from "@/app/dashboard/meal-planning/date-utils";
 import { weekKeySchema } from "@/app/dashboard/meal-planning/prepared-batch-calc";
 import {
@@ -68,7 +72,15 @@ export async function saveWeekAsTemplateAction(_prevState: ActionState, formData
   try {
     const rows = await prisma.mealPlanEntry.findMany({
       where: { mealPlan: { householdId: household.id, weekStartDate: weekStart } },
-      select: { date: true, mealType: true, recipeId: true, freeformName: true, portions: true },
+      select: {
+        date: true,
+        mealType: true,
+        recipeId: true,
+        freeformName: true,
+        freeformIngredients: true,
+        note: true,
+        portions: true,
+      },
       orderBy: [{ date: "asc" }, { mealType: "asc" }],
     });
     const entries = buildTemplateEntries(weekStart, rows);
@@ -186,13 +198,17 @@ export async function deleteMealPlanTemplateAction(
     await prisma.mealPlanTemplate.deleteMany({ where: { id: template.id, householdId: household.id } });
     snapshot = {
       name: template.name,
-      entries: template.entries.map(({ dayOffset, mealType, recipeId, freeformName, portions }) => ({
-        dayOffset,
-        mealType,
-        recipeId,
-        freeformName,
-        portions,
-      })),
+      entries: template.entries.map(
+        ({ dayOffset, mealType, recipeId, freeformName, freeformIngredients, note, portions }) => ({
+          dayOffset,
+          mealType,
+          recipeId,
+          freeformName,
+          freeformIngredients,
+          note,
+          portions,
+        }),
+      ),
     };
   } catch (error) {
     return toFriendlyError(error);
@@ -211,6 +227,10 @@ const snapshotSchema = z.object({
         mealType: z.enum(MEAL_TYPES),
         recipeId: z.string().min(1).nullable(),
         freeformName: z.string().trim().min(1).max(120).nullable(),
+        // The meal form's caps (GAP-99). Nullish, not nullable: an Undo toast
+        // opened before these fields existed posts a snapshot without them.
+        freeformIngredients: z.string().max(MAX_FREEFORM_INGREDIENTS_LENGTH).nullish(),
+        note: z.string().trim().max(MAX_MEAL_NOTE_LENGTH).nullish(),
         portions: z.number().int().min(1).max(100),
       }),
     )
@@ -249,7 +269,12 @@ export async function restoreMealPlanTemplateAction(snapshot: PlanTemplateSnapsh
     );
     const kept = entries
       .filter((e) => (e.recipeId ? owned.has(e.recipeId) : e.freeformName !== null))
-      .map((e) => ({ ...e, freeformName: e.recipeId ? null : e.freeformName }));
+      .map((e) => ({
+        ...e,
+        freeformName: e.recipeId ? null : e.freeformName,
+        freeformIngredients: e.recipeId ? null : normalizeFreeformIngredients(e.freeformIngredients),
+        note: e.note || null,
+      }));
     if (kept.length === 0) return { error: dict.errors.emptyWeek };
 
     await prisma.mealPlanTemplate.create({

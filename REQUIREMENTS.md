@@ -6361,7 +6361,9 @@ place-a-pick sheet.
   *Schema*: `MealPlanTemplate` (`householdId`, `name`, `createdAt`;
   `@@unique([householdId, name])`, cascade with the household) and
   `MealPlanTemplateEntry` (`dayOffset` 0-6 from Monday, `mealType`,
-  `recipeId` or `freeformName`, `portions`). Deleting a recipe cascades its
+  `recipeId` or `freeformName`, `portions`, and since GAP-99 `note` and a
+  custom meal's `freeformIngredients`, saved, applied and kept by a
+  delete's Undo). Deleting a recipe cascades its
   template entries away. Cooked state and prepared batches are never saved.
   *Save*: a "Save week as template" item in the planner's ⋯ menu (shown
   when the week has entries) opens a name dialog (`SaveWeekTemplateDialog`,
@@ -7162,7 +7164,14 @@ uses — but it can cover any date range up to 31 days (GAP-32):
   nothing (a custom meal has no portions). Rows only custom meals need come
   back `fromCustomOnly` and the review dialog lists them last under "From
   custom meals". Marking a custom meal cooked still decrements nothing.
-  Plan templates and week picks don't carry the lines.
+  Week picks and plan templates carry the lines (GAP-99, migration
+  `keep_meal_text_in_picks_and_templates`: `freeformIngredients` and `note`
+  on `MealPlanPick` and `MealPlanTemplateEntry`): "Back to picks", placing a
+  pick, Place all and each one's Undo, and saving, applying or restoring a
+  template all keep them. A custom pick's lines count in the review and in
+  the "Add N missing" button like a recipe pick's, under "Not on a day yet"
+  rather than "From custom meals" (a row carries at most one of the two
+  markers).
 - **Diffing**: opening the dialog calls `previewMissingIngredientsAction`
   (`src/app/dashboard/meal-planning/cooking-actions.ts`), a read-only preview — no
   rows are written until the user commits. It collects every
@@ -8158,7 +8167,9 @@ Choose the week's meals before deciding which day. On the Planner tab a
 holds meals chosen for the visible week but not placed on a day yet.
 
 - **Data**: `MealPlanPick` (migration `meal_plan_picks`): `mealPlanId`,
-  `recipeId?` or `freeformName?`, `portions`, `carriedFromWeek?`,
+  `recipeId?` or `freeformName?`, `portions`, `freeformIngredients?` and
+  `note?` (kept from a meal sent back, GAP-99; the tray doesn't show or edit
+  them), `carriedFromWeek?`,
   `createdByUserId?` (plain id, resolved to "Picked by Anna" through the
   household's members), `createdAt`. A separate table rather than a nullable
   `MealPlanEntry.date`, so no reader of entries (calendar feed, search,
@@ -8700,18 +8711,19 @@ custom one alike.
   in full in the meal's sheet, so the whole text never depends on a hover
   `title`; and under the title in Cook mode opened from that meal.
 - **Carried or dropped**: "Copy last week" (`copyWeekAction`) carries it,
-  and moving a meal keeps it. Saving a week as a template (GAP-52) and
-  "Back to picks" drop it, since `MealPlanTemplateEntry` and
-  `MealPlanPick` have no note column; so do meals placed from a pick, a
-  template or "Fill empty days". The calendar feed puts it in the event's
+  and moving a meal keeps it. So do "Back to picks" and placing the pick
+  again, and a week saved as a template (GAP-52) and applied (GAP-99, see
+  "Custom meal ingredients (GAP-58)"). Meals from "Fill empty days" start
+  without one. The calendar feed puts it in the event's
   `DESCRIPTION` (see "Calendar feed").
-- **Not done**: no reminders or push for a note, no note per day, no notes
-  on picks or templates.
+- **Not done**: no reminders or push for a note, no note per day, no
+  showing or editing a note in the picks tray or the template picker.
 - Tests: `planner-actions.test.ts` ("meal note (GAP-81)": saved, trimmed,
   capped, household-scoped, carried by the copy), `calendar-feed.test.ts`
   and the feed route's test (the description), `e2e/meal-note.spec.ts`
   (en and sv, desktop and mobile: add, reload, see it on the day and in
-  the sheet and form, clear).
+  the sheet and form, clear), `e2e/meal-text-carried.spec.ts` (GAP-99: a
+  custom meal's note and ingredients through the tray and a template).
 
 ## Household tasks
 
@@ -9711,7 +9723,8 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
   `list_meal_picks`, `add_meal_picks`, `place_meal_pick`,
   `remove_meal_pick`, `return_meals_to_picks`; templates:
   `list_meal_plan_templates`, `save_week_as_meal_plan_template`,
-  `apply_meal_plan_template`, `delete_meal_plan_template`. Kitchen:
+  `apply_meal_plan_template`, `delete_meal_plan_template` (both lists give
+  each meal's note, as `get_meal_plan` does). Kitchen:
   `preview_missing_ingredients` and `add_missing_ingredients_to_shopping_list`
   (the plan's own amounts, as Home's one-tap button posts them),
   `preview_cook`, `cook_meal`, `cook_recipe` ("I cooked this"), and meal

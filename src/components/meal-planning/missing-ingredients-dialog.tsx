@@ -380,7 +380,7 @@ export function MissingIngredientsDialog({
               {[
                 ...items.filter((item) => !item.fromPicksOnly && !item.fromCustomOnly),
                 ...items.filter((item) => item.fromPicksOnly),
-                ...items.filter((item) => item.fromCustomOnly && !item.fromPicksOnly),
+                ...items.filter((item) => item.fromCustomOnly),
               ].map((item, index, ordered) => (
                 <Fragment key={item.key}>
                   {item.fromCustomOnly && !ordered[index - 1]?.fromCustomOnly && (
