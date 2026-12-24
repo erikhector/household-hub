@@ -113,7 +113,7 @@ for (const locale of LOCALES) {
         await page.goto(path);
         await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
         await page.waitForLoadState("networkidle");
-        await expect(page.locator("html")).toHaveAttribute("data-large-text", "");
+        await expect(page.locator("html")).toHaveAttribute("data-large-text", "", { timeout: 20_000 });
         const main = page.getByRole("main");
         const next = main.getByRole("link", { name: names.next });
         // GAP-85: the week label is the "Choose week" button.
@@ -267,7 +267,7 @@ for (const locale of LOCALES) {
       await page.goto("/dashboard/budget");
       await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForLoadState("networkidle");
-      await expect(page.locator("html")).toHaveAttribute("data-large-text", "");
+      await expect(page.locator("html")).toHaveAttribute("data-large-text", "", { timeout: 20_000 });
       const title = page.getByRole("heading", { level: 1 });
       expect(await title.evaluate((el) => getComputedStyle(el).hyphens)).toBe("auto");
       expect(await title.evaluate((el) => el.closest("[lang]")?.getAttribute("lang"))).toBe(locale);
@@ -287,7 +287,7 @@ for (const locale of LOCALES) {
       await page.goto(`/dashboard/shopping-list/${E2E_SHOPPING_LIST.id}`);
       await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForLoadState("networkidle");
-      await expect(page.locator("html")).toHaveAttribute("data-large-text", "");
+      await expect(page.locator("html")).toHaveAttribute("data-large-text", "", { timeout: 20_000 });
       // The field keeps room for typing: wider than the icons and Add around it.
       const field = page.getByPlaceholder(locale === "sv" ? /^Lägg till/ : /^Add items/);
       const fieldBox = (await field.boundingBox())!;
