@@ -118,7 +118,36 @@ Parallel-safe except where noted.
 
 Each item adds a migration (`npx prisma migrate dev --name <name>`, local
 only — production only ever runs `migrate deploy`), so land them one at a
-time. None open.
+time.
+
+- [ ] **GAP-99. Keep a meal's note and custom ingredients in templates and picks** (impact: med, effort: M) —
+      adds a migration. "Back to picks" and "Save week as template" copy
+      only the recipe or name and the portions, so a custom meal's typed
+      ingredients (GAP-58) and any meal's note (GAP-81) are lost without a
+      word. A saved "Tacos" night then puts nothing on the shopping list,
+      and moving a meal to the tray and back, or undoing a placement after
+      an edit, wipes what someone typed. AnyList's notes hold ingredients
+      for exactly these no-recipe meals. `MealPlanPick` and
+      `MealPlanTemplateEntry` have no such columns
+      (`prisma/schema.prisma:1132`, `:1257`), and
+      `unplaceEntriesAction` (`pick-actions.ts:322`) and
+      `saveWeekAsTemplateAction` (`template-actions.ts:59`) don't select
+      them. "Copy last week" already carries both. Fix: nullable `note` and
+      `freeformIngredients` on both models, carried by unplace, place
+      and Place all, by saving and applying a template, and
+      by the undo snapshots of a removed pick or template (re-validated to
+      the meal form's caps). A recipe meal carries only its note. A
+      custom pick's ingredients count in "Add missing ingredients" as a
+      recipe pick's do (`missing-for-range.ts:84`). Out of
+      scope: editing either field in the tray or template picker, and
+      "Fill empty days". Update the "not carried" lines in REQUIREMENTS.md
+      ("Meal note", "Custom meal ingredients").
+      Acceptance: in `desktop` and `mobile`, a custom meal with two
+      ingredient lines and a note goes back to picks, is placed on another
+      day, and after a reload its form still shows both; the same week
+      saved as a template and applied to an empty week shows both there,
+      and that week's missing-ingredients review lists the two
+      ingredients.
 
 ## Phase 3 — larger items, own PR each
 
@@ -429,6 +458,47 @@ insights stay out ("Household tasks" rules out counts and leaderboards
 outside the opt-in Acorn stash). That left two gaps in the budget,
 since built (GAP-97 and GAP-98, see REQUIREMENTS.md, "Hide amounts" and
 "Income vs expenses").
+
+### 2026-12-24 scan
+
+Checked AnyList's meal-plan release, Mealie's November and December 2026
+releases (3.30 and 3.32), Samsung Food, and Bring! and Mealime (nothing
+new found), from search summaries, since the sites themselves weren't
+reachable. Most of it is already here: the Cook soon queue (GAP-51), saved
+menus (GAP-52), planner search (GAP-59), step timers (GAP-50), photo
+import (GAP-54), sharing a recipe link to the app, and combining
+ingredients across recipes. Samsung Food's disliked-foods list isn't
+filed: ingredient-name detection is out of scope (REQUIREMENTS.md,
+"Household required diet"). Two gaps were left: GAP-99 (templates and
+picks drop a meal's note and ingredients), under Phase 2 since it adds a
+migration, and this one:
+
+- [ ] **GAP-100. Fill in a recipe from pasted text** (impact: med, effort: M) —
+      a recipe that arrives in a message, an email or a PDF, or from a site
+      that blocks the URL import, has to be split by hand: the form takes
+      pasted ingredients only (`recipe-form-dialog.tsx`, "Paste
+      ingredients"), and the name and method go in separately. Squirrel's
+      own "Copy as text" (GAP-43) can't be pasted back either. Mealie's
+      December 2026 release added PDF and Word import; pasted text covers
+      the same need with no file parser. Fix: a "Paste a recipe" button
+      beside "Import from a photo", opening a text box whose content goes
+      through a new pure parser in `src/lib/recipe-import/`: first line as
+      the name, then the sections under the headings the page heuristic
+      already knows (`parse-heuristic.ts:5`, English and Swedish), each
+      ingredient through `parseIngredientLine`, bullets and step numbers
+      stripped, and `formatRecipeText`'s servings, notes and source lines
+      read back. No AI and no fetch. With no ingredients heading, change
+      nothing and say what is needed. Like the other imports it only fills
+      in the form, and nothing is saved until Save. Text is capped at a
+      sensible length. Point `importErrorSiteBlocked` at it too. No new
+      dependency or schema change. Out of scope: file uploads, and
+      changing where shared text goes.
+      Acceptance: unit tests round-trip `formatRecipeText` in both locales.
+      In `desktop` and `mobile`, `en` and `sv`, pasting a recipe with a
+      title, three ingredients and two steps fills in the name, three rows
+      with amounts and units, and the method, and it's still there after
+      Save and a reload; text without an ingredients heading shows an error
+      by the box and keeps both the text and the form.
 
 ## Needs a decision before building
 
