@@ -4,6 +4,10 @@ import { withDb } from "./db";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { dismissCookieNotice, expectHydrated } from "./ui";
 
+// No service worker: a fresh page's Server Action can slip past page.route()
+// while the app's worker is around (MAINT-138, budget-hide-amounts.spec.ts).
+test.use({ serviceWorkers: "block" });
+
 // UX-182: a dropped request on the invite email shows an error toast and
 // keeps what the user typed, instead of throwing to the error boundary.
 // Phone-only: that is where requests drop.

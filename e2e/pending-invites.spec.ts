@@ -13,6 +13,10 @@ import {
   waitForDialogHistory,
 } from "./ui";
 
+// No service worker: a fresh page's Server Action can slip past page.route()
+// while the app's worker is around (MAINT-138, budget-hide-amounts.spec.ts).
+test.use({ serviceWorkers: "block" });
+
 // SEC-4: the Household page lists unused invites and a member can close one.
 // The row is inserted directly (the invite dialog already has its own specs)
 // and removed afterwards, only within this worker's household.

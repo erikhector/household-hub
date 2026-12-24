@@ -246,17 +246,26 @@ for (const locale of LOCALES) {
   });
 }
 
-test("a tap that can't be saved shows the amounts again and says so", async ({ page }) => {
-  await seed(E2E_USER.id);
-  await page.goto("/dashboard/budget");
-  await expect(safeCard(page, "en")).toContainText(MONEY);
-  await page.route("**/dashboard/budget", (route) =>
-    route.request().method() === "POST" ? route.abort() : route.continue(),
-  );
-  await toggle(page, T.en.hide);
-  await expect(page.getByText(T.en.failed)).toBeVisible();
-  await expect(safeCard(page, "en")).toContainText(MONEY);
-  await expect(page.getByRole("main").getByRole("button", { name: T.en.hide, exact: true })).toBeVisible();
+test.describe("a failed save", () => {
+  // No service worker. The root layout registers one that claims each fresh
+  // test page a moment after load, and with it about one tap in fifteen was
+  // sent past the page.route() below: the save meant to fail reached the
+  // server and stuck, so there was no toast and the amounts stayed hidden
+  // (MAINT-138). Nothing here tests the worker.
+  test.use({ serviceWorkers: "block" });
+
+  test("a tap that can't be saved shows the amounts again and says so", async ({ page }) => {
+    await seed(E2E_USER.id);
+    await page.goto("/dashboard/budget");
+    await expect(safeCard(page, "en")).toContainText(MONEY);
+    await page.route("**/dashboard/budget", (route) =>
+      route.request().method() === "POST" ? route.abort() : route.continue(),
+    );
+    await toggle(page, T.en.hide);
+    await expect(page.getByText(T.en.failed)).toBeVisible();
+    await expect(safeCard(page, "en")).toContainText(MONEY);
+    await expect(page.getByRole("main").getByRole("button", { name: T.en.hide, exact: true })).toBeVisible();
+  });
 });
 
 test("the Add sheet keeps what is typed readable, but its toast is masked", async ({ page }) => {

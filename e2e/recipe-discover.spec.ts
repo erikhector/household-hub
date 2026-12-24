@@ -17,6 +17,10 @@ import {
   waitForDialogHistory,
 } from "./ui";
 
+// No service worker: a fresh page's Server Action can slip past page.route()
+// while the app's worker is around (MAINT-138, budget-hide-amounts.spec.ts).
+test.use({ serviceWorkers: "block" });
+
 // Recipe discovery: the Recipes tab's Discover sheet lists catalog recipes
 // ranked by the pantry, searches and filters them, previews one with what
 // the pantry has, and saves it through the ordinary recipe form (and, from
