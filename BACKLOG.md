@@ -112,6 +112,77 @@ Parallel-safe except where noted.
 
 ### UX
 
+- [ ] **UX-219. Show item names on the shopping list on a tablet** (impact: high, effort: S) —
+      at 810 px with the sidebar open, a row that isn't matched to the pantry
+      shows no name at all, in both languages: the name is 0 px wide for
+      "Oat milk" and "Apples", "Match item" takes its place, and in Swedish
+      "Koppla vara" covers the checkbox. You can't tell what to buy. Measured
+      0 px from 660 to 810 px wide, still cut at 863 px (a phone in
+      landscape), whole from about 912 px. From `sm`,
+      `src/components/shopping/shopping-row.tsx:211` puts the name and its
+      controls on one line, where the name is `min-w-0` and the controls are
+      `shrink-0` with 44 px targets. Breaks M9 and M3; seen in the
+      `tablet-*-dashboard-shopping-list-id.png` screenshots. Fix: keep the
+      phone's two-line row until there is room (`lg`, as the inventory
+      list does), or give the name a minimum width and let the controls wrap.
+      Acceptance: in `tablet` and `landscape`, `en` and `sv`, an unmatched
+      item with a price and a stepper shows its whole short name ("Oat milk":
+      `scrollWidth <= clientWidth`, width above 0) and no control's box
+      overlaps the checkbox's. Add the spec to both projects' `testMatch` in
+      `playwright.config.ts`.
+- [ ] **UX-220. Keep the task form and household settings on screen when a save doesn't get through** (impact: high, effort: M) —
+      on a dropped connection, Add in the task sheet replaces the whole page
+      with "This page hit a problem" (or "You're offline") and the typed task
+      is lost. Saving the household name, currency, a weekday theme, the
+      auto-add tick or the calendar feed does the same (reproduced on Pixel 7
+      by aborting the POST; the task form at 320 px too). Nothing catches the
+      rejected action in `src/components/tasks/task-form-dialog.tsx:263` or in
+      `src/components/household/` `rename-household.tsx`,
+      `currency-setting.tsx`, `weekday-themes-setting.tsx`,
+      `auto-add-setting.tsx` and `calendar-feed-setting.tsx` (enable). By
+      reading, these have the same gap: `required-diet-setting.tsx`,
+      `acorn-stash-setting.tsx`, `inventory-sync-setting.tsx`,
+      `shopping-expense-setting.tsx`, `default-split-setting.tsx` (save,
+      Clear and its Undo, which today fails without a word),
+      `delete-household-dialog.tsx` (the check before it opens, and the
+      delete), the create dialog and the switch in
+      `household-switcher-menu.tsx`, and `budget/budget-month-setting.tsx`.
+      Breaks M8 and M5. Fix, with `errors.requestFailed` as the message:
+      `guardFormAction` (UX-210) for the three `useActionState` forms (task,
+      default split, create household), plus `useKeptFormValues(["name"])` in
+      the create dialog, whose field React otherwise resets, as in
+      `create-first-household-form.tsx`; a catch that sets the existing error
+      line in `rename-household.tsx`; and a caught error toast for the click
+      actions, as the notes board does (UX-205). The switch, the delete and
+      the create redirect when they work, so a catch there calls
+      `unstable_rethrow` first (`guardFormAction` already does). Other areas'
+      forms are out of scope here.
+      Acceptance: in `mobile` and `desktop`, with the action's POST aborted,
+      the task sheet stays open with its title, notes and repeat still filled
+      in and an error line, and a retry saves it; the household name, the
+      default split's save and the create dialog keep what was typed and show
+      an error line; every other setting above shows an error toast and goes
+      back to its saved value; Clear, its Undo, the household switch, and the
+      delete dialog's check and its delete each show an error toast and
+      change nothing; and the error boundary never shows.
+- [ ] **UX-221. Make "Next week" reachable on the planner at 200% text** (impact: med, effort: S) —
+      with text at 200% on Pixel 7, the ⋯ button lies on top of the planner's
+      "Next week" arrow, so it can't be seen and a tap opens the ⋯ menu
+      instead (arrow x 311–399, ⋯ x 292–380). Hits people who use larger
+      text. The arrows are meant to stay 44 px
+      (`src/components/period-switcher.tsx`, UX-149), but `min-w-11` in the
+      `Button` base class (`src/components/ui/button.tsx:8`) is in rem, so
+      each is 88 px wide and the switcher spills out of its column in
+      `src/components/meal-planning/week-planner.tsx:194`. Breaks M9 and M3;
+      seen in `text-200-dashboard-meal-planning.png`. The UX-149 test only
+      compares the arrows with the label, so it passes. Fix: give the arrows
+      `min-w-[44px]` under the same `max-sm:`/`pointer-coarse:` variants,
+      and if the label still doesn't fit, move ⋯ to its own line.
+      Acceptance: extend the week-switcher test in
+      `e2e/text-size.mobile.spec.ts` (`mobile`, `en` and `sv`): at 200% the
+      arrows, the label and ⋯ don't intersect, all sit inside the viewport,
+      and tapping "Next week" shows the next week.
+
 ---
 
 ## Phase 2 — schema changes, one at a time
