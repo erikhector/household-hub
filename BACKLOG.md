@@ -115,7 +115,10 @@ Parallel-safe except where noted.
       `ci:local` runs on 2cce85cd (#2404, BACKLOG.md only) on 2026-12-24.
       Also failed once on `desktop` in that day's Nightly e2e run
       (51549456797, on 5f90fec7) and passed on its retry; a full `ci:local`
-      at a7ec6c59 (#2409) passed on both.
+      at a7ec6c59 (#2409) passed on both. The release gate at ae3fb4b9
+      (#2415) then failed once on `desktop` with the same assertion, and the
+      spec file passed 18/18 when re-run on that commit; the GitHub shards
+      passed.
       Failing assertion, line 257:
       `expect(getByText("That didn't go through")).toBeVisible()`, not found
       after 5 s. In the trace the tap switched the page to "Amounts hidden",
