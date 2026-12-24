@@ -542,7 +542,9 @@ export async function failChunkLoads(page: Page) {
 /** Clicks a swipeable row's Edit or Delete the way the current viewport
  * shows it. From `sm` up that's the row's own icon button, named `button`;
  * on a phone those icons are hidden (the row's left swipe shows them) and
- * the row's ⋯, named `menu` (RowActionsMenu), reaches the same button. */
+ * the row's ⋯, named `menu` (RowActionsMenu), reaches the same button. Not
+ * for an unticked shopping row on the landscape and tablet projects, which
+ * has only the ⋯ too (UX-219). */
 export async function clickRowAction(
   page: Page,
   { button, menu, item }: { button: string; menu: string; item: "Edit" | "Delete" },
