@@ -92,32 +92,76 @@ for (const locale of LOCALES) {
   });
 
   // UX-149: the week switcher's arrows used to shrink under the label and
-  // draw on top of it, with the date cut off at the left edge.
+  // draw on top of it, with the date cut off at the left edge. UX-221: they
+  // then grew to 88 px (the Button base's min width is in rem) and pushed
+  // "Next week" under the ⋯ button, so a tap on it opened the ⋯ menu.
   test.describe(`meal planner week switcher at 200% text (${locale})`, () => {
     test.use({ storageState: locale === "sv" ? STORAGE_STATE_SV : STORAGE_STATE });
-    test("arrows and the week label do not intersect", async ({ page, context, baseURL }) => {
-      await dismissCookieNotice(context, baseURL!);
-      await page.goto("/dashboard/meal-planning");
-      await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
-      await page.waitForLoadState("networkidle");
-      const links = page.locator("main a[href*='meal-planning?week=']");
-      // GAP-85: the week label is the "Choose week" button.
-      const label = page.getByRole("main").getByRole("button", { name: locale === "sv" ? /^Välj vecka/ : /^Choose week/ });
-      const [a, b, l] = await Promise.all([
-        links.first().boundingBox(),
-        links.nth(1).boundingBox(),
-        label.boundingBox(),
-      ]);
-      for (const arrow of [a!, b!]) {
-        expect(arrow.width).toBeGreaterThanOrEqual(44);
-        expect(arrow.height).toBeGreaterThanOrEqual(44);
-        const apart = arrow.x + arrow.width <= l!.x + 0.5 || l!.x + l!.width <= arrow.x + 0.5;
-        expect(apart, "arrow and label boxes intersect").toBe(true);
-      }
-      expect(l!.x).toBeGreaterThanOrEqual(0);
-      const ellipsized = await label.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
-      expect(ellipsized, "label text is cut off").toBe(false);
-    });
+    const names =
+      locale === "sv"
+        ? { previous: "Föregående vecka", next: "Nästa vecka", more: "Fler planeringsåtgärder", choose: /^Välj vecka/ }
+        : { previous: "Previous week", next: "Next week", more: "More planner actions", choose: /^Choose week/ };
+
+    // Today's week, and one across New Year with "This week" under its name:
+    // the longest label the switcher shows.
+    for (const [what, path] of [
+      ["this week", "/dashboard/meal-planning"],
+      ["a week across New Year", "/dashboard/meal-planning?week=2032-12-27"],
+    ]) {
+      test(`arrows, label and ⋯ keep apart and Next week works (${what})`, async ({ page, context, baseURL }) => {
+        await dismissCookieNotice(context, baseURL!);
+        await page.goto(path);
+        await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+        await page.waitForLoadState("networkidle");
+        await expect(page.locator("html")).toHaveAttribute("data-large-text", "", { timeout: 20_000 });
+        const main = page.getByRole("main");
+        const next = main.getByRole("link", { name: names.next });
+        // GAP-85: the week label is the "Choose week" button.
+        const label = main.getByRole("button", { name: names.choose });
+        const controls = {
+          "previous week": main.getByRole("link", { name: names.previous }),
+          "the week label": label,
+          "next week": next,
+          "the ⋯ button": main.getByRole("button", { name: names.more }),
+        };
+        const measure = () =>
+          Promise.all(Object.entries(controls).map(async ([name, el]) => ({ name, ...(await el.boundingBox())! })));
+        const viewport = page.viewportSize()!;
+        // At this size the page title fills most of the first screen.
+        await label.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        // Buttons animate their size, so poll until the row has settled.
+        await expect
+          .poll(
+            async () => {
+              const boxes = await measure();
+              const problems: string[] = [];
+              for (const [i, a] of boxes.entries()) {
+                if (a.width < 44 || a.height < 44) problems.push(`${a.name} is ${a.width}x${a.height}`);
+                if (a.x < 0 || a.x + a.width > viewport.width || a.y < 0 || a.y + a.height > viewport.height)
+                  problems.push(`${a.name} is outside the viewport`);
+                for (const b of boxes.slice(i + 1)) {
+                  const apart =
+                    a.x + a.width <= b.x + 0.5 ||
+                    b.x + b.width <= a.x + 0.5 ||
+                    a.y + a.height <= b.y + 0.5 ||
+                    b.y + b.height <= a.y + 0.5;
+                  if (!apart) problems.push(`${a.name} and ${b.name} intersect`);
+                }
+              }
+              return problems;
+            },
+            { timeout: 20_000 },
+          )
+          .toEqual([]);
+        expect(await label.evaluate((el) => el.scrollWidth > el.clientWidth + 1), "label text is cut off").toBe(false);
+
+        const nextWeek = new URL((await next.getAttribute("href"))!, baseURL).searchParams.get("week")!;
+        const shown = (await label.textContent())!;
+        await next.tap();
+        await expect(page).toHaveURL(new RegExp(`week=${nextWeek}$`), { timeout: 20_000 });
+        await expect(label).not.toHaveText(shown, { timeout: 20_000 });
+      });
+    }
   });
 
   // The week-picks tray's header ("Picked for this week", its count and
@@ -223,7 +267,7 @@ for (const locale of LOCALES) {
       await page.goto("/dashboard/budget");
       await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForLoadState("networkidle");
-      await expect(page.locator("html")).toHaveAttribute("data-large-text", "");
+      await expect(page.locator("html")).toHaveAttribute("data-large-text", "", { timeout: 20_000 });
       const title = page.getByRole("heading", { level: 1 });
       expect(await title.evaluate((el) => getComputedStyle(el).hyphens)).toBe("auto");
       expect(await title.evaluate((el) => el.closest("[lang]")?.getAttribute("lang"))).toBe(locale);
@@ -243,7 +287,7 @@ for (const locale of LOCALES) {
       await page.goto(`/dashboard/shopping-list/${E2E_SHOPPING_LIST.id}`);
       await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       await page.waitForLoadState("networkidle");
-      await expect(page.locator("html")).toHaveAttribute("data-large-text", "");
+      await expect(page.locator("html")).toHaveAttribute("data-large-text", "", { timeout: 20_000 });
       // The field keeps room for typing: wider than the icons and Add around it.
       const field = page.getByPlaceholder(locale === "sv" ? /^Lägg till/ : /^Add items/);
       const fieldBox = (await field.boundingBox())!;
