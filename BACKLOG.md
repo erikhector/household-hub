@@ -112,13 +112,120 @@ Parallel-safe except where noted.
 
 ### UX
 
+- [ ] **UX-219. Show item names on the shopping list on a tablet** (impact: high, effort: S) —
+      at 810 px with the sidebar open, a row that isn't matched to the pantry
+      shows no name at all, in both languages: the name is 0 px wide for
+      "Oat milk" and "Apples", "Match item" takes its place, and in Swedish
+      "Koppla vara" covers the checkbox. You can't tell what to buy. Measured
+      0 px from 660 to 810 px wide, still cut at 863 px (a phone in
+      landscape), whole from about 912 px. From `sm`,
+      `src/components/shopping/shopping-row.tsx:211` puts the name and its
+      controls on one line, where the name is `min-w-0` and the controls are
+      `shrink-0` with 44 px targets. Breaks M9 and M3; seen in the
+      `tablet-*-dashboard-shopping-list-id.png` screenshots. Fix: keep the
+      phone's two-line row until there is room (`lg`, as the inventory
+      list does), or give the name a minimum width and let the controls wrap.
+      Acceptance: in `tablet` and `landscape`, `en` and `sv`, an unmatched
+      item with a price and a stepper shows its whole short name ("Oat milk":
+      `scrollWidth <= clientWidth`, width above 0) and no control's box
+      overlaps the checkbox's. Add the spec to both projects' `testMatch` in
+      `playwright.config.ts`.
+- [ ] **UX-220. Keep the task form and household settings on screen when a save doesn't get through** (impact: high, effort: M) —
+      on a dropped connection, Add in the task sheet replaces the whole page
+      with "This page hit a problem" (or "You're offline") and the typed task
+      is lost. Saving the household name, currency, a weekday theme, the
+      auto-add tick or the calendar feed does the same (reproduced on Pixel 7
+      by aborting the POST; the task form at 320 px too). Nothing catches the
+      rejected action in `src/components/tasks/task-form-dialog.tsx:263` or in
+      `src/components/household/` `rename-household.tsx`,
+      `currency-setting.tsx`, `weekday-themes-setting.tsx`,
+      `auto-add-setting.tsx` and `calendar-feed-setting.tsx` (enable). By
+      reading, these have the same gap: `required-diet-setting.tsx`,
+      `acorn-stash-setting.tsx`, `inventory-sync-setting.tsx`,
+      `shopping-expense-setting.tsx`, `default-split-setting.tsx` (save,
+      Clear and its Undo, which today fails without a word),
+      `delete-household-dialog.tsx` (the check before it opens, and the
+      delete), the create dialog and the switch in
+      `household-switcher-menu.tsx`, and `budget/budget-month-setting.tsx`.
+      Breaks M8 and M5. Fix, with `errors.requestFailed` as the message:
+      `guardFormAction` (UX-210) for the three `useActionState` forms (task,
+      default split, create household), plus `useKeptFormValues(["name"])` in
+      the create dialog, whose field React otherwise resets, as in
+      `create-first-household-form.tsx`; a catch that sets the existing error
+      line in `rename-household.tsx`; and a caught error toast for the click
+      actions, as the notes board does (UX-205). The switch, the delete and
+      the create redirect when they work, so a catch there calls
+      `unstable_rethrow` first (`guardFormAction` already does). Other areas'
+      forms are out of scope here.
+      Acceptance: in `mobile` and `desktop`, with the action's POST aborted,
+      the task sheet stays open with its title, notes and repeat still filled
+      in and an error line, and a retry saves it; the household name, the
+      default split's save and the create dialog keep what was typed and show
+      an error line; every other setting above shows an error toast and goes
+      back to its saved value; Clear, its Undo, the household switch, and the
+      delete dialog's check and its delete each show an error toast and
+      change nothing; and the error boundary never shows.
+- [ ] **UX-221. Make "Next week" reachable on the planner at 200% text** (impact: med, effort: S) —
+      with text at 200% on Pixel 7, the ⋯ button lies on top of the planner's
+      "Next week" arrow, so it can't be seen and a tap opens the ⋯ menu
+      instead (arrow x 311–399, ⋯ x 292–380). Hits people who use larger
+      text. The arrows are meant to stay 44 px
+      (`src/components/period-switcher.tsx`, UX-149), but `min-w-11` in the
+      `Button` base class (`src/components/ui/button.tsx:8`) is in rem, so
+      each is 88 px wide and the switcher spills out of its column in
+      `src/components/meal-planning/week-planner.tsx:194`. Breaks M9 and M3;
+      seen in `text-200-dashboard-meal-planning.png`. The UX-149 test only
+      compares the arrows with the label, so it passes. Fix: give the arrows
+      `min-w-[44px]` under the same `max-sm:`/`pointer-coarse:` variants,
+      and if the label still doesn't fit, move ⋯ to its own line.
+      Acceptance: extend the week-switcher test in
+      `e2e/text-size.mobile.spec.ts` (`mobile`, `en` and `sv`): at 200% the
+      arrows, the label and ⋯ don't intersect, all sit inside the viewport,
+      and tapping "Next week" shows the next week.
+
 ---
 
 ## Phase 2 — schema changes, one at a time
 
 Each item adds a migration (`npx prisma migrate dev --name <name>`, local
 only — production only ever runs `migrate deploy`), so land them one at a
-time. None open.
+time.
+
+- [ ] **GAP-99. Keep a meal's note and custom ingredients in templates and picks** (impact: med, effort: M) —
+      adds a migration. "Back to picks" and "Save week as template" copy
+      only the recipe or name and the portions, so a custom meal's typed
+      ingredients (GAP-58) and any meal's note (GAP-81) are lost without a
+      word. A saved "Tacos" night then puts nothing on the shopping list,
+      and moving a meal to the tray and back, or undoing a placement after
+      an edit, wipes what someone typed. AnyList's notes hold ingredients
+      for exactly these no-recipe meals. `MealPlanPick` and
+      `MealPlanTemplateEntry` have no such columns
+      (`prisma/schema.prisma:1132`, `:1257`), and
+      `unplaceEntriesAction` (`pick-actions.ts:322`) and
+      `saveWeekAsTemplateAction` (`template-actions.ts:59`) don't select
+      them. "Copy last week" already carries both. Fix: nullable `note` and
+      `freeformIngredients` on both models, carried by unplace, place
+      and Place all, by saving and applying a template, and by a deleted
+      template's undo snapshot (`deleteMealPlanTemplateAction` /
+      `restoreMealPlanTemplateAction`, re-validated to the meal form's
+      caps). A recipe meal carries only its note. A custom pick's
+      ingredients count in "Add missing ingredients" as a recipe pick's
+      do, which takes two changes: the loader's picks query and its
+      recipe-only handling of picks (`missing-for-range.ts:84`), and the
+      planner's check that skips the "Add N missing" count when no pick
+      has a recipe (`src/app/dashboard/meal-planning/page.tsx:274`). Out of
+      scope: editing either field in the tray or template picker, and
+      "Fill empty days". Update the "not carried" lines in REQUIREMENTS.md
+      ("Meal note", "Custom meal ingredients").
+      Acceptance: in `desktop` and `mobile`, a custom meal with two
+      ingredient lines (neither in stock) and a note goes back to picks;
+      while it is still in the tray with nothing else planned, the week's
+      "Add N missing" count is 2 and the review lists both ingredients;
+      placed on another day, after a reload its form still shows the
+      ingredients and the note; the same week
+      saved as a template and applied to an empty week shows both there,
+      and that week's missing-ingredients review lists the two
+      ingredients.
 
 ## Phase 3 — larger items, own PR each
 
@@ -429,6 +536,55 @@ insights stay out ("Household tasks" rules out counts and leaderboards
 outside the opt-in Acorn stash). That left two gaps in the budget,
 since built (GAP-97 and GAP-98, see REQUIREMENTS.md, "Hide amounts" and
 "Income vs expenses").
+
+### 2026-12-24 scan
+
+Checked AnyList's meal-plan release, Mealie's November and December 2026
+releases (3.30 and 3.32), Samsung Food, and Bring! and Mealime (nothing
+new found), from search summaries, since the sites themselves weren't
+reachable. Most of it is already here: the Cook soon queue (GAP-51), saved
+menus (GAP-52), planner search (GAP-59), step timers (GAP-50), photo
+import (GAP-54), sharing a recipe link to the app, and combining
+ingredients across recipes. Samsung Food's disliked-foods list isn't
+filed: ingredient-name detection is out of scope (REQUIREMENTS.md,
+"Household required diet"). Two gaps were left: GAP-99 (templates and
+picks drop a meal's note and ingredients), under Phase 2 since it adds a
+migration, and this one:
+
+- [ ] **GAP-100. Fill in a recipe from pasted text** (impact: med, effort: M) —
+      a recipe that arrives in a message, an email or a PDF, or from a site
+      that blocks the URL import, has to be split by hand: the form takes
+      pasted ingredients only (`recipe-form-dialog.tsx`, "Paste
+      ingredients"), and the name and method go in separately. Squirrel's
+      own "Copy as text" (GAP-43) can't be pasted back either. Mealie's
+      December 2026 release added PDF and Word import; pasted text covers
+      the same need with no file parser. Fix: a "Paste a recipe" button
+      beside "Import from a photo", opening a text box whose content goes
+      through a new pure parser in `src/lib/recipe-import/`: first line as
+      the name, then the sections under the headings the page heuristic
+      already knows (`parse-heuristic.ts:5`, English and Swedish), each
+      ingredient through `parseIngredientLine`, bullets and step numbers
+      stripped, and `formatRecipeText`'s servings, notes and source lines
+      read back. Grouped thousands must be read too: `formatRecipeText`
+      writes 1500 g as "1 500 g" in Swedish (with a no-break space), which
+      `parseIngredientLine` reads as 1 pcs of "500 g …", and it misreads
+      "1,250.5 g" as well. Read "1 500 g" (plain or no-break space),
+      "1 250,5 g" and "1,250.5 g" in full, in the new parser so smart add
+      and the other imports don't change; a pack count ("2 400 g tins")
+      is not a thousand. No AI and no fetch. With no ingredients heading, change
+      nothing and say what is needed. Like the other imports it only fills
+      in the form, and nothing is saved until Save. Text is capped at a
+      sensible length. Point `importErrorSiteBlocked` at it too. No new
+      dependency or schema change. Out of scope: file uploads, and
+      changing where shared text goes.
+      Acceptance: unit tests round-trip `formatRecipeText` in both locales,
+      with a 1500 g and a 1250.5 g row in each (a row with no amount comes
+      back as 1 pcs, as in the other imports).
+      In `desktop` and `mobile`, `en` and `sv`, pasting a recipe with a
+      title, three ingredients and two steps fills in the name, three rows
+      with amounts and units, and the method, and it's still there after
+      Save and a reload; text without an ingredients heading shows an error
+      by the box and keeps both the text and the form.
 
 ## Needs a decision before building
 
