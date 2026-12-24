@@ -55,8 +55,8 @@ export function stripBullet(line: string): string {
 // no-break space) and English writes 1250.5 as "1,250.5". The shared
 // tokenizer reads the first as 1 of "500 g …" and stops at the dot of the
 // second. They are rewritten here, before parseIngredientLine, and not in the
-// tokenizer, because in smart add "2 400 g tins" style input is common and
-// must keep its reading.
+// tokenizer, so smart add and the other imports keep reading "2 400 g" the
+// way they do.
 
 const GROUP_SPACE = "[ \\u00a0\\u202f]";
 const GROUPED_SRC = `(?:[1-9]\\d{0,2}(?:${GROUP_SPACE}\\d{3})+(?:[.,]\\d+)?|[1-9]\\d{0,2}(?:,\\d{3})+\\.\\d+)(?!\\d|[.,/]\\d|${GROUP_SPACE}\\d)`;

@@ -6933,8 +6933,9 @@ imported recipe" requirement.
     ingredients heading ("4 portions", "Serves 4", "Ingredienser (4
     portioner)"), and the source from a "Source:" / "Källa:" line or an
     address above the ingredients. Other text above the first heading is
-    left out. "Copy as text" (GAP-43) reads back in full, in both
-    languages, except that an ingredient with no amount becomes 1 pcs.
+    left out. "Copy as text" (GAP-43) can be pasted back, in both
+    languages; an ingredient with no amount comes back as 1 pcs and a name
+    with a comma is split into name and note, as in the other imports.
   - **Amounts**: each line goes through `parseIngredientLine`, after the
     module has rewritten grouped thousands: "1 500 g" (plain or no-break
     space), "1 250,5 g" and "1,250.5 g". A container after the measure
