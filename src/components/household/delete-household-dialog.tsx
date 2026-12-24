@@ -22,10 +22,14 @@ import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import { PendingLabel } from "@/components/ui/pending-label";
 
 export function DeleteHouseholdDialog({
+  householdId,
   householdName,
   dict,
   requestFailed,
 }: {
+  /** The household this dialog names, so the delete can refuse if the
+   * session has moved on to another one. It doesn't choose what's deleted. */
+  householdId: string;
   householdName: string;
   dict: Dictionary["household"]["delete"];
   /** `errors.requestFailed`, for a request that never arrives (UX-220). */
@@ -67,14 +71,15 @@ export function DeleteHouseholdDialog({
   function handleDelete() {
     startTransition(async () => {
       try {
-        const result = await deleteHouseholdAction();
+        const result = await deleteHouseholdAction(householdId);
         if (result.error) {
           toast.error(result.error);
           setOpen(false);
         }
       } catch (error) {
         // The dialog stays open, name typed, so a retry is one tap (as
-        // ConfirmDialog does).
+        // ConfirmDialog does). The delete may have gone through with only
+        // its answer lost; passing householdId makes that retry safe.
         toastFailedRequest(error);
       }
     });
@@ -122,6 +127,7 @@ export function DeleteHouseholdDialog({
               autoCapitalize="off"
               autoCorrect="off"
               spellCheck={false}
+              enterKeyHint="done"
             />
           </div>
           <DialogFooter>

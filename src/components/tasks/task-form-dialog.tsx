@@ -157,23 +157,6 @@ export function TaskFormDialog({
   );
   const unitLabel = useUnitLabel();
 
-  // UX-41a: the command palette's "Add task" lands here with `?add=1`. Only
-  // the create form listens (the edit dialogs share this component). The
-  // param is stripped again in an effect so a reload doesn't reopen it, and
-  // watched as it changes (adjust-state-during-render, like the shopping
-  // list's `putAway`) so a second palette run on this page opens it again.
-  const router = useRouter();
-  const pathname = usePathname();
-  const addParam = useSearchParams().get(ADD_PARAM);
-  const [seenAddParam, setSeenAddParam] = useState<string | null>(null);
-  if (addParam !== seenAddParam) {
-    setSeenAddParam(addParam);
-    if (addParam === "1" && mode === "create") setOpen(true);
-  }
-  useEffect(() => {
-    if (addParam === "1" && mode === "create") router.replace(pathname, { scroll: false });
-  }, [addParam, mode, pathname, router]);
-
   // UX-183b: an empty title is worded under the field in the page's language
   // (`noValidate`), not by the browser. The Add / Save button used to be
   // disabled until a title was typed, which left a user no word on why.
@@ -280,6 +263,29 @@ export function TaskFormDialog({
   // error must not greet the next opening.
   const [staleState, setStaleState] = useState<ActionState | null>(null);
   const error = state === staleState ? undefined : state.error;
+  const openClean = () => {
+    setStaleState(state);
+    handleOpenChange(true);
+  };
+
+  // UX-41a: the command palette's "Add task" lands here with `?add=1`. Only
+  // the create form listens (the edit dialogs share this component). The
+  // param is stripped again in an effect so a reload doesn't reopen it, and
+  // watched as it changes (adjust-state-during-render, like the shopping
+  // list's `putAway`) so a second palette run on this page opens it again.
+  // A sheet that's already open keeps what's typed in it.
+  const router = useRouter();
+  const pathname = usePathname();
+  const addParam = useSearchParams().get(ADD_PARAM);
+  const [seenAddParam, setSeenAddParam] = useState<string | null>(null);
+  if (addParam !== seenAddParam) {
+    setSeenAddParam(addParam);
+    if (addParam === "1" && mode === "create" && !open) openClean();
+  }
+  useEffect(() => {
+    if (addParam === "1" && mode === "create") router.replace(pathname, { scroll: false });
+  }, [addParam, mode, pathname, router]);
+
   // On a phone the error line can be far below the title, behind the sticky
   // Add button (as in the recipe form), so bring it into view.
   const errorRef = useRef<HTMLParagraphElement>(null);
@@ -290,13 +296,7 @@ export function TaskFormDialog({
   }, [state]);
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (next) setStaleState(state);
-        handleOpenChange(next);
-      }}
-    >
+    <Dialog open={open} onOpenChange={(next) => (next ? openClean() : handleOpenChange(false))}>
       <DialogTrigger render={trigger} />
       <DialogContent>
         <DialogHeader>

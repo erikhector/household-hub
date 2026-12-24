@@ -347,7 +347,12 @@ export default async function HouseholdPage() {
                   </p>
                 ) : (
                   <div>
-                    <DeleteHouseholdDialog householdName={household.name} dict={dict.household.delete} requestFailed={dict.errors.requestFailed} />
+                    <DeleteHouseholdDialog
+                      householdId={household.id}
+                      householdName={household.name}
+                      dict={dict.household.delete}
+                      requestFailed={dict.errors.requestFailed}
+                    />
                   </div>
                 )}
               </div>

@@ -575,7 +575,13 @@ locale-specific URLs) — it's a considered tradeoff, not an oversight.
     button while the action runs, and on a failure toasts and stays open
     to retry.
   - `deleteHouseholdAction` — deletes the household and everything in it
-    (cascades through every domain table via `onDelete: Cascade`). Fails if
+    (cascades through every domain table via `onDelete: Cascade`). What it
+    deletes is always the session's household. The dialog also sends the id
+    of the household it asked about, only as a check (UX-220): if the user
+    is no longer in that household it is already gone, so the action goes to
+    the dashboard and deletes nothing, and if another household is active
+    now (switched in another tab) it refuses. Without that, a retry after a
+    delete whose answer was lost would delete the next household. Fails if
     the caller isn't the owner, or if it's the only household they belong to
     (a user can't give up their last household on their own — though an
     owner removing them can still leave them with none; see "Users with no
@@ -731,7 +737,8 @@ outbound email to arbitrary addresses via this app's sending domain.
     household" in the switcher and the More menu, and the add/edit task
     sheet, which also scrolls to the line. The last three wrap their
     action in `guardFormAction` (UX-210). The create dialog and the task
-    sheet open clean again after a cancelled attempt.
+    sheet open clean again after a cancelled attempt, the sheet also from
+    the command palette's "Add task".
   - The settings that save on a tap or a change (auto-add, acorn stash,
     household diet, weekday themes, inventory sync, shopping category,
     currency, budget month and turning on the calendar feed), and the
@@ -740,10 +747,13 @@ outbound email to arbitrary addresses via this app's sending domain.
     the saved value. Personal Budget's budget month card is the same
     component.
   - The household switch, and the delete dialog's check and its delete,
-    toast and change nothing; a dropped delete leaves the dialog open with
-    the name typed. When they work they redirect, so their catch calls
-    `unstable_rethrow` first.
-  - `e2e/ux-220.spec.ts` aborts the Server Action requests for each.
+    toast and leave the page as it was; a dropped delete leaves the dialog
+    open with the name typed. The delete may have gone through with only its
+    answer lost, so a retry never deletes a second household (see
+    `deleteHouseholdAction`). When they work they redirect, so their catch
+    calls `unstable_rethrow` first.
+  - `e2e/ux-220.spec.ts` aborts the Server Action requests for each, and
+    for the delete also only the answer.
 - **Home greeting (UX-72)**: Home's heading greets by first name
   ("Good afternoon, Åsa", never the full display name) and by the hour in the
   user's own time zone. The server runs in UTC and doesn't know the zone, so
@@ -12132,7 +12142,7 @@ than trust training data). `src/app/manifest.ts` is the app's manifest
   inside the card. The other budget components and the inventory table rows are not yet covered; they belong to
   other in-flight work.
 - **Delete household** confirm field sets `autoCapitalize="off"`,
-  `autoCorrect="off"`, `spellCheck={false}` and `enterKeyHint="go"`, compares
+  `autoCorrect="off"`, `spellCheck={false}` and `enterKeyHint="done"` (Enter doesn't delete), compares
   trimmed text against the trimmed name, and has a Cancel button.
 - **Invite by email** is a real `<form>`, so Enter on the email field sends.
 - **Household-data text fields** carry `autoComplete="off"` (M4), so the
