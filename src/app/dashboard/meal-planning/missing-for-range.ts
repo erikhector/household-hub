@@ -59,10 +59,10 @@ export async function loadMissingIngredients(
   // a household can shop for the week before deciding which day is which:
   // every pick of a MealPlan whose week overlaps the range, scaled by its
   // portions exactly like an entry, and a custom pick's typed lines like a
-  // custom meal's (GAP-99). A plan's week is [weekStartDate, +7
-  // days), so it overlaps `[from, to)` when it starts after `from - 7` and
-  // before `to`. A pick has no slot, so a question about one meal of the
-  // day (`mealType`, Home's tonight's dinner) leaves picks out.
+  // custom meal's (GAP-99). A plan's week is [weekStartDate, +7 days), so it
+  // overlaps `[from, to)` when it starts after `from - 7` and before `to`. A
+  // pick has no slot, so a question about one meal of the day (`mealType`,
+  // Home's tonight's dinner) leaves picks out.
   const [entries, picks] = await Promise.all([
     prisma.mealPlanEntry.findMany({
       where: {
@@ -98,8 +98,9 @@ export async function loadMissingIngredients(
   return loadMissingForMeals(householdId, entries, picks);
 }
 
-// One meal to shop for: a planned entry, a week pick, or (recipe scope) the recipe sheet's
-// unplanned one. A custom meal has no recipe and lists its own lines.
+// One meal to shop for: a planned entry, a week pick, or (recipe scope) the
+// recipe sheet's unplanned one. A custom meal has no recipe and lists its
+// own lines.
 type MissingMeal = {
   recipeId: string | null;
   freeformIngredients?: string | null;

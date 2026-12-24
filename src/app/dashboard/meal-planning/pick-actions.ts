@@ -172,9 +172,10 @@ type TxClient = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 // One pick onto one day and slot: the pick is deleted (guarded, so a double
 // tap or a second member placing it at the same time can't make two
 // entries) and an entry with its dish, portions, note and typed ingredients
-// (GAP-99) is created in the MealPlan of the date's own week. The week comes from the date, not the
-// client, the same rule as moveMealEntryAction, so "Mark as cooked" on a
-// pick can date it today even when the tray shows another week.
+// (GAP-99) is created in the MealPlan of the date's own week. The week comes
+// from the date, not the client, the same rule as moveMealEntryAction, so
+// "Mark as cooked" on a pick can date it today even when the tray shows
+// another week.
 async function placeInTx(
   tx: TxClient,
   householdId: string,
@@ -322,11 +323,11 @@ const unplaceSchema = z.object({
 /**
  * "Back to picks": planned meals go back to the tray of the week they were
  * planned in, keeping their dish, portions, note and typed ingredients. Also
- * the Undo of a place and of Place all. Only a meal that hasn't been cooked and doesn't eat from a
- * meal-prep batch can go back: a cooked one is a record of what was eaten
- * (moveMealEntryAction refuses it for the same reason), and a prepped one
- * holds batch portions a pick has no way to keep. Those are skipped; if
- * nothing could go back the call fails so the UI can say why. A meal in a
+ * the Undo of a place and of Place all. Only a meal that hasn't been cooked
+ * and doesn't eat from a meal-prep batch can go back: a cooked one is a
+ * record of what was eaten (moveMealEntryAction refuses it for the same
+ * reason), and a prepped one holds batch portions a pick has no way to keep.
+ * Those are skipped; if nothing could go back the call fails so the UI can say why. A meal in a
  * week that's over is refused outright: picks belong to weeks still ahead.
  *
  * `origins` (an Undo's) restores each pick's picker and carry-over week.
