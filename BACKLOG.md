@@ -569,42 +569,8 @@ ingredients across recipes. Samsung Food's disliked-foods list isn't
 filed: ingredient-name detection is out of scope (REQUIREMENTS.md,
 "Household required diet"). Two gaps were left: GAP-99 (templates and
 picks drop a meal's note and ingredients), under Phase 2 since it adds a
-migration, and this one:
-
-- [ ] **GAP-100. Fill in a recipe from pasted text** (impact: med, effort: M) —
-      a recipe that arrives in a message, an email or a PDF, or from a site
-      that blocks the URL import, has to be split by hand: the form takes
-      pasted ingredients only (`recipe-form-dialog.tsx`, "Paste
-      ingredients"), and the name and method go in separately. Squirrel's
-      own "Copy as text" (GAP-43) can't be pasted back either. Mealie's
-      December 2026 release added PDF and Word import; pasted text covers
-      the same need with no file parser. Fix: a "Paste a recipe" button
-      beside "Import from a photo", opening a text box whose content goes
-      through a new pure parser in `src/lib/recipe-import/`: first line as
-      the name, then the sections under the headings the page heuristic
-      already knows (`parse-heuristic.ts:5`, English and Swedish), each
-      ingredient through `parseIngredientLine`, bullets and step numbers
-      stripped, and `formatRecipeText`'s servings, notes and source lines
-      read back. Grouped thousands must be read too: `formatRecipeText`
-      writes 1500 g as "1 500 g" in Swedish (with a no-break space), which
-      `parseIngredientLine` reads as 1 pcs of "500 g …", and it misreads
-      "1,250.5 g" as well. Read "1 500 g" (plain or no-break space),
-      "1 250,5 g" and "1,250.5 g" in full, in the new parser so smart add
-      and the other imports don't change; a pack count ("2 400 g tins")
-      is not a thousand. No AI and no fetch. With no ingredients heading, change
-      nothing and say what is needed. Like the other imports it only fills
-      in the form, and nothing is saved until Save. Text is capped at a
-      sensible length. Point `importErrorSiteBlocked` at it too. No new
-      dependency or schema change. Out of scope: file uploads, and
-      changing where shared text goes.
-      Acceptance: unit tests round-trip `formatRecipeText` in both locales,
-      with a 1500 g and a 1250.5 g row in each (a row with no amount comes
-      back as 1 pcs, as in the other imports).
-      In `desktop` and `mobile`, `en` and `sv`, pasting a recipe with a
-      title, three ingredients and two steps fills in the name, three rows
-      with amounts and units, and the method, and it's still there after
-      Save and a reload; text without an ingredients heading shows an error
-      by the box and keeps both the text and the form.
+migration, and GAP-100, since built (see REQUIREMENTS.md, "Paste a
+recipe").
 
 ## Needs a decision before building
 
