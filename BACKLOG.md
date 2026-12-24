@@ -188,23 +188,6 @@ Parallel-safe except where noted.
       back to its saved value; Clear, its Undo, the household switch, and the
       delete dialog's check and its delete each show an error toast and
       change nothing; and the error boundary never shows.
-- [ ] **UX-221. Make "Next week" reachable on the planner at 200% text** (impact: med, effort: S) —
-      with text at 200% on Pixel 7, the ⋯ button lies on top of the planner's
-      "Next week" arrow, so it can't be seen and a tap opens the ⋯ menu
-      instead (arrow x 311–399, ⋯ x 292–380). Hits people who use larger
-      text. The arrows are meant to stay 44 px
-      (`src/components/period-switcher.tsx`, UX-149), but `min-w-11` in the
-      `Button` base class (`src/components/ui/button.tsx:8`) is in rem, so
-      each is 88 px wide and the switcher spills out of its column in
-      `src/components/meal-planning/week-planner.tsx:194`. Breaks M9 and M3;
-      seen in `text-200-dashboard-meal-planning.png`. The UX-149 test only
-      compares the arrows with the label, so it passes. Fix: give the arrows
-      `min-w-[44px]` under the same `max-sm:`/`pointer-coarse:` variants,
-      and if the label still doesn't fit, move ⋯ to its own line.
-      Acceptance: extend the week-switcher test in
-      `e2e/text-size.mobile.spec.ts` (`mobile`, `en` and `sv`): at 200% the
-      arrows, the label and ⋯ don't intersect, all sit inside the viewport,
-      and tapping "Next week" shows the next week.
 
 ---
 

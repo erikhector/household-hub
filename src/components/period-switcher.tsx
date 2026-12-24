@@ -25,6 +25,13 @@ export type PeriodSwitcherDict = {
   current: string;
 };
 
+// UX-149: 44 px, not rem, which doubles at 200% text and left no room for the
+// label. UX-221: the min width too, since the Button base's `min-w-11` is in
+// rem and kept each arrow 88 px wide, pushing "Next week" under the planner's
+// ⋯ button.
+const ARROW_CLASS =
+  "shrink-0 max-sm:size-[44px] max-sm:min-w-[44px] pointer-coarse:size-[44px] pointer-coarse:min-w-[44px]";
+
 export function PeriodSwitcher({
   label,
   labelControl,
@@ -56,11 +63,11 @@ export function PeriodSwitcher({
   className?: string;
 }) {
   return (
-    <div className={cn("flex items-center justify-between gap-2", className)}>
+    <div className={cn("flex items-center justify-between gap-2 large-text:max-sm:gap-[8px]", className)}>
       <Link
         href={prevHref}
         aria-label={dict.previous}
-        className={cn(buttonVariants({ variant: "ghost", size: "icon-lg" }), "shrink-0 max-sm:size-[44px] pointer-coarse:size-[44px]")}
+        className={cn(buttonVariants({ variant: "ghost", size: "icon-lg" }), ARROW_CLASS)}
       >
         <ChevronLeft className="size-5" />
       </Link>
@@ -70,8 +77,7 @@ export function PeriodSwitcher({
         {/* UX-149: the period is the headline, so it wraps (to two lines at
             200% text) instead of truncating. Its column has no min-w-0, so it
             never gets narrower than its longest word. The arrows are shrink-0 and a
-            fixed 44 px (not rem, which doubles at 200% text and left no room
-            for the label), so the row squeezes neither. */}
+            fixed 44 px (ARROW_CLASS), so the row squeezes neither. */}
         {labelControl ?? <p className="text-balance text-center font-heading text-lg font-semibold">{label}</p>}
         {sublabel && <p className="text-balance text-center text-sm text-muted-foreground">{sublabel}</p>}
         {!isCurrent && (
@@ -86,7 +92,7 @@ export function PeriodSwitcher({
       <Link
         href={nextHref}
         aria-label={dict.next}
-        className={cn(buttonVariants({ variant: "ghost", size: "icon-lg" }), "shrink-0 max-sm:size-[44px] pointer-coarse:size-[44px]")}
+        className={cn(buttonVariants({ variant: "ghost", size: "icon-lg" }), ARROW_CLASS)}
       >
         <ChevronRight className="size-5" />
       </Link>

@@ -2770,12 +2770,17 @@ every lookup the old one did.
   week switcher uses too, so months and weeks share one placement, size
   and set of accessible names ("Previous month" / "Previous week", "Next
   …", "This month" / "This week"). It reads as
-  `‹  October 2026  ›`: two 44 px arrow links (`shrink-0`, UX-149) flanking
-  the month name set in `heading`, which wraps rather than truncating so
-  a 200% text size never puts the arrows on top of it, with a "This month" link under the name only once you've
-  paged away from the current month (the server passes its own month key
-  as `currentMonthKey`, so render and hydration agree). Every link is
-  built by `budgetHref` (`src/lib/budget-url.ts`) and keeps the open tab
+  `‹  October 2026  ›`: two 44 px arrow links flanking the month name
+  set in `heading`. The arrows are `shrink-0` (UX-149) and sized in px,
+  min width included (UX-221), so they stay 44 px at 200% text. The name
+  wraps rather than truncating, so a 200% text size never puts the arrows
+  on top of it. Above 150% text on a phone the planner's week bar also
+  keeps its gaps, the label's icon and padding, and the ⋯ button in px, so
+  arrows, week and ⋯ fit one row without overlapping. A "This month" link
+  shows under the name only once you've paged away from the current month
+  (the server passes its own month key as `currentMonthKey`, so render and
+  hydration agree). Every link is built by `budgetHref`
+  (`src/lib/budget-url.ts`) and keeps the open tab
   (`?tab=`), the category filter (`?category=`) and `?household=`, so
   paging months from Transactions stays on Transactions. `src/app/dashboard/
   budget/page.tsx` fetches `Transaction` rows bounded to the selected
