@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.176.2",
+    "date": "2026-12-24",
+    "pr": 2423,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "If your connection drops while you save a task or change a household setting, the page now stays put and tells you it didn't go through. What you typed in a form is still there, so you can just try again.",
+      "sv": "Om anslutningen bryts när du sparar en uppgift eller ändrar en hushållsinställning ligger sidan nu kvar och säger till att det inte gick igenom. Det du skrev i ett formulär finns kvar, så det är bara att försöka igen."
+    }
+  },
+  {
     "version": "0.176.1",
     "date": "2026-12-24",
     "pr": 2419,
