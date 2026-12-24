@@ -123,8 +123,10 @@ for (const { code, dict, state, heading, method, steps } of locales) {
       await expect(box).toHaveValue(text);
       await expect(box).toBeFocused();
       await expect(nameField).toHaveValue(name);
-      await expect(dialog.getByPlaceholder(t.ingredientNamePlaceholder)).toHaveCount(1);
-      await expect(dialog.getByPlaceholder(t.ingredientNamePlaceholder)).toHaveValue("");
+      // Exact: the box's own placeholder has an "Ingredients" line in it.
+      const ingredient = dialog.getByPlaceholder(t.ingredientNamePlaceholder, { exact: true });
+      await expect(ingredient).toHaveCount(1);
+      await expect(ingredient).toHaveValue("");
       await expect(dialog.getByRole("textbox", { name: t.instructionsLabel })).toHaveValue("");
       await expectNoHorizontalOverflow(page);
       if (process.env.E2E_SCREENSHOT_DIR) {
