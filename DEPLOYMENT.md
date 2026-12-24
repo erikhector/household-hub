@@ -631,7 +631,8 @@ opens the release PR; when its checks are green, merge it with **Create a
 merge commit**. If it's squash-merged by mistake, `release.yml` stops with
 an error: cut that release by hand with `scripts/release.ts` as
 AUTOPILOT.md's `ci_gate: local` paragraph describes, then merge `master`
-into `next` through a PR.
+into `next` through a PR. If it stops with "Could not read PR #N" (GitHub's
+API was failing), nothing has been released yet: re-run the failed job.
 
 Each merged release PR produces, on `master`, its merge commit and
 `chore(release): vX.Y.Z [skip ci]` a few seconds later, then `master` is

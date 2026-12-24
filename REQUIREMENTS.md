@@ -11178,7 +11178,11 @@ version or the notes by hand.
   `release.yml` reads the shipped PRs from the merge commit's second
   parent (`scripts/release.ts train-prs`, which picks the "(#N)" out of
   each squash commit's subject, and asks GitHub by SHA for any commit
-  without one, failing the run if it can't), takes the biggest bump among their titles
+  without one, failing the run if it can't). It then reads each PR's title
+  and note with `scripts/release.ts fetch-prs`, which retries a failed
+  GitHub call and fails the run if a PR still can't be read, rather than
+  releasing without it. That happens before anything is pushed, so the run
+  can be re-run. It takes the biggest bump among their titles
   and joins their release notes, oldest first, into one entry. A PR with
   no Swedish note would contribute its English one to the Swedish text,
   which is why the preview check now requires both (below). Then it
