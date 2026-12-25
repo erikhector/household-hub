@@ -4233,6 +4233,36 @@ unit-tested in `src/lib/settle-up-calc.ts` (moved from
     returns the translated `profile.reauthRateLimited` string (`en.ts`/
     `sv.ts`) without ever calling `bcrypt.compare`.
 
+### Split an expense by category (GAP-101)
+
+A supermarket trip that also bought nappies lands whole in one category.
+"Split by category" on an expense's edit sheet, on both budgets, moves part
+of it to another expense category. Not to be confused with "Split this
+expense" above, which divides a bill between members.
+
+- **What it does**: `splitTransactionAction` (household) and
+  `splitPersonalTransactionAction` (personal) lower the original and create a
+  second expense with the same date, description and, on the household
+  budget, creator, in one `prisma.$transaction`. The total never changes.
+  Afterwards they are two ordinary expenses, edited and deleted separately;
+  splitting again covers a third category. No schema change.
+- **The amount** is divided in whole cents (`divideExpense`,
+  `src/lib/category-split-calc.ts`) and must leave something on both sides.
+- **Two splits at once**: both can read 500, so the lowering is an
+  `updateMany` whose `where` holds the amount just read. The later one matches
+  0 rows, creates nothing and asks the user to try again.
+- **Not offered, and refused by the action** (`canSplitByCategory`): income
+  and savings, a row with member shares, one linked to a recurring item or
+  planned bill, and any row with `isRecurring` set, even without a link:
+  `computeSafeToSpend` reads the latest such amount as the category's expected
+  bill. The button is also left out when there's no other expense category.
+- **The form** (`SplitByCategoryForm`) replaces the edit form in the same
+  dialog, opens on the amount, and says what stays ("380.00 stays in
+  Groceries"). It works on the saved expense, so with unsaved edits the button
+  asks to save them first. Back returns to the edit form.
+
+Covered by `e2e/split-by-category.spec.ts`.
+
 ### Planned bills
 
 A known, non-recurring bill with a due date (a car repair or dentist invoice

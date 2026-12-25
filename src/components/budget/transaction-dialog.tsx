@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { unstable_rethrow } from "next/navigation";
 import { toast } from "sonner";
-import { Trash2 } from "lucide-react";
+import { Split, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -33,6 +33,8 @@ import {
   type SplitSeedMember,
 } from "@/components/budget/split-amounts";
 import { BudgetFormError, keepFormOnReset, useBudgetFormAction } from "@/components/budget/budget-form";
+import { CategoryChip } from "@/components/budget/category-chip";
+import { SplitByCategoryForm, splitTargets } from "@/components/budget/split-by-category-form";
 import { SplitEditor } from "@/components/budget/split-editor";
 import { SharedSplitFields, useSharedSplit } from "@/components/budget/shared-split-section";
 import type { ShareableHousehold } from "@/components/personal-budget/log-shared-expense-dialog";
@@ -87,6 +89,9 @@ export type TransactionRow = {
   isRecurring: boolean;
   recurrenceFrequency: RecurrenceFrequency | null;
   splits: TransactionSplitRow[];
+  /** GAP-101: from canSplitByCategory (src/lib/category-split-calc.ts),
+   * worked out by the page, which knows what the row is linked to. */
+  canSplitByCategory: boolean;
 };
 
 function buildInitialSplitAmounts(
@@ -188,6 +193,7 @@ export function TransactionDialog({
   createAction,
   updateAction,
   onDelete,
+  splitByCategoryAction,
   numberFormat,
   recentCategoryIds = [],
   filterCategoryId,
@@ -226,6 +232,9 @@ export function TransactionDialog({
    * on phones the row itself opens this sheet, so this is the row's named
    * Delete (the swipe is the quick path, DESIGN.md M7). */
   onDelete?: () => void;
+  /** GAP-101, editing only: splitTransactionAction or its personal twin.
+   * Offers "Split by category" on an expense that allows it. */
+  splitByCategoryAction?: TransactionFormAction;
   /** The caller's useBudgetMoneyFormat(locale, currencyCode) — only read by
    * SplitEditor's warnings (UX-15). */
   numberFormat: BudgetMoneyFormat;
@@ -256,6 +265,15 @@ export function TransactionDialog({
   const startDay = useBudgetStartDay();
   const [open, setOpen] = useState(false);
   const amountRef = useRef<HTMLInputElement>(null);
+  // GAP-101: the sheet's "Split by category" view. The split works on the
+  // saved expense, so unsaved edits have to be saved first.
+  const [splittingByCategory, setSplittingByCategory] = useState(false);
+  const [saveBeforeSplit, setSaveBeforeSplit] = useState(false);
+  const splitByCategoryRef = useRef<HTMLButtonElement>(null);
+  const offerSplitByCategory =
+    !!splitByCategoryAction &&
+    !!transaction?.canSplitByCategory &&
+    splitTargets(categories, transaction.categoryId).length > 0;
   const categoryGroups = useMemo(
     () => groupCategoriesForLogging(categories, recentCategoryIds),
     [categories, recentCategoryIds],
@@ -372,7 +390,21 @@ export function TransactionDialog({
     return result;
   }, { open, close: () => setOpen(false) });
 
+  function openSplitByCategory(form: HTMLFormElement) {
+    const typedDescription = String(new FormData(form).get("description") ?? "").trim();
+    const edited =
+      amount !== String(transaction?.amount) ||
+      categoryId !== transaction?.categoryId ||
+      date !== toLocalDateKey(transaction.date) ||
+      typedDescription !== (transaction.description ?? "").trim() ||
+      splitEnabled;
+    setSaveBeforeSplit(edited);
+    setSplittingByCategory(!edited);
+  }
+
   function resetForTransaction() {
+    setSplittingByCategory(false);
+    setSaveBeforeSplit(false);
     setCategoryId(initialCategoryId());
     setIsRecurring(transaction?.isRecurring ?? !!prefillFromTemplate?.templateId);
     setRepeats(false);
@@ -443,10 +475,29 @@ export function TransactionDialog({
       >
         <DialogHeader>
           <DialogTitle>
-            {isEdit ? dict.editTransactionDialogTitle : dict.addTransactionDialogTitle}
+            {splittingByCategory
+              ? dict.splitByCategory.title
+              : isEdit
+                ? dict.editTransactionDialogTitle
+                : dict.addTransactionDialogTitle}
           </DialogTitle>
         </DialogHeader>
-        <form action={formAction} onSubmit={onSubmit} onReset={keepFormOnReset} onInput={req.onInput} noValidate className="flex flex-col gap-4">
+        {splittingByCategory && transaction && splitByCategoryAction && (
+          <SplitByCategoryForm
+            dict={dict}
+            transaction={transaction}
+            categories={categories}
+            action={splitByCategoryAction}
+            onSplit={() => setOpen(false)}
+            onBack={() => {
+              setSplittingByCategory(false);
+              // Once the edit form is shown again.
+              requestAnimationFrame(() => splitByCategoryRef.current?.focus());
+            }}
+            numberFormat={numberFormat}
+          />
+        )}
+        <form hidden={splittingByCategory} action={formAction} onSubmit={onSubmit} onReset={keepFormOnReset} onInput={req.onInput} noValidate className="flex flex-col gap-4">
           {isEdit && <input type="hidden" name="id" value={transaction.id} />}
           {!isEdit && prefillFromTemplate?.templateId && (
             <input type="hidden" name="recurringTemplateId" value={prefillFromTemplate.templateId} />
@@ -477,11 +528,9 @@ export function TransactionDialog({
               numberFormat={numberFormat}
             />
           )}
-          {/* UX-109: chips, not a combobox: one tap picks, nothing to type
-              (DESIGN.md M4). Expenses lead, recent categories lead their
-              group, and each chip is a 44 px target (M3). The radios are
-              visually hidden but real, so the group is a native radiogroup
-              with arrow keys; an empty save is stopped by `onSubmit` (UX-183b). */}
+          {/* UX-109: chips, not a combobox (see CategoryChip). Expenses
+              lead, and recent categories lead their group; an empty save is
+              stopped by `onSubmit` (UX-183b). */}
           {/* Keyed so a household switch starts the group unchecked. */}
           <fieldset key={sharedOn ? shared.household?.id : "personal"} className="flex min-w-0 flex-col gap-3">
             <legend className="mb-2 text-sm font-medium">{dict.categoryLabel}</legend>
@@ -492,22 +541,16 @@ export function TransactionDialog({
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {group.categories.map((c) => (
-                    <label key={c.id} className="relative">
-                      <input
-                        type="radio"
-                        name="categoryId"
-                        value={c.id}
-                        checked={chipValue === c.id}
-                        onChange={() => chipSelect(c.id)}
-                        id={c.id === firstChipId ? "tx-category-first" : undefined}
-                        aria-invalid={req.messageFor("categoryId") ? true : undefined}
-                        aria-describedby={req.messageFor("categoryId") ? fieldErrorId("tx-category") : undefined}
-                        className="peer sr-only"
-                      />
-                      <span className="flex min-h-11 items-center rounded-full border border-input px-3.5 text-sm transition-colors select-none hover:border-ring/40 active:bg-muted peer-checked:border-primary peer-checked:bg-primary peer-checked:text-primary-foreground peer-focus-visible:ring-3 peer-focus-visible:ring-ring/50">
-                        {c.name}
-                      </span>
-                    </label>
+                    <CategoryChip
+                      key={c.id}
+                      label={c.name}
+                      value={c.id}
+                      checked={chipValue === c.id}
+                      onChange={() => chipSelect(c.id)}
+                      id={c.id === firstChipId ? "tx-category-first" : undefined}
+                      aria-invalid={req.messageFor("categoryId") ? true : undefined}
+                      aria-describedby={req.messageFor("categoryId") ? fieldErrorId("tx-category") : undefined}
+                    />
                   ))}
                 </div>
               </div>
@@ -643,6 +686,26 @@ export function TransactionDialog({
                   numberFormat={numberFormat}
                   dict={dict.split}
                 />
+              )}
+            </div>
+          )}
+          {offerSplitByCategory && (
+            <div className="flex flex-col gap-2">
+              <Button
+                ref={splitByCategoryRef}
+                type="button"
+                variant="outline"
+                className="self-start"
+                disabled={pending}
+                onClick={(e) => openSplitByCategory(e.currentTarget.form!)}
+              >
+                <Split className="size-4" />
+                {dict.splitByCategory.title}
+              </Button>
+              {saveBeforeSplit && (
+                <p role="alert" className="text-sm text-muted-foreground">
+                  {dict.splitByCategory.saveFirst}
+                </p>
               )}
             </div>
           )}

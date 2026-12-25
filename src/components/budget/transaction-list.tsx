@@ -128,6 +128,7 @@ export function TransactionList({
   onDelete,
   createAction,
   updateAction,
+  splitByCategoryAction,
   readOnly = false,
 }: {
   transactions: TransactionListRow[];
@@ -159,6 +160,7 @@ export function TransactionList({
   onDelete: (id: string) => Promise<ActionState>;
   createAction: TransactionFormAction;
   updateAction: TransactionFormAction;
+  splitByCategoryAction: TransactionFormAction;
   /** The household budget is showing another household (`?household=`):
    * BudgetTabs' disabled fieldset already turns off every button, but a
    * swipe isn't a button, so the rows need telling to stay put. */
@@ -500,6 +502,7 @@ export function TransactionList({
                   transaction={item.row}
                   createAction={createAction}
                   updateAction={updateAction}
+                  splitByCategoryAction={splitByCategoryAction}
                   onDelete={() => removeTransaction(item.row)}
                   trigger={
                     <Button
@@ -592,6 +595,7 @@ export function TransactionList({
                     onRemove={() => removeTransaction(item.row)}
                     createAction={createAction}
                     updateAction={updateAction}
+                    splitByCategoryAction={splitByCategoryAction}
                     readOnly={readOnly}
                   />
                 ),
@@ -620,6 +624,7 @@ function TransactionPhoneRow({
   onRemove,
   createAction,
   updateAction,
+  splitByCategoryAction,
   readOnly,
 }: {
   row: TransactionListRow;
@@ -633,6 +638,7 @@ function TransactionPhoneRow({
   onRemove: () => void;
   createAction: TransactionFormAction;
   updateAction: TransactionFormAction;
+  splitByCategoryAction: TransactionFormAction;
   readOnly: boolean;
 }) {
   // The description is what the user typed to tell rows apart ("ICA",
@@ -651,6 +657,7 @@ function TransactionPhoneRow({
           transaction={row}
           createAction={createAction}
           updateAction={updateAction}
+          splitByCategoryAction={splitByCategoryAction}
           onDelete={onRemove}
           trigger={
             // A real button the width of the row: its text (title, category,

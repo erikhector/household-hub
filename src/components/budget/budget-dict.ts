@@ -111,6 +111,19 @@ export type BudgetDict = {
   repeatsHint: string;
   save: string;
   saving: string;
+  // GAP-101: the edit sheet's "Split by category", on both budgets.
+  splitByCategory: {
+    title: string;
+    hint: string;
+    amountLabel: string;
+    categoryLabel: string;
+    stays: string;
+    amountRange: string;
+    submit: string;
+    back: string;
+    movedToast: string;
+    saveFirst: string;
+  };
   // Household-only: TransactionDialog's/TransactionList's expense-split UI.
   split?: {
     amountAriaLabel: string;
