@@ -452,47 +452,9 @@ since the sites themselves weren't reachable. Most of it is already here:
 prices with a running total, voice input, aisle order, per-store prices
 (GAP-6), who added an item (GAP-65), offline ticks (UX-36), and pantry,
 recipe, meal-plan and shopping tools for assistants. Bring!'s item photos
-wait on INFRA-1. Two gaps were left, one on the receipt → budget step and
-one in the assistant tools (since built: GAP-102, see REQUIREMENTS.md, "MCP
-server"):
-
-- [ ] **GAP-101. Split an expense across budget categories** (impact: med, effort: M) —
-      YNAB lets one purchase count against several categories. Here a
-      supermarket trip that also bought nappies and a frying pan lands
-      whole in the shopping category: `logGroceriesExpense`
-      (`src/app/dashboard/shopping-list/expense-log.ts:24`) writes one
-      `Transaction`, which has one `categoryId`. So Groceries goes over its
-      limit and the other category looks unspent, unless the member edits
-      the amount down and types a second expense by hand. This is not
-      GAP-41 (turned down), which divided receipt lines between people.
-      Build: a "Split by category" action on an expense's edit sheet, on
-      both budgets, with a category and an amount to move. One action
-      lowers the original and creates a second expense with the same date,
-      description and creator, in one `prisma.$transaction`, so the total
-      never changes; repeat it for a third category. No migration. The
-      amount is rounded to the cent and must be above 0 and below the
-      original's. Reading the row inside the transaction doesn't stop two
-      splits at once from inventing money (both can read 500 and write
-      380), so make the lowering itself conditional: an `updateMany` whose
-      `where` holds the id, the household (or user) and the amount exactly
-      as just read. If it changes 0 rows, create nothing and return an
-      error asking to try again. First version: not offered (and refused
-      by the action) on rows with member shares, linked to a recurring
-      item or planned bill, or with `isRecurring` set. That flag can be
-      there without a link (older "This repeats" expenses, and payments
-      whose recurring item was deleted), and `computeSafeToSpend`
-      (`src/lib/safe-to-spend-calc.ts`) takes the latest such amount as
-      the category's expected bill, so a split would shrink it. Afterwards
-      the two are ordinary expenses, edited and deleted separately. Money
-      code, so flag it as human-only (AUTOPILOT.md).
-      Acceptance: unit tests show the two amounts add up to the original,
-      that 0, the full amount, another household's transaction or category,
-      and a shared, linked or unlinked `isRecurring` row are refused, that
-      no second expense is created when the conditional update matches 0
-      rows, and that the personal budget is scoped to its user. An e2e
-      test on `mobile` and `desktop` adds a 500 expense, moves 120 to
-      another category, and after a reload sees 380 and 120 in Activity
-      with the month's expense total unchanged.
+wait on INFRA-1. Two gaps were left, both since built: GAP-101 on the receipt
+→ budget step (REQUIREMENTS.md, "Split an expense by category") and GAP-102
+in the assistant tools ("MCP server").
 
 ## Needs a decision before building
 

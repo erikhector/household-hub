@@ -22,6 +22,7 @@ const {
   transactionFindManyMock,
   transactionCreateMock,
   transactionUpdateMock,
+  transactionUpdateManyMock,
   transactionDeleteManyMock,
   recurringTemplateFindFirstMock,
   recurringTemplateCreateMock,
@@ -48,6 +49,7 @@ const {
   transactionFindManyMock: vi.fn(),
   transactionCreateMock: vi.fn(),
   transactionUpdateMock: vi.fn(),
+  transactionUpdateManyMock: vi.fn(),
   transactionDeleteManyMock: vi.fn(),
   recurringTemplateFindFirstMock: vi.fn(),
   recurringTemplateCreateMock: vi.fn(),
@@ -57,15 +59,15 @@ const {
   recurringTemplateAckUpsertMock: vi.fn(),
   recurringTemplateAckDeleteManyMock: vi.fn(),
   plannedExpenseFindFirstMock: vi.fn(),
-  dbTransactionMock: vi.fn(async (ops: unknown[]) => Promise.all(ops as Promise<unknown>[])),
+  dbTransactionMock: vi.fn(),
   userFindUniqueMock: vi.fn(),
   userUpdateMock: vi.fn(),
   revalidatePathMock: vi.fn(),
   getDictionaryMock: vi.fn(async (): Promise<unknown> => ({})),
 }));
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
+vi.mock("@/lib/prisma", () => {
+  const prisma = {
     personalBudgetCategory: {
       findFirst: categoryFindFirstMock,
       findMany: categoryFindManyMock,
@@ -79,6 +81,7 @@ vi.mock("@/lib/prisma", () => ({
       findMany: transactionFindManyMock,
       create: transactionCreateMock,
       update: transactionUpdateMock,
+      updateMany: transactionUpdateManyMock,
       deleteMany: transactionDeleteManyMock,
     },
     personalRecurringTemplate: {
@@ -96,8 +99,13 @@ vi.mock("@/lib/prisma", () => ({
     // The user's Personal Budget month start day (getPersonalBudgetStartDay).
     user: { findUnique: userFindUniqueMock, update: userUpdateMock },
     $transaction: dbTransactionMock,
-  },
-}));
+  };
+  // Both forms: a list of writes, or a callback given the transaction client.
+  dbTransactionMock.mockImplementation(async (work: Promise<unknown>[] | ((tx: unknown) => Promise<unknown>)) =>
+    typeof work === "function" ? work(prisma) : Promise.all(work),
+  );
+  return { prisma };
+});
 vi.mock("@/lib/session", () => ({ requireUserId: requireUserIdMock }));
 vi.mock("next/cache", () => ({ revalidatePath: revalidatePathMock }));
 // fail() (src/lib/actions/errors.ts) reads the request's dictionary. With no
@@ -112,6 +120,7 @@ const {
   deletePersonalCategoryAction,
   createPersonalTransactionAction,
   updatePersonalTransactionAction,
+  splitPersonalTransactionAction,
   deletePersonalTransactionAction,
   createPersonalRecurringTemplateAction,
   updatePersonalRecurringTemplateAction,
@@ -1056,5 +1065,121 @@ describe("typed personal amounts (UX-30)", () => {
     expect(recurringTemplateCreateMock).toHaveBeenCalledWith(saved);
     expect(await updatePersonalRecurringTemplateAction({}, formData({ ...template, id: "tpl-1", amount }))).toEqual({});
     expect(recurringTemplateUpdateMock).toHaveBeenCalledWith(saved);
+  });
+});
+
+describe("splitPersonalTransactionAction (GAP-101)", () => {
+  const date = new Date("2026-12-20T00:00:00.000Z");
+  const expense = {
+    id: "tx-1",
+    categoryId: "groceries",
+    amount: 500,
+    type: "EXPENSE",
+    description: "ICA",
+    date,
+    isRecurring: false,
+    recurringTemplateId: null,
+    plannedExpenseId: null,
+  };
+  const split = (fields: Record<string, string> = {}) =>
+    splitPersonalTransactionAction({}, formData({ id: "tx-1", categoryId: "household", amount: "120", ...fields }));
+
+  beforeEach(() => {
+    categoryFindFirstMock.mockResolvedValue({ id: "household", type: "EXPENSE" });
+    transactionFindFirstMock.mockResolvedValue(expense);
+    transactionUpdateManyMock.mockResolvedValue({ count: 1 });
+  });
+  afterEach(() => {
+    categoryFindFirstMock.mockReset();
+    transactionFindFirstMock.mockReset();
+  });
+
+  function expectNothingWritten() {
+    expect(transactionUpdateManyMock).not.toHaveBeenCalled();
+    expect(transactionCreateMock).not.toHaveBeenCalled();
+  }
+
+  it("lowers the original and creates the rest, adding up to the original", async () => {
+    expect(await split()).toEqual({});
+
+    // Lowered only while the amount is still the one just read.
+    expect(transactionUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: "tx-1", userId, amount: 500 },
+      data: { amount: 380 },
+    });
+    expect(transactionCreateMock).toHaveBeenCalledWith({
+      data: {
+        userId,
+        categoryId: "household",
+        amount: 120,
+        type: "EXPENSE",
+        description: "ICA",
+        date,
+      },
+    });
+    expect(revalidatePathMock).toHaveBeenCalled();
+  });
+
+  it("adds up to the cent", async () => {
+    transactionFindFirstMock.mockResolvedValue({ ...expense, amount: 100.1 });
+    expect(await split({ amount: "33,37" })).toEqual({});
+    expect(transactionUpdateManyMock.mock.calls[0][0].data.amount).toBe(66.73);
+    expect(transactionCreateMock.mock.calls[0][0].data.amount).toBe(33.37);
+  });
+
+  it("creates no second expense when the amount changed since it was read", async () => {
+    transactionUpdateManyMock.mockResolvedValue({ count: 0 });
+    expect(await split()).toEqual({ error: "This expense was just changed. Try again." });
+    expect(transactionCreateMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["0", "Amount must be greater than zero"],
+    ["-5", "Amount must be greater than zero"],
+    ["500", "Move less than the whole expense"],
+    ["600", "Move less than the whole expense"],
+    ["1,200", "Write the amount with at most two decimals and no thousands separator, like 1200 or 1200.50"],
+  ])("refuses to move %s of 500", async (amount, error) => {
+    expect(await split({ amount })).toEqual({ error });
+    expectNothingWritten();
+  });
+
+  it("refuses another user's transaction (IDOR guard)", async () => {
+    transactionFindFirstMock.mockResolvedValue(null);
+    expect(await split()).toEqual({ error: "Transaction not found" });
+    expect(transactionFindFirstMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "tx-1", userId } }),
+    );
+    expectNothingWritten();
+  });
+
+  it("refuses another user's category (IDOR guard)", async () => {
+    categoryFindFirstMock.mockResolvedValue(null);
+    expect(await split()).toEqual({ error: "Category not found" });
+    expect(categoryFindFirstMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "household", userId } }),
+    );
+    expectNothingWritten();
+  });
+
+  it.each([
+    ["an income category", { id: "household", type: "INCOME" }],
+    ["a savings category", { id: "household", type: "SAVINGS" }],
+    ["the category it's already in", { id: "groceries", type: "EXPENSE" }],
+  ])("refuses %s", async (_name, category) => {
+    categoryFindFirstMock.mockResolvedValue(category);
+    expect(await split()).toEqual({ error: "Pick a different expense category than the one it's in" });
+    expectNothingWritten();
+  });
+
+  it.each([
+    ["linked to a recurring item", { isRecurring: true, recurringTemplateId: "t1" }],
+    ["paying a planned bill", { plannedExpenseId: "p1" }],
+    ["flagged isRecurring without a link", { isRecurring: true }],
+    ["income", { type: "INCOME" }],
+  ])("refuses a row that is %s", async (_name, change) => {
+    transactionFindFirstMock.mockResolvedValue({ ...expense, ...change });
+    expect((await split()).error).toMatch(/^Only an ordinary expense can be split by category/);
+    expectNothingWritten();
   });
 });

@@ -6,10 +6,11 @@ import { requireHousehold, requireUserId } from "@/lib/session";
 import type { TemplateFrequency } from "@/lib/recurring-template-calc";
 import { normalizeStartDay } from "@/lib/budget-date-utils";
 import type { ActionState } from "@/lib/actions/auth";
-import { fail, toFriendlyError, v, zodFail } from "@/lib/actions/errors";
+import { fail, toFriendlyError, v, zodFail, type ErrorKey } from "@/lib/actions/errors";
 import { isPlannedExpenseTarget, isUniqueViolation } from "@/lib/prisma-errors";
 import { plannedItemType } from "@/lib/planned-expense-calc";
 import { SPLIT_SUM_TOLERANCE } from "@/lib/share-split-form";
+import { canSplitByCategory, divideExpense } from "@/lib/category-split-calc";
 import { repeatTemplateFields } from "@/lib/repeat-template";
 import { assertNoDuplicateTemplatePeriod, revalidateBudgetPages, type ParsedSplit } from "./action-helpers";
 import { normalizeMoney } from "@/lib/decimal-input";
@@ -457,6 +458,83 @@ export async function updateTransactionAction(
   } catch (error) {
     return toFriendlyError(error);
   }
+
+  invalidateHome(household.id);
+  revalidateBudgetPages();
+  return {};
+}
+
+const splitTransactionSchema = z.object({
+  id: z.string().min(1),
+  categoryId: z.string().min(1, v("categoryRequired")),
+  amount: z.coerce.number({ error: v("amountFormat") }).positive(v("amountPositive")),
+});
+
+/**
+ * GAP-101: moves part of an expense to another category. The original is
+ * lowered and the rest becomes an expense of its own with the same date,
+ * description and creator, so the total never changes. From then on they are
+ * two ordinary expenses.
+ */
+export async function splitTransactionAction(
+  _prevState: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const { household } = await requireHousehold();
+
+  const parsed = splitTransactionSchema.safeParse({
+    id: formData.get("id"),
+    categoryId: formData.get("categoryId"),
+    amount: normalizeMoney(formData.get("amount")),
+  });
+  if (!parsed.success) return zodFail(parsed.error);
+
+  const category = await prisma.budgetCategory.findFirst({
+    where: { id: parsed.data.categoryId, householdId: household.id },
+    select: { id: true, type: true },
+  });
+  if (!category) return fail("categoryNotFound");
+  // Income or savings would take the money out of the month's expenses.
+  if (category.type !== "EXPENSE") return fail("expenseSplitCategory");
+
+  let refused: ErrorKey | null;
+  try {
+    refused = await prisma.$transaction(async (tx) => {
+      const existing = await tx.transaction.findFirst({
+        where: { id: parsed.data.id, householdId: household.id },
+        include: { splits: { select: { id: true } } },
+      });
+      if (!existing) return "transactionNotFound";
+      if (!canSplitByCategory(existing)) return "expenseNotSplittable";
+      if (existing.categoryId === category.id) return "expenseSplitCategory";
+      const parts = divideExpense(existing.amount, parsed.data.amount);
+      if (!parts) return "expenseSplitTooMuch";
+
+      // Two splits at once can both read 500 above. The one that gets here
+      // second waits for the first to commit, no longer finds 500, and so
+      // creates nothing, instead of both adding an expense for one lowering.
+      const lowered = await tx.transaction.updateMany({
+        where: { id: existing.id, householdId: household.id, amount: existing.amount },
+        data: { amount: parts.kept },
+      });
+      if (lowered.count === 0) return "expenseChanged";
+      await tx.transaction.create({
+        data: {
+          householdId: household.id,
+          categoryId: category.id,
+          amount: parts.moved,
+          type: "EXPENSE",
+          description: existing.description,
+          date: existing.date,
+          createdByUserId: existing.createdByUserId,
+        },
+      });
+      return null;
+    });
+  } catch (error) {
+    return toFriendlyError(error);
+  }
+  if (refused) return fail(refused);
 
   invalidateHome(household.id);
   revalidateBudgetPages();
