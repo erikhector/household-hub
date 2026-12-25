@@ -97,6 +97,59 @@ Parallel-safe except where noted.
 
 ### Dependencies
 
+- [ ] **DEPS-21. Clear the hono and postcss-selector-parser advisories** (impact: low, effort: S, own PR — lockfile only) —
+      `npm audit --omit=dev` reports GHSA-fchq-xxfc-3c5m (low, hono
+      < 4.13.26: the AWS Lambda adapters trust the `Host` header) in the
+      hono 4.13.24 under `@modelcontextprotocol/sdk`. Squirrel doesn't
+      deploy through those adapters, so this is audit hygiene. The full
+      `npm audit` adds GHSA-67xj-gfww-g738 (moderate,
+      postcss-selector-parser 7.0.0–7.1.7: quadratic parsing) in the 7.1.6
+      copy under `shadcn`, dev only. Both parents' ranges accept the fix:
+      a trial `npm update hono postcss-selector-parser
+      --package-lock-only` moved them to 4.13.28 and 7.2.1, dropped the
+      unused `cssesc` and touched nothing else, with no `overrides` entry.
+      Both sit below CI's `--audit-level=high`, so nothing is red today.
+      Acceptance: `npm audit` (dev included) reports 0 vulnerabilities,
+      `package.json` is unchanged, and `npm run check` and
+      `npm run build` pass.
+- [ ] **DEPS-22. Land the December minor and patch bumps** (impact: low, effort: S, own PR — touches `package.json`/lockfile; after DEPS-21) —
+      `npm outdated`: @sentry/nextjs 11.28.0 → 11.29.0, lucide-react
+      1.94.0 → 1.96.0, resend 6.50.0 → 6.51.2, @vercel/functions 4.0.5 →
+      4.0.8, knip 6.57.0 → 6.58.0 (pinned exactly, so `npm update` won't
+      move it). None is a security fix. Read the Sentry release notes for
+      any new default data collection and re-check the DEPS-5 opt-outs
+      (REQUIREMENTS.md, "Sentry sends error details only"). If dependabot
+      has opened a grouped PR by then, supersede it rather than landing
+      both.
+      Acceptance: `npm outdated` lists only what is held back on purpose
+      (ESLint, TypeScript, `@types/node`, `prisma` 8, next-auth's v4
+      `latest` tag); `npm audit --omit=dev` reports 0; `npm run ci:local`
+      is green.
+- [ ] **DEPS-23. Hold Prisma on 7 so a routine bump can't pull in the 8 CLI** (impact: med, effort: S) —
+      `prisma` 8.0.1 became npm's `latest` on 2026-12-22, while
+      `@prisma/client` and `@prisma/adapter-pg` still have 7.10.1 as
+      theirs. It's a different product, not a drop-in major: running
+      8.0.1's `--help` shows no `generate`, `validate` or `migrate`
+      command (it has `contract`, `db` and `migration` instead), and its
+      client is a new package set (`@prisma/orm-postgres` and four
+      others). The `postinstall` script, `ci.yml:217-224` and
+      production's `migrate deploy` (`scripts/vercel-build.mjs:42`) all
+      need the 7 commands. `.github/dependabot.yml` has no Prisma ignore,
+      so it can open a major PR that can't work. Add
+      `version-update:semver-major` ignores for `prisma`,
+      `@prisma/client` and `@prisma/adapter-pg`, with a comment saying
+      why, like the ESLint one. Moving to 8 (51 models, 99 migrations,
+      every query) is a project of its own and not part of this
+      item. Record the hold in REQUIREMENTS.md beside the other pins,
+      correct "Prisma's 8.0 RC" in "Dependency audit findings", and note
+      how long 7 gets security fixes (search results for Prisma's docs say
+      18 months after 8's general availability; confirm on
+      prisma.io/docs, which this scan couldn't open).
+      Acceptance: `.github/dependabot.yml` ignores majors for the three
+      packages and still allows their 7.x minors and patches;
+      REQUIREMENTS.md states the hold, the reason and the support window;
+      the installed Prisma packages stay on 7.x.
+
 ### Performance
 
 ### Maintainability
