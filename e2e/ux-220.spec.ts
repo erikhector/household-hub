@@ -1,10 +1,17 @@
-import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import bcrypt from "bcryptjs";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { format } from "@/lib/i18n/format";
 import { unique, uniqueId, withDb } from "./db";
 import { E2E_PASSWORD } from "./seed-data";
-import { dismissCookieNotice, expectHydrated, expectRouterPatched, openPalette, waitForDialogHistory } from "./ui";
+import {
+  dismissCookieNotice,
+  dropServerActions,
+  expectHydrated,
+  expectRouterPatched,
+  openPalette,
+  waitForDialogHistory,
+} from "./ui";
 
 // UX-220: a save that never reaches the server (a dropped connection) used to
 // throw to the dashboard error boundary, which replaced the page and took what
@@ -84,24 +91,6 @@ test.afterEach(async () => {
     await client.query(`DELETE FROM "User" WHERE id = ANY($1)`, [[ownerId, partnerId]]);
   });
 });
-
-/** Aborts every Server Action POST until `restore()`; page loads still work.
- * `dropped()` counts them, so a check can tell a refused save from one that
- * was never sent. With `"response"` the server gets the request and does the
- * work, and only its answer is lost. */
-async function dropServerActions(page: Page, lose: "request" | "response" = "request") {
-  let count = 0;
-  const pattern = "**/*";
-  const handler = async (route: Route) => {
-    const request = route.request();
-    if (request.method() !== "POST" || !("next-action" in request.headers())) return route.fallback();
-    if (lose === "response") await route.fetch({ maxRedirects: 0 });
-    count++;
-    return route.abort("connectionfailed");
-  };
-  await page.route(pattern, handler);
-  return { dropped: () => count, restore: () => page.unroute(pattern, handler) };
-}
 
 async function expectNoCrash(page: Page) {
   await expect(page.getByText(/hit a problem|something went wrong|you're offline/i)).toHaveCount(0);

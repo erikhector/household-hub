@@ -46,6 +46,7 @@ export function SplitEditor({
   onUseDefault,
   numberFormat,
   dict,
+  lastEnterKeyHint = "done",
 }: {
   members: (SplitSeedMember & { displayName: string })[];
   /** The bill's total, as typed in the dialog's amount input. */
@@ -63,6 +64,8 @@ export function SplitEditor({
    * DecimalInput), so totals are read with `parseMoney`. */
   numberFormat: BudgetMoneyFormat;
   dict: SplitEditorDict;
+  /** The last field's Enter key: `next` when the form goes on below. */
+  lastEnterKeyHint?: "done" | "next";
 }) {
   const check = checkSplitForm(amount, shares, paid);
 
@@ -81,12 +84,13 @@ export function SplitEditor({
         <span className="w-24 shrink-0">{dict.shareColumn}</span>
         <span className="w-24 shrink-0">{dict.paidColumn}</span>
       </div>
-      {members.map((m) => (
+      {members.map((m, i) => (
         <div key={m.id} className="flex items-center gap-2">
           <input type="hidden" name="splitMemberId" value={m.id} />
-          <span className="min-w-0 flex-1 truncate text-sm">{m.displayName}</span>
+          <span className="min-w-0 flex-1 wrap-anywhere text-sm">{m.displayName}</span>
           <DecimalInput
             name="splitAmount"
+            enterKeyHint="next"
             className="w-24 shrink-0"
             value={shares[m.id] ?? "0"}
             onChange={(e) => onSharesChange({ ...shares, [m.id]: e.target.value })}
@@ -94,6 +98,7 @@ export function SplitEditor({
           />
           <DecimalInput
             name="splitPaid"
+            enterKeyHint={i === members.length - 1 ? lastEnterKeyHint : "next"}
             className="w-24 shrink-0"
             value={paid[m.id] ?? "0"}
             onChange={(e) => onPaidChange({ ...paid, [m.id]: e.target.value })}

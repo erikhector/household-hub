@@ -4624,6 +4624,37 @@ through `BudgetTabs`/`PersonalBudgetTabs` and `BudgetOnboarding`/
 BUDGET-4/5 — because their zero-categories empty state renders
 `AddCategoryDialog` too.
 
+#### Dropped requests on the budget pages (UX-222)
+
+A save that never arrives (offline, a flaky mobile connection) leaves both
+budget pages on screen instead of reaching the dashboard error boundary, and
+says `errors.requestFailed` (M8, M5). Each page passes the text once, through
+`BudgetRequestFailedMessage` (`src/components/budget/budget-form.tsx`).
+
+- **Forms**: add and edit transaction (with "Split with household"), add
+  and edit category, the recurring item, the planned bill or income, Clear
+  debt, and "Log payment" on a shared bill use `useBudgetFormAction`, which
+  wraps their action in `guardFormAction` (UX-210). The dialog stays open
+  with an error line scrolled into view (`BudgetFormError`), and opens clean
+  again after a cancelled attempt. They keep what was typed by cancelling
+  React's form reset (`keepFormOnReset`): a reset also puts a controlled
+  checkbox or radio back to what it was when the dialog opened, so a retry
+  could have saved another category or dropped the split.
+- **A dialog closed while its save is on its way**: a failure is toasted, as
+  there is no form left to show it in, and one opened since keeps its own
+  entry with no error. A save that goes through late doesn't close or clear
+  a dialog opened since.
+- **Click actions**: "Log as-is" and "Mark as accounted for" in Needs
+  attention, a recurring item's mark, undo, pause, resume and delete, a
+  category's delete, the starter set and the first-run currency go through
+  `settleOptimisticAction`: an error toast, and the row, ticks or currency
+  stay as they were. A dropped Undo on the "Added …" toast shows that
+  Undo's own failure text.
+- **The read-only banner's switch** toasts and stays. It redirects when it
+  works, so its catch calls `unstable_rethrow` first.
+
+`e2e/ux-222.spec.ts` aborts the Server Action requests for each.
+
 #### BudgetTabs (BUDGET-4)
 
 **What merged.** `BudgetTabs` and `PersonalBudgetTabs` now live in one file,
@@ -4870,9 +4901,8 @@ category chips are left-aligned and a selected chip also shows a check mark
 (not colour alone). `FixedBudgetSummary`'s trend bars show each month's
 income, expense and savings without hover (since UX-39 through the shared
 `BarChart`, below). Deleting a
-transaction passes the action's promise to `ConfirmDialog`, so the button
-shows "Deleting…" until the server answers, and recurring-row titles wrap
-instead of truncating. Covered by `e2e/ux-23.spec.ts`.
+transaction hides its row at once with Undo (UX-49), and recurring-row
+titles wrap instead of truncating. Covered by `e2e/ux-23.spec.ts`.
 
 **Scroll affordance on the tabs track (UX-170).** When the shared `Tabs`
 track can scroll sideways (320 px, 200 % text), it fades out at the edge
@@ -4897,12 +4927,12 @@ so paging months from Transactions bounced back to Overview. Covered by
 `src/lib/budget-url.test.ts` and `e2e/budget-month-tab.spec.ts` (both
 pages).
 
-**Transaction rows (phone pass, Oct 2026).** On a phone `TransactionList`
-lists the month as compact rows (about 56 px, twice as many per screen as
-the old two-line cards) under a header per day: "Today" / "Yesterday"
-from `Intl.RelativeTimeFormat`, otherwise weekday and date in the
-viewer's language with no year, and that day's net (income minus
-expenses and savings) on the right (`groupByDay` and `dayHeading` in
+**Transaction rows (phone pass, Oct 2026).** Below `lg` (1024 px)
+`TransactionList` lists the month as compact rows (about 56 px, twice as
+many per screen as the old two-line cards) under a header per day:
+"Today" / "Yesterday" from `Intl.RelativeTimeFormat`, otherwise weekday
+and date in the viewer's language with no year, and that day's net
+(income minus expenses and savings) on the right (`groupByDay` and `dayHeading` in
 `src/lib/budget-transaction-days.ts`). A row's day is the UTC calendar
 date of its stored `date` (forms store a picked day as UTC midnight);
 "Today" is the viewer's local day, rendered from the server's `todayKey`
@@ -4911,17 +4941,27 @@ the two can't mismatch. Each row is one button: the description as its
 title (the category name when there's none), then the category and the
 recurring/split/left-due badges in caption size, and the amount on the
 right in `tabular-nums`. Tapping it opens the edit sheet, which now ends
-in "Delete transaction" (with its confirm dialog), a footer away from
+in "Delete transaction" (with Undo, UX-49), a footer away from
 Save; swiping left offers Edit and Delete with Undo (see "Swipe row
 actions"). Shared rows on Personal Budget keep the same layout but stay
 read-only, with only their "View in {household} budget" link. Amounts
-follow DESIGN.md's colour rules on both phone and desktop: income
+follow DESIGN.md's colour rules in both layouts: income
 `success` with a plus, expenses `foreground` with a minus, savings
 `foreground` with an arrow (no more red for every expense or `chart-2`
-text). The desktop table keeps its per-row edit and delete buttons and
+text). The table keeps its per-row edit and delete buttons and
 drops the year from its dates. "Export CSV" moved from the top of the tab
 to below the list. Covered by `src/lib/budget-transaction-days.test.ts`,
 `e2e/budget-transaction-rows.spec.ts` and `e2e/swipe-rows.mobile.spec.ts`.
+
+*Compact rows below `lg`, table from `lg` (UX-223).* The table used to take
+over at 640 px, as the inventory's once did (UX-141). With the sidebar open
+on a tablet (810 px) or a phone in landscape (863 px) it was wider than its
+column, so the amount was cut off and Edit and Delete were off the screen.
+Those widths now keep the compact rows on both budgets; a mouse, which can't
+swipe, opens the edit sheet and its Delete by clicking the row. On a touch
+screen wide enough for the table, its Edit and Delete sit 8 px apart (M3).
+`e2e/ux-223.spec.ts` runs in the `tablet` and `landscape` projects too and
+asserts it, with the ends of the band (640, 1023 and 1024 px).
 
 **Controls wait for data (UX-171).** A control with nothing to act on is
 left out until there is something: the meal-plan search field stays hidden
@@ -9646,10 +9686,10 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
   as "No such task.", and the token-access errors are English); unexpected
   errors are logged to Sentry and answered with a generic one. Toggle
   actions are wrapped to set a state (`set_shopping_item_purchased`,
-  `set_task_done`), so repeating a call after the first has answered is
-  harmless; two sent at the same moment can still both toggle. The token
-  and setup command on the Profile card are copy-only, never offered to
-  the share sheet (`CopyLinkButton`'s `shareable={false}`).
+  `set_shopping_items_purchased`, `set_task_done`), so repeating a call
+  after the first has answered is harmless; two sent at the same moment can
+  still both toggle. The token and setup command on the Profile card are
+  copy-only, never offered to the share sheet (`CopyLinkButton`'s `shareable={false}`).
 - **Tools in MCP-1**: `get_household`; shopping: `list_shopping_lists`,
   `get_shopping_list`, `add_shopping_list_items`,
   `set_shopping_item_purchased`, `update_shopping_list_item`,
@@ -9684,6 +9724,19 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
   every waiting row at its listed amount, like "All done"). A named list
   that isn't active gets its own error rather than "no such list" in the
   tools that add to a list (smart add, low stock, a repurchase suggestion).
+  `set_shopping_items_purchased` (GAP-102) ticks or unticks 1 to 100 rows in
+  one call, each through the same toggle as `set_shopping_item_purchased`,
+  so stock, put-away mode and low-stock auto-add behave the same. A repeated
+  id counts once, and each row's state is read again right before its own
+  toggle, so a row another member ticked earlier in the call isn't flipped
+  back. Repeating a call is safe once it has answered; a resend that overlaps
+  one still running can untick a row in the short gap between that read and
+  the toggle, so the tool's description tells the assistant to check
+  `get_shopping_list` after a timeout before sending it again. It
+  answers per row (`changed`, `unchanged`, or `failed` with a message for an
+  id that isn't the household's, a row deleted meanwhile or an action's
+  error), and `ok` is false when any row failed; the other rows still go
+  through.
   `get_shopping_list` now also gives each row's category and
   `awaitingPutAway`, and whether the list has a share link. Rows:
   `move_shopping_list_item`, `set_shopping_item_price`,
@@ -12260,12 +12313,15 @@ than trust training data). `src/app/manifest.ts` is the app's manifest
   set on the last field of the recipe-import, add-category and stock-scan
   "new item" inputs.
   (UX-147) The budget dialogs follow suit: every text and number field in
-  the category add/edit, recurring-item and transaction dialogs sets
+  the category add/edit, recurring-item, planned-bill, transaction, Clear
+  debt and shared "Log payment" dialogs sets
   `autoComplete="off"`, and the last field of each form sets
-  `enterKeyHint` (`done`; earlier fields `next`). In the recurring dialog
-  Due day is `next` while "Split this bill" is on and each member's share is
-  `next` except the last. Covered by
-  `e2e/budget-form-autofill.spec.ts`.
+  `enterKeyHint` (`done`; earlier fields `next`). When a split adds its
+  fields at the end, the field before it (the recurring dialog's Due day, the
+  planned bill's Amount, the transaction's Description) is `next` while the
+  split is on, and only the last split field is `done`. Covered by
+  `e2e/budget-form-autofill.spec.ts` and, for "Log payment",
+  `e2e/ux-222.spec.ts`.
 - **`src/app/dashboard/error.tsx`** is a segment boundary below the dashboard
   layout: a feature crash replaces only the page content, so the sidebar or
   bottom bar stay usable. When `navigator.onLine` is false it says the page
@@ -12280,7 +12336,7 @@ render crash cannot be provoked from the UI).
 ### Swipe row actions (UX-35)
 
 Shopping list rows (on an active list), task rows, the inventory phone
-cards and budget transaction rows on a phone answer a horizontal swipe,
+cards and the compact budget transaction rows answer a horizontal swipe,
 Todoist-style. Built as one shared wrapper,
 `SwipeRow` (`src/components/shared/swipe-row.tsx`), with its maths in
 `src/lib/swipe-row-calc.ts`. No gesture library.
@@ -12360,8 +12416,8 @@ Todoist-style. Built as one shared wrapper,
 - **Budget transaction rows** swipe left only (no primary action to run
   on a right swipe). The whole row is the edit button (`data-swipe-edit`),
   so Edit opens the edit sheet; Delete has Undo as above. The row's named
-  Delete is "Delete transaction" inside that sheet, which keeps its
-  confirm dialog.
+  Delete is "Delete transaction" inside that sheet, with the same Undo
+  (UX-49).
 
 Covered by `e2e/swipe-rows.mobile.spec.ts` (touch is driven through
 Chromium's DevTools protocol, since Playwright has no touch-drag API) and
@@ -12572,12 +12628,9 @@ approximating them, so the email never disagrees with the app.
   password and the first household's name (UX-210), the switcher's create
   dialog (UX-220), the invite sign-up
   form, the display-name form, add/edit
-  item (quantity, low-stock threshold, expiry, use-within), the
-  transaction description, the planned bill's name and category, the
-  recurring item's name and due day, and the add/edit category dialogs
-  (name, monthly limit, rollover, savings goal and date; UX-207, so a
-  duplicate name no longer wipes them). The category Combobox and
-  frequency Select keep their own state through the reset. After a *successful* "save & add another", the
+  item (quantity, low-stock threshold, expiry, use-within). The budget
+  dialogs cancel the reset instead (`keepFormOnReset`, UX-222; see
+  "Dropped requests on the budget pages"). After a *successful* "save & add another", the
   add-item dialog calls `kept.keep(["quantity", "lowStockThreshold"])`:
   those carry into the next item, while expiry and use-within go back to
   blank (so AUTO-7 can still estimate the next item's expiry). Covered by

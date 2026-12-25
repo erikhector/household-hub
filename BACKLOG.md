@@ -112,55 +112,6 @@ Parallel-safe except where noted.
 
 ### UX
 
-- [ ] **UX-222. Keep the budget pages on screen when a save doesn't get through** (impact: high, effort: M) —
-      on a dropped connection, Add transaction replaces the whole page with
-      "This page hit a problem" and the typed transaction is lost, on both
-      budgets. Reproduced on Pixel 7 by aborting the POST; editing a
-      category, a recurring item or a planned bill, Clear debt, pausing a
-      recurring item, and "Log as is" and "Mark as accounted for" in Needs
-      attention do the same. Nothing catches the rejected action in
-      `src/components/budget/` `transaction-dialog.tsx:329`,
-      `category-manager.tsx:290`, `recurring-template-dialog.tsx:155`,
-      `planned-expense-dialog.tsx:144`, `household-balances.tsx:93`,
-      `due-recurring-widget.tsx:281` and `:293`, and
-      `recurring-templates-panel.tsx:115`. By reading, these have the same
-      gap: Add category (`category-manager.tsx:408`) and a category's delete
-      (`:149`), the other three row actions in `recurring-templates-panel.tsx`
-      (`:122`, `:150`, `:164`), `starter-category-picker.tsx:77`,
-      `onboarding-currency.tsx:49`, `read-only-household-banner.tsx:48` and
-      `personal-budget/log-shared-expense-dialog.tsx:186`. Breaks M8 and M5;
-      UX-220 fixed the same thing for tasks and household settings. Fix, with
-      `errors.requestFailed` as the message: `guardFormAction` for the
-      `useActionState` forms, keeping every typed value (check Clear debt and
-      the shared-expense dialog, which React resets once the action settles),
-      and `settleOptimisticAction` for the click actions. The household
-      switch in the read-only banner needs its own catch with
-      `unstable_rethrow` first, since it redirects when it works.
-      Acceptance: in `mobile` and `desktop`, with the action's POST aborted,
-      each form above stays open with what was typed and an error line, and a
-      retry of Add transaction saves it once; each click action shows an
-      error toast and the row stays as it was; the starter set keeps its
-      ticks; and the error boundary never shows.
-- [ ] **UX-223. Show amounts and row actions in the budget's Activity list on a tablet** (impact: high, effort: S) —
-      at 810 px with the sidebar open, and at 863 px (a phone in landscape),
-      the transactions table is wider than its column, so what a transaction
-      cost is cut off ("−1 2" for −1 249,50 kr) and Edit and Delete are off
-      the screen. Nothing hints that the table scrolls sideways. Measured on
-      `/dashboard/budget?tab=transactions`: the column ends at x 794 (847 in
-      landscape), the amounts run to 858 in Swedish and 881 in English, and
-      the actions start there. On `/dashboard/personal-budget` the amounts fit
-      but the actions run to 853–856. `src/components/budget/transaction-list.tsx`
-      switches from the phone's day-grouped rows to the five-column table at
-      `sm` (`:419` and `:535`), long before there is room. Breaks M1
-      and M3. The daily sweep misses it because the seed has no
-      transactions. Fix: keep the phone rows until `lg`, as the inventory
-      list does (UX-141). Swipe only works on touch, so check that a row tap
-      still opens the edit sheet with its Delete for a mouse at that width.
-      Acceptance: in `tablet` and `landscape`, `en` and `sv`, on both
-      budgets, a transaction with a long description and a split badge shows
-      its whole amount inside `main`, and its edit sheet and Delete are
-      reachable without scrolling sideways; `desktop` keeps the table. Add
-      the spec to both projects' `testMatch` in `playwright.config.ts`.
 - [ ] **UX-224. Keep the budget Overview and Insights readable at 200% text and at 320 px** (impact: high, effort: M) —
       with text at 200% on Pixel 7, the Safe to spend figure runs out of its
       card and is cut off (454–509 px wide in a 388 px card), the names of
@@ -531,7 +482,8 @@ prices with a running total, voice input, aisle order, per-store prices
 (GAP-6), who added an item (GAP-65), offline ticks (UX-36), and pantry,
 recipe, meal-plan and shopping tools for assistants. Bring!'s item photos
 wait on INFRA-1. Two gaps were left, one on the receipt → budget step and
-one in the assistant tools:
+one in the assistant tools (since built: GAP-102, see REQUIREMENTS.md, "MCP
+server"):
 
 - [ ] **GAP-101. Split an expense across budget categories** (impact: med, effort: M) —
       YNAB lets one purchase count against several categories. Here a
@@ -570,38 +522,6 @@ one in the assistant tools:
       test on `mobile` and `desktop` adds a 500 expense, moves 120 to
       another category, and after a reload sees 380 and 120 in Activity
       with the month's expense total unchanged.
-- [ ] **GAP-102. Let an assistant tick off several shopping items in one call** (impact: med, effort: S) —
-      Pantry Persona's shopping tool takes multiple items per call. Ours
-      adds in bulk (`add_shopping_list_items`), but
-      `set_shopping_item_purchased` (`src/lib/mcp/tools/shopping.ts:338`)
-      takes one `itemId`, so "I bought everything except the milk" on a
-      25-row list is 24 calls: slow, possibly 24 approvals, and 24 of the
-      token's 300 requests per 10 minutes. Build
-      `set_shopping_items_purchased` with `itemIds` (1 to 100, duplicates
-      counted once) and `purchased`, leaving the single tool as it is.
-      One household-scoped query up front finds the unknown ids, and only
-      those: `togglePurchasedAction` flips whatever the row holds when it
-      runs, so a state read before the loop could untick a row another
-      member ticked meanwhile. Then go one row at a time: re-read the row's
-      `purchased` (household-scoped) right before its own toggle, and call
-      `togglePurchasedAction` only if it differs, so stock, put-away mode
-      and low-stock auto-add behave as in the app and repeating a finished
-      call changes nothing. `replayTickAction`
-      (`src/app/dashboard/shopping-list/purchase-actions.ts`) is the
-      pattern, but don't call it: it returns `{}` for a skipped row and a
-      missing one alike. The short gap between the re-read and the toggle
-      is the one the single tool already has. Answer per row, so one bad
-      id doesn't hide what was done: `failed` with a message when the id is
-      unknown, the row is gone at the re-read or the toggle returns an
-      error; `unchanged` when the re-read already shows the asked state;
-      `changed` when the toggle ran without an error.
-      Acceptance: unit tests show an unknown or other household's id is
-      reported as failed while the rest go through, a row already in the
-      asked state isn't toggled, and neither is one that reaches it after
-      the first query (reported as unchanged).
-      `e2e/mcp-shopping.spec.ts` ticks three rows in one call, repeats it
-      with no further stock change, and sees all three ticked on the list
-      page.
 
 ## Needs a decision before building
 

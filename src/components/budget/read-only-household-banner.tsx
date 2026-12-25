@@ -9,7 +9,10 @@
 // the id passed here is never trusted on its own.
 
 import { useTransition } from "react";
+import { unstable_rethrow } from "next/navigation";
 import { Eye } from "lucide-react";
+import { toast } from "sonner";
+import { useBudgetRequestFailed } from "@/components/budget/budget-form";
 import { Button } from "@/components/ui/button";
 import { switchHouseholdAction } from "@/lib/actions/household";
 import { format } from "@/lib/i18n/format";
@@ -30,6 +33,21 @@ export function ReadOnlyHouseholdBanner({
   dict: Dictionary["budget"]["readOnlyHousehold"];
 }) {
   const [isPending, startTransition] = useTransition();
+  const requestFailed = useBudgetRequestFailed();
+
+  // UX-222: a dropped connection toasts and leaves the page as it was. A
+  // switch that works redirects, which rejects too, so that goes on to the
+  // router (as in HouseholdSwitcherMenu).
+  function handleSwitch() {
+    startTransition(async () => {
+      try {
+        await switchHouseholdAction(householdId, returnTo);
+      } catch (error) {
+        unstable_rethrow(error);
+        toast.error(requestFailed);
+      }
+    });
+  }
 
   return (
     <div
@@ -45,7 +63,7 @@ export function ReadOnlyHouseholdBanner({
       <Button
         size="sm"
         disabled={isPending}
-        onClick={() => startTransition(() => switchHouseholdAction(householdId, returnTo))}
+        onClick={handleSwitch}
       >
         {format(dict.switchButton, { household: householdName })}
       </Button>
