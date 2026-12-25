@@ -498,6 +498,25 @@ export async function holdServerActions(page: Page, path: string) {
   return { release, answered: () => answered };
 }
 
+/** Aborts every Server Action POST until `restore()`; page loads still work.
+ * `dropped()` counts them, so a check can tell a refused save from one that
+ * was never sent. With `"response"` the server gets the request and does the
+ * work, and only its answer is lost. Block the
+ * service worker in specs that use it, as for holdServerActions. */
+export async function dropServerActions(page: Page, lose: "request" | "response" = "request") {
+  let count = 0;
+  const pattern = "**/*";
+  const handler = async (route: Route) => {
+    const request = route.request();
+    if (request.method() !== "POST" || !("next-action" in request.headers())) return route.fallback();
+    if (lose === "response") await route.fetch({ maxRedirects: 0 });
+    count++;
+    return route.abort("connectionfailed");
+  };
+  await page.route(pattern, handler);
+  return { dropped: () => count, restore: () => page.unroute(pattern, handler) };
+}
+
 // Offline (or every chunk replaced by a deploy): each script the page fetches
 // from now on fails, until goOnline(). For the lazy-loading specs' "a failed
 // chunk load says so, and the next tap retries". Block the service worker in

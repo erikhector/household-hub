@@ -10,7 +10,7 @@
 // when the user belongs to at least one household with more than one
 // member — nothing to split otherwise.
 
-import { useActionState, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -47,11 +47,11 @@ import {
   type SplitSeed,
   type SplitSeedMember,
 } from "@/components/budget/split-amounts";
+import { BudgetFormError, keepFormOnReset, useBudgetFormAction } from "@/components/budget/budget-form";
 import { SplitEditor } from "@/components/budget/split-editor";
 import { parseMonthKey, toMonthKey } from "@/lib/budget-date-utils";
 import { toLocalDateKey } from "@/lib/local-date";
 import { format } from "@/lib/i18n/format";
-import type { ActionState } from "@/lib/actions/auth";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import { PendingLabel } from "@/components/ui/pending-label";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
@@ -89,8 +89,6 @@ export type SharedExpensePrefill = {
   /** Per-member shares saved on the template, keyed by HouseholdMember id. */
   splits: Record<string, number>;
 };
-
-const initialState: ActionState = {};
 
 /** Mirrors TransactionDialog's defaultDateForMonth (F11) — see its doc
  * comment (src/components/budget/transaction-dialog.tsx). */
@@ -183,17 +181,13 @@ export function LogSharedExpenseDialog({
   // UX-183b: a missing amount or date is worded under its field in the
   // page's language (`noValidate` on the form), not by the browser.
   const req = useRequiredFields();
-  const [state, formAction, pending] = useActionState(async (
-    prevState: ActionState,
-    formData: FormData,
-  ) => {
+  const { state, formAction, pending, clearError } = useBudgetFormAction(async (prevState, formData) => {
     const result = await createSharedExpenseFromPersonalBudgetAction(prevState, formData);
     if (!result.error) {
-      setOpen(false);
       toast.success(format(dict.logShared.loggedToast, { household: household?.name ?? "" }));
     }
     return result;
-  }, initialState);
+  }, { open, close: () => setOpen(false) });
 
   function resetForHousehold(next: ShareableHousehold | undefined) {
     setAmount(prefill ? String(prefill.amount) : "");
@@ -232,6 +226,7 @@ export function LogSharedExpenseDialog({
       onOpenChange={(next) => {
         setOpen(next);
         req.clear();
+        clearError();
         if (next) {
           const initial = households.find((h) => h.id === prefill?.householdId) ?? households[0];
           setHouseholdId(initial.id);
@@ -256,6 +251,7 @@ export function LogSharedExpenseDialog({
               { name: "date", id: "shared-expense-date", message: dict.dateRequired },
             ])
           }
+          onReset={keepFormOnReset}
           onInput={req.onInput}
           noValidate
           className="flex flex-col gap-4"
@@ -301,6 +297,7 @@ export function LogSharedExpenseDialog({
               <ComboboxInputGroup>
                 <ComboboxInput
                   id="shared-expense-category"
+                  autoComplete="off"
                   placeholder={dict.logShared.categoryPlaceholder}
                 />
                 <ComboboxTrigger aria-label={dict.logShared.categoryToggleLabel} />
@@ -327,6 +324,7 @@ export function LogSharedExpenseDialog({
               <DecimalInput
                 id="shared-expense-amount"
                 name="amount"
+                enterKeyHint="next"
                 value={amount}
                 onChange={(e) => handleAmountChange(e.target.value)}
                 aria-invalid={req.messageFor("amount") ? true : undefined}
@@ -345,6 +343,7 @@ export function LogSharedExpenseDialog({
                 id="shared-expense-date"
                 name="date"
                 type="date"
+                autoComplete="off"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
                 aria-invalid={req.messageFor("date") ? true : undefined}
@@ -357,10 +356,11 @@ export function LogSharedExpenseDialog({
           <div className="flex flex-col gap-2">
             <Label htmlFor="shared-expense-description">{dict.logShared.descriptionLabel}</Label>
             <Input
-              enterKeyHint="done"
+              enterKeyHint="next"
               id="shared-expense-description"
               name="description"
               maxLength={200}
+              autoComplete="off"
               placeholder={dict.logShared.descriptionPlaceholder}
               defaultValue={prefill?.description ?? ""}
             />
@@ -395,7 +395,7 @@ export function LogSharedExpenseDialog({
             />
           </div>
 
-          {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+          <BudgetFormError state={state} />
           <DialogFooter>
             <Button type="submit" disabled={pending || splitInvalid}>
               <PendingLabel pending={pending} busy={dict.logShared.saving} idle={dict.logShared.add} />

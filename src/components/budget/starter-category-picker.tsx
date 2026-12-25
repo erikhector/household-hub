@@ -17,6 +17,8 @@
 import { useState, useTransition } from "react";
 import { Check, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { useBudgetRequestFailed } from "@/components/budget/budget-form";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { Button } from "@/components/ui/button";
 import { format, plural } from "@/lib/i18n/format";
 import { cn } from "@/lib/utils";
@@ -46,6 +48,7 @@ export function StarterCategoryPicker({
   const items = dict.starterCategories.items;
   const [selected, setSelected] = useState<Set<string>>(new Set(items.map((item) => item.id)));
   const [isPending, startTransition] = useTransition();
+  const requestFailed = useBudgetRequestFailed();
 
   if (items.length === 0) return null;
 
@@ -75,13 +78,11 @@ export function StarterCategoryPicker({
       return;
     }
     startTransition(async () => {
-      const result = await createAction(
-        toAdd.map((item) => ({ name: item.name, type: item.type as StarterCategoryType })),
+      const result = await settleOptimisticAction(
+        () => createAction(toAdd.map((item) => ({ name: item.name, type: item.type as StarterCategoryType }))),
+        requestFailed,
       );
-      if (result.error) {
-        toast.error(result.error);
-        return;
-      }
+      if (!result) return;
       const added = result.added ?? 0;
       if (added === 0) {
         toast.success(dict.starterCategories.allAlreadyAdded);

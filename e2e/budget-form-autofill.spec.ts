@@ -64,11 +64,33 @@ test("budget dialogs turn autofill off and set the Enter key on the last field",
       await expect(shares.last()).toHaveAttribute("enterkeyhint", "done");
       await page.keyboard.press("Escape");
 
+      // A planned bill likewise: the amount is its last text field until the
+      // split adds the shares.
+      await addBillOrIncome(page, "One-off bill");
+      dialog = page.getByRole("dialog", { name: "Add planned bill" });
+      await expectNoAutofill(dialog);
+      await expect(dialog.getByLabel("Name")).toHaveAttribute("enterkeyhint", "next");
+      await expect(dialog.getByLabel("Amount", { exact: true })).toHaveAttribute("enterkeyhint", "done");
+      await dialog.getByLabel("Split this bill").check();
+      await expectNoAutofill(dialog);
+      await expect(dialog.getByLabel("Amount", { exact: true })).toHaveAttribute("enterkeyhint", "next");
+      const billShares = dialog.locator('input[name="splitAmount"]');
+      expect(await billShares.count()).toBeGreaterThan(1);
+      await expect(billShares.first()).toHaveAttribute("enterkeyhint", "next");
+      await expect(billShares.last()).toHaveAttribute("enterkeyhint", "done");
+      await page.keyboard.press("Escape");
+
       await page.goto("/dashboard/budget");
       await page.getByRole("button", { name: "Add transaction" }).first().click();
       dialog = page.getByRole("dialog");
       await expectNoAutofill(dialog);
       await expect(dialog.getByLabel("Description")).toHaveAttribute("enterkeyhint", "done");
+      // Splitting adds a share and a payment per member after Description.
+      await dialog.getByLabel("Split this expense").check();
+      await expectNoAutofill(dialog);
+      await expect(dialog.getByLabel("Description")).toHaveAttribute("enterkeyhint", "next");
+      await expect(dialog.locator('input[name="splitAmount"]').last()).toHaveAttribute("enterkeyhint", "next");
+      await expect(dialog.locator('input[name="splitPaid"]').last()).toHaveAttribute("enterkeyhint", "done");
     } finally {
       await client.query(`DELETE FROM "BudgetCategory" WHERE id = $1`, [categoryId]);
     }

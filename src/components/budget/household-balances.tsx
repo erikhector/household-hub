@@ -22,9 +22,10 @@
 // always an explicit action here (BACKLOG.md's Guardrails), so "Clear debt"
 // is still how the repayment gets recorded — the hint under the list says so.
 
-import { useActionState, useState } from "react";
+import { useState } from "react";
 import { ArrowRight, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { BudgetFormError, keepFormOnReset, useBudgetFormAction } from "@/components/budget/budget-form";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -73,8 +74,6 @@ export type RepaymentRow = {
 
 type BalancesDict = Dictionary["budget"]["balances"];
 
-const initialState: ActionState = {};
-
 function ClearDebtDialog({
   settlement,
   memberName,
@@ -90,17 +89,13 @@ function ClearDebtDialog({
   // UX-183b: a missing amount or date is worded under its field in the
   // page's language (`noValidate` on the form), not by the browser.
   const req = useRequiredFields();
-  const [state, formAction, pending] = useActionState(
-    async (prevState: ActionState, formData: FormData) => {
-      const result = await onRecord(prevState, formData);
-      if (!result.error) {
-        setOpen(false);
-        toast.success(dict.clearedToast);
-      }
-      return result;
-    },
-    initialState,
-  );
+  const { state, formAction, pending, clearError } = useBudgetFormAction(async (prevState, formData) => {
+    const result = await onRecord(prevState, formData);
+    if (!result.error) {
+      toast.success(dict.clearedToast);
+    }
+    return result;
+  }, { open, close: () => setOpen(false) });
 
   return (
     <Dialog
@@ -108,6 +103,7 @@ function ClearDebtDialog({
       onOpenChange={(next) => {
         setOpen(next);
         req.clear();
+        clearError();
       }}
     >
       <DialogTrigger render={<Button size="xs" variant="outline">{dict.clearButton}</Button>} />
@@ -129,6 +125,7 @@ function ClearDebtDialog({
               { name: "date", id: "settle-date", message: dict.dateRequired },
             ])
           }
+          onReset={keepFormOnReset}
           onInput={req.onInput}
           noValidate
           className="flex flex-col gap-4"
@@ -143,6 +140,7 @@ function ClearDebtDialog({
               <DecimalInput
                 id="settle-amount"
                 name="amount"
+                enterKeyHint="next"
                 defaultValue={settlement.amount.toFixed(2)}
                 aria-invalid={req.messageFor("amount") ? true : undefined}
                 aria-describedby={req.messageFor("amount") ? fieldErrorId("settle-amount") : undefined}
@@ -155,6 +153,8 @@ function ClearDebtDialog({
                 id="settle-date"
                 name="date"
                 type="date"
+                autoComplete="off"
+                enterKeyHint="done"
                 defaultValue={todayLocalDateKey()}
                 aria-invalid={req.messageFor("date") ? true : undefined}
                 aria-describedby={req.messageFor("date") ? fieldErrorId("settle-date") : undefined}
@@ -162,7 +162,7 @@ function ClearDebtDialog({
               <FieldError fieldId="settle-date">{req.messageFor("date")}</FieldError>
             </div>
           </div>
-          {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+          <BudgetFormError state={state} />
           <DialogFooter>
             <Button type="submit" disabled={pending}>
               <PendingLabel pending={pending} busy={dict.saving} idle={dict.confirm} />
@@ -245,9 +245,9 @@ export function HouseholdBalances({
                   className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/50 px-3 py-2 text-sm"
                 >
                   <span className="flex min-w-0 items-center gap-2">
-                    <span className="truncate font-medium">{memberName(s.fromMemberId)}</span>
+                    <span className="min-w-0 wrap-anywhere font-medium">{memberName(s.fromMemberId)}</span>
                     <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" />
-                    <span className="truncate font-medium">{memberName(s.toMemberId)}</span>
+                    <span className="min-w-0 wrap-anywhere font-medium">{memberName(s.toMemberId)}</span>
                   </span>
                   <span className="flex shrink-0 items-center gap-3">
                     <span className="font-medium tabular-nums text-foreground">
@@ -288,7 +288,7 @@ export function HouseholdBalances({
             <ul className="flex flex-col gap-1">
               {unpaidBills.map((bill) => (
                 <li key={bill.id} className="flex items-center justify-between gap-2 text-sm">
-                  <span className="min-w-0 truncate">
+                  <span className="min-w-0 wrap-anywhere">
                     {bill.name}
                     <span className="text-muted-foreground"> · {dateFormat.format(bill.date)}</span>
                   </span>
@@ -304,13 +304,14 @@ export function HouseholdBalances({
         {repayments.length > 0 && (
           <div className="flex flex-col gap-1.5 border-t border-border pt-3">
             <p className="text-xs font-medium text-muted-foreground">{dict.repaymentsTitle}</p>
-            <ul className="flex flex-col gap-1">
+            {/* 8 px between the rows' 44 px remove buttons on touch (M3). */}
+            <ul className="flex flex-col gap-1 max-sm:gap-2 pointer-coarse:gap-2">
               {repayments.map((r) => (
                 <li key={r.id} className="flex items-center justify-between gap-2 text-sm">
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <span className="truncate">{memberName(r.fromMemberId)}</span>
+                  <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+                    <span className="min-w-0 wrap-anywhere">{memberName(r.fromMemberId)}</span>
                     <ArrowRight className="size-3 shrink-0 text-muted-foreground" />
-                    <span className="truncate">{memberName(r.toMemberId)}</span>
+                    <span className="min-w-0 wrap-anywhere">{memberName(r.toMemberId)}</span>
                     <span className="shrink-0 text-muted-foreground">· {dateFormat.format(r.date)}</span>
                   </span>
                   <span className="flex shrink-0 items-center gap-1">
