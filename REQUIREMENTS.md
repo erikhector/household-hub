@@ -95,7 +95,10 @@ easy for AI coding agents to work in correctly:
   the opt-outs still cover every category. Re-checked on DEPS-19's bump to
   11.28.0: the only key left at its default is `frameContextLines`, the
   source lines around each stack frame, which is the app's own code and
-  not user data.
+  not user data. Re-checked on DEPS-22's bump to 11.29.0: the
+  `DataCollection` options are the same as in 11.28.0, and the reworked
+  Vercel cron check-ins stay opt-in (`_experimental.vercelCronsMonitoring`,
+  which `next.config.ts` doesn't set).
 - **Cache Components is on, with nothing cached yet (PERF-31).**
   `next.config.ts` sets `cacheComponents` and `partialPrefetching`, the
   prerequisite for `"use cache"` (PERF-32a on). The five route handlers
@@ -10478,6 +10481,15 @@ accept the fix, so `npm update hono postcss-selector-parser` moved them to
 4.13.28 and 7.2.1 in the lockfile alone, with no `overrides` entry; the only
 other move is `cssesc`, dropped because nothing needs it any more. The full
 `npm audit` (dev included) is clean.
+DEPS-22 landed the next round of minor and patch bumps: `@sentry/nextjs`
+11.29.0, `lucide-react` 1.96.0, `resend` 6.51.2, `@vercel/functions` 4.0.8
+and `knip` 6.58.0. None is a security fix and none needed a code change; the
+other lockfile moves are those packages' own dependencies. `npm outdated` is
+back to the held-back list under DEPS-19. One Sentry 11.29 change to know
+about: when a coding agent runs the build or the server soon after
+`@sentry/nextjs` is added to `package.json`, the SDK can print a `[sentry]`
+hint to stderr recommending its setup checklist (tracing and logs on). It's
+only log output, and Squirrel keeps both off on purpose, so ignore it.
 
 ## Navigation & responsive layout
 

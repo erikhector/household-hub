@@ -97,20 +97,6 @@ Parallel-safe except where noted.
 
 ### Dependencies
 
-- [ ] **DEPS-22. Land the December minor and patch bumps** (impact: low, effort: S, own PR — touches `package.json`/lockfile; after DEPS-21) —
-      `npm outdated`: @sentry/nextjs 11.28.0 → 11.29.0, lucide-react
-      1.94.0 → 1.96.0, resend 6.50.0 → 6.51.2, @vercel/functions 4.0.5 →
-      4.0.8, knip 6.57.0 → 6.58.0 (pinned exactly, so `npm update` won't
-      move it). None is a security fix. Read the Sentry release notes for
-      any new default data collection and re-check the DEPS-5 opt-outs
-      (REQUIREMENTS.md, "Sentry sends error details only"). If dependabot
-      has opened a grouped PR by then, supersede it rather than landing
-      both.
-      Acceptance: `npm outdated` lists only what is held back on purpose
-      (ESLint, TypeScript, `@types/node`, `prisma` 8, next-auth's v4
-      `latest` tag); `npm audit --omit=dev` reports 0; `npm run ci:local`
-      is green.
-
 ### Performance
 
 ### Maintainability
