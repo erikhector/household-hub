@@ -3889,8 +3889,8 @@ Component page function can't itself be unit-tested.
   non-finite. Unlike the projection it doesn't need any spending yet. The
   household page computes it; `loadPersonalBudgetPosition` returns it as
   `safeToSpendDaily` for Personal Budget and the dashboard. The chart's
-  "Today" and "Month end" labels carry their amounts; past the middle of
-  the month "Month end" drops to a second line so the two don't collide.
+  "Today" and "Month end" labels carry their amounts, and "Month end" always
+  has its own line under "Today": side by side the two don't fit at 320 px.
   The headline itself still counts to its new value through
   `AnimatedNumber` after an add. Calm by design: no mascot on money.
 - **Due card and Manage placement (UX-118)**: the Overview's "Due this
@@ -4232,6 +4232,36 @@ unit-tested in `src/lib/settle-up-calc.ts` (moved from
     which action you try doesn't reset the clock. A throttled attempt
     returns the translated `profile.reauthRateLimited` string (`en.ts`/
     `sv.ts`) without ever calling `bcrypt.compare`.
+
+### Split an expense by category (GAP-101)
+
+A supermarket trip that also bought nappies lands whole in one category.
+"Split by category" on an expense's edit sheet, on both budgets, moves part
+of it to another expense category. Not to be confused with "Split this
+expense" above, which divides a bill between members.
+
+- **What it does**: `splitTransactionAction` (household) and
+  `splitPersonalTransactionAction` (personal) lower the original and create a
+  second expense with the same date, description and, on the household
+  budget, creator, in one `prisma.$transaction`. The total never changes.
+  Afterwards they are two ordinary expenses, edited and deleted separately;
+  splitting again covers a third category. No schema change.
+- **The amount** is divided in whole cents (`divideExpense`,
+  `src/lib/category-split-calc.ts`) and must leave something on both sides.
+- **Two splits at once**: both can read 500, so the lowering is an
+  `updateMany` whose `where` holds the amount just read. The later one matches
+  0 rows, creates nothing and asks the user to try again.
+- **Not offered, and refused by the action** (`canSplitByCategory`): income
+  and savings, a row with member shares, one linked to a recurring item or
+  planned bill, and any row with `isRecurring` set, even without a link:
+  `computeSafeToSpend` reads the latest such amount as the category's expected
+  bill. The button is also left out when there's no other expense category.
+- **The form** (`SplitByCategoryForm`) replaces the edit form in the same
+  dialog, opens on the amount, and says what stays ("380.00 stays in
+  Groceries"). It works on the saved expense, so with unsaved edits the button
+  asks to save them first. Back returns to the edit form.
+
+Covered by `e2e/split-by-category.spec.ts`.
 
 ### Planned bills
 
@@ -5031,7 +5061,8 @@ due widget and savings goals:
   item used to wrap each one to about 370 px on a phone. A long name or
   category wraps in full in every due row (recurring, planned and shared),
   as on Setup, with no `title` tooltip, which touch can't open (UX-216,
-  M9). Covered by `e2e/ux-216.spec.ts`.
+  M9). Covered by `e2e/ux-216.spec.ts`. At large text the actions of a
+  recurring or planned row drop to their own line (UX-224, "200% text size").
 - `PeriodSummary` moved to Insights (see "Period summary").
 
 Covered by `e2e/budget-overview.spec.ts`.
@@ -5150,7 +5181,8 @@ library), so household and personal never diverge:
   to spend"), in `primary`, with a 10% wash under the days so far, a
   hairline at today, a ringed dot on today's value and a hollow one on the
   projected month end.
-- `CategoryBreakdown` rows are meters: name and amount on one line, the bar
+- `CategoryBreakdown` rows are meters: name and amount on one line (the
+  amount under the name where there's no room for both, UX-224), the bar
   (and sparkline) under them, and "Limit {limit}" with its status under that.
   The fill is neutral until near (`warning`) or over (`destructive`) the
   limit, each on a track tinted from its own colour, and status always
@@ -12935,6 +12967,24 @@ approximating them, so the email never disagrees with the app.
   title has the full width and stays on one line at its full size instead of
   breaking mid-word ("Inventor/y"). Covered in `e2e/text-size.mobile.spec.ts`
   (en and sv).
+  **Budget names and amounts (UX-224)**: on the budget Overview and Insights a
+  name never gives way to the amount beside it. In the over-limit rows, the
+  savings goals, Safe to spend's arithmetic, "at a glance", the donut's key
+  and the category rows the name wraps in full (`break-words`, no `truncate`)
+  and keeps at least 7rem (`grow basis-28` in a `flex-wrap` row); with less
+  room than that the amount drops under it, right-aligned. Safe to spend's
+  split legend is two columns only where each is 14rem, so one on a phone. A
+  due recurring or planned bill's actions move to their own line when the
+  card's list is under 16rem wide (a container query in rem, so it trips at
+  large text and not on a 320 px phone at normal text), and that card's "All
+  bills & income" link, Insights' Expenses/Income/Savings switch and the bar
+  charts' readout wrap rather than run past the edge. The projection's "Today"
+  and "Month end" labels become two plain lines at large text. The Safe to
+  spend
+  figure and the total in the donut's hole size themselves to their box
+  (`amountFontSize`, `src/lib/amount-font-size.ts`, shared with Home's
+  tiles). Covered in `e2e/text-size.mobile.spec.ts` with a seeded budget, at
+  200% text and at 320 px, en and sv.
 - Form fields never go below 16 px on touch screens (UX-10, UX-8): iOS zooms
   the page when a smaller field is focused, at any width (an iPad, a phone in
   landscape). `Input`, `Combobox`/`Autocomplete` input groups

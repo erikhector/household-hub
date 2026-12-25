@@ -112,35 +112,6 @@ Parallel-safe except where noted.
 
 ### UX
 
-- [ ] **UX-224. Keep the budget Overview and Insights readable at 200% text and at 320 px** (impact: high, effort: M) —
-      with text at 200% on Pixel 7, the Safe to spend figure runs out of its
-      card and is cut off (454–509 px wide in a 388 px card), the names of
-      categories over their limit are 0 px wide, so the row says something is
-      over but not what, and so are the labels of the split legend ("Spent",
-      "Still due"), the savings goal's name and the expenses list under the
-      donut. In Needs attention a Swedish due row leaves its name about 50 px,
-      so it stacks two or three letters per line, 520 px tall. At normal text
-      on a 320 px phone the over-limit names already shrink to 43 px ("Hem…",
-      "Mat …"), and at 412 px the legend cuts "Safe to spend" itself. Breaks
-      M9. The `text-200` sweep misses all of it because the seed has no
-      budget data. Causes: a `truncate` name beside a `shrink-0` amount in
-      `src/components/budget/limit-alerts.tsx:55`, `savings-goals.tsx:89`,
-      `safe-to-spend.tsx:300` and `src/components/charts/donut-chart.tsx:216`;
-      the unwrappable figure at `safe-to-spend.tsx:264`; and Log and ⋯ beside
-      the name in `due-recurring-widget.tsx:226`. Fix: let the amount wrap
-      under the name (`flex-wrap` with a rem minimum width on the name, and
-      `break-words` instead of `truncate`), put a due row's actions on their
-      own line when the name has no room (UX-208 did it for Setup's rows),
-      drop the legend to one column when its labels don't fit, and cap the
-      figure's size by the card's width.
-      Acceptance: extend `e2e/text-size.mobile.spec.ts` (`mobile`, `en` and
-      `sv`) with a seeded budget: a category over its limit with a long name,
-      a due recurring item, a savings goal and a five-digit amount in SEK. At
-      200% text, and at 320 px with normal text, the figure and every amount
-      end inside their card, and each category, legend, goal and bill name is
-      shown whole (`scrollWidth <= clientWidth`, width above 0) with no
-      ordinary word such as "Bredband" split across lines.
-
 ---
 
 ## Phase 2 — schema changes, one at a time
@@ -481,47 +452,9 @@ since the sites themselves weren't reachable. Most of it is already here:
 prices with a running total, voice input, aisle order, per-store prices
 (GAP-6), who added an item (GAP-65), offline ticks (UX-36), and pantry,
 recipe, meal-plan and shopping tools for assistants. Bring!'s item photos
-wait on INFRA-1. Two gaps were left, one on the receipt → budget step and
-one in the assistant tools (since built: GAP-102, see REQUIREMENTS.md, "MCP
-server"):
-
-- [ ] **GAP-101. Split an expense across budget categories** (impact: med, effort: M) —
-      YNAB lets one purchase count against several categories. Here a
-      supermarket trip that also bought nappies and a frying pan lands
-      whole in the shopping category: `logGroceriesExpense`
-      (`src/app/dashboard/shopping-list/expense-log.ts:24`) writes one
-      `Transaction`, which has one `categoryId`. So Groceries goes over its
-      limit and the other category looks unspent, unless the member edits
-      the amount down and types a second expense by hand. This is not
-      GAP-41 (turned down), which divided receipt lines between people.
-      Build: a "Split by category" action on an expense's edit sheet, on
-      both budgets, with a category and an amount to move. One action
-      lowers the original and creates a second expense with the same date,
-      description and creator, in one `prisma.$transaction`, so the total
-      never changes; repeat it for a third category. No migration. The
-      amount is rounded to the cent and must be above 0 and below the
-      original's. Reading the row inside the transaction doesn't stop two
-      splits at once from inventing money (both can read 500 and write
-      380), so make the lowering itself conditional: an `updateMany` whose
-      `where` holds the id, the household (or user) and the amount exactly
-      as just read. If it changes 0 rows, create nothing and return an
-      error asking to try again. First version: not offered (and refused
-      by the action) on rows with member shares, linked to a recurring
-      item or planned bill, or with `isRecurring` set. That flag can be
-      there without a link (older "This repeats" expenses, and payments
-      whose recurring item was deleted), and `computeSafeToSpend`
-      (`src/lib/safe-to-spend-calc.ts`) takes the latest such amount as
-      the category's expected bill, so a split would shrink it. Afterwards
-      the two are ordinary expenses, edited and deleted separately. Money
-      code, so flag it as human-only (AUTOPILOT.md).
-      Acceptance: unit tests show the two amounts add up to the original,
-      that 0, the full amount, another household's transaction or category,
-      and a shared, linked or unlinked `isRecurring` row are refused, that
-      no second expense is created when the conditional update matches 0
-      rows, and that the personal budget is scoped to its user. An e2e
-      test on `mobile` and `desktop` adds a 500 expense, moves 120 to
-      another category, and after a reload sees 380 and 120 in Activity
-      with the month's expense total unchanged.
+wait on INFRA-1. Two gaps were left, both since built: GAP-101 on the receipt
+→ budget step (REQUIREMENTS.md, "Split an expense by category") and GAP-102
+in the assistant tools ("MCP server").
 
 ## Needs a decision before building
 

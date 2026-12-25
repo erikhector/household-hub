@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { prisma } from "@/lib/prisma";
+import { canSplitByCategory } from "@/lib/category-split-calc";
 import { requireUserId } from "@/lib/session";
 import { getDictionary, getLocale, type Dictionary, type Locale } from "@/lib/i18n/get-dictionary";
 import { getHideAmounts } from "@/lib/get-hide-amounts";
@@ -43,6 +44,7 @@ import {
   setPersonalRecurringTemplateActiveAction,
   unacknowledgePersonalTemplatePeriodAction,
   updatePersonalRecurringTemplateAction,
+  splitPersonalTransactionAction,
   updatePersonalTransactionAction,
 } from "@/app/dashboard/personal-budget/actions";
 import {
@@ -262,6 +264,7 @@ async function PersonalBudgetTabsSection({
     // this is always empty, the same "empty-array-safe" convention
     // `members={[]}` already uses to suppress that UI.
     splits: [],
+    canSplitByCategory: canSplitByCategory(t),
   }));
 
   // --- Recurring templates --------------------------------------------------
@@ -379,6 +382,7 @@ async function PersonalBudgetTabsSection({
         onDelete={deletePersonalTransactionAction}
         createAction={createPersonalTransactionAction}
         updateAction={updatePersonalTransactionAction}
+        splitByCategoryAction={splitPersonalTransactionAction}
       />
       {/* Below the list, like the household budget's (rarely needed). */}
       {transactionRows.length > 0 && (

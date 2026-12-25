@@ -1,11 +1,20 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import bcrypt from "bcryptjs";
 import type { Client } from "pg";
 import { DASHBOARD_ROUTES, PUBLIC_ROUTES, type UiRoute } from "./routes";
 import { E2E_HOUSEHOLD, STORAGE_STATE, STORAGE_STATE_SV } from "./seed";
-import { budgetTag, insertHouseholdCategory } from "./budget-seed";
-import { withDb } from "./db";
+import { budgetTag, insertHouseholdCategory, todayUtc } from "./budget-seed";
+import { uniqueId, withDb } from "./db";
 import { E2E_SHOPPING_LIST, E2E_WORKER } from "./seed-data";
-import { dismissCookieNotice, expectNoHorizontalOverflow, LOCALES, setLocaleCookie } from "./ui";
+import {
+  dismissCookieNotice,
+  expectHydrated,
+  expectNoHorizontalOverflow,
+  expectTargetsApart,
+  gotoRevealed,
+  LOCALES,
+  setLocaleCookie,
+} from "./ui";
 
 // UX-9: with the root font-size at 200% (Android "Font size", iOS Larger
 // Text in the installed app) every rem-sized control doubles while the
@@ -322,6 +331,290 @@ for (const locale of LOCALES) {
         }, "a list row stays visible above the dock")
         .toBe(true);
       await expectNoHorizontalOverflow(page);
+    });
+  });
+
+  // UX-224: with money in the budget, a name beside an amount used to give
+  // way to it: at 200% the over-limit categories, the split legend, the
+  // savings goals and the donut's key were 0 px wide, the Safe to spend
+  // figure ran out of its card, and a due bill stacked two or three letters
+  // per line. The route sweep above can't see it: the seed has no budget
+  // data, and a card clips what sticks out instead of scrolling the page.
+  // At 320 px with normal text the same rows were nearly as short.
+  test.describe(`budget with money in it, at 200% text and at 320 px (${locale})`, () => {
+    test.use({ storageState: { cookies: [], origins: [] } });
+
+    const words =
+      locale === "sv"
+        ? {
+            over: "Hemförsäkring och Bredband",
+            due: "Bredband och telefoni",
+            planned: "Sotning och ventilation",
+            goal: "Sommarresa till Italien",
+            legend: ["Spenderat", "Sparat", "Ska betalas", "Säkert att spendera"],
+            glance: ["Loggade inkomster", "Varken spenderat eller sparat"],
+            how: "Så räknade vi",
+            all: "Alla kategorier, med gränser",
+            arithmetic: ["Kvar efter utgifter och sparande"],
+          }
+        : {
+            over: "Home insurance and Broadband",
+            due: "Broadband and telephone",
+            planned: "Chimney and ventilation",
+            goal: "Summer holiday in Italy",
+            legend: ["Spent", "Saved", "Still due", "Safe to spend"],
+            glance: ["Income logged", "Not spent or saved"],
+            how: "How we got this number",
+            all: "All categories, with limits",
+            arithmetic: ["Remaining after expenses and savings"],
+          };
+    const names = { over: words.over, due: words.due, planned: words.planned, goal: words.goal };
+    let ids: { user: string; household: string; income: string; over: string; food: string; goal: string };
+
+    // Its own account and household, as safe-to-spend-tile-fit.spec.ts: the
+    // worker's shared one holds whatever amounts earlier specs left.
+    test.beforeEach(async ({ page, context, baseURL }) => {
+      await dismissCookieNotice(context, baseURL!);
+      await setLocaleCookie(context, baseURL!, locale);
+      ids = {
+        user: uniqueId("e2e-ux224-user"),
+        household: uniqueId("e2e-ux224-household"),
+        income: uniqueId("e2e-ux224-income"),
+        over: uniqueId("e2e-ux224-over"),
+        food: uniqueId("e2e-ux224-food"),
+        goal: uniqueId("e2e-ux224-goal"),
+      };
+      const email = `${ids.user}@squirrel.test`;
+      const password = "e2e-password-123";
+      const today = todayUtc();
+      const lastMonth = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1));
+      const stamp = (date: Date) => date.toISOString().replace("Z", "");
+      await withDb(async (client) => {
+        await client.query(
+          `INSERT INTO "User" (id, email, "passwordHash", "displayName", "emailVerifiedAt", locale)
+           VALUES ($1, $2, $3, 'Text size', now(), $4)`,
+          [ids.user, email, await bcrypt.hash(password, 10), locale],
+        );
+        await client.query(`INSERT INTO "Household" (id, name, "currencyCode") VALUES ($1, 'Text size', 'SEK')`, [
+          ids.household,
+        ]);
+        await client.query(
+          `INSERT INTO "HouseholdMember" (id, "householdId", "userId", role) VALUES ($1, $2, $3, 'OWNER')`,
+          [uniqueId("e2e-ux224-member"), ids.household, ids.user],
+        );
+        for (const [id, name, type, limit, goal] of [
+          [ids.income, locale === "sv" ? "Lön" : "Salary", "INCOME", null, null],
+          [ids.over, names.over, "EXPENSE", 12000, null],
+          [ids.food, locale === "sv" ? "Mat" : "Food", "EXPENSE", null, null],
+          [ids.goal, names.goal, "SAVINGS", null, 48000],
+        ] as const) {
+          await client.query(
+            `INSERT INTO "BudgetCategory" (id, "householdId", name, type, "monthlyLimit", "goalAmount") VALUES ($1, $2, $3, $4, $5, $6)`,
+            [id, ids.household, name, type, limit, goal],
+          );
+        }
+        // Everyday spending with no bill behind it, so Safe to spend draws its
+        // projection, and last month, so Insights draws "Income vs expenses".
+        for (const [categoryId, amount, type, date] of [
+          [ids.income, 86500, "INCOME", today],
+          [ids.over, 23456, "EXPENSE", today],
+          [ids.food, 3210, "EXPENSE", today],
+          [ids.goal, 11250, "SAVINGS", today],
+          [ids.income, 84250, "INCOME", lastMonth],
+          [ids.over, 11875, "EXPENSE", lastMonth],
+        ] as const) {
+          await client.query(
+            `INSERT INTO "Transaction" (id, "householdId", "categoryId", amount, type, date) VALUES ($1, $2, $3, $4, $5, $6)`,
+            [uniqueId("e2e-ux224-tx"), ids.household, categoryId, amount, type, stamp(date)],
+          );
+        }
+        await client.query(
+          `INSERT INTO "RecurringTemplate" (id, "householdId", "categoryId", name, amount, type, frequency, "dayOfMonth")
+           VALUES ($1, $2, $3, $4, 1249, 'EXPENSE', 'MONTHLY', 1)`,
+          [uniqueId("e2e-ux224-tpl"), ids.household, ids.over, names.due],
+        );
+        await client.query(
+          `INSERT INTO "PlannedExpense" (id, "householdId", "categoryId", name, amount, "dueDate") VALUES ($1, $2, $3, $4, 1250, $5)`,
+          [uniqueId("e2e-ux224-plan"), ids.household, ids.over, names.planned, stamp(today)],
+        );
+      });
+      const login =
+        locale === "sv"
+          ? { email: "E-post", password: "Lösenord", submit: "Logga in" }
+          : { email: "Email", password: "Password", submit: "Log in" };
+      await page.goto("/login");
+      await page.getByLabel(login.email).fill(email);
+      await page.getByLabel(login.password, { exact: true }).fill(password);
+      await page.getByRole("button", { name: login.submit, exact: true }).click();
+      await expect(page).toHaveURL(/\/dashboard$/, { timeout: 20_000 });
+    });
+
+    // The household's rows go with it.
+    test.afterEach(async () => {
+      await withDb(async (client) => {
+        await client.query(`DELETE FROM "Household" WHERE id = $1`, [ids.household]);
+        await client.query(`DELETE FROM "User" WHERE id = $1`, [ids.user]);
+      });
+    });
+
+    /** The text is shown whole: nothing clipped, and none of its words broken
+     * across two lines. */
+    async function expectWhole(target: Locator, label: string, at: string) {
+      await expect(target, `"${label}" ${at}`).toBeVisible();
+      const m = await target.evaluate((el, label) => {
+        let box: Element = el;
+        while (getComputedStyle(box).display === "inline") box = box.parentElement!;
+        const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!;
+        const start = text.nodeValue!.indexOf(label);
+        const split = [...label.matchAll(/\S+/g)]
+          .filter((word) => {
+            const range = document.createRange();
+            range.setStart(text, start + word.index);
+            range.setEnd(text, start + word.index + word[0].length);
+            return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1;
+          })
+          .map((word) => word[0]);
+        return { start, split, width: box.clientWidth, scrollWidth: box.scrollWidth };
+      }, label);
+      expect(m.start, `"${label}" is in the text`).toBeGreaterThanOrEqual(0);
+      expect(m.width, `"${label}" has a width ${at}`).toBeGreaterThan(0);
+      expect(m.scrollWidth, `"${label}" is cut off ${at}`).toBeLessThanOrEqual(m.width);
+      expect(m.split, `words of "${label}" split across lines ${at}`).toEqual([]);
+    }
+
+    /** Every amount, and every other text, ends inside its card. A card
+     * clips its overflow, so a miss never shows as a sideways scroll. A
+     * chart's months scroll inside the card, so they're left out. */
+    async function expectTextInsideCards(page: Page, at: string) {
+      const { amounts, outside } = await page.evaluate(() => {
+        const outside: string[] = [];
+        let amounts = 0;
+        const scrolls = (el: Element | null, card: Element): boolean =>
+          !!el && el !== card && (getComputedStyle(el).overflowX === "auto" || scrolls(el.parentElement, card));
+        for (const card of document.querySelectorAll<HTMLElement>('main [data-slot="card"]')) {
+          const edge = card.getBoundingClientRect();
+          const texts = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+          for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+            if (node.parentElement!.closest(".sr-only") || scrolls(node.parentElement, card)) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+            if (rects.length === 0) continue;
+            if (/\d[.,]\d\d/.test(node.nodeValue!)) amounts++;
+            if (rects.some((r) => r.left < edge.left - 0.5 || r.right > edge.right + 0.5)) outside.push(node.nodeValue!);
+          }
+        }
+        return { amounts, outside };
+      });
+      expect(amounts, `amounts found ${at}`).toBeGreaterThan(5);
+      expect(outside, `text cut off at its card's edge ${at}`).toEqual([]);
+    }
+
+    /** Runs `check` on a 320 px phone at normal text, then on the project's
+     * own phone at 200%. */
+    async function atBothSizes(page: Page, check: (at: string) => Promise<void>) {
+      const own = page.viewportSize()!;
+      await page.setViewportSize({ width: 320, height: own.height });
+      await check("at 320 px");
+      await page.setViewportSize(own);
+      await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+      await expect(page.locator("html")).toHaveAttribute("data-large-text", "", { timeout: 20_000 });
+      await check("at 200% text");
+    }
+
+    test("the Overview shows every name and amount whole", async ({ page }) => {
+      await gotoRevealed(page, "/dashboard/budget");
+      const main = page.getByRole("main");
+      const how = main.getByText(words.how, { exact: true }).filter({ visible: true });
+      const safe = main.locator('[data-slot="card"]').filter({ has: page.getByText(words.how, { exact: true }) });
+      await how.click();
+      await expect(safe.getByText(words.arithmetic[0], { exact: true })).toBeVisible();
+      const more = main.getByRole("button", { name: new RegExp(names.due) });
+      await expect(more).toBeVisible();
+      await atBothSizes(page, async (at) => {
+        // The figure stays on one line, in the card.
+        const figure = safe.locator(".text-stat");
+        const lines = await figure.evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+        });
+        expect(lines, `the figure's lines ${at}`).toBe(1);
+
+        await expectWhole(main.getByRole("link", { name: new RegExp(names.over) }).getByText(names.over, { exact: true }), words.over, at);
+        await expectWhole(main.getByText(names.due, { exact: true }).filter({ visible: true }), words.due, at);
+        await expectWhole(main.getByText(names.planned, { exact: true }).filter({ visible: true }), words.planned, at);
+        await expectWhole(main.getByText(names.goal, { exact: true }).filter({ visible: true }), words.goal, at);
+        const legend = safe.getByRole("list").first();
+        for (const label of words.legend) await expectWhole(legend.getByText(label, { exact: true }), label, at);
+        for (const label of words.arithmetic) await expectWhole(safe.getByText(label, { exact: true }), label, at);
+
+        await expectTextInsideCards(page, at);
+        await expectTargetsApart(main.locator('[data-slot="card"]').filter({ has: page.getByRole("button", { name: new RegExp(names.due) }) }));
+        await expectNoHorizontalOverflow(page);
+      });
+    });
+
+    // The two labels used to share a line in the first quarter of the month,
+    // and at 320 px ran into each other ("31,085.00Month end"). The budget
+    // month starts six days ago here, so today is its day 7, where they were
+    // closest, whatever date the suite runs on. (A start day stops at 28, so
+    // on the 4th to 6th it can be a few days further in.)
+    test("the projection's two labels each have their own line early in the month", async ({ page }) => {
+      const today = todayUtc();
+      const start = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - 6));
+      await withDb(async (client) => {
+        await client.query(`UPDATE "Household" SET "budgetMonthStartDay" = $1 WHERE id = $2`, [
+          Math.min(28, start.getUTCDate()),
+          ids.household,
+        ]);
+        // Fast enough that the month ends below zero: the minus sign makes
+        // "Month end" as wide as five digits get.
+        await client.query(
+          `INSERT INTO "Transaction" (id, "householdId", "categoryId", amount, type, date) VALUES ($1, $2, $3, 15000, 'EXPENSE', $4)`,
+          [uniqueId("e2e-ux224-tx"), ids.household, ids.food, today.toISOString().replace("Z", "")],
+        );
+      });
+      await gotoRevealed(page, "/dashboard/budget");
+      const main = page.getByRole("main");
+      await main.getByText(words.how, { exact: true }).filter({ visible: true }).click();
+      const [todayWord, endWord] = locale === "sv" ? ["I dag", "Månadsslut"] : ["Today", "Month end"];
+      // The amount after the word tells a label from the hidden table's cell.
+      const todayLabel = main.getByText(new RegExp(`^${todayWord}\\s.*\\d`)).filter({ visible: true });
+      const endLabel = main.getByText(new RegExp(`^${endWord}\\s.*\\d`)).filter({ visible: true });
+      await atBothSizes(page, async (at) => {
+        await expect(todayLabel, `today's label ${at}`).toBeVisible();
+        await expect(endLabel, `the month end's label ${at}`).toBeVisible();
+        const todayBox = (await todayLabel.boundingBox())!;
+        const endBox = (await endLabel.boundingBox())!;
+        // Half a pixel is rounding.
+        expect(endBox.y, `"${endWord}" starts under "${todayWord}" ${at}`).toBeGreaterThanOrEqual(todayBox.y + todayBox.height - 0.5);
+        await expectTextInsideCards(page, at);
+      });
+    });
+
+    test("Insights shows every name and amount whole", async ({ page }) => {
+      await gotoRevealed(page, "/dashboard/budget?tab=insights");
+      const main = page.getByRole("main");
+      await main.getByText(words.all, { exact: true }).filter({ visible: true }).click();
+      const key = main.getByRole("button", { name: new RegExp(names.over) });
+      const row = main.getByRole("link", { name: new RegExp(names.over) }).filter({ visible: true });
+      await expect(row).toBeVisible();
+      await atBothSizes(page, async (at) => {
+        await expectWhole(key.getByText(names.over, { exact: true }), words.over, at);
+        await expectWhole(row.getByText(names.over, { exact: true }), words.over, at);
+        for (const label of words.glance)
+          await expectWhole(main.getByText(label, { exact: true }).filter({ visible: true }).first(), label, at);
+        await expectTextInsideCards(page, at);
+        await expectNoHorizontalOverflow(page);
+      });
+
+      // Picking the category still works, and its name fits the donut's row.
+      await expectHydrated(key);
+      await key.click();
+      await expect(key).toHaveAttribute("aria-pressed", "true");
+      await expectWhole(key.getByText(names.over, { exact: true }), words.over, "at 200% text, picked");
+      await expectTextInsideCards(page, "at 200% text, picked");
     });
   });
 

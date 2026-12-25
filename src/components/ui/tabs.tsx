@@ -20,7 +20,8 @@ import { Button } from "@/components/ui/button"
 // text reads as "more this way" instead of as a cut-off label. The fade
 // state is mirrored in `data-fade` ("start" | "end" | "both" | absent) for
 // tests. The compact switch doesn't scroll (overflow-visible), so it's left
-// alone.
+// alone: where its few tabs don't fit (200 % text) it wraps instead, rather
+// than widening the page (UX-224).
 //
 // Only renders the tab bar itself — callers keep owning their own tab panel
 // markup/visibility (e.g. `hidden` toggling or conditional rendering) exactly
@@ -141,7 +142,7 @@ function Tabs<Value extends string = string>({
       onValueChange={(nextValue) => onChange(nextValue as Value)}
       className={cn(
         "flex w-fit min-w-0 max-w-full gap-1 overflow-x-auto rounded-lg bg-muted p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-        compact && "gap-0.5 overflow-visible p-0.5",
+        compact && "flex-wrap gap-0.5 overflow-visible p-0.5",
         className
       )}
     >

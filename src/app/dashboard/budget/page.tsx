@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { ChevronDown } from "lucide-react";
 import { prisma } from "@/lib/prisma";
+import { canSplitByCategory } from "@/lib/category-split-calc";
 import { loadBudgetTabsData } from "@/lib/budget/load-budget-tabs-data";
 import { categoryTotals, pausedTemplateRows } from "@/lib/budget/category-totals";
 import { requireHousehold } from "@/lib/session";
@@ -56,6 +57,7 @@ import { getPlannedExpenseStatus, isPlannedItemCounted, plannedItemType } from "
 import {
   createTransactionAction,
   deleteTransactionAction,
+  splitTransactionAction,
   updateTransactionAction,
 } from "@/app/dashboard/budget/transaction-actions";
 import {
@@ -426,6 +428,7 @@ async function BudgetTabsSection({
       amountOwed: s.amountOwed,
       amountPaid: s.amountPaid,
     })),
+    canSplitByCategory: canSplitByCategory(t),
   }));
 
   // --- Household expense splitting: "who owes whom" -----------------------
@@ -711,6 +714,7 @@ async function BudgetTabsSection({
         onDelete={deleteTransactionAction}
         createAction={createTransactionAction}
         updateAction={updateTransactionAction}
+        splitByCategoryAction={splitTransactionAction}
         readOnly={readOnly}
       />
       {/* Below the list (phone pass, Oct 2026): exporting is rare, and at

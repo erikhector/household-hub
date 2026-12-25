@@ -85,9 +85,10 @@ export function SavingsGoals({
       <CardContent className="flex flex-col gap-4">
         {goals.map((goal) => (
           <div key={goal.id} className="flex flex-col gap-1">
-            <div className="flex items-center justify-between gap-2 text-sm">
-              <span className="min-w-0 truncate font-medium">{goal.name}</span>
-              <span className="shrink-0 tabular-nums text-muted-foreground">
+            {/* UX-224 (M9): the amounts drop under a name they'd squeeze. */}
+            <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
+              <span className="min-w-0 grow basis-28 break-words font-medium">{goal.name}</span>
+              <span className="ml-auto max-w-full text-right tabular-nums text-muted-foreground">
                 {format(dict.savedOfGoal, {
                   saved: numberFormat.format(goal.progress.saved),
                   goal: numberFormat.format(goal.progress.goal),

@@ -161,9 +161,10 @@ export function CategoryBreakdown({
                 // the limit and its status are the qualifier.
                 const content = (
                   <>
-                    <div className="flex items-baseline justify-between gap-2 text-sm">
-                      <span className="min-w-0 truncate font-medium">{item.name}</span>
-                      <span className="shrink-0 font-semibold tabular-nums">{numberFormat.format(item.total)}</span>
+                    {/* UX-224 (M9): the amount drops under a name it'd squeeze. */}
+                    <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
+                      <span className="min-w-0 grow basis-28 break-words font-medium">{item.name}</span>
+                      <span className="ml-auto max-w-full text-right font-semibold tabular-nums">{numberFormat.format(item.total)}</span>
                     </div>
                     <div className={`h-2 overflow-hidden rounded-full ${meter.track}`}>
                       <div

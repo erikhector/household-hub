@@ -149,13 +149,13 @@ export function BarChart({
           <div className="flex min-h-11 flex-wrap items-baseline gap-x-4 gap-y-1">
             <span className="text-sm font-semibold text-foreground">{shown.label}</span>
             {hasTotal && (
-              <span className="flex items-center gap-1.5 text-sm">
+              <span className="flex flex-wrap items-center gap-x-1.5 text-sm">
                 <span className="text-muted-foreground">{totalLabel}</span>
                 <span className="font-semibold tabular-nums">{numberFormat.format(shown.total ?? 0)}</span>
               </span>
             )}
             {series.map((s, i) => (
-              <span key={s.key} className="flex items-center gap-1.5 text-sm">
+              <span key={s.key} className="flex flex-wrap items-center gap-x-1.5 text-sm">
                 <span aria-hidden className={`size-2.5 shrink-0 rounded-[3px] ${fillOf(s, i)}`} />
                 {multi && <span className="text-muted-foreground">{s.label}</span>}
                 <span className="font-semibold tabular-nums">
