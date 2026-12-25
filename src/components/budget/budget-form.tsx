@@ -10,6 +10,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import { toast } from "sonner";
 import { guardFormAction } from "@/components/shared/guard-form-action";
 import type { ActionState } from "@/lib/actions/auth";
 
@@ -36,14 +37,40 @@ const initialState: ActionState = {};
 /**
  * `useActionState` for a budget dialog's form (UX-222). A dropped connection
  * becomes an error state instead of the crash page, so the dialog stays open
- * for a retry. The state outlives a closed dialog, so call `clearError` when
- * it opens, or the last attempt's error greets the next one.
+ * for a retry. `close` runs once a save has gone through. The state outlives a
+ * closed dialog, so call `clearError` when it opens, or the last attempt's
+ * error greets the next one.
+ *
+ * A dialog can be closed while its save is still on its way, and a hanging
+ * connection takes many seconds to fail. By then there is no form to show the
+ * error in, or a new one that has nothing to do with it, so a failure is
+ * toasted instead. A late success leaves a dialog opened since alone.
  */
 export function useBudgetFormAction(
   action: (prevState: ActionState, formData: FormData) => Promise<ActionState>,
+  { open, close }: { open: boolean; close: () => void },
 ) {
   const requestFailed = useBudgetRequestFailed();
-  const [state, formAction, pending] = useActionState(guardFormAction(action, requestFailed), initialState);
+  // A new object each time the dialog opens, null while it's closed.
+  const sheet = useRef<object | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    sheet.current = {};
+    return () => {
+      sheet.current = null;
+    };
+  }, [open]);
+  const [state, formAction, pending] = useActionState(async (prevState: ActionState, formData: FormData) => {
+    const submittedFrom = sheet.current;
+    const result = await guardFormAction(action, requestFailed)(prevState, formData);
+    if (sheet.current === submittedFrom) {
+      if (!result.error) close();
+      return result;
+    }
+    if (!result.error) return result;
+    toast.error(result.error);
+    return initialState;
+  }, initialState);
   const [staleState, setStaleState] = useState<ActionState | null>(null);
   return {
     state: state === staleState ? initialState : state,
@@ -73,11 +100,12 @@ export function BudgetFormError({ state }: { state: ActionState }) {
 
 /**
  * A form's `onReset`. React resets a form once its action settles, failed or
- * not (UX-13). useKeptFormValues gets text fields through that, but a
- * controlled checkbox or radio goes back to what it was when the dialog
- * opened while its state still says otherwise, so a retry would save another
- * category, or no split. Cancelling the reset keeps every field. Only for a
- * form whose dialog closes on success, since nothing else empties it.
+ * not (UX-13). That empties the text fields, and puts a controlled checkbox or
+ * radio back to what it was when the dialog opened while its state still says
+ * otherwise, so a retry would save another category, or no split. It would
+ * also clear a dialog opened again before the first save answered. Cancelling
+ * the reset keeps every field. Only for a form whose dialog closes on success,
+ * since nothing else empties it.
  */
 export function keepFormOnReset(event: FormEvent<HTMLFormElement>) {
   event.preventDefault();

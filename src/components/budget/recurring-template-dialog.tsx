@@ -145,10 +145,8 @@ export function RecurringTemplateDialog({
   }
   const { state, formAction, pending, clearError } = useBudgetFormAction(async (prevState, formData) => {
     const action = isEdit ? updateAction : createAction;
-    const result = await action(prevState, formData);
-    if (!result.error) setOpen(false);
-    return result;
-  });
+    return action(prevState, formData);
+  }, { open, close: () => setOpen(false) });
 
   function reseedShares(total: string, seed: SplitSeed = splitSeed) {
     setSplitAmounts(seedShares(parseMoney(total) || 0, memberOptions, seed));
@@ -324,7 +322,7 @@ export function RecurringTemplateDialog({
                     {memberOptions.map((m, i) => (
                       <div key={m.id} className="flex items-center gap-2">
                         <input type="hidden" name="splitMemberId" value={m.id} />
-                        <span className="min-w-0 flex-1 truncate text-sm">{m.displayName}</span>
+                        <span className="min-w-0 flex-1 wrap-anywhere text-sm">{m.displayName}</span>
                         <DecimalInput
                           name="splitAmount"
                           enterKeyHint={i === memberOptions.length - 1 ? "done" : "next"}

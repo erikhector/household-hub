@@ -325,7 +325,6 @@ export function TransactionDialog({
     const action = sharedOn && sharedSplit ? sharedSplit.action : isEdit ? updateAction : createAction;
     const result = await action(prevState, formData);
     if (!result.error) {
-      setOpen(false);
       if (sharedOn && sharedSplit) {
         toast.success(format(sharedSplit.dict.logShared.loggedToast, { household: shared.household?.name ?? "" }));
       } else if (!isEdit && !prefillFromTemplate) {
@@ -371,7 +370,7 @@ export function TransactionDialog({
       }
     }
     return result;
-  });
+  }, { open, close: () => setOpen(false) });
 
   function resetForTransaction() {
     setCategoryId(initialCategoryId());
@@ -532,7 +531,8 @@ export function TransactionDialog({
           <div className="flex flex-col gap-2">
             <Label htmlFor="tx-description">{dict.descriptionLabel}</Label>
             <Input
-              enterKeyHint="done"
+              // The household's split editor follows this field when it's on.
+              enterKeyHint={canSplit && splitEnabled ? "next" : "done"}
               id="tx-description"
               name="description"
               maxLength={200}

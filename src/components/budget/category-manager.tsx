@@ -2,7 +2,7 @@
 
 import { useState, useTransition, type ReactElement } from "react";
 import { Pencil, Trash2 } from "lucide-react";
-import { BudgetFormError, useBudgetFormAction, useBudgetRequestFailed } from "@/components/budget/budget-form";
+import { BudgetFormError, keepFormOnReset, useBudgetFormAction, useBudgetRequestFailed } from "@/components/budget/budget-form";
 import { LearnMore } from "@/components/budget/learn-more";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -31,7 +31,6 @@ import { PendingLabel } from "@/components/ui/pending-label";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
 import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
-import { useKeptFormValues } from "@/components/shared/use-kept-form-values";
 
 type CategoryType = "INCOME" | "EXPENSE" | "SAVINGS";
 
@@ -254,19 +253,6 @@ function CategoryGroup({
   );
 }
 
-// UX-207 (UX-13's pattern): every field of the add/edit category forms is
-// uncontrolled, so a save the server turns down ("A category with that name
-// already exists") would otherwise wipe the name, limit and goal the user
-// just typed. The type Select is controlled and keeps its own value.
-const KEPT_CATEGORY_FIELDS = ["name", "monthlyLimit", "rolloverEnabled", "goalAmount", "goalDate"] as const;
-
-/** The rollover box's default after a turned-down save: what was submitted
- * (an unticked box isn't in the form data at all, so a kept `name` with no
- * `rolloverEnabled` means it was off), else `fallback`. */
-function keptRollover(kept: Partial<Record<(typeof KEPT_CATEGORY_FIELDS)[number], string>>, fallback: boolean | undefined) {
-  return kept.name === undefined ? fallback : kept.rolloverEnabled !== undefined;
-}
-
 function EditCategoryDialog({
   category,
   dict,
@@ -284,12 +270,10 @@ function EditCategoryDialog({
   // UX-183b: a missing name is worded under the field in the page's
   // language (`noValidate` on the form), not by the browser.
   const req = useRequiredFields();
-  const kept = useKeptFormValues(KEPT_CATEGORY_FIELDS);
   const nameId = `category-name-${category.id}`;
-  const { state, formAction, pending, clearError } = useBudgetFormAction(async (prevState, formData) => {
-    const result = await updateAction(prevState, formData);
-    if (!result.error) setOpen(false);
-    return result;
+  const { state, formAction, pending, clearError } = useBudgetFormAction(updateAction, {
+    open,
+    close: () => setOpen(false),
   });
 
   return (
@@ -299,7 +283,6 @@ function EditCategoryDialog({
         setOpen(next);
         req.clear();
         clearError();
-        kept.reset();
       }}
     >
       <DialogTrigger render={trigger} />
@@ -310,8 +293,9 @@ function EditCategoryDialog({
         <form
           action={formAction}
           onSubmit={(event) => {
-            if (!req.check(event, [{ name: "name", id: nameId, message: dict.categories.nameRequired }])) kept.onSubmit(event);
+            req.check(event, [{ name: "name", id: nameId, message: dict.categories.nameRequired }]);
           }}
+          onReset={keepFormOnReset}
           onInput={req.onInput}
           noValidate
           className="flex flex-col gap-4"
@@ -325,7 +309,7 @@ function EditCategoryDialog({
               maxLength={60}
               autoComplete="off"
               enterKeyHint={category.type === "EXPENSE" || category.type === "SAVINGS" ? "next" : "done"}
-              defaultValue={kept.values.name ?? category.name}
+              defaultValue={category.name}
               placeholder={dict.categories.namePlaceholder}
               aria-invalid={req.messageFor("name") ? true : undefined}
               aria-describedby={req.messageFor("name") ? fieldErrorId(nameId) : undefined}
@@ -338,8 +322,8 @@ function EditCategoryDialog({
           {category.type === "EXPENSE" && (
             <MonthlyLimitField
               id={`category-limit-${category.id}`}
-              defaultValue={kept.values.monthlyLimit ?? category.monthlyLimit}
-              defaultRollover={keptRollover(kept.values, category.rolloverEnabled)}
+              defaultValue={category.monthlyLimit}
+              defaultRollover={category.rolloverEnabled}
               dict={dict}
             />
           )}
@@ -347,8 +331,8 @@ function EditCategoryDialog({
           {category.type === "SAVINGS" && (
             <SavingsGoalField
               id={`category-goal-${category.id}`}
-              defaultAmount={kept.values.goalAmount ?? category.goalAmount}
-              defaultDate={kept.values.goalDate ?? category.goalDate}
+              defaultAmount={category.goalAmount}
+              defaultDate={category.goalDate}
               dict={dict}
             />
           )}
@@ -401,11 +385,9 @@ export function AddCategoryDialog({
   const [type, setType] = useState<CategoryType>("EXPENSE");
   // UX-183b: see EditCategoryDialog.
   const req = useRequiredFields();
-  const kept = useKeptFormValues(KEPT_CATEGORY_FIELDS);
-  const { state, formAction, pending, clearError } = useBudgetFormAction(async (prevState, formData) => {
-    const result = await createAction(prevState, formData);
-    if (!result.error) setOpen(false);
-    return result;
+  const { state, formAction, pending, clearError } = useBudgetFormAction(createAction, {
+    open,
+    close: () => setOpen(false),
   });
 
   return (
@@ -415,7 +397,6 @@ export function AddCategoryDialog({
         setOpen(next);
         req.clear();
         clearError();
-        kept.reset();
       }}
     >
       <DialogTrigger
@@ -432,10 +413,9 @@ export function AddCategoryDialog({
         <form
           action={formAction}
           onSubmit={(event) => {
-            if (!req.check(event, [{ name: "name", id: "category-name", message: dict.categories.nameRequired }])) {
-              kept.onSubmit(event);
-            }
+            req.check(event, [{ name: "name", id: "category-name", message: dict.categories.nameRequired }]);
           }}
+          onReset={keepFormOnReset}
           onInput={req.onInput}
           noValidate
           className="flex flex-col gap-4"
@@ -448,7 +428,6 @@ export function AddCategoryDialog({
               maxLength={60}
               autoComplete="off"
               enterKeyHint={type === "INCOME" ? "done" : "next"}
-              defaultValue={kept.values.name}
               placeholder={dict.categories.namePlaceholder}
               aria-invalid={req.messageFor("name") ? true : undefined}
               aria-describedby={req.messageFor("name") ? fieldErrorId("category-name") : undefined}
@@ -483,16 +462,12 @@ export function AddCategoryDialog({
           {type === "EXPENSE" && (
             <MonthlyLimitField
               id="category-limit"
-              defaultValue={kept.values.monthlyLimit}
-              defaultRollover={keptRollover(kept.values, false)}
               dict={dict}
             />
           )}
           {type === "SAVINGS" && (
             <SavingsGoalField
               id="category-goal"
-              defaultAmount={kept.values.goalAmount}
-              defaultDate={kept.values.goalDate}
               dict={dict}
             />
           )}
@@ -528,8 +503,7 @@ function MonthlyLimitField({
   dict,
 }: {
   id: string;
-  /** A stored limit, or the string typed before a turned-down save. */
-  defaultValue?: number | string | null;
+  defaultValue?: number | null;
   defaultRollover?: boolean;
   dict: CategoryManagerDict;
 }) {
@@ -591,10 +565,8 @@ function SavingsGoalField({
   dict,
 }: {
   id: string;
-  /** A stored goal, or the string typed before a turned-down save (the date
-   * as the input's own YYYY-MM-DD). */
-  defaultAmount?: number | string | null;
-  defaultDate?: Date | string | null;
+  defaultAmount?: number | null;
+  defaultDate?: Date | null;
   dict: CategoryManagerDict;
 }) {
   const dateId = `${id}-date`;
@@ -624,9 +596,7 @@ function SavingsGoalField({
           enterKeyHint="done"
           // Stored as UTC midnight of the picked day, so its UTC ISO date is
           // that same day whatever the viewer's time zone.
-          defaultValue={
-            typeof defaultDate === "string" ? defaultDate : defaultDate ? defaultDate.toISOString().slice(0, 10) : undefined
-          }
+          defaultValue={defaultDate ? defaultDate.toISOString().slice(0, 10) : undefined}
           aria-describedby={`${dateId}-hint`}
         />
         <p id={`${dateId}-hint`} className="text-xs text-muted-foreground">

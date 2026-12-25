@@ -138,11 +138,10 @@ export function PlannedExpenseDialog({
     const action = isEdit ? updateAction : createAction;
     const result = await action(prevState, formData);
     if (!result.error) {
-      setOpen(false);
       toast.success(format(t.savedToast, { name: String(formData.get("name") ?? "") }));
     }
     return result;
-  });
+  }, { open, close: () => setOpen(false) });
 
   function reseedShares(total: string, seed: SplitSeed = splitSeed) {
     setSplitAmounts(seedShares(parseMoney(total) || 0, members, seed));
@@ -188,7 +187,7 @@ export function PlannedExpenseDialog({
           <div className="flex flex-col gap-2">
             <Label htmlFor="pe-name">{t.nameLabel}</Label>
             <Input
-              enterKeyHint="done"
+              enterKeyHint="next"
               id="pe-name"
               name="name"
               maxLength={100}
@@ -213,6 +212,7 @@ export function PlannedExpenseDialog({
               <ComboboxInputGroup aria-invalid={req.messageFor("categoryId") ? true : undefined}>
                 <ComboboxInput
                   id="pe-category"
+                  autoComplete="off"
                   placeholder={dict.categoryPlaceholder}
                   aria-invalid={req.messageFor("categoryId") ? true : undefined}
                   aria-describedby={req.messageFor("categoryId") ? fieldErrorId("pe-category") : undefined}
@@ -235,6 +235,8 @@ export function PlannedExpenseDialog({
               <DecimalInput
                 id="pe-amount"
                 name="amount"
+                // The split shares follow this field when splitting is on.
+                enterKeyHint={splitEnabled ? "next" : "done"}
                 value={amount}
                 onChange={(e) => handleAmountChange(e.target.value)}
                 aria-invalid={req.messageFor("amount") ? true : undefined}
@@ -248,6 +250,7 @@ export function PlannedExpenseDialog({
                 id="pe-due-date"
                 name="dueDate"
                 type="date"
+                autoComplete="off"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
                 aria-invalid={req.messageFor("dueDate") ? true : undefined}
@@ -285,14 +288,13 @@ export function PlannedExpenseDialog({
                     useDefaultLabel={t.useDefaultSplit}
                   />
                   <div className="flex flex-col gap-2">
-                    {members.map((m) => (
+                    {members.map((m, i) => (
                       <div key={m.id} className="flex items-center gap-2">
                         <input type="hidden" name="splitMemberId" value={m.id} />
-                        <span className="min-w-0 flex-1 truncate text-sm" title={m.displayName}>
-                          {m.displayName}
-                        </span>
+                        <span className="min-w-0 flex-1 wrap-anywhere text-sm">{m.displayName}</span>
                         <DecimalInput
                           name="splitAmount"
+                          enterKeyHint={i === members.length - 1 ? "done" : "next"}
                           className="w-24 shrink-0"
                           value={splitAmounts[m.id] ?? "0"}
                           onChange={(e) => {

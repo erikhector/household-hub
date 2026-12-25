@@ -184,11 +184,10 @@ export function LogSharedExpenseDialog({
   const { state, formAction, pending, clearError } = useBudgetFormAction(async (prevState, formData) => {
     const result = await createSharedExpenseFromPersonalBudgetAction(prevState, formData);
     if (!result.error) {
-      setOpen(false);
       toast.success(format(dict.logShared.loggedToast, { household: household?.name ?? "" }));
     }
     return result;
-  });
+  }, { open, close: () => setOpen(false) });
 
   function resetForHousehold(next: ShareableHousehold | undefined) {
     setAmount(prefill ? String(prefill.amount) : "");
@@ -298,6 +297,7 @@ export function LogSharedExpenseDialog({
               <ComboboxInputGroup>
                 <ComboboxInput
                   id="shared-expense-category"
+                  autoComplete="off"
                   placeholder={dict.logShared.categoryPlaceholder}
                 />
                 <ComboboxTrigger aria-label={dict.logShared.categoryToggleLabel} />
@@ -324,6 +324,7 @@ export function LogSharedExpenseDialog({
               <DecimalInput
                 id="shared-expense-amount"
                 name="amount"
+                enterKeyHint="next"
                 value={amount}
                 onChange={(e) => handleAmountChange(e.target.value)}
                 aria-invalid={req.messageFor("amount") ? true : undefined}
@@ -355,7 +356,7 @@ export function LogSharedExpenseDialog({
           <div className="flex flex-col gap-2">
             <Label htmlFor="shared-expense-description">{dict.logShared.descriptionLabel}</Label>
             <Input
-              enterKeyHint="done"
+              enterKeyHint="next"
               id="shared-expense-description"
               name="description"
               maxLength={200}

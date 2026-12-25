@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import bcrypt from "bcryptjs";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { format, plural } from "@/lib/i18n/format";
@@ -9,7 +9,9 @@ import {
   dismissCookieNotice,
   dropServerActions,
   expectHydrated,
+  expectNoHorizontalOverflow,
   expectRouterPatched,
+  expectTargetsApart,
   waitForDialogHistory,
 } from "./ui";
 
@@ -150,6 +152,28 @@ async function submitDropped(page: Page, dialog: Locator, submit: Locator) {
     .toBeGreaterThan(0);
   await expectNoCrash(page);
   return connection;
+}
+
+/** Holds Server Action POSTs, as a hanging connection does, until `finish`
+ * aborts them or lets them through. Later ones go through as usual. */
+async function hangServerActions(page: Page) {
+  let finish!: (how: "abort" | "continue") => void;
+  const outcome = new Promise<"abort" | "continue">((resolve) => (finish = resolve));
+  let held = 0;
+  let finished = false;
+  await page.route("**/*", async (route: Route) => {
+    const request = route.request();
+    if (finished || request.method() !== "POST" || !("next-action" in request.headers())) return route.fallback();
+    held++;
+    return (await outcome) === "abort" ? route.abort("connectionfailed") : route.continue();
+  });
+  return {
+    sent: () => expect.poll(() => held).toBe(1),
+    finish: (how: "abort" | "continue") => {
+      finished = true;
+      finish(how);
+    },
+  };
 }
 
 async function closeDialog(page: Page, dialog: Locator) {
@@ -300,6 +324,73 @@ test("a dropped personal transaction keeps everything entered, and a retry saves
   expect(household).toEqual([{ categoryId: `${homeId}-housing` }]);
 });
 
+test("a save that fails after its sheet was closed toasts, and never lands on the next sheet", async ({ page }) => {
+  await seedCategories();
+  const add = page.getByRole("main").getByRole("button", { name: t.addTransaction }).first();
+  const dialog = page.getByRole("dialog", { name: t.addTransactionDialogTitle });
+  const amount = dialog.getByLabel(t.amountLabel, { exact: true });
+  const submitAndClose = async () => {
+    await open(page, "/dashboard/budget", add);
+    await add.click();
+    await amount.fill("60");
+    await pickChip(dialog, "Food");
+    const connection = await hangServerActions(page);
+    await dialog.getByRole("button", { name: t.add, exact: true }).click();
+    await connection.sent();
+    await closeDialog(page, dialog);
+    return connection;
+  };
+
+  // Failed with the sheet closed: a toast, and a clean sheet next time.
+  let connection = await submitAndClose();
+  connection.finish("abort");
+  await expectFailedToast(page);
+  await add.click();
+  await expect(amount).toHaveValue("");
+  await expect(errorLine(dialog)).toHaveCount(0);
+
+  // Failed with the sheet open again: the new entry is left alone.
+  connection = await submitAndClose();
+  await add.click();
+  await amount.fill("75");
+  connection.finish("abort");
+  await expectFailedToast(page);
+  await expect(errorLine(dialog)).toHaveCount(0);
+  await expect(amount).toHaveValue("75");
+});
+
+test("a save that arrives late leaves a sheet opened since as it is", async ({ page }) => {
+  await seedCategories();
+  const c = t.categories;
+  const main = page.getByRole("main");
+  const add = main.getByRole("button", { name: c.addCategory, exact: true });
+  await open(page, "/dashboard/budget?tab=manage", add);
+  const dialog = page.getByRole("dialog", { name: c.addDialogTitle });
+  const field = dialog.getByLabel(c.nameLabel, { exact: true });
+  const first = unique("Garden");
+  const second = unique("Travel");
+
+  await add.click();
+  await field.fill(first);
+  const connection = await hangServerActions(page);
+  const submit = dialog.getByRole("button", { name: c.add, exact: true });
+  await submit.click();
+  await connection.sent();
+  await closeDialog(page, dialog);
+  await add.click();
+  await field.fill(second);
+  connection.finish("continue");
+  // Enabled again once the first save has settled.
+  await expect(submit).toBeEnabled();
+  await expect(dialog).toBeVisible();
+  await expect(field).toHaveValue(second);
+  await submit.click();
+  await expect(dialog).toHaveCount(0);
+  for (const name of [first, second]) {
+    await expect(main.getByRole("button", { name: format(c.editAriaLabel, { name }) })).toBeVisible();
+  }
+});
+
 test("a dropped category save keeps the form, and a dropped delete keeps the category", async ({ page }) => {
   await seedCategories();
   const c = t.categories;
@@ -401,9 +492,10 @@ test("a dropped bill save keeps what was typed, for a recurring item and a plann
   await expect(editing.getByLabel(bill.nameLabel, { exact: true })).toHaveValue(`${service} again`);
 });
 
-test("a dropped Clear debt keeps the amount and date, and a retry records it", async ({ page }) => {
+test("a dropped Clear debt keeps the amount and date, and a retry records it", async ({ page, isMobile }) => {
   await seedCategories();
   const id = uniqueId("e2e-ux222-bill");
+  const longName = "Bartholomea-Wilhelmina Fredriksdotter Lindqvist af Ekenstam";
   await withDb(async (client) => {
     await client.query(
       `INSERT INTO "Transaction" (id, "householdId", "categoryId", amount, type, description, date)
@@ -416,10 +508,25 @@ test("a dropped Clear debt keeps the amount and date, and a retry records it", a
        VALUES ($1, $3, $4, 100, 200), ($2, $3, $5, 100, 0)`,
       [`${id}-a`, `${id}-b`, id, `${homeId}-owner`, `${homeId}-partner`],
     );
+    // Two repayments, so their remove buttons have a neighbour (M3), and a
+    // long name to show in full (M9).
+    await client.query(
+      `INSERT INTO "MemberSettlement" (id, "householdId", "fromMemberId", "toMemberId", amount, date)
+       VALUES ($1, $3, $5, $4, 10, now()), ($2, $3, $5, $4, 10, now())`,
+      [`${id}-r1`, `${id}-r2`, homeId, `${homeId}-owner`, `${homeId}-partner`],
+    );
+    await client.query(`UPDATE "User" SET "displayName" = $2 WHERE id = $1`, [partnerId, longName]);
   });
   const b = t.balances;
   const clear = page.getByRole("main").getByRole("button", { name: b.clearButton, exact: true });
   await open(page, "/dashboard/budget", clear);
+  const names = page.getByRole("main").getByRole("listitem").getByText(longName, { exact: true }).filter({ visible: true });
+  await expect(names).toHaveCount(3);
+  for (const name of await names.all()) {
+    expect(await name.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  }
+  await expectNoHorizontalOverflow(page);
+  if (isMobile) await expectTargetsApart(page.getByRole("main").locator('[data-slot="card"]').filter({ hasText: b.title }));
   await clear.click();
   const dialog = page.getByRole("dialog", { name: b.clearDialogTitle });
   const amount = dialog.getByLabel(b.amountLabel, { exact: true });
@@ -435,7 +542,7 @@ test("a dropped Clear debt keeps the amount and date, and a retry records it", a
   await expect(dialog).toHaveCount(0);
   const repayments = await withDb(async (client) => {
     const { rows } = await client.query<{ amount: number }>(
-      `SELECT amount FROM "MemberSettlement" WHERE "householdId" = $1`,
+      `SELECT amount FROM "MemberSettlement" WHERE "householdId" = $1 AND amount <> 10`,
       [homeId],
     );
     return rows.map((row) => row.amount);
@@ -455,6 +562,11 @@ test("a dropped payment on a shared bill keeps the form, and a retry logs it onc
   const dialog = page.getByRole("dialog", { name: format(s.paymentDialogTitle, { name: rent }) });
   const category = dialog.getByRole("combobox", { name: s.categoryLabel });
   const note = `${rent} paid late`;
+  // Every text field moves on until the last payment (M4).
+  for (const field of [dialog.getByLabel(s.amountLabelFull), dialog.getByLabel(s.descriptionLabel)]) {
+    await expect(field).toHaveAttribute("enterkeyhint", "next");
+  }
+  await expect(dialog.locator('input[name="splitPaid"]').last()).toHaveAttribute("enterkeyhint", "done");
   await dialog.getByLabel(s.descriptionLabel).fill(note);
   await category.fill("Food");
   await page.getByRole("option", { name: "Food", exact: true }).click();

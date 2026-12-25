@@ -4633,11 +4633,14 @@ says `errors.requestFailed` (M8, M5). Each page passes the text once, through
   debt, and "Log payment" on a shared bill use `useBudgetFormAction`, which
   wraps their action in `guardFormAction` (UX-210). The dialog stays open
   with an error line scrolled into view (`BudgetFormError`), and opens clean
-  again after a cancelled attempt. All of them keep what was typed. The
-  category forms do it with `useKeptFormValues`; the others cancel React's
-  form reset (`keepFormOnReset`), because a reset also puts a controlled
+  again after a cancelled attempt. They keep what was typed by cancelling
+  React's form reset (`keepFormOnReset`): a reset also puts a controlled
   checkbox or radio back to what it was when the dialog opened, so a retry
   could have saved another category or dropped the split.
+- **A dialog closed while its save is on its way**: a failure is toasted, as
+  there is no form left to show it in, and one opened since keeps its own
+  entry with no error. A save that goes through late doesn't close or clear
+  a dialog opened since.
 - **Click actions**: "Log as-is" and "Mark as accounted for" in Needs
   attention, a recurring item's mark, undo, pause, resume and delete, a
   category's delete, the starter set and the first-run currency go through
@@ -12276,12 +12279,15 @@ than trust training data). `src/app/manifest.ts` is the app's manifest
   set on the last field of the recipe-import, add-category and stock-scan
   "new item" inputs.
   (UX-147) The budget dialogs follow suit: every text and number field in
-  the category add/edit, recurring-item and transaction dialogs sets
+  the category add/edit, recurring-item, planned-bill, transaction, Clear
+  debt and shared "Log payment" dialogs sets
   `autoComplete="off"`, and the last field of each form sets
-  `enterKeyHint` (`done`; earlier fields `next`). In the recurring dialog
-  Due day is `next` while "Split this bill" is on and each member's share is
-  `next` except the last. Covered by
-  `e2e/budget-form-autofill.spec.ts`.
+  `enterKeyHint` (`done`; earlier fields `next`). When a split adds its
+  fields at the end, the field before it (the recurring dialog's Due day, the
+  planned bill's Amount, the transaction's Description) is `next` while the
+  split is on, and only the last split field is `done`. Covered by
+  `e2e/budget-form-autofill.spec.ts` and, for "Log payment",
+  `e2e/ux-222.spec.ts`.
 - **`src/app/dashboard/error.tsx`** is a segment boundary below the dashboard
   layout: a feature crash replaces only the page content, so the sidebar or
   bottom bar stay usable. When `navigator.onLine` is false it says the page
@@ -12588,10 +12594,8 @@ approximating them, so the email never disagrees with the app.
   password and the first household's name (UX-210), the switcher's create
   dialog (UX-220), the invite sign-up
   form, the display-name form, add/edit
-  item (quantity, low-stock threshold, expiry, use-within), and the
-  add/edit category dialogs (name, monthly limit, rollover, savings goal
-  and date; UX-207, so a duplicate name no longer wipes them). The other
-  budget dialogs cancel the reset instead (`keepFormOnReset`, UX-222; see
+  item (quantity, low-stock threshold, expiry, use-within). The budget
+  dialogs cancel the reset instead (`keepFormOnReset`, UX-222; see
   "Dropped requests on the budget pages"). After a *successful* "save & add another", the
   add-item dialog calls `kept.keep(["quantity", "lowStockThreshold"])`:
   those carry into the next item, while expiry and use-within go back to
