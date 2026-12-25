@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.179.0",
+    "date": "2026-12-25",
+    "pr": 2459,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "The budget is easier to read with large text or on a small phone: category, bill and savings goal names show in full, and amounts no longer run off the edge.\n\nYou can now split an expense across budget categories. Open the expense, choose \"Split by category\", and move part of the amount to another category. The total stays the same.",
+      "sv": "Budgeten är lättare att läsa med stor text eller på en liten telefon: namn på kategorier, räkningar och sparmål visas i sin helhet, och beloppen hamnar inte längre utanför kanten.\n\nNu kan du dela upp en utgift på flera budgetkategorier. Öppna utgiften, välj \"Dela upp på kategorier\" och flytta en del av beloppet till en annan kategori. Summan blir densamma."
+    }
+  },
+  {
     "version": "0.178.0",
     "date": "2026-12-25",
     "pr": 2455,
