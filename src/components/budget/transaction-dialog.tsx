@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState, type FormEvent } from "react";
+import { unstable_rethrow } from "next/navigation";
 import { toast } from "sonner";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -349,7 +350,10 @@ export function TransactionDialog({
                       (undone) => {
                         if (undone.error) toast.error(dict.undoFailedToast);
                       },
-                      () => toast.error(dict.undoFailedToast),
+                      (error) => {
+                        unstable_rethrow(error);
+                        toast.error(dict.undoFailedToast);
+                      },
                     );
                   },
                 },
