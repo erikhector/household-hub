@@ -4894,12 +4894,12 @@ so paging months from Transactions bounced back to Overview. Covered by
 `src/lib/budget-url.test.ts` and `e2e/budget-month-tab.spec.ts` (both
 pages).
 
-**Transaction rows (phone pass, Oct 2026).** On a phone `TransactionList`
-lists the month as compact rows (about 56 px, twice as many per screen as
-the old two-line cards) under a header per day: "Today" / "Yesterday"
-from `Intl.RelativeTimeFormat`, otherwise weekday and date in the
-viewer's language with no year, and that day's net (income minus
-expenses and savings) on the right (`groupByDay` and `dayHeading` in
+**Transaction rows (phone pass, Oct 2026).** Below `lg` (1024 px)
+`TransactionList` lists the month as compact rows (about 56 px, twice as
+many per screen as the old two-line cards) under a header per day:
+"Today" / "Yesterday" from `Intl.RelativeTimeFormat`, otherwise weekday
+and date in the viewer's language with no year, and that day's net
+(income minus expenses and savings) on the right (`groupByDay` and `dayHeading` in
 `src/lib/budget-transaction-days.ts`). A row's day is the UTC calendar
 date of its stored `date` (forms store a picked day as UTC midnight);
 "Today" is the viewer's local day, rendered from the server's `todayKey`
@@ -4908,17 +4908,27 @@ the two can't mismatch. Each row is one button: the description as its
 title (the category name when there's none), then the category and the
 recurring/split/left-due badges in caption size, and the amount on the
 right in `tabular-nums`. Tapping it opens the edit sheet, which now ends
-in "Delete transaction" (with its confirm dialog), a footer away from
+in "Delete transaction" (with Undo, UX-49), a footer away from
 Save; swiping left offers Edit and Delete with Undo (see "Swipe row
 actions"). Shared rows on Personal Budget keep the same layout but stay
 read-only, with only their "View in {household} budget" link. Amounts
-follow DESIGN.md's colour rules on both phone and desktop: income
+follow DESIGN.md's colour rules in both layouts: income
 `success` with a plus, expenses `foreground` with a minus, savings
 `foreground` with an arrow (no more red for every expense or `chart-2`
-text). The desktop table keeps its per-row edit and delete buttons and
+text). The table keeps its per-row edit and delete buttons and
 drops the year from its dates. "Export CSV" moved from the top of the tab
 to below the list. Covered by `src/lib/budget-transaction-days.test.ts`,
 `e2e/budget-transaction-rows.spec.ts` and `e2e/swipe-rows.mobile.spec.ts`.
+
+*Compact rows below `lg`, table from `lg` (UX-223).* The table used to take
+over at 640 px, as the inventory's once did (UX-141). With the sidebar open
+on a tablet (810 px) or a phone in landscape (863 px) it was wider than its
+column, so the amount was cut off and Edit and Delete were off the screen.
+Those widths now keep the compact rows on both budgets; a mouse, which can't
+swipe, opens the edit sheet and its Delete by clicking the row. On a touch
+screen wide enough for the table, its Edit and Delete sit 8 px apart (M3).
+`e2e/ux-223.spec.ts` runs in the `tablet` and `landscape` projects too and
+asserts it, with the ends of the band (640, 1023 and 1024 px).
 
 **Controls wait for data (UX-171).** A control with nothing to act on is
 left out until there is something: the meal-plan search field stays hidden
@@ -12238,7 +12248,7 @@ render crash cannot be provoked from the UI).
 ### Swipe row actions (UX-35)
 
 Shopping list rows (on an active list), task rows, the inventory phone
-cards and budget transaction rows on a phone answer a horizontal swipe,
+cards and the compact budget transaction rows answer a horizontal swipe,
 Todoist-style. Built as one shared wrapper,
 `SwipeRow` (`src/components/shared/swipe-row.tsx`), with its maths in
 `src/lib/swipe-row-calc.ts`. No gesture library.
