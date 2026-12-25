@@ -192,7 +192,14 @@ export function DueRecurringWidget({
           )}
         </h2>
         {/* UX-118: a link, not a ghost button that reads as a stray label. */}
-        <Button type="button" variant="link" size="sm" onClick={onManageClick}>
+        {/* UX-224: its label wraps at large text; one line ran out of the card. */}
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          className="max-w-full shrink text-left whitespace-normal max-sm:h-auto max-sm:min-h-11 pointer-coarse:h-auto pointer-coarse:min-h-11"
+          onClick={onManageClick}
+        >
           {dict.dueWidget.manageButton}
         </Button>
       </CardHeader>
@@ -215,7 +222,11 @@ export function DueRecurringWidget({
             </span>
           </div>
         ) : (
-          <div className="flex flex-col gap-2">
+          // A container, so a row can tell when its name has no room (UX-224):
+          // below 16rem (rem, so it trips at large text, not on a 320 px
+          // phone) the name takes the whole line and the actions the next.
+          // Beside them it stacked two or three letters per line.
+          <div className="@container flex flex-col gap-2">
             {/* Phone pass (Oct 2026), P4: one compact row per item — name, then
                 amount and category in caption size, with one "Log" and a
                 "More" menu for the two rarer actions. Three buttons in a
@@ -225,8 +236,8 @@ export function DueRecurringWidget({
                 `title`: touch can't open a tooltip, and the row itself
                 doesn't lead anywhere that shows the rest. */}
             {templates.map((template) => (
-              <div key={template.id} className="flex items-center gap-2 rounded-md border py-1.5 pr-1.5 pl-3">
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <div key={template.id} className="flex items-center gap-2 rounded-md border py-1.5 pr-1.5 pl-3 @max-[16rem]:flex-wrap">
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5 @max-[16rem]:basis-full">
                   <span className="break-words font-medium">{template.name}</span>
                   <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
                     {/* One run of text, so a long category wraps after the
@@ -309,8 +320,8 @@ export function DueRecurringWidget({
                 category, then amount and due date in caption size, with the
                 one action at the end. */}
             {plannedDue.map((bill) => (
-              <div key={bill.id} className="flex items-center gap-2 rounded-md border py-1.5 pr-1.5 pl-3">
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <div key={bill.id} className="flex items-center gap-2 rounded-md border py-1.5 pr-1.5 pl-3 @max-[16rem]:flex-wrap">
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5 @max-[16rem]:basis-full">
                   <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
                     <span className="min-w-0 max-w-full break-words font-medium">{bill.name}</span>
                     <span className="min-w-0 max-w-full break-words text-xs text-muted-foreground">

@@ -22,6 +22,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { HouseholdDebtsList, type HouseholdDebtsDict } from "@/components/budget/household-debts-list";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import type { HouseholdDebt, SafeToSpendStatus } from "@/lib/safe-to-spend-calc";
+import { amountFontSize } from "@/lib/amount-font-size";
 import { cn } from "@/lib/utils";
 import type { BudgetMoneyFormat } from "@/lib/currency";
 
@@ -45,18 +46,9 @@ const STATUS_ICON: Record<NumberStatus, ComponentType<{ className?: string; "ari
 const TILE =
   "@container flex min-h-24 min-w-0 flex-col gap-1 rounded-lg bg-muted/60 p-3 hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
 
-// The amount shrinks to fit its tile on one line. Two tiles share a phone's
-// width, so a household figure like "−36 692,00 kr" is wider than its tile at
-// text-2xl, and `break-words` used to split it mid-word ("k" / "r" on two
-// lines). Intl puts no-break spaces inside the figure, so it has nowhere
-// better to wrap. Instead the size is the tile's width (100cqi) shared by the
-// amount's characters, about 0.55em each in the bold heading face with
-// tabular digits, capped at text-2xl and floored at text-base. Only an
-// amount too long even at text-base still wraps, as a last resort
-// (`break-words`) rather than overflowing the tile.
-function amountFontSize(amount: string): string {
-  return `clamp(1rem, calc(100cqi / ${(amount.length * 0.55).toFixed(2)}), 1.5rem)`;
-}
+// Two tiles share a phone's width, so a household figure like "−36 692,00 kr"
+// is wider than its tile at text-2xl; it shrinks to fit instead.
+const AMOUNT_SIZE = { min: "1rem", max: "1.5rem" };
 
 function Tile({
   href,
@@ -92,7 +84,7 @@ function Tile({
           "font-heading leading-tight font-bold break-words tabular-nums",
           STATUS_COLOR[tile.status],
         )}
-        style={{ fontSize: amountFontSize(tile.amount) }}
+        style={{ fontSize: amountFontSize(tile.amount, AMOUNT_SIZE) }}
       >
         {tile.amount}
       </span>

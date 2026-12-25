@@ -68,9 +68,10 @@ export function ProjectionChart({
   // The "Today" tick sits under today's point, kept off the card's edges.
   const todayLeft = Math.min(82, Math.max(18, (x(daysElapsed) / WIDTH) * 100));
   // Both labels now carry an amount, so they're about twice as wide: past
-  // the middle "Month end" drops to a second line (right-aligned under the
-  // line's end) instead of colliding with "Today".
-  const stacked = todayLeft > 45;
+  // the first quarter (what a 320 px phone has room for) "Month end" drops to
+  // a second line (right-aligned under the line's end) instead of colliding
+  // with "Today".
+  const stacked = todayLeft > 25;
   // A dot is a zero-length round-capped line: it stays a circle under the
   // non-uniform stretch, which a <circle> wouldn't.
   const dot = (cx: number, cy: number, width: number, className: string) => (
@@ -141,12 +142,18 @@ export function ProjectionChart({
           {dot(x(daysElapsed), y(today), 8, "stroke-primary")}
         </svg>
         <div className="relative text-xs text-muted-foreground">
-          <div className="relative h-4">
-            <span className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${todayLeft}%` }}>
+          {/* UX-224: at large text a label is most of the card wide, so
+              centred on its day it ran past the edge. There the two are plain
+              lines, one under the other. */}
+          <div className="relative h-4 large-text:max-sm:h-auto">
+            <span
+              className="absolute -translate-x-1/2 whitespace-nowrap large-text:max-sm:static large-text:max-sm:block large-text:max-sm:translate-x-0 large-text:max-sm:whitespace-normal"
+              style={{ left: `${todayLeft}%` }}
+            >
               {dict.projectionToday} <span className="tabular-nums">{numberFormat.format(today)}</span>
             </span>
             {!stacked && (
-              <span className="absolute right-0 whitespace-nowrap">
+              <span className="absolute right-0 whitespace-nowrap large-text:max-sm:static large-text:max-sm:block large-text:max-sm:text-right large-text:max-sm:whitespace-normal">
                 {dict.projectionMonthEnd} <span className="tabular-nums">{numberFormat.format(projected)}</span>
               </span>
             )}

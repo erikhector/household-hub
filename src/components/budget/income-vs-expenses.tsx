@@ -73,7 +73,7 @@ export function IncomeVsExpenses({
           aside={({ shown, selected }) => (
             // Label over amount, and as tall as the link, so the bars don't
             // move under the finger when the link comes and goes.
-            <div className="flex min-h-11 items-center justify-between gap-4">
+            <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4">
               <p className="flex min-w-0 flex-col text-sm">
                 <span className="text-muted-foreground">{dict.left}</span>
                 <span className="font-semibold tabular-nums">{numberFormat.format(leftOf(shown))}</span>

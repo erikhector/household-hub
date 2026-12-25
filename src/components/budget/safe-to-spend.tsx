@@ -21,6 +21,7 @@ import { Banknote, ChevronDown, PiggyBank, TriangleAlert, Users } from "lucide-r
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { amountFontSize } from "@/lib/amount-font-size";
 import { format, plural } from "@/lib/i18n/format";
 import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
 import type {
@@ -166,17 +167,17 @@ export function SafeToSpend({
         {lines
           .filter((line) => line.alwaysShow || line.value > 0.005)
           .map((line) => (
-            <div key={line.label} className="flex items-center justify-between gap-2">
-              <dt className="min-w-0 truncate text-muted-foreground">{line.label}</dt>
-              <dd className="shrink-0 tabular-nums">
+            <div key={line.label} className="flex flex-wrap items-baseline gap-x-2">
+              <dt className="min-w-0 grow basis-28 break-words text-muted-foreground">{line.label}</dt>
+              <dd className="ml-auto tabular-nums">
                 {line.sign}
                 {numberFormat.format(line.value)}
               </dd>
             </div>
           ))}
-        <div className="flex items-center justify-between gap-2 border-t border-border pt-1 font-medium">
-          <dt className="min-w-0 truncate">{dict.lineRemaining}</dt>
-          <dd className={`shrink-0 tabular-nums ${STATUS_COLOR[status]}`}>{numberFormat.format(amount)}</dd>
+        <div className="flex flex-wrap items-baseline gap-x-2 border-t border-border pt-1 font-medium">
+          <dt className="min-w-0 grow basis-28 break-words">{dict.lineRemaining}</dt>
+          <dd className={`ml-auto tabular-nums ${STATUS_COLOR[status]}`}>{numberFormat.format(amount)}</dd>
         </div>
       </dl>
       <p className="text-xs text-muted-foreground">{dict.signLegend}</p>
@@ -261,7 +262,11 @@ export function SafeToSpend({
   const numberContent = (
     <>
       <p className="text-sm text-foreground">{summary}</p>
-      <p className={`font-display text-stat font-bold ${STATUS_COLOR[status]}`}>
+      {/* UX-224 (M9): `stat` size, or as large as the card's width holds. */}
+      <p
+        className={`font-display text-stat font-bold break-words ${STATUS_COLOR[status]}`}
+        style={{ fontSize: amountFontSize(`+${numberFormat.format(amount)}`, { min: "1rem", max: "var(--text-stat)" }) }}
+      >
         <AnimatedNumber value={amount} locale={locale} currencyCode={currencyCode} showPlus />
       </p>
       {dailyAllowance && (
@@ -289,16 +294,18 @@ export function SafeToSpend({
               />
             ))}
           </div>
-          {/* Capped so on a wide card an amount stays near its name. */}
-          <ul className="grid max-w-90 grid-cols-1 gap-x-4 gap-y-1 text-xs min-[360px]:grid-cols-2">
+          {/* Capped so on a wide card an amount stays near its name. Two
+              columns only where each holds its longest label and amount on
+              one line (14rem), so one on a phone (UX-224). */}
+          <ul className="grid max-w-lg grid-cols-[repeat(auto-fill,minmax(min(100%,14rem),1fr))] gap-x-4 gap-y-1 text-xs">
             {split.parts.map((part) => (
-              <li key={part.key} className="flex min-w-0 items-center gap-1.5">
+              <li key={part.key} className="flex min-w-0 flex-wrap items-center gap-x-1.5">
                 <span
                   aria-hidden
                   className={`size-2.5 shrink-0 rounded-[3px] ${part.key === "safe" ? STATUS_FILL[status] : SPLIT_FILL[part.key]}`}
                 />
-                <span className="min-w-0 truncate text-muted-foreground">{splitLabel[part.key]}</span>
-                <span className="ml-auto shrink-0 font-medium tabular-nums">{numberFormat.format(part.value)}</span>
+                <span className="min-w-0 grow basis-24 break-words text-muted-foreground">{splitLabel[part.key]}</span>
+                <span className="ml-auto font-medium tabular-nums">{numberFormat.format(part.value)}</span>
               </li>
             ))}
           </ul>
@@ -345,7 +352,8 @@ export function SafeToSpend({
           {dict.title}
         </CardTitle>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      {/* `@container` so the number can size itself to the card. */}
+      <CardContent className="@container flex flex-col gap-3">
         {setup ? setupContent : numberContent}
         {/* The budget pages show debts in their own Settle up card under
             Needs attention (budget-tabs.tsx); only the dashboard's full card

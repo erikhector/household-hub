@@ -36,6 +36,7 @@ import Link from "next/link";
 import { ChevronRight, TriangleAlert } from "lucide-react";
 import { CONTEXT_FILL, CONTEXT_STROKE, EMPHASIS_FILL, EMPHASIS_STROKE } from "@/components/charts/chart-colors";
 import { useBudgetMoneyFormat } from "@/components/budget/hide-amounts-context";
+import { amountFontSize } from "@/lib/amount-font-size";
 import { format } from "@/lib/i18n/format";
 
 export type DonutNoteTone = "warning" | "destructive";
@@ -102,6 +103,8 @@ export function DonutChart({
   const toggle = (key: string) => setSelectedKey((current) => (current === key ? null : key));
   const percentOf = (value: number) => Math.round((value / total) * 100);
 
+  const centreAmount = numberFormat.format(selected ? selected.value : total);
+
   // The slice in the accent: the picked one, else the largest named one.
   const emphasisedKey = selected?.key ?? slices.find((s) => s.key !== otherKey)?.key ?? null;
   const stroke = (slice: DonutSlice) =>
@@ -140,11 +143,14 @@ export function DonutChart({
         </svg>
         {/* The hole's text, as HTML so it stays crisp and wraps. The amount
             stands alone, so it keeps proportional figures (tabular ones
-            look loose at this size). */}
-        <div className="pointer-events-none absolute inset-[24%] flex flex-col items-center justify-center text-center">
+            look loose at this size), sized to the hole (UX-224). */}
+        <div className="@container pointer-events-none absolute inset-[24%] flex flex-col items-center justify-center text-center">
           <span className="line-clamp-2 text-xs text-muted-foreground">{selected ? selected.label : totalLabel}</span>
-          <span className="text-lg font-semibold leading-tight sm:text-xl">
-            {numberFormat.format(selected ? selected.value : total)}
+          <span
+            className="font-semibold leading-tight"
+            style={{ fontSize: amountFontSize(centreAmount, { min: "0.75rem", max: "1.25rem" }) }}
+          >
+            {centreAmount}
           </span>
           {selected && (
             <span className="text-xs text-muted-foreground">
@@ -198,7 +204,7 @@ export function DonutChart({
           below 4.5:1); the swatches carry the emphasis. */}
       {/* Capped so a name and its amount stay within one glance on a wide
           screen (craft-floor: proximity). */}
-      <ul className="mx-auto flex w-full max-w-md flex-col">
+      <ul className="@container mx-auto flex w-full max-w-md flex-col">
         {slices.map((slice) => {
           const isSelected = slice.key === selectedKey;
           return (
@@ -208,25 +214,34 @@ export function DonutChart({
                 aria-pressed={isSelected}
                 onClick={() => toggle(slice.key)}
                 className={
-                  "flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 " +
+                  "flex min-h-11 w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 " +
                   (isSelected ? "bg-muted" : "hover:bg-muted/60")
                 }
               >
                 <span aria-hidden className={`size-3 shrink-0 rounded-[3px] ${fill(slice)}`} />
-                <span className="min-w-0 truncate">{slice.label}</span>
-                {slice.status && (
-                  <span className={`flex shrink-0 items-center ${TONE_TEXT[slice.status]}`}>
-                    <TriangleAlert className="size-4" aria-hidden />
-                    <span className="sr-only">
-                      {slice.status === "destructive" ? dict.overLimit : dict.nearLimit}
+                {/* UX-224 (M9): the name is what's picked, so it's never cut:
+                    share and amount drop under it when they'd squeeze it.
+                    The amount's column (6rem) is only kept where it fits. */}
+                <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
+                  <span className="flex min-w-0 grow basis-28 items-center gap-2">
+                    <span className="min-w-0 break-words">{slice.label}</span>
+                    {slice.status && (
+                      <span className={`flex shrink-0 items-center ${TONE_TEXT[slice.status]}`}>
+                        <TriangleAlert className="size-4 large-text:max-sm:size-[16px]" aria-hidden />
+                        <span className="sr-only">
+                          {slice.status === "destructive" ? dict.overLimit : dict.nearLimit}
+                        </span>
+                      </span>
+                    )}
+                  </span>
+                  <span className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-x-2 tabular-nums">
+                    <span className="text-xs text-muted-foreground">
+                      {format(dict.share, { percent: percentOf(slice.value) })}
+                    </span>
+                    <span className="text-right font-medium @min-[16rem]:min-w-24">
+                      {numberFormat.format(slice.value)}
                     </span>
                   </span>
-                )}
-                <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
-                  {format(dict.share, { percent: percentOf(slice.value) })}
-                </span>
-                <span className="w-24 shrink-0 text-right font-medium tabular-nums">
-                  {numberFormat.format(slice.value)}
                 </span>
               </button>
             </li>
