@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.178.0",
+    "date": "2026-12-25",
+    "pr": 2455,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "Your AI assistant can now tick off several shopping items at once. Tell it \"I bought everything except the milk\" and it's done in one go.\n\nIf your connection drops while you save something in a budget, the page now stays put and keeps what you typed, so you can just try again.\n\nOn a tablet or a phone held sideways, the budget's Activity list now shows the full amount of every transaction. Tap one to edit or delete it.",
+      "sv": "Din AI-assistent kan nu bocka av flera varor på inköpslistan på en gång. Säg \"jag köpte allt utom mjölken\" så är det klart i ett svep.\n\nOm anslutningen bryts när du sparar något i en budget ligger sidan nu kvar med det du har skrivit, så att du bara kan försöka igen.\n\nPå surfplatta eller med telefonen på tvären visar budgetens aktivitetslista nu hela beloppet för varje transaktion. Tryck på en för att redigera eller ta bort den."
+    }
+  },
+  {
     "version": "0.177.0",
     "date": "2026-12-24",
     "pr": 2427,
