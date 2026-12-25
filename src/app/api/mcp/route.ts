@@ -26,12 +26,6 @@ import { oauthUrls } from "@/lib/oauth";
 const MCP_RATE_LIMIT = 300;
 const MCP_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
 
-// GAP-102: set_shopping_items_purchased saves up to 100 rows one after
-// another, each in its own transaction. Vercel's 15 s default could cut that
-// off part way, losing the answer that says which rows were done. No effect
-// outside Vercel.
-export const maxDuration = 60;
-
 function jsonRpcError(status: number, message: string, headers: Record<string, string> = {}) {
   return Response.json(
     { jsonrpc: "2.0", error: { code: -32001, message }, id: null },

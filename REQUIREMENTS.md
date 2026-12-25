@@ -9685,7 +9685,11 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
   one call, each through the same toggle as `set_shopping_item_purchased`,
   so stock, put-away mode and low-stock auto-add behave the same. A repeated
   id counts once, and each row's state is read again right before its own
-  toggle, so a row another member ticked meanwhile isn't flipped back. It
+  toggle, so a row another member ticked earlier in the call isn't flipped
+  back. Repeating a call is safe once it has answered; a resend that overlaps
+  one still running can untick a row in the short gap between that read and
+  the toggle, so the tool's description tells the assistant to check
+  `get_shopping_list` after a timeout before sending it again. It
   answers per row (`changed`, `unchanged`, or `failed` with a message for an
   id that isn't the household's, a row deleted meanwhile or an action's
   error), and `ok` is false when any row failed; the other rows still go

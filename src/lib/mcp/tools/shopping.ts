@@ -234,8 +234,11 @@ type TickResult = { itemId: string } & (
  * hide what was done. The query up front only finds the unknown ids: the
  * action flips whatever the row holds when it runs, so each row's state is
  * read again right before its own toggle. A state read before the loop could
- * untick a row another member ticked meanwhile. replayTickAction does the
- * same for one row, but answers `{}` for a skipped and a missing row alike.
+ * untick a row another member ticked meanwhile. The short gap that's left,
+ * between the re-read and the action's own read, is why the tool's
+ * description warns against resending a call that hasn't answered.
+ * replayTickAction does the same for one row, but answers `{}` for a skipped
+ * and a missing row alike.
  */
 async function setItemsPurchased(householdId: string, itemIds: string[], purchased: boolean) {
   const unique = [...new Set(itemIds)];
@@ -433,7 +436,7 @@ export function registerShoppingTools(server: McpServer) {
     {
       title: "Tick or untick several shopping-list items",
       description:
-        "Marks several shopping-list items bought (purchased: true) or not bought in one call, each exactly as set_shopping_item_purchased would. Answers per item: changed, unchanged (it already was) or failed with a message; a failed item doesn't stop the others, and sending the call again is safe.",
+        "Marks several shopping-list items bought (purchased: true) or not bought in one call, each exactly as set_shopping_item_purchased would. Answers per item: changed, unchanged (it already was) or failed with a message; a failed item doesn't stop the others. Once the call has answered, repeating it is safe; if it timed out, it may still be running, so check get_shopping_list before sending it again.",
       inputSchema: { itemIds: z.array(z.string()).min(1).max(100), purchased: z.boolean() },
     },
     ({ itemIds, purchased }) =>
