@@ -9646,10 +9646,10 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
   as "No such task.", and the token-access errors are English); unexpected
   errors are logged to Sentry and answered with a generic one. Toggle
   actions are wrapped to set a state (`set_shopping_item_purchased`,
-  `set_task_done`), so repeating a call after the first has answered is
-  harmless; two sent at the same moment can still both toggle. The token
-  and setup command on the Profile card are copy-only, never offered to
-  the share sheet (`CopyLinkButton`'s `shareable={false}`).
+  `set_shopping_items_purchased`, `set_task_done`), so repeating a call
+  after the first has answered is harmless; two sent at the same moment can
+  still both toggle. The token and setup command on the Profile card are
+  copy-only, never offered to the share sheet (`CopyLinkButton`'s `shareable={false}`).
 - **Tools in MCP-1**: `get_household`; shopping: `list_shopping_lists`,
   `get_shopping_list`, `add_shopping_list_items`,
   `set_shopping_item_purchased`, `update_shopping_list_item`,
@@ -9684,6 +9684,19 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
   every waiting row at its listed amount, like "All done"). A named list
   that isn't active gets its own error rather than "no such list" in the
   tools that add to a list (smart add, low stock, a repurchase suggestion).
+  `set_shopping_items_purchased` (GAP-102) ticks or unticks 1 to 100 rows in
+  one call, each through the same toggle as `set_shopping_item_purchased`,
+  so stock, put-away mode and low-stock auto-add behave the same. A repeated
+  id counts once, and each row's state is read again right before its own
+  toggle, so a row another member ticked earlier in the call isn't flipped
+  back. Repeating a call is safe once it has answered; a resend that overlaps
+  one still running can untick a row in the short gap between that read and
+  the toggle, so the tool's description tells the assistant to check
+  `get_shopping_list` after a timeout before sending it again. It
+  answers per row (`changed`, `unchanged`, or `failed` with a message for an
+  id that isn't the household's, a row deleted meanwhile or an action's
+  error), and `ok` is false when any row failed; the other rows still go
+  through.
   `get_shopping_list` now also gives each row's category and
   `awaitingPutAway`, and whether the list has a share link. Rows:
   `move_shopping_list_item`, `set_shopping_item_price`,

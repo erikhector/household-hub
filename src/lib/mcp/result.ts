@@ -54,22 +54,30 @@ export async function callRedirecting<T>(fn: () => Promise<T>): Promise<{ result
 }
 
 /**
+ * What to tell the assistant about something a tool threw. Messages from
+ * AgentAccessError are meant for the user; anything else is logged and
+ * replaced by a generic one, as toFriendlyError does for the UI. runTool uses
+ * it for a whole call, a tool that answers per row for one row of it.
+ */
+export function thrownErrorMessage(error: unknown): string {
+  if (error instanceof AgentAccessError) return error.message;
+  logger.error("Unexpected error in MCP tool", { error });
+  Sentry.captureException(error);
+  return "Something went wrong. Please try again.";
+}
+
+/**
  * Runs a tool body and turns anything it throws into a tool error, so a
- * failure never surfaces as a protocol error with a stack trace. Messages
- * from AgentAccessError are meant for the user; anything else is logged and
- * replaced by a generic one, as toFriendlyError does for the UI.
+ * failure never surfaces as a protocol error with a stack trace.
  */
 export async function runTool(fn: () => Promise<CallToolResult>): Promise<CallToolResult> {
   try {
     return await fn();
   } catch (error) {
-    if (error instanceof AgentAccessError) return toolError(error.message);
     // Actions that end on a redirect in the UI (going to the page they
     // made) have done their work by the time they throw it.
     if (isRedirect(error)) return toolOk({ ok: true });
-    logger.error("Unexpected error in MCP tool", { error });
-    Sentry.captureException(error);
-    return toolError("Something went wrong. Please try again.");
+    return toolError(thrownErrorMessage(error));
   }
 }
 
