@@ -22,9 +22,10 @@
 // always an explicit action here (BACKLOG.md's Guardrails), so "Clear debt"
 // is still how the repayment gets recorded — the hint under the list says so.
 
-import { useActionState, useState } from "react";
+import { useState } from "react";
 import { ArrowRight, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { BudgetFormError, keepFormOnReset, useBudgetFormAction } from "@/components/budget/budget-form";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -73,8 +74,6 @@ export type RepaymentRow = {
 
 type BalancesDict = Dictionary["budget"]["balances"];
 
-const initialState: ActionState = {};
-
 function ClearDebtDialog({
   settlement,
   memberName,
@@ -90,17 +89,14 @@ function ClearDebtDialog({
   // UX-183b: a missing amount or date is worded under its field in the
   // page's language (`noValidate` on the form), not by the browser.
   const req = useRequiredFields();
-  const [state, formAction, pending] = useActionState(
-    async (prevState: ActionState, formData: FormData) => {
-      const result = await onRecord(prevState, formData);
-      if (!result.error) {
-        setOpen(false);
-        toast.success(dict.clearedToast);
-      }
-      return result;
-    },
-    initialState,
-  );
+  const { state, formAction, pending, clearError } = useBudgetFormAction(async (prevState, formData) => {
+    const result = await onRecord(prevState, formData);
+    if (!result.error) {
+      setOpen(false);
+      toast.success(dict.clearedToast);
+    }
+    return result;
+  });
 
   return (
     <Dialog
@@ -108,6 +104,7 @@ function ClearDebtDialog({
       onOpenChange={(next) => {
         setOpen(next);
         req.clear();
+        clearError();
       }}
     >
       <DialogTrigger render={<Button size="xs" variant="outline">{dict.clearButton}</Button>} />
@@ -129,6 +126,7 @@ function ClearDebtDialog({
               { name: "date", id: "settle-date", message: dict.dateRequired },
             ])
           }
+          onReset={keepFormOnReset}
           onInput={req.onInput}
           noValidate
           className="flex flex-col gap-4"
@@ -143,6 +141,7 @@ function ClearDebtDialog({
               <DecimalInput
                 id="settle-amount"
                 name="amount"
+                enterKeyHint="next"
                 defaultValue={settlement.amount.toFixed(2)}
                 aria-invalid={req.messageFor("amount") ? true : undefined}
                 aria-describedby={req.messageFor("amount") ? fieldErrorId("settle-amount") : undefined}
@@ -155,6 +154,8 @@ function ClearDebtDialog({
                 id="settle-date"
                 name="date"
                 type="date"
+                autoComplete="off"
+                enterKeyHint="done"
                 defaultValue={todayLocalDateKey()}
                 aria-invalid={req.messageFor("date") ? true : undefined}
                 aria-describedby={req.messageFor("date") ? fieldErrorId("settle-date") : undefined}
@@ -162,7 +163,7 @@ function ClearDebtDialog({
               <FieldError fieldId="settle-date">{req.messageFor("date")}</FieldError>
             </div>
           </div>
-          {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+          <BudgetFormError state={state} />
           <DialogFooter>
             <Button type="submit" disabled={pending}>
               <PendingLabel pending={pending} busy={dict.saving} idle={dict.confirm} />

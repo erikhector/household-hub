@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useMemo, useState, type FormEvent, type RefObject } from "react";
+import { useMemo, useState, type FormEvent, type RefObject } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -24,9 +24,9 @@ import {
   ComboboxTrigger,
   createComboboxItems,
 } from "@/components/ui/combobox";
+import { BudgetFormError, keepFormOnReset, useBudgetFormAction } from "@/components/budget/budget-form";
 import { savedOrSeededShares, seedShares, shareRemainder, type SplitSeed } from "@/components/budget/split-amounts";
 import { ShareRemainderNote, SplitResetButtons } from "@/components/budget/split-editor";
-import { useKeptFormValues } from "@/components/shared/use-kept-form-values";
 import { todayLocalDateKey } from "@/lib/local-date";
 import { format } from "@/lib/i18n/format";
 import type { ActionState } from "@/lib/actions/auth";
@@ -50,8 +50,6 @@ export type PlannedExpenseFormAction = (
   prevState: ActionState,
   formData: FormData,
 ) => Promise<ActionState>;
-
-const initialState: ActionState = {};
 
 /** A saved due date back into the date input. Due dates are calendar days
  * stored at UTC noon (planned-expense-actions.ts's parseDueDate), so the UTC
@@ -124,27 +122,19 @@ export function PlannedExpenseDialog({
   const [sharesTouched, setSharesTouched] = useState(false);
   // See TransactionDialog's identical splitSeed.
   const [splitSeed, setSplitSeed] = useState<SplitSeed>("default");
-  // UX-13: name and category are the uncontrolled fields, so they're the
-  // ones a save the server turns down would otherwise wipe (the rest are
-  // controlled and survive the form reset on their own).
-  const kept = useKeptFormValues(["name", "categoryId"]);
   // UX-183b: a missing name, category, amount or due date is worded under
   // its field in the page's language (`noValidate` on the form), not by the
   // browser. UX-207 added category, as in TransactionDialog.
   const req = useRequiredFields();
   function onSubmit(event: FormEvent<HTMLFormElement>) {
-    const blocked = req.check(event, [
+    req.check(event, [
       { name: "name", id: "pe-name", message: dict.nameRequired },
       { name: "categoryId", id: "pe-category", message: dict.categoryRequired },
       { name: "amount", id: "pe-amount", message: dict.amountRequired, numeric: true },
       { name: "dueDate", id: "pe-due-date", message: dict.dateRequired },
     ]);
-    if (!blocked) kept.onSubmit(event);
   }
-  const [state, formAction, pending] = useActionState(async (
-    prevState: ActionState,
-    formData: FormData,
-  ) => {
+  const { state, formAction, pending, clearError } = useBudgetFormAction(async (prevState, formData) => {
     const action = isEdit ? updateAction : createAction;
     const result = await action(prevState, formData);
     if (!result.error) {
@@ -152,7 +142,7 @@ export function PlannedExpenseDialog({
       toast.success(format(t.savedToast, { name: String(formData.get("name") ?? "") }));
     }
     return result;
-  }, initialState);
+  });
 
   function reseedShares(total: string, seed: SplitSeed = splitSeed) {
     setSplitAmounts(seedShares(parseMoney(total) || 0, members, seed));
@@ -168,7 +158,7 @@ export function PlannedExpenseDialog({
     setSplitAmounts(savedOrSeededShares(bill?.splits, bill?.amount ?? 0, members));
     setSharesTouched(!!bill && bill.splits.length > 0);
     setSplitSeed("default");
-    kept.reset();
+    clearError();
     req.clear();
   }
 
@@ -193,7 +183,7 @@ export function PlannedExpenseDialog({
         <DialogHeader>
           <DialogTitle>{isEdit ? t.editDialogTitle : t.addDialogTitle}</DialogTitle>
         </DialogHeader>
-        <form action={formAction} onSubmit={onSubmit} onInput={req.onInput} noValidate className="flex flex-col gap-4">
+        <form action={formAction} onSubmit={onSubmit} onReset={keepFormOnReset} onInput={req.onInput} noValidate className="flex flex-col gap-4">
           {isEdit && <input type="hidden" name="id" value={bill.id} />}
           <div className="flex flex-col gap-2">
             <Label htmlFor="pe-name">{t.nameLabel}</Label>
@@ -206,7 +196,7 @@ export function PlannedExpenseDialog({
               aria-describedby={req.messageFor("name") ? fieldErrorId("pe-name") : undefined}
               autoComplete="off"
               placeholder={t.namePlaceholder}
-              defaultValue={kept.values.name ?? bill?.name}
+              defaultValue={bill?.name}
             />
             <FieldError fieldId="pe-name">{req.messageFor("name")}</FieldError>
           </div>
@@ -215,7 +205,7 @@ export function PlannedExpenseDialog({
             <Combobox
               items={categoryItems}
               name="categoryId"
-              defaultValue={kept.values.categoryId ?? bill?.categoryId}
+              defaultValue={bill?.categoryId}
               // Typing in the input doesn't carry the field's `name`, so
               // picking a category clears its error by hand.
               onValueChange={() => req.clearField("categoryId")}
@@ -327,11 +317,7 @@ export function PlannedExpenseDialog({
               )}
             </div>
           )}
-          {state.error && (
-            <p role="alert" className="text-sm text-destructive">
-              {state.error}
-            </p>
-          )}
+          <BudgetFormError state={state} />
           <DialogFooter>
             <Button type="submit" disabled={pending || splitMismatch}>
               <PendingLabel pending={pending} busy={t.saving} idle={t.save} />

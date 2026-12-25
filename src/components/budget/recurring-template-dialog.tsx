@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useMemo, useState, type FormEvent, type RefObject } from "react";
+import { useMemo, useState, type FormEvent, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -30,6 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { BudgetFormError, keepFormOnReset, useBudgetFormAction } from "@/components/budget/budget-form";
 import { savedOrSeededShares, seedShares, shareRemainder, type SplitSeed } from "@/components/budget/split-amounts";
 import { ShareRemainderNote, SplitResetButtons } from "@/components/budget/split-editor";
 import { format } from "@/lib/i18n/format";
@@ -40,7 +41,6 @@ import type { MemberOption } from "@/components/budget/transaction-dialog";
 import { PendingLabel } from "@/components/ui/pending-label";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
-import { useKeptFormValues } from "@/components/shared/use-kept-form-values";
 import { parseMoney } from "@/lib/decimal-input";
 import type { BudgetMoneyFormat } from "@/lib/currency";
 
@@ -68,8 +68,6 @@ export type RecurringTemplateRow = {
   // every template that hasn't opted in, same as TransactionRow.splits.
   splits: RecurringTemplateSplitRow[];
 };
-
-const initialState: ActionState = {};
 
 export function RecurringTemplateDialog({
   dict,
@@ -132,12 +130,6 @@ export function RecurringTemplateDialog({
   // template's split is its own numbers, so it starts touched.
   const [sharesTouched, setSharesTouched] = useState(() => !!template && template.splits.length > 0);
   const [splitSeed, setSplitSeed] = useState<SplitSeed>("default");
-  // UX-207 (UX-13's pattern): name and due day are the uncontrolled native
-  // inputs, so they're the ones a save the server turns down would
-  // otherwise wipe. Amount and the splits are controlled, and the category
-  // Combobox and frequency Select hold their own state, which a form reset
-  // doesn't touch.
-  const kept = useKeptFormValues(["name", "dayOfMonth"]);
   // UX-183b: a missing name, category or amount is worded under its field
   // in the page's language (`noValidate` on the form), not by the browser.
   // UX-207: category is checked here too, as in TransactionDialog, so its
@@ -145,22 +137,18 @@ export function RecurringTemplateDialog({
   // the foot of the sheet.
   const req = useRequiredFields();
   function onSubmit(event: FormEvent<HTMLFormElement>) {
-    const blocked = req.check(event, [
+    req.check(event, [
       { name: "name", id: "rt-name", message: dict.nameRequired },
       { name: "categoryId", id: "rt-category", message: dict.categoryRequired },
       { name: "amount", id: "rt-amount", message: dict.amountRequired, numeric: true },
     ]);
-    if (!blocked) kept.onSubmit(event);
   }
-  const [state, formAction, pending] = useActionState(async (
-    prevState: ActionState,
-    formData: FormData,
-  ) => {
+  const { state, formAction, pending, clearError } = useBudgetFormAction(async (prevState, formData) => {
     const action = isEdit ? updateAction : createAction;
     const result = await action(prevState, formData);
     if (!result.error) setOpen(false);
     return result;
-  }, initialState);
+  });
 
   function reseedShares(total: string, seed: SplitSeed = splitSeed) {
     setSplitAmounts(seedShares(parseMoney(total) || 0, memberOptions, seed));
@@ -182,7 +170,7 @@ export function RecurringTemplateDialog({
     setSplitAmounts(savedOrSeededShares(template?.splits, template?.amount ?? 0, memberOptions));
     setSharesTouched(!!template && template.splits.length > 0);
     setSplitSeed("default");
-    kept.reset();
+    clearError();
     req.clear();
   }
 
@@ -204,7 +192,7 @@ export function RecurringTemplateDialog({
             {isEdit ? dict.recurring.editDialogTitle : dict.recurring.addDialogTitle}
           </DialogTitle>
         </DialogHeader>
-        <form action={formAction} onSubmit={onSubmit} onInput={req.onInput} noValidate className="flex flex-col gap-4">
+        <form action={formAction} onSubmit={onSubmit} onReset={keepFormOnReset} onInput={req.onInput} noValidate className="flex flex-col gap-4">
           {isEdit && <input type="hidden" name="id" value={template.id} />}
           <div className="flex flex-col gap-2">
             <Label htmlFor="rt-name">{dict.recurring.nameLabel}</Label>
@@ -217,7 +205,7 @@ export function RecurringTemplateDialog({
               autoComplete="off"
               enterKeyHint="next"
               placeholder={dict.recurring.namePlaceholder}
-              defaultValue={kept.values.name ?? template?.name}
+              defaultValue={template?.name}
             />
             <FieldError fieldId="rt-name">{req.messageFor("name")}</FieldError>
           </div>
@@ -279,7 +267,7 @@ export function RecurringTemplateDialog({
                 max={31}
                 step={1}
                 placeholder={dict.recurring.dayOfMonthPlaceholder}
-                defaultValue={kept.values.dayOfMonth ?? template?.dayOfMonth ?? undefined}
+                defaultValue={template?.dayOfMonth ?? undefined}
               />
             </div>
           </div>
@@ -362,7 +350,7 @@ export function RecurringTemplateDialog({
               )}
             </div>
           )}
-          {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+          <BudgetFormError state={state} />
           <DialogFooter>
             <Button type="submit" disabled={pending || splitMismatch}>
               <PendingLabel pending={pending} busy={dict.recurring.saving} idle={isEdit ? dict.recurring.save : dict.recurring.add} />

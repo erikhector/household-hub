@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useMemo, useRef, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -31,11 +31,11 @@ import {
   type SplitSeed,
   type SplitSeedMember,
 } from "@/components/budget/split-amounts";
+import { BudgetFormError, keepFormOnReset, useBudgetFormAction } from "@/components/budget/budget-form";
 import { SplitEditor } from "@/components/budget/split-editor";
 import { SharedSplitFields, useSharedSplit } from "@/components/budget/shared-split-section";
 import type { ShareableHousehold } from "@/components/personal-budget/log-shared-expense-dialog";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
-import { useKeptFormValues } from "@/components/shared/use-kept-form-values";
 import { dateInPeriod, periodBounds, periodKeyOf } from "@/lib/budget-date-utils";
 import { useBudgetStartDay } from "@/components/budget/budget-period-context";
 import { toLocalDateKey } from "@/lib/local-date";
@@ -87,8 +87,6 @@ export type TransactionRow = {
   recurrenceFrequency: RecurrenceFrequency | null;
   splits: TransactionSplitRow[];
 };
-
-const initialState: ActionState = {};
 
 function buildInitialSplitAmounts(
   transaction: TransactionRow | undefined,
@@ -312,24 +310,17 @@ export function TransactionDialog({
   // split, or an even one after "Split evenly" (so changing the amount
   // afterwards keeps it even rather than snapping back to the default).
   const [splitSeed, setSplitSeed] = useState<SplitSeed>("default");
-  // UX-13: the description is the dialog's only uncontrolled text field,
-  // so it's the one a failed save would otherwise wipe.
-  const kept = useKeptFormValues(["description"]);
   // UX-183b: a missing amount, category or date is worded under its field
   // in the page's language (`noValidate` on the form), not by the browser.
   const req = useRequiredFields();
   function onSubmit(event: FormEvent<HTMLFormElement>) {
-    const blocked = req.check(event, [
+    req.check(event, [
       { name: "amount", id: "tx-amount", message: dict.amountRequired, numeric: true },
       { name: "categoryId", id: "tx-category-first", message: dict.categoryRequired },
       { name: "date", id: "tx-date", message: dict.dateRequired },
     ]);
-    if (!blocked) kept.onSubmit(event);
   }
-  const [state, formAction, pending] = useActionState(async (
-    prevState: ActionState,
-    formData: FormData,
-  ) => {
+  const { state, formAction, pending, clearError } = useBudgetFormAction(async (prevState, formData) => {
     const action = sharedOn && sharedSplit ? sharedSplit.action : isEdit ? updateAction : createAction;
     const result = await action(prevState, formData);
     if (!result.error) {
@@ -354,9 +345,12 @@ export function TransactionDialog({
                 action: {
                   label: dict.swipe.undo,
                   onClick: () => {
-                    void onUndoCreate(savedId).then((undone) => {
-                      if (undone.error) toast.error(dict.undoFailedToast);
-                    });
+                    void onUndoCreate(savedId).then(
+                      (undone) => {
+                        if (undone.error) toast.error(dict.undoFailedToast);
+                      },
+                      () => toast.error(dict.undoFailedToast),
+                    );
                   },
                 },
               }
@@ -373,7 +367,7 @@ export function TransactionDialog({
       }
     }
     return result;
-  }, initialState);
+  });
 
   function resetForTransaction() {
     setCategoryId(initialCategoryId());
@@ -395,7 +389,7 @@ export function TransactionDialog({
     );
     setPaidTouched(false);
     setSharesTouched(hasSplit(transaction, prefillFromTemplate));
-    kept.reset();
+    clearError();
     req.clear();
     shared.reset();
     setDate(toLocalDateKey(transaction?.date ?? newTransactionDate(monthKey, startDay, prefillFromTemplate)));
@@ -449,7 +443,7 @@ export function TransactionDialog({
             {isEdit ? dict.editTransactionDialogTitle : dict.addTransactionDialogTitle}
           </DialogTitle>
         </DialogHeader>
-        <form action={formAction} onSubmit={onSubmit} onInput={req.onInput} noValidate className="flex flex-col gap-4">
+        <form action={formAction} onSubmit={onSubmit} onReset={keepFormOnReset} onInput={req.onInput} noValidate className="flex flex-col gap-4">
           {isEdit && <input type="hidden" name="id" value={transaction.id} />}
           {!isEdit && prefillFromTemplate?.templateId && (
             <input type="hidden" name="recurringTemplateId" value={prefillFromTemplate.templateId} />
@@ -540,7 +534,7 @@ export function TransactionDialog({
               maxLength={200}
               autoComplete="off"
               placeholder={dict.descriptionPlaceholder}
-              defaultValue={kept.values.description ?? transaction?.description ?? prefillFromTemplate?.description ?? ""}
+              defaultValue={transaction?.description ?? prefillFromTemplate?.description ?? ""}
             />
           </div>
           {/* UX-179: "Repeats" brings repeating back to a new transaction,
@@ -648,7 +642,7 @@ export function TransactionDialog({
               )}
             </div>
           )}
-          {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+          <BudgetFormError state={state} />
           {/* In the form body rather than the footer, so it sits a whole
               footer away from Save (DESIGN.md M2) instead of beside it. */}
           {isEdit && onDelete && (

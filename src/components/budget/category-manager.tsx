@@ -1,8 +1,8 @@
 "use client";
 
-import { useActionState, useState, useTransition, type ReactElement } from "react";
-import { toast } from "sonner";
+import { useState, useTransition, type ReactElement } from "react";
 import { Pencil, Trash2 } from "lucide-react";
+import { BudgetFormError, useBudgetFormAction, useBudgetRequestFailed } from "@/components/budget/budget-form";
 import { LearnMore } from "@/components/budget/learn-more";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -29,6 +29,7 @@ import { format } from "@/lib/i18n/format";
 import type { ActionState } from "@/lib/actions/auth";
 import { PendingLabel } from "@/components/ui/pending-label";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
 import { useKeptFormValues } from "@/components/shared/use-kept-form-values";
 
@@ -124,8 +125,6 @@ export type CategoryManagerDict = {
   };
 };
 
-const initialState: ActionState = {};
-
 export function CategoryManager({
   categories,
   dict,
@@ -144,11 +143,11 @@ export function CategoryManager({
   deleteAction: DeleteCategoryAction;
 }) {
   const [isPending, startTransition] = useTransition();
+  const requestFailed = useBudgetRequestFailed();
 
   function handleDelete(categoryId: string) {
     startTransition(async () => {
-      const result = await deleteAction(categoryId);
-      if (result.error) toast.error(result.error);
+      await settleOptimisticAction(() => deleteAction(categoryId), requestFailed);
     });
   }
 
@@ -287,14 +286,11 @@ function EditCategoryDialog({
   const req = useRequiredFields();
   const kept = useKeptFormValues(KEPT_CATEGORY_FIELDS);
   const nameId = `category-name-${category.id}`;
-  const [state, formAction, pending] = useActionState(async (
-    prevState: ActionState,
-    formData: FormData,
-  ) => {
+  const { state, formAction, pending, clearError } = useBudgetFormAction(async (prevState, formData) => {
     const result = await updateAction(prevState, formData);
     if (!result.error) setOpen(false);
     return result;
-  }, initialState);
+  });
 
   return (
     <Dialog
@@ -302,6 +298,7 @@ function EditCategoryDialog({
       onOpenChange={(next) => {
         setOpen(next);
         req.clear();
+        clearError();
         kept.reset();
       }}
     >
@@ -355,7 +352,7 @@ function EditCategoryDialog({
               dict={dict}
             />
           )}
-          {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+          <BudgetFormError state={state} />
           {/* In the form body, a footer away from Save (DESIGN.md M2). */}
           <ConfirmDialog
             trigger={
@@ -405,14 +402,11 @@ export function AddCategoryDialog({
   // UX-183b: see EditCategoryDialog.
   const req = useRequiredFields();
   const kept = useKeptFormValues(KEPT_CATEGORY_FIELDS);
-  const [state, formAction, pending] = useActionState(async (
-    prevState: ActionState,
-    formData: FormData,
-  ) => {
+  const { state, formAction, pending, clearError } = useBudgetFormAction(async (prevState, formData) => {
     const result = await createAction(prevState, formData);
     if (!result.error) setOpen(false);
     return result;
-  }, initialState);
+  });
 
   return (
     <Dialog
@@ -420,6 +414,7 @@ export function AddCategoryDialog({
       onOpenChange={(next) => {
         setOpen(next);
         req.clear();
+        clearError();
         kept.reset();
       }}
     >
@@ -501,7 +496,7 @@ export function AddCategoryDialog({
               dict={dict}
             />
           )}
-          {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+          <BudgetFormError state={state} />
           <DialogFooter>
             <Button type="submit" disabled={pending}>
               <PendingLabel pending={pending} busy={dict.categories.adding} idle={dict.categories.add} />

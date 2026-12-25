@@ -126,35 +126,6 @@ Parallel-safe except where noted.
 
 ### UX
 
-- [ ] **UX-222. Keep the budget pages on screen when a save doesn't get through** (impact: high, effort: M) —
-      on a dropped connection, Add transaction replaces the whole page with
-      "This page hit a problem" and the typed transaction is lost, on both
-      budgets. Reproduced on Pixel 7 by aborting the POST; editing a
-      category, a recurring item or a planned bill, Clear debt, pausing a
-      recurring item, and "Log as is" and "Mark as accounted for" in Needs
-      attention do the same. Nothing catches the rejected action in
-      `src/components/budget/` `transaction-dialog.tsx:329`,
-      `category-manager.tsx:290`, `recurring-template-dialog.tsx:155`,
-      `planned-expense-dialog.tsx:144`, `household-balances.tsx:93`,
-      `due-recurring-widget.tsx:281` and `:293`, and
-      `recurring-templates-panel.tsx:115`. By reading, these have the same
-      gap: Add category (`category-manager.tsx:408`) and a category's delete
-      (`:149`), the other three row actions in `recurring-templates-panel.tsx`
-      (`:122`, `:150`, `:164`), `starter-category-picker.tsx:77`,
-      `onboarding-currency.tsx:49`, `read-only-household-banner.tsx:48` and
-      `personal-budget/log-shared-expense-dialog.tsx:186`. Breaks M8 and M5;
-      UX-220 fixed the same thing for tasks and household settings. Fix, with
-      `errors.requestFailed` as the message: `guardFormAction` for the
-      `useActionState` forms, keeping every typed value (check Clear debt and
-      the shared-expense dialog, which React resets once the action settles),
-      and `settleOptimisticAction` for the click actions. The household
-      switch in the read-only banner needs its own catch with
-      `unstable_rethrow` first, since it redirects when it works.
-      Acceptance: in `mobile` and `desktop`, with the action's POST aborted,
-      each form above stays open with what was typed and an error line, and a
-      retry of Add transaction saves it once; each click action shows an
-      error toast and the row stays as it was; the starter set keeps its
-      ticks; and the error boundary never shows.
 - [ ] **UX-223. Show amounts and row actions in the budget's Activity list on a tablet** (impact: high, effort: S) —
       at 810 px with the sidebar open, and at 863 px (a phone in landscape),
       the transactions table is wider than its column, so what a transaction

@@ -6,6 +6,7 @@ import { categoryTotals, pausedTemplateRows } from "@/lib/budget/category-totals
 import { requireHousehold } from "@/lib/session";
 import { getDictionary, getLocale, type Dictionary, type Locale } from "@/lib/i18n/get-dictionary";
 import { getHideAmounts } from "@/lib/get-hide-amounts";
+import { BudgetRequestFailedMessage } from "@/components/budget/budget-form";
 import { HideAmountsProvider } from "@/components/budget/hide-amounts-context";
 import { BudgetPageHeader } from "@/components/budget/budget-page-header";
 import { format } from "@/lib/i18n/format";
@@ -1036,54 +1037,56 @@ export default async function BudgetPage(props: PageProps<"/dashboard/budget">) 
 
   return (
     <HideAmountsProvider hiddenOnServer={hideAmounts} saveFailedToast={dict.errors.requestFailed}>
-      <div className="flex flex-col gap-6">
-        <BudgetPageHeader dict={dict.hideAmounts}>
-          <PageTitle>{dict.budget.title}</PageTitle>
-          {/* Phone pass (Oct 2026), P6: hidden on phones, where the title,
-              month bar and tabs already filled ~40% of the first screen
-              before any number showed. */}
-          <p className="text-sm text-muted-foreground max-sm:hidden">{dict.budget.subtitle}</p>
-          {/* UX-110: phones get one line saying what this budget is for. */}
-          <p className="text-sm text-muted-foreground sm:hidden">
-            {format(dict.budget.purpose, { household: viewedHouseholdName })}
-          </p>
-        </BudgetPageHeader>
+      <BudgetRequestFailedMessage message={dict.errors.requestFailed}>
+        <div className="flex flex-col gap-6">
+          <BudgetPageHeader dict={dict.hideAmounts}>
+            <PageTitle>{dict.budget.title}</PageTitle>
+            {/* Phone pass (Oct 2026), P6: hidden on phones, where the title,
+                month bar and tabs already filled ~40% of the first screen
+                before any number showed. */}
+            <p className="text-sm text-muted-foreground max-sm:hidden">{dict.budget.subtitle}</p>
+            {/* UX-110: phones get one line saying what this budget is for. */}
+            <p className="text-sm text-muted-foreground sm:hidden">
+              {format(dict.budget.purpose, { household: viewedHouseholdName })}
+            </p>
+          </BudgetPageHeader>
 
-        {readOnly && (
-          <ReadOnlyHouseholdBanner
-            householdId={householdId}
-            householdName={viewedHouseholdName}
-            activeHouseholdName={household.name}
-            returnTo={`/dashboard/budget?month=${monthKey}`}
-            dict={dict.budget.readOnlyHousehold}
-          />
-        )}
+          {readOnly && (
+            <ReadOnlyHouseholdBanner
+              householdId={householdId}
+              householdName={viewedHouseholdName}
+              activeHouseholdName={household.name}
+              returnTo={`/dashboard/budget?month=${monthKey}`}
+              dict={dict.budget.readOnlyHousehold}
+            />
+          )}
 
-        <Suspense fallback={<BudgetTabsSkeleton label={dict.common.loading} />}>
-          <BudgetTabsSection
-            householdId={householdId}
-            householdName={viewedHouseholdName}
-            userId={userId}
-            dict={dict}
-            locale={locale}
-            hideAmounts={hideAmounts}
-            currencyCode={currencyCode}
-            monthStart={monthStart}
-            monthEnd={monthEnd}
-            monthKey={monthKey}
-            currentMonthKey={currentMonthKey}
-            startDay={startDay}
-            recurringLookbackStart={recurringLookbackStart}
-            trendWindowStart={trendWindowStart}
-            trendWindowEnd={trendWindowEnd}
-            now={now}
-            readOnly={readOnly}
-            canChangeCurrency={!readOnly && role === "OWNER"}
-            householdParam={householdParam}
-            openPrices={searchParams.prices === "1"}
-          />
-        </Suspense>
-      </div>
+          <Suspense fallback={<BudgetTabsSkeleton label={dict.common.loading} />}>
+            <BudgetTabsSection
+              householdId={householdId}
+              householdName={viewedHouseholdName}
+              userId={userId}
+              dict={dict}
+              locale={locale}
+              hideAmounts={hideAmounts}
+              currencyCode={currencyCode}
+              monthStart={monthStart}
+              monthEnd={monthEnd}
+              monthKey={monthKey}
+              currentMonthKey={currentMonthKey}
+              startDay={startDay}
+              recurringLookbackStart={recurringLookbackStart}
+              trendWindowStart={trendWindowStart}
+              trendWindowEnd={trendWindowEnd}
+              now={now}
+              readOnly={readOnly}
+              canChangeCurrency={!readOnly && role === "OWNER"}
+              householdParam={householdParam}
+              openPrices={searchParams.prices === "1"}
+            />
+          </Suspense>
+        </div>
+      </BudgetRequestFailedMessage>
     </HideAmountsProvider>
   );
 }
