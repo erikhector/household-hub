@@ -10467,6 +10467,16 @@ lockfile moves are what that release's own ranges require (`sql-escaper`
 1.10.5, and `named-placeholders` dropped). Remove the override once the
 installed `prisma` asks for `mysql2` 3.25.0 or newer by itself.
 `npm audit --omit=dev` is clean again.
+DEPS-21 cleared a low `hono` advisory (GHSA-fchq-xxfc-3c5m, the AWS Lambda
+adapters trust the `Host` header, fixed in 4.13.26) in the copy under
+`@modelcontextprotocol/sdk`, and a moderate `postcss-selector-parser` one
+(GHSA-67xj-gfww-g738, quadratic selector parsing, 7.0.0–7.1.7) in the
+dev-only copy under `shadcn`. Squirrel doesn't deploy through those Lambda
+adapters, and both sat below CI's `--audit-level=high`. Both parents' ranges
+accept the fix, so `npm update hono postcss-selector-parser` moved them to
+4.13.28 and 7.2.1 in the lockfile alone, with no `overrides` entry; the only
+other move is `cssesc`, dropped because nothing needs it any more. The full
+`npm audit` (dev included) is clean.
 
 ## Navigation & responsive layout
 

@@ -97,21 +97,6 @@ Parallel-safe except where noted.
 
 ### Dependencies
 
-- [ ] **DEPS-21. Clear the hono and postcss-selector-parser advisories** (impact: low, effort: S, own PR — lockfile only) —
-      `npm audit --omit=dev` reports GHSA-fchq-xxfc-3c5m (low, hono
-      < 4.13.26: the AWS Lambda adapters trust the `Host` header) in the
-      hono 4.13.24 under `@modelcontextprotocol/sdk`. Squirrel doesn't
-      deploy through those adapters, so this is audit hygiene. The full
-      `npm audit` adds GHSA-67xj-gfww-g738 (moderate,
-      postcss-selector-parser 7.0.0–7.1.7: quadratic parsing) in the 7.1.6
-      copy under `shadcn`, dev only. Both parents' ranges accept the fix:
-      a trial `npm update hono postcss-selector-parser
-      --package-lock-only` moved them to 4.13.28 and 7.2.1, dropped the
-      unused `cssesc` and touched nothing else, with no `overrides` entry.
-      Both sit below CI's `--audit-level=high`, so nothing is red today.
-      Acceptance: `npm audit` (dev included) reports 0 vulnerabilities,
-      `package.json` is unchanged, and `npm run check` and
-      `npm run build` pass.
 - [ ] **DEPS-22. Land the December minor and patch bumps** (impact: low, effort: S, own PR — touches `package.json`/lockfile; after DEPS-21) —
       `npm outdated`: @sentry/nextjs 11.28.0 → 11.29.0, lucide-react
       1.94.0 → 1.96.0, resend 6.50.0 → 6.51.2, @vercel/functions 4.0.5 →
