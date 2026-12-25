@@ -112,35 +112,6 @@ Parallel-safe except where noted.
 
 ### UX
 
-- [ ] **UX-224. Keep the budget Overview and Insights readable at 200% text and at 320 px** (impact: high, effort: M) —
-      with text at 200% on Pixel 7, the Safe to spend figure runs out of its
-      card and is cut off (454–509 px wide in a 388 px card), the names of
-      categories over their limit are 0 px wide, so the row says something is
-      over but not what, and so are the labels of the split legend ("Spent",
-      "Still due"), the savings goal's name and the expenses list under the
-      donut. In Needs attention a Swedish due row leaves its name about 50 px,
-      so it stacks two or three letters per line, 520 px tall. At normal text
-      on a 320 px phone the over-limit names already shrink to 43 px ("Hem…",
-      "Mat …"), and at 412 px the legend cuts "Safe to spend" itself. Breaks
-      M9. The `text-200` sweep misses all of it because the seed has no
-      budget data. Causes: a `truncate` name beside a `shrink-0` amount in
-      `src/components/budget/limit-alerts.tsx:55`, `savings-goals.tsx:89`,
-      `safe-to-spend.tsx:300` and `src/components/charts/donut-chart.tsx:216`;
-      the unwrappable figure at `safe-to-spend.tsx:264`; and Log and ⋯ beside
-      the name in `due-recurring-widget.tsx:226`. Fix: let the amount wrap
-      under the name (`flex-wrap` with a rem minimum width on the name, and
-      `break-words` instead of `truncate`), put a due row's actions on their
-      own line when the name has no room (UX-208 did it for Setup's rows),
-      drop the legend to one column when its labels don't fit, and cap the
-      figure's size by the card's width.
-      Acceptance: extend `e2e/text-size.mobile.spec.ts` (`mobile`, `en` and
-      `sv`) with a seeded budget: a category over its limit with a long name,
-      a due recurring item, a savings goal and a five-digit amount in SEK. At
-      200% text, and at 320 px with normal text, the figure and every amount
-      end inside their card, and each category, legend, goal and bill name is
-      shown whole (`scrollWidth <= clientWidth`, width above 0) with no
-      ordinary word such as "Bredband" split across lines.
-
 ---
 
 ## Phase 2 — schema changes, one at a time

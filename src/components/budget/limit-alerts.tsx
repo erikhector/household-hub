@@ -49,21 +49,26 @@ export function LimitAlertList({
         const content = (
           <>
             <TriangleAlert
-              className={"size-4 shrink-0 " + (alert.over ? "text-destructive" : "text-warning")}
+              className={"size-4 shrink-0 large-text:max-sm:size-[16px] " + (alert.over ? "text-destructive" : "text-warning")}
               aria-hidden
             />
-            <span className="min-w-0 flex-1 truncate text-sm font-medium">{alert.name}</span>
-            <span className="flex shrink-0 flex-col items-end text-sm tabular-nums">
-              <span className={alert.over ? "text-destructive" : "text-foreground"}>
-                {format(dict.limitSpentOfLimit, {
-                  spent: numberFormat.format(alert.spent),
-                  limit: numberFormat.format(alert.available),
-                })}
-              </span>
-              <span className={"text-xs " + (alert.over ? "text-destructive" : "text-muted-foreground")}>
-                {alert.over
-                  ? format(dict.limitOver, { amount: numberFormat.format(alert.spent - alert.available) })
-                  : format(dict.limitUsed, { percent: Math.floor(alert.percent) })}
+            {/* UX-224 (M9): the name says what is over, so it's never cut. With
+                less than 7rem left beside the amounts (a 320 px phone, large
+                text) they drop under it, and wrap at the "/" themselves. */}
+            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 text-sm">
+              <span className="min-w-0 grow basis-28 break-words font-medium">{alert.name}</span>
+              <span className="ml-auto flex max-w-full flex-col items-end text-right tabular-nums">
+                <span className={alert.over ? "text-destructive" : "text-foreground"}>
+                  {format(dict.limitSpentOfLimit, {
+                    spent: numberFormat.format(alert.spent),
+                    limit: numberFormat.format(alert.available),
+                  })}
+                </span>
+                <span className={"text-xs " + (alert.over ? "text-destructive" : "text-muted-foreground")}>
+                  {alert.over
+                    ? format(dict.limitOver, { amount: numberFormat.format(alert.spent - alert.available) })
+                    : format(dict.limitUsed, { percent: Math.floor(alert.percent) })}
+                </span>
               </span>
             </span>
           </>
@@ -73,13 +78,13 @@ export function LimitAlertList({
             {alert.href ? (
               <Link
                 href={alert.href}
-                className="flex min-h-11 items-center gap-2 rounded-md border py-1 pr-1.5 pl-3 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+                className="flex min-h-11 items-center gap-2 large-text:max-sm:gap-[8px] rounded-md border py-1 pr-1.5 pl-3 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
               >
                 {content}
-                <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground large-text:max-sm:size-[16px]" aria-hidden />
               </Link>
             ) : (
-              <div className="flex min-h-11 items-center gap-2 rounded-md border py-1 pr-1.5 pl-3">
+              <div className="flex min-h-11 items-center gap-2 large-text:max-sm:gap-[8px] rounded-md border py-1 pr-1.5 pl-3">
                 {content}
               </div>
             )}

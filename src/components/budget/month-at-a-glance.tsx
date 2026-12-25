@@ -139,12 +139,14 @@ export function MonthAtAGlance({
             const Arrow = direction === "more" ? ArrowUpRight : direction === "less" ? ArrowDownRight : Minus;
             return (
               <li key={key} className="flex flex-col gap-1.5">
-                <div className="flex items-baseline gap-2 text-sm">
-                  <span className="min-w-0 flex-1 truncate text-muted-foreground">{dict[label]}</span>
-                  <span className="shrink-0 font-semibold tabular-nums">{numberFormat.format(now)}</span>
+                {/* UX-224 (M9): at large text the amount drops under its
+                    label, and the change under the bars. */}
+                <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
+                  <span className="min-w-0 grow basis-28 break-words text-muted-foreground">{dict[label]}</span>
+                  <span className="ml-auto font-semibold tabular-nums">{numberFormat.format(now)}</span>
                 </div>
-                <div className="flex items-center gap-3">
-                  <div aria-hidden className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <div aria-hidden className="flex min-w-0 grow basis-24 flex-col gap-0.5">
                     {/* A negative amount has no bar: the amount says it. */}
                     <span
                       className={`h-2 rounded-r-[4px] ${EMPHASIS_FILL}`}
@@ -155,7 +157,7 @@ export function MonthAtAGlance({
                       style={{ width: `${(Math.max(0, before) / scale) * 100}%` }}
                     />
                   </div>
-                  <span className="ml-auto flex w-36 shrink-0 items-center justify-end gap-1 text-xs text-muted-foreground tabular-nums">
+                  <span className="ml-auto flex w-36 max-w-full shrink-0 items-center justify-end gap-1 text-xs text-muted-foreground tabular-nums">
                     <Arrow className="size-3.5 shrink-0" aria-hidden />
                     {changeText}
                   </span>
