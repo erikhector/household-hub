@@ -110,30 +110,6 @@ Parallel-safe except where noted.
       (ESLint, TypeScript, `@types/node`, `prisma` 8, next-auth's v4
       `latest` tag); `npm audit --omit=dev` reports 0; `npm run ci:local`
       is green.
-- [ ] **DEPS-23. Hold Prisma on 7 so a routine bump can't pull in the 8 CLI** (impact: med, effort: S) —
-      `prisma` 8.0.1 became npm's `latest` on 2026-12-22, while
-      `@prisma/client` and `@prisma/adapter-pg` still have 7.10.1 as
-      theirs. It's a different product, not a drop-in major: running
-      8.0.1's `--help` shows no `generate`, `validate` or `migrate`
-      command (it has `contract`, `db` and `migration` instead), and its
-      client is a new package set (`@prisma/orm-postgres` and four
-      others). The `postinstall` script, `ci.yml:217-224` and
-      production's `migrate deploy` (`scripts/vercel-build.mjs:42`) all
-      need the 7 commands. `.github/dependabot.yml` has no Prisma ignore,
-      so it can open a major PR that can't work. Add
-      `version-update:semver-major` ignores for `prisma`,
-      `@prisma/client` and `@prisma/adapter-pg`, with a comment saying
-      why, like the ESLint one. Moving to 8 (51 models, 99 migrations,
-      every query) is a project of its own and not part of this
-      item. Record the hold in REQUIREMENTS.md beside the other pins,
-      correct "Prisma's 8.0 RC" in "Dependency audit findings", and note
-      how long 7 gets security fixes (search results for Prisma's docs say
-      18 months after 8's general availability; confirm on
-      prisma.io/docs, which this scan couldn't open).
-      Acceptance: `.github/dependabot.yml` ignores majors for the three
-      packages and still allows their 7.x minors and patches;
-      REQUIREMENTS.md states the hold, the reason and the support window;
-      the installed Prisma packages stay on 7.x.
 
 ### Performance
 
