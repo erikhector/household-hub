@@ -2,6 +2,8 @@
 
 import { useMemo, useOptimistic, useTransition } from "react";
 import { toast } from "sonner";
+import { useBudgetRequestFailed } from "@/components/budget/budget-form";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { setHouseholdCurrencyAction } from "@/lib/actions/household";
@@ -33,6 +35,7 @@ export function OnboardingCurrency({
   currencyDict: Dictionary["household"]["currency"];
 }) {
   const [isPending, startTransition] = useTransition();
+  const requestFailed = useBudgetRequestFailed();
   const [optimisticValue, setOptimisticValue] = useOptimistic(currencyCode ?? NONE);
 
   const labels = useMemo(() => {
@@ -48,9 +51,11 @@ export function OnboardingCurrency({
     if (next === optimisticValue) return;
     startTransition(async () => {
       setOptimisticValue(next);
-      const result = await setHouseholdCurrencyAction(next === NONE ? null : next);
-      if (result.error) toast.error(result.error);
-      else toast.success(currencyDict.savedToast);
+      const result = await settleOptimisticAction(
+        () => setHouseholdCurrencyAction(next === NONE ? null : next),
+        requestFailed,
+      );
+      if (result) toast.success(currencyDict.savedToast);
     });
   }
 

@@ -20,6 +20,8 @@ import type {
   RecurringTemplateRow,
 } from "@/components/budget/recurring-template-dialog";
 import type { MemberOption } from "@/components/budget/transaction-dialog";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
+import { useBudgetRequestFailed } from "@/components/budget/budget-form";
 import { format } from "@/lib/i18n/format";
 import type { ActionState } from "@/lib/actions/auth";
 import type { BudgetDict } from "@/components/budget/budget-dict";
@@ -101,6 +103,7 @@ export function RecurringTemplateList({
   updateTemplateAction: RecurringTemplateFormAction;
 }) {
   const [isPending, startTransition] = useTransition();
+  const requestFailed = useBudgetRequestFailed();
   const numberFormat = useBudgetMoneyFormat(locale, currencyCode);
 
   // Due first (it wants doing), then accounted for (it can be undone), then
@@ -113,15 +116,13 @@ export function RecurringTemplateList({
 
   function handleTogglePause(id: string, active: boolean) {
     startTransition(async () => {
-      const result = await onTogglePause(id, active);
-      if (result.error) toast.error(result.error);
+      await settleOptimisticAction(() => onTogglePause(id, active), requestFailed);
     });
   }
 
   function handleDelete(id: string) {
     startTransition(async () => {
-      const result = await onDelete(id);
-      if (result.error) toast.error(result.error);
+      await settleOptimisticAction(() => onDelete(id), requestFailed);
     });
   }
 
@@ -148,9 +149,8 @@ export function RecurringTemplateList({
               template.status === "due"
                 ? () =>
                     startTransition(async () => {
-                      const result = await onAcknowledge(template.id);
-                      if (result.error) toast.error(result.error);
-                      else toast.success(format(dict.recurring.acknowledgedToast, { name: template.name }));
+                      const result = await settleOptimisticAction(() => onAcknowledge(template.id), requestFailed);
+                      if (result) toast.success(format(dict.recurring.acknowledgedToast, { name: template.name }));
                     })
                 : undefined
             }
@@ -162,9 +162,8 @@ export function RecurringTemplateList({
                   disabled={isPending}
                   onClick={() =>
                     startTransition(async () => {
-                      const result = await onUnacknowledge(template.id);
-                      if (result.error) toast.error(result.error);
-                      else toast.success(format(dict.recurring.undoToast, { name: template.name }));
+                      const result = await settleOptimisticAction(() => onUnacknowledge(template.id), requestFailed);
+                      if (result) toast.success(format(dict.recurring.undoToast, { name: template.name }));
                     })
                   }
                 >

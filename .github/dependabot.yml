@@ -31,6 +31,17 @@ updates:
       # in package.json: widen both when typescript-eslint's bound moves.
       - dependency-name: typescript
         versions: [">=6.1.0"]
+      # Prisma 8 is a different product, not a drop-in major: its CLI has no
+      # `generate`, `validate` or `migrate`, which `postinstall`, CI and
+      # production's `migrate deploy` all need, and its client is a new set
+      # of packages. The three move together, by hand, as a project of their
+      # own (DEPS-23). 7.x minors and patches still come in the group above.
+      - dependency-name: prisma
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@prisma/client"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@prisma/adapter-pg"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

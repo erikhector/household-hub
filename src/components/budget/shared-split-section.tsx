@@ -193,6 +193,7 @@ export function SharedSplitFields({
               onUseDefault={split.useDefault}
               numberFormat={numberFormat}
               dict={dict}
+              lastEnterKeyHint="next"
             />
           ) : (
             <div className="flex items-start justify-between gap-3">

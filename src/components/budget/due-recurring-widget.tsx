@@ -40,6 +40,8 @@ import {
   type PlannedExpenseRow,
 } from "@/components/budget/planned-expenses-panel";
 import type { RecurringTemplateListRow } from "@/components/budget/recurring-templates-panel";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
+import { useBudgetRequestFailed } from "@/components/budget/budget-form";
 import { format } from "@/lib/i18n/format";
 import type { ActionState } from "@/lib/actions/auth";
 import { plannedTexts, type BudgetDict } from "@/components/budget/budget-dict";
@@ -162,6 +164,7 @@ export function DueRecurringWidget({
   updateTransactionAction: TransactionFormAction;
 }) {
   const [isPending, startTransition] = useTransition();
+  const requestFailed = useBudgetRequestFailed();
   const numberFormat = useBudgetMoneyFormat(locale, currencyCode);
   // Due dates are UTC-noon calendar days, so they're shown in UTC (as in
   // PlannedExpensesPanel).
@@ -279,9 +282,8 @@ export function DueRecurringWidget({
                     <DropdownMenuItem
                       onClick={() =>
                         startTransition(async () => {
-                          const result = await onLogAsIs(template.id);
-                          if (result.error) toast.error(result.error);
-                          else toast.success(format(dict.recurring.loggedAsIsToast, { name: template.name }));
+                          const result = await settleOptimisticAction(() => onLogAsIs(template.id), requestFailed);
+                          if (result) toast.success(format(dict.recurring.loggedAsIsToast, { name: template.name }));
                         })
                       }
                     >
@@ -291,9 +293,8 @@ export function DueRecurringWidget({
                     <DropdownMenuItem
                       onClick={() =>
                         startTransition(async () => {
-                          const result = await onAcknowledge(template.id);
-                          if (result.error) toast.error(result.error);
-                          else toast.success(format(dict.recurring.acknowledgedToast, { name: template.name }));
+                          const result = await settleOptimisticAction(() => onAcknowledge(template.id), requestFailed);
+                          if (result) toast.success(format(dict.recurring.acknowledgedToast, { name: template.name }));
                         })
                       }
                     >

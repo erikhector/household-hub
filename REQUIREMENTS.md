@@ -95,7 +95,10 @@ easy for AI coding agents to work in correctly:
   the opt-outs still cover every category. Re-checked on DEPS-19's bump to
   11.28.0: the only key left at its default is `frameContextLines`, the
   source lines around each stack frame, which is the app's own code and
-  not user data.
+  not user data. Re-checked on DEPS-22's bump to 11.29.0: the
+  `DataCollection` options are the same as in 11.28.0, and the reworked
+  Vercel cron check-ins stay opt-in (`_experimental.vercelCronsMonitoring`,
+  which `next.config.ts` doesn't set).
 - **Cache Components is on, with nothing cached yet (PERF-31).**
   `next.config.ts` sets `cacheComponents` and `partialPrefetching`, the
   prerequisite for `"use cache"` (PERF-32a on). The five route handlers
@@ -4620,6 +4623,37 @@ through `BudgetTabs`/`PersonalBudgetTabs` and `BudgetOnboarding`/
 `PersonalBudgetOnboarding` — unchanged otherwise, since their own merge is
 BUDGET-4/5 — because their zero-categories empty state renders
 `AddCategoryDialog` too.
+
+#### Dropped requests on the budget pages (UX-222)
+
+A save that never arrives (offline, a flaky mobile connection) leaves both
+budget pages on screen instead of reaching the dashboard error boundary, and
+says `errors.requestFailed` (M8, M5). Each page passes the text once, through
+`BudgetRequestFailedMessage` (`src/components/budget/budget-form.tsx`).
+
+- **Forms**: add and edit transaction (with "Split with household"), add
+  and edit category, the recurring item, the planned bill or income, Clear
+  debt, and "Log payment" on a shared bill use `useBudgetFormAction`, which
+  wraps their action in `guardFormAction` (UX-210). The dialog stays open
+  with an error line scrolled into view (`BudgetFormError`), and opens clean
+  again after a cancelled attempt. They keep what was typed by cancelling
+  React's form reset (`keepFormOnReset`): a reset also puts a controlled
+  checkbox or radio back to what it was when the dialog opened, so a retry
+  could have saved another category or dropped the split.
+- **A dialog closed while its save is on its way**: a failure is toasted, as
+  there is no form left to show it in, and one opened since keeps its own
+  entry with no error. A save that goes through late doesn't close or clear
+  a dialog opened since.
+- **Click actions**: "Log as-is" and "Mark as accounted for" in Needs
+  attention, a recurring item's mark, undo, pause, resume and delete, a
+  category's delete, the starter set and the first-run currency go through
+  `settleOptimisticAction`: an error toast, and the row, ticks or currency
+  stay as they were. A dropped Undo on the "Added …" toast shows that
+  Undo's own failure text.
+- **The read-only banner's switch** toasts and stays. It redirects when it
+  works, so its catch calls `unstable_rethrow` first.
+
+`e2e/ux-222.spec.ts` aborts the Server Action requests for each.
 
 #### BudgetTabs (BUDGET-4)
 
@@ -9652,10 +9686,10 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
   as "No such task.", and the token-access errors are English); unexpected
   errors are logged to Sentry and answered with a generic one. Toggle
   actions are wrapped to set a state (`set_shopping_item_purchased`,
-  `set_task_done`), so repeating a call after the first has answered is
-  harmless; two sent at the same moment can still both toggle. The token
-  and setup command on the Profile card are copy-only, never offered to
-  the share sheet (`CopyLinkButton`'s `shareable={false}`).
+  `set_shopping_items_purchased`, `set_task_done`), so repeating a call
+  after the first has answered is harmless; two sent at the same moment can
+  still both toggle. The token and setup command on the Profile card are
+  copy-only, never offered to the share sheet (`CopyLinkButton`'s `shareable={false}`).
 - **Tools in MCP-1**: `get_household`; shopping: `list_shopping_lists`,
   `get_shopping_list`, `add_shopping_list_items`,
   `set_shopping_item_purchased`, `update_shopping_list_item`,
@@ -9690,6 +9724,19 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
   every waiting row at its listed amount, like "All done"). A named list
   that isn't active gets its own error rather than "no such list" in the
   tools that add to a list (smart add, low stock, a repurchase suggestion).
+  `set_shopping_items_purchased` (GAP-102) ticks or unticks 1 to 100 rows in
+  one call, each through the same toggle as `set_shopping_item_purchased`,
+  so stock, put-away mode and low-stock auto-add behave the same. A repeated
+  id counts once, and each row's state is read again right before its own
+  toggle, so a row another member ticked earlier in the call isn't flipped
+  back. Repeating a call is safe once it has answered; a resend that overlaps
+  one still running can untick a row in the short gap between that read and
+  the toggle, so the tool's description tells the assistant to check
+  `get_shopping_list` after a timeout before sending it again. It
+  answers per row (`changed`, `unchanged`, or `failed` with a message for an
+  id that isn't the household's, a row deleted meanwhile or an action's
+  error), and `ok` is false when any row failed; the other rows still go
+  through.
   `get_shopping_list` now also gives each row's category and
   `awaitingPutAway`, and whether the list has a share link. Rows:
   `move_shopping_list_item`, `set_shopping_item_price`,
@@ -10451,7 +10498,8 @@ lockfile-only `npm audit fix` then moved `typescript-eslint` 8.70 to 8.76
 `semver` copies, which clears the two lint-time `minimatch` advisories
 DEPS-16 left, so the full `npm audit` is clean too. What `npm outdated`
 still lists is held back on purpose: ESLint 10, TypeScript 7, `@types/node`
-26 (Node is pinned to 24), Prisma's 8.0 RC, and `next-auth`'s `latest` tag,
+26 (Node is pinned to 24), `prisma` 8 (a different product, held on 7 by
+DEPS-23, see "Releases & What's new"), and `next-auth`'s `latest` tag,
 which points at v4. Two Sentry 11.27 changes to know about: the browser SDK
 catches global errors with `addEventListener` instead of patching
 `window.onerror` (the app never touched `window.onerror`, so nothing
@@ -10476,6 +10524,25 @@ lockfile moves are what that release's own ranges require (`sql-escaper`
 1.10.5, and `named-placeholders` dropped). Remove the override once the
 installed `prisma` asks for `mysql2` 3.25.0 or newer by itself.
 `npm audit --omit=dev` is clean again.
+DEPS-21 cleared a low `hono` advisory (GHSA-fchq-xxfc-3c5m, the AWS Lambda
+adapters trust the `Host` header, fixed in 4.13.26) in the copy under
+`@modelcontextprotocol/sdk`, and a moderate `postcss-selector-parser` one
+(GHSA-67xj-gfww-g738, quadratic selector parsing, 7.0.0–7.1.7) in the
+dev-only copy under `shadcn`. Squirrel doesn't deploy through those Lambda
+adapters, and both sat below CI's `--audit-level=high`. Both parents' ranges
+accept the fix, so `npm update hono postcss-selector-parser` moved them to
+4.13.28 and 7.2.1 in the lockfile alone, with no `overrides` entry; the only
+other move is `cssesc`, dropped because nothing needs it any more. The full
+`npm audit` (dev included) is clean.
+DEPS-22 landed the next round of minor and patch bumps: `@sentry/nextjs`
+11.29.0, `lucide-react` 1.96.0, `resend` 6.51.2, `@vercel/functions` 4.0.8
+and `knip` 6.58.0. None is a security fix and none needed a code change; the
+other lockfile moves are those packages' own dependencies. `npm outdated` is
+back to the held-back list under DEPS-19. One Sentry 11.29 change to know
+about: when a coding agent runs the build or the server soon after
+`@sentry/nextjs` is added to `package.json`, the SDK can print a `[sentry]`
+hint to stderr recommending its setup checklist (tracing and logs on). It's
+only log output, and Squirrel keeps both off on purpose, so ignore it.
 
 ## Navigation & responsive layout
 
@@ -11341,6 +11408,25 @@ version or the notes by hand.
   `>=4.8.4 <6.1.0`) and would fail `npm ci`. TypeScript itself is pinned
   `~6.0.3` in `package.json` for the same reason (DEPS-13): `^6` would
   admit a 6.1. Both follow that bound and widen when it moves.
+  It also skips majors of `prisma`, `@prisma/client` and
+  `@prisma/adapter-pg`, which stay on 7 (DEPS-23); their 7.x minors and
+  patches still arrive in the grouped PR. `prisma` 8.0.1 became npm's
+  `latest` on 2026-12-22 while the other two still had 7.10.1 as theirs,
+  and it's a different product rather than a drop-in major: its CLI has
+  no `generate`, `validate` or `migrate` (it has `contract`, `db` and
+  `migration`), which `postinstall`, `ci.yml` and production's
+  `migrate deploy` (`scripts/vercel-build.mjs`) all need, and its client
+  is a new set of packages (`@prisma/orm-postgres` and others). The
+  `^7.10.1` ranges in `package.json` already keep 8 out of an ordinary
+  install or `npm update`; only a PR that rewrites them could bring it
+  in, so don't run `npm install prisma@latest`. The ignores cover version
+  updates only: Dependabot can still open a security PR for a major, and
+  one that moves Prisma to 8 is to be closed, not merged. Prisma's
+  [security policy](https://github.com/prisma/orm/blob/HEAD/SECURITY.md)
+  supports the latest 7.x release "until eighteen months after release
+  8.0 was published". Release 8.0 starts at 8.0.1 (there is no 8.0.0), so
+  that is until about 2028-06-22, and the move to 8 (every model,
+  migration and query) has to be its own project before then.
   `@types/bcryptjs` is gone:
   `bcryptjs` 3 ships its own types.
   The fast CI job also runs `npm audit --omit=dev --audit-level=high`:
@@ -12227,12 +12313,15 @@ than trust training data). `src/app/manifest.ts` is the app's manifest
   set on the last field of the recipe-import, add-category and stock-scan
   "new item" inputs.
   (UX-147) The budget dialogs follow suit: every text and number field in
-  the category add/edit, recurring-item and transaction dialogs sets
+  the category add/edit, recurring-item, planned-bill, transaction, Clear
+  debt and shared "Log payment" dialogs sets
   `autoComplete="off"`, and the last field of each form sets
-  `enterKeyHint` (`done`; earlier fields `next`). In the recurring dialog
-  Due day is `next` while "Split this bill" is on and each member's share is
-  `next` except the last. Covered by
-  `e2e/budget-form-autofill.spec.ts`.
+  `enterKeyHint` (`done`; earlier fields `next`). When a split adds its
+  fields at the end, the field before it (the recurring dialog's Due day, the
+  planned bill's Amount, the transaction's Description) is `next` while the
+  split is on, and only the last split field is `done`. Covered by
+  `e2e/budget-form-autofill.spec.ts` and, for "Log payment",
+  `e2e/ux-222.spec.ts`.
 - **`src/app/dashboard/error.tsx`** is a segment boundary below the dashboard
   layout: a feature crash replaces only the page content, so the sidebar or
   bottom bar stay usable. When `navigator.onLine` is false it says the page
@@ -12539,12 +12628,9 @@ approximating them, so the email never disagrees with the app.
   password and the first household's name (UX-210), the switcher's create
   dialog (UX-220), the invite sign-up
   form, the display-name form, add/edit
-  item (quantity, low-stock threshold, expiry, use-within), the
-  transaction description, the planned bill's name and category, the
-  recurring item's name and due day, and the add/edit category dialogs
-  (name, monthly limit, rollover, savings goal and date; UX-207, so a
-  duplicate name no longer wipes them). The category Combobox and
-  frequency Select keep their own state through the reset. After a *successful* "save & add another", the
+  item (quantity, low-stock threshold, expiry, use-within). The budget
+  dialogs cancel the reset instead (`keepFormOnReset`, UX-222; see
+  "Dropped requests on the budget pages"). After a *successful* "save & add another", the
   add-item dialog calls `kept.keep(["quantity", "lowStockThreshold"])`:
   those carry into the next item, while expiry and use-within go back to
   blank (so AUTO-7 can still estimate the next item's expiry). Covered by
