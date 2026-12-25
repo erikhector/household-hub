@@ -469,19 +469,29 @@ one in the assistant tools:
       lowers the original and creates a second expense with the same date,
       description and creator, in one `prisma.$transaction`, so the total
       never changes; repeat it for a third category. No migration. The
-      amount must be above 0 and below the original's, checked against the
-      stored row inside the transaction and rounded to the cent, so two
-      splits at once can't lose or invent money. First version: not
-      offered (and refused by the action) on rows with member shares or
-      linked to a recurring item or planned bill. Afterwards the two are
-      ordinary expenses, edited and deleted separately. Money code, so
-      flag it as human-only (AUTOPILOT.md).
+      amount is rounded to the cent and must be above 0 and below the
+      original's. Reading the row inside the transaction doesn't stop two
+      splits at once from inventing money (both can read 500 and write
+      380), so make the lowering itself conditional: an `updateMany` whose
+      `where` holds the id, the household (or user) and the amount exactly
+      as just read. If it changes 0 rows, create nothing and return an
+      error asking to try again. First version: not offered (and refused
+      by the action) on rows with member shares, linked to a recurring
+      item or planned bill, or with `isRecurring` set. That flag can be
+      there without a link (older "This repeats" expenses, and payments
+      whose recurring item was deleted), and `computeSafeToSpend`
+      (`src/lib/safe-to-spend-calc.ts`) takes the latest such amount as
+      the category's expected bill, so a split would shrink it. Afterwards
+      the two are ordinary expenses, edited and deleted separately. Money
+      code, so flag it as human-only (AUTOPILOT.md).
       Acceptance: unit tests show the two amounts add up to the original,
       that 0, the full amount, another household's transaction or category,
-      and a shared or linked row are refused, and the personal budget is
-      scoped to its user. An e2e test on `mobile` and `desktop` adds a
-      500 expense, moves 120 to another category, and after a reload sees
-      380 and 120 in Activity with the month's expense total unchanged.
+      and a shared, linked or unlinked `isRecurring` row are refused, that
+      no second expense is created when the conditional update matches 0
+      rows, and that the personal budget is scoped to its user. An e2e
+      test on `mobile` and `desktop` adds a 500 expense, moves 120 to
+      another category, and after a reload sees 380 and 120 in Activity
+      with the month's expense total unchanged.
 - [ ] **GAP-102. Let an assistant tick off several shopping items in one call** (impact: med, effort: S) —
       Pantry Persona's shopping tool takes multiple items per call. Ours
       adds in bulk (`add_shopping_list_items`), but
@@ -491,17 +501,29 @@ one in the assistant tools:
       token's 300 requests per 10 minutes. Build
       `set_shopping_items_purchased` with `itemIds` (1 to 100, duplicates
       counted once) and `purchased`, leaving the single tool as it is.
-      Read the rows in one household-scoped query, then run
-      `togglePurchasedAction` one row at a time, only for rows whose state
-      differs, so stock, put-away mode and low-stock auto-add behave as in
-      the app and a retry is harmless. Answer per row (`changed`,
-      `unchanged`, or `failed` with its message), so one bad id doesn't
-      hide what was done.
+      One household-scoped query up front finds the unknown ids, and only
+      those: `togglePurchasedAction` flips whatever the row holds when it
+      runs, so a state read before the loop could untick a row another
+      member ticked meanwhile. Then go one row at a time: re-read the row's
+      `purchased` (household-scoped) right before its own toggle, and call
+      `togglePurchasedAction` only if it differs, so stock, put-away mode
+      and low-stock auto-add behave as in the app and repeating a finished
+      call changes nothing. `replayTickAction`
+      (`src/app/dashboard/shopping-list/purchase-actions.ts`) is the
+      pattern, but don't call it: it returns `{}` for a skipped row and a
+      missing one alike. The short gap between the re-read and the toggle
+      is the one the single tool already has. Answer per row, so one bad
+      id doesn't hide what was done: `failed` with a message when the id is
+      unknown, the row is gone at the re-read or the toggle returns an
+      error; `unchanged` when the re-read already shows the asked state;
+      `changed` when the toggle ran without an error.
       Acceptance: unit tests show an unknown or other household's id is
-      reported as failed while the rest go through, and a row already in
-      the asked state isn't toggled. `e2e/mcp-shopping.spec.ts` ticks three
-      rows in one call, repeats it with no further stock change, and sees
-      all three ticked on the list page.
+      reported as failed while the rest go through, a row already in the
+      asked state isn't toggled, and neither is one that reaches it after
+      the first query (reported as unchanged).
+      `e2e/mcp-shopping.spec.ts` ticks three rows in one call, repeats it
+      with no further stock change, and sees all three ticked on the list
+      page.
 
 ## Needs a decision before building
 
