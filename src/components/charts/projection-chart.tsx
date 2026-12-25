@@ -67,11 +67,6 @@ export function ProjectionChart({
   const over = projected < 0;
   // The "Today" tick sits under today's point, kept off the card's edges.
   const todayLeft = Math.min(82, Math.max(18, (x(daysElapsed) / WIDTH) * 100));
-  // Both labels now carry an amount, so they're about twice as wide: past
-  // the first quarter (what a 320 px phone has room for) "Month end" drops to
-  // a second line (right-aligned under the line's end) instead of colliding
-  // with "Today".
-  const stacked = todayLeft > 25;
   // A dot is a zero-length round-capped line: it stays a circle under the
   // non-uniform stretch, which a <circle> wouldn't.
   const dot = (cx: number, cy: number, width: number, className: string) => (
@@ -152,17 +147,13 @@ export function ProjectionChart({
             >
               {dict.projectionToday} <span className="tabular-nums">{numberFormat.format(today)}</span>
             </span>
-            {!stacked && (
-              <span className="absolute right-0 whitespace-nowrap large-text:max-sm:static large-text:max-sm:block large-text:max-sm:text-right large-text:max-sm:whitespace-normal">
-                {dict.projectionMonthEnd} <span className="tabular-nums">{numberFormat.format(projected)}</span>
-              </span>
-            )}
           </div>
-          {stacked && (
-            <p className="text-right">
-              {dict.projectionMonthEnd} <span className="tabular-nums">{numberFormat.format(projected)}</span>
-            </p>
-          )}
+          {/* Always its own line, right-aligned under the line's end: both
+              labels carry an amount, and even on the first days of the month
+              a 320 px phone hasn't room for the two side by side. */}
+          <p className="text-right">
+            {dict.projectionMonthEnd} <span className="tabular-nums">{numberFormat.format(projected)}</span>
+          </p>
         </div>
       </div>
       {/* UX-138: a qualifier on the headline above, not a second "left"

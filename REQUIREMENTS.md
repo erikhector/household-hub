@@ -3889,8 +3889,8 @@ Component page function can't itself be unit-tested.
   non-finite. Unlike the projection it doesn't need any spending yet. The
   household page computes it; `loadPersonalBudgetPosition` returns it as
   `safeToSpendDaily` for Personal Budget and the dashboard. The chart's
-  "Today" and "Month end" labels carry their amounts; past the first
-  quarter of the month "Month end" drops to a second line so the two don't collide.
+  "Today" and "Month end" labels carry their amounts, and "Month end" always
+  has its own line under "Today": side by side the two don't fit at 320 px.
   The headline itself still counts to its new value through
   `AnimatedNumber` after an add. Calm by design: no mascot on money.
 - **Due card and Manage placement (UX-118)**: the Overview's "Due this

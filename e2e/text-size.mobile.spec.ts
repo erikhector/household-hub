@@ -555,6 +555,44 @@ for (const locale of LOCALES) {
       });
     });
 
+    // The two labels used to share a line in the first quarter of the month,
+    // and at 320 px ran into each other ("31,085.00Month end"). The budget
+    // month starts six days ago here, so today is its day 7, where they were
+    // closest, whatever date the suite runs on. (A start day stops at 28, so
+    // on the 4th to 6th it can be a few days further in.)
+    test("the projection's two labels each have their own line early in the month", async ({ page }) => {
+      const today = todayUtc();
+      const start = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - 6));
+      await withDb(async (client) => {
+        await client.query(`UPDATE "Household" SET "budgetMonthStartDay" = $1 WHERE id = $2`, [
+          Math.min(28, start.getUTCDate()),
+          ids.household,
+        ]);
+        // Fast enough that the month ends below zero: the minus sign makes
+        // "Month end" as wide as five digits get.
+        await client.query(
+          `INSERT INTO "Transaction" (id, "householdId", "categoryId", amount, type, date) VALUES ($1, $2, $3, 15000, 'EXPENSE', $4)`,
+          [uniqueId("e2e-ux224-tx"), ids.household, ids.food, today.toISOString().replace("Z", "")],
+        );
+      });
+      await gotoRevealed(page, "/dashboard/budget");
+      const main = page.getByRole("main");
+      await main.getByText(words.how, { exact: true }).filter({ visible: true }).click();
+      const [todayWord, endWord] = locale === "sv" ? ["I dag", "Månadsslut"] : ["Today", "Month end"];
+      // The amount after the word tells a label from the hidden table's cell.
+      const todayLabel = main.getByText(new RegExp(`^${todayWord}\\s.*\\d`)).filter({ visible: true });
+      const endLabel = main.getByText(new RegExp(`^${endWord}\\s.*\\d`)).filter({ visible: true });
+      await atBothSizes(page, async (at) => {
+        await expect(todayLabel, `today's label ${at}`).toBeVisible();
+        await expect(endLabel, `the month end's label ${at}`).toBeVisible();
+        const todayBox = (await todayLabel.boundingBox())!;
+        const endBox = (await endLabel.boundingBox())!;
+        // Half a pixel is rounding.
+        expect(endBox.y, `"${endWord}" starts under "${todayWord}" ${at}`).toBeGreaterThanOrEqual(todayBox.y + todayBox.height - 0.5);
+        await expectTextInsideCards(page, at);
+      });
+    });
+
     test("Insights shows every name and amount whole", async ({ page }) => {
       await gotoRevealed(page, "/dashboard/budget?tab=insights");
       const main = page.getByRole("main");
