@@ -247,7 +247,7 @@ export function TransactionList({
     return parts.join(" · ");
   }
 
-  // The recurring/split/left-due badges, shared by the table and the phone
+  // The recurring/split/left-due badges, shared by the table and the compact
   // rows.
   function ownBadges(row: TransactionListRow) {
     const leftDue = splitLeftDue(row);
@@ -298,7 +298,7 @@ export function TransactionList({
   }
 
   // UX-49: every delete (the table's trash, the edit sheet's Delete, the
-  // phone row's swipe) hides the row at once and offers Undo; the delete
+  // compact row's swipe) hides the row at once and offers Undo; the delete
   // goes out when the toast closes. The ids stay in the set once saved: the
   // refreshed list no longer has them.
   const [removedIds, setRemovedIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -416,7 +416,11 @@ export function TransactionList({
         </div>
       ) : (
       <>
-      <div className="hidden sm:block">
+      {/* UX-223: the table only from `lg`, like the inventory's (UX-141).
+          With the sidebar open a tablet (810 px) or a phone in landscape
+          (863 px) has no room for its five columns: the amount was cut off
+          and Edit and Delete were off the screen. */}
+      <div className="hidden lg:block">
       <Table>
       <TableHeader>
         <TableRow>
@@ -486,7 +490,7 @@ export function TransactionList({
               {amount(item.row.type, item.row.amount)}
             </TableCell>
             <TableCell>
-              <div className="flex items-center justify-end gap-1">
+              <div className="flex items-center justify-end gap-1 pointer-coarse:gap-2">
                 <LazyTransactionDialog
                   numberFormat={numberFormat}
                   dict={dict}
@@ -526,13 +530,14 @@ export function TransactionList({
       </Table>
       </div>
 
-      {/* Phones (phone pass, Oct 2026): compact rows under day headers, the
-          way a bank app lists them — about twice as many rows per screen as
-          the old two-line cards, which repeated the full date on every row
-          and carried an edit and a delete button each. The whole row opens
-          the edit sheet (which holds Delete); swiping left is the quick
-          path to Delete with Undo (SwipeRow, DESIGN.md M7). */}
-      <div className="flex flex-col gap-4 sm:hidden">
+      {/* Phones (phone pass, Oct 2026), and everything else below `lg`:
+          compact rows under day headers, the way a bank app lists them —
+          about twice as many rows per screen as the old two-line cards,
+          which repeated the full date on every row and carried an edit and
+          a delete button each. The whole row opens the edit sheet (which
+          holds Delete), by touch or mouse; swiping left is the quick path
+          to Delete with Undo (SwipeRow, DESIGN.md M7). */}
+      <div className="flex flex-col gap-4 lg:hidden">
         {groupByDay(rows).map((group) => (
           <section key={group.key} className="flex flex-col gap-1.5">
             <h3 className="flex items-baseline justify-between gap-2 px-1 text-xs font-medium text-muted-foreground">
@@ -601,7 +606,7 @@ export function TransactionList({
   );
 }
 
-// One own transaction on a phone. Its own component so each row gets its
+// One own transaction below `lg`. Its own component so each row gets its
 // own component; its swipe and edit sheet both go through onRemove.
 function TransactionPhoneRow({
   row,

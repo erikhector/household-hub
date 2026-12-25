@@ -112,26 +112,6 @@ Parallel-safe except where noted.
 
 ### UX
 
-- [ ] **UX-223. Show amounts and row actions in the budget's Activity list on a tablet** (impact: high, effort: S) —
-      at 810 px with the sidebar open, and at 863 px (a phone in landscape),
-      the transactions table is wider than its column, so what a transaction
-      cost is cut off ("−1 2" for −1 249,50 kr) and Edit and Delete are off
-      the screen. Nothing hints that the table scrolls sideways. Measured on
-      `/dashboard/budget?tab=transactions`: the column ends at x 794 (847 in
-      landscape), the amounts run to 858 in Swedish and 881 in English, and
-      the actions start there. On `/dashboard/personal-budget` the amounts fit
-      but the actions run to 853–856. `src/components/budget/transaction-list.tsx`
-      switches from the phone's day-grouped rows to the five-column table at
-      `sm` (`:419` and `:535`), long before there is room. Breaks M1
-      and M3. The daily sweep misses it because the seed has no
-      transactions. Fix: keep the phone rows until `lg`, as the inventory
-      list does (UX-141). Swipe only works on touch, so check that a row tap
-      still opens the edit sheet with its Delete for a mouse at that width.
-      Acceptance: in `tablet` and `landscape`, `en` and `sv`, on both
-      budgets, a transaction with a long description and a split badge shows
-      its whole amount inside `main`, and its edit sheet and Delete are
-      reachable without scrolling sideways; `desktop` keeps the table. Add
-      the spec to both projects' `testMatch` in `playwright.config.ts`.
 - [ ] **UX-224. Keep the budget Overview and Insights readable at 200% text and at 320 px** (impact: high, effort: M) —
       with text at 200% on Pixel 7, the Safe to spend figure runs out of its
       card and is cut off (454–509 px wide in a 388 px card), the names of
