@@ -112,6 +112,84 @@ Parallel-safe except where noted.
 
 ### UX
 
+- [ ] **UX-222. Keep the budget pages on screen when a save doesn't get through** (impact: high, effort: M) —
+      on a dropped connection, Add transaction replaces the whole page with
+      "This page hit a problem" and the typed transaction is lost, on both
+      budgets. Reproduced on Pixel 7 by aborting the POST; editing a
+      category, a recurring item or a planned bill, Clear debt, pausing a
+      recurring item, and "Log as is" and "Mark as accounted for" in Needs
+      attention do the same. Nothing catches the rejected action in
+      `src/components/budget/` `transaction-dialog.tsx:329`,
+      `category-manager.tsx:290`, `recurring-template-dialog.tsx:155`,
+      `planned-expense-dialog.tsx:144`, `household-balances.tsx:93`,
+      `due-recurring-widget.tsx:281` and `:293`, and
+      `recurring-templates-panel.tsx:115`. By reading, these have the same
+      gap: Add category (`category-manager.tsx:408`) and a category's delete
+      (`:149`), the other three row actions in `recurring-templates-panel.tsx`
+      (`:122`, `:150`, `:164`), `starter-category-picker.tsx:77`,
+      `onboarding-currency.tsx:49`, `read-only-household-banner.tsx:48` and
+      `personal-budget/log-shared-expense-dialog.tsx:186`. Breaks M8 and M5;
+      UX-220 fixed the same thing for tasks and household settings. Fix, with
+      `errors.requestFailed` as the message: `guardFormAction` for the
+      `useActionState` forms, keeping every typed value (check Clear debt and
+      the shared-expense dialog, which React resets once the action settles),
+      and `settleOptimisticAction` for the click actions. The household
+      switch in the read-only banner needs its own catch with
+      `unstable_rethrow` first, since it redirects when it works.
+      Acceptance: in `mobile` and `desktop`, with the action's POST aborted,
+      each form above stays open with what was typed and an error line, and a
+      retry of Add transaction saves it once; each click action shows an
+      error toast and the row stays as it was; the starter set keeps its
+      ticks; and the error boundary never shows.
+- [ ] **UX-223. Show amounts and row actions in the budget's Activity list on a tablet** (impact: high, effort: S) —
+      at 810 px with the sidebar open, and at 863 px (a phone in landscape),
+      the transactions table is wider than its column, so what a transaction
+      cost is cut off ("−1 2" for −1 249,50 kr) and Edit and Delete are off
+      the screen. Nothing hints that the table scrolls sideways. Measured on
+      `/dashboard/budget?tab=transactions`: the column ends at x 794 (847 in
+      landscape), the amounts run to 858 in Swedish and 881 in English, and
+      the actions start there. On `/dashboard/personal-budget` the amounts fit
+      but the actions run to 853–856. `src/components/budget/transaction-list.tsx`
+      switches from the phone's day-grouped rows to the five-column table at
+      `sm` (`:419` and `:535`), long before there is room. Breaks M1
+      and M3. The daily sweep misses it because the seed has no
+      transactions. Fix: keep the phone rows until `lg`, as the inventory
+      list does (UX-141). Swipe only works on touch, so check that a row tap
+      still opens the edit sheet with its Delete for a mouse at that width.
+      Acceptance: in `tablet` and `landscape`, `en` and `sv`, on both
+      budgets, a transaction with a long description and a split badge shows
+      its whole amount inside `main`, and its edit sheet and Delete are
+      reachable without scrolling sideways; `desktop` keeps the table. Add
+      the spec to both projects' `testMatch` in `playwright.config.ts`.
+- [ ] **UX-224. Keep the budget Overview and Insights readable at 200% text and at 320 px** (impact: high, effort: M) —
+      with text at 200% on Pixel 7, the Safe to spend figure runs out of its
+      card and is cut off (454–509 px wide in a 388 px card), the names of
+      categories over their limit are 0 px wide, so the row says something is
+      over but not what, and so are the labels of the split legend ("Spent",
+      "Still due"), the savings goal's name and the expenses list under the
+      donut. In Needs attention a Swedish due row leaves its name about 50 px,
+      so it stacks two or three letters per line, 520 px tall. At normal text
+      on a 320 px phone the over-limit names already shrink to 43 px ("Hem…",
+      "Mat …"), and at 412 px the legend cuts "Safe to spend" itself. Breaks
+      M9. The `text-200` sweep misses all of it because the seed has no
+      budget data. Causes: a `truncate` name beside a `shrink-0` amount in
+      `src/components/budget/limit-alerts.tsx:55`, `savings-goals.tsx:89`,
+      `safe-to-spend.tsx:300` and `src/components/charts/donut-chart.tsx:216`;
+      the unwrappable figure at `safe-to-spend.tsx:264`; and Log and ⋯ beside
+      the name in `due-recurring-widget.tsx:226`. Fix: let the amount wrap
+      under the name (`flex-wrap` with a rem minimum width on the name, and
+      `break-words` instead of `truncate`), put a due row's actions on their
+      own line when the name has no room (UX-208 did it for Setup's rows),
+      drop the legend to one column when its labels don't fit, and cap the
+      figure's size by the card's width.
+      Acceptance: extend `e2e/text-size.mobile.spec.ts` (`mobile`, `en` and
+      `sv`) with a seeded budget: a category over its limit with a long name,
+      a due recurring item, a savings goal and a five-digit amount in SEK. At
+      200% text, and at 320 px with normal text, the figure and every amount
+      end inside their card, and each category, legend, goal and bill name is
+      shown whole (`scrollWidth <= clientWidth`, width above 0) with no
+      ordinary word such as "Bredband" split across lines.
+
 ---
 
 ## Phase 2 — schema changes, one at a time
