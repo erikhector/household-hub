@@ -10442,7 +10442,8 @@ lockfile-only `npm audit fix` then moved `typescript-eslint` 8.70 to 8.76
 `semver` copies, which clears the two lint-time `minimatch` advisories
 DEPS-16 left, so the full `npm audit` is clean too. What `npm outdated`
 still lists is held back on purpose: ESLint 10, TypeScript 7, `@types/node`
-26 (Node is pinned to 24), Prisma's 8.0 RC, and `next-auth`'s `latest` tag,
+26 (Node is pinned to 24), `prisma` 8 (a different product, held on 7 by
+DEPS-23, see "Releases & What's new"), and `next-auth`'s `latest` tag,
 which points at v4. Two Sentry 11.27 changes to know about: the browser SDK
 catches global errors with `addEventListener` instead of patching
 `window.onerror` (the app never touched `window.onerror`, so nothing
@@ -11332,6 +11333,25 @@ version or the notes by hand.
   `>=4.8.4 <6.1.0`) and would fail `npm ci`. TypeScript itself is pinned
   `~6.0.3` in `package.json` for the same reason (DEPS-13): `^6` would
   admit a 6.1. Both follow that bound and widen when it moves.
+  It also skips majors of `prisma`, `@prisma/client` and
+  `@prisma/adapter-pg`, which stay on 7 (DEPS-23); their 7.x minors and
+  patches still arrive in the grouped PR. `prisma` 8.0.1 became npm's
+  `latest` on 2026-12-22 while the other two still had 7.10.1 as theirs,
+  and it's a different product rather than a drop-in major: its CLI has
+  no `generate`, `validate` or `migrate` (it has `contract`, `db` and
+  `migration`), which `postinstall`, `ci.yml` and production's
+  `migrate deploy` (`scripts/vercel-build.mjs`) all need, and its client
+  is a new set of packages (`@prisma/orm-postgres` and others). The
+  `^7.10.1` ranges in `package.json` already keep 8 out of an ordinary
+  install or `npm update`; only a PR that rewrites them could bring it
+  in, so don't run `npm install prisma@latest`. The ignores cover version
+  updates only: Dependabot can still open a security PR for a major, and
+  one that moves Prisma to 8 is to be closed, not merged. Prisma's
+  [security policy](https://github.com/prisma/orm/blob/HEAD/SECURITY.md)
+  supports the latest 7.x release "until eighteen months after release
+  8.0 was published". Release 8.0 starts at 8.0.1 (there is no 8.0.0), so
+  that is until about 2028-06-22, and the move to 8 (every model,
+  migration and query) has to be its own project before then.
   `@types/bcryptjs` is gone:
   `bcryptjs` 3 ships its own types.
   The fast CI job also runs `npm audit --omit=dev --audit-level=high`:
