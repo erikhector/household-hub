@@ -4867,9 +4867,8 @@ category chips are left-aligned and a selected chip also shows a check mark
 (not colour alone). `FixedBudgetSummary`'s trend bars show each month's
 income, expense and savings without hover (since UX-39 through the shared
 `BarChart`, below). Deleting a
-transaction passes the action's promise to `ConfirmDialog`, so the button
-shows "Deleting…" until the server answers, and recurring-row titles wrap
-instead of truncating. Covered by `e2e/ux-23.spec.ts`.
+transaction hides its row at once with Undo (UX-49), and recurring-row
+titles wrap instead of truncating. Covered by `e2e/ux-23.spec.ts`.
 
 **Scroll affordance on the tabs track (UX-170).** When the shared `Tabs`
 track can scroll sideways (320 px, 200 % text), it fades out at the edge
@@ -12328,8 +12327,8 @@ Todoist-style. Built as one shared wrapper,
 - **Budget transaction rows** swipe left only (no primary action to run
   on a right swipe). The whole row is the edit button (`data-swipe-edit`),
   so Edit opens the edit sheet; Delete has Undo as above. The row's named
-  Delete is "Delete transaction" inside that sheet, which keeps its
-  confirm dialog.
+  Delete is "Delete transaction" inside that sheet, with the same Undo
+  (UX-49).
 
 Covered by `e2e/swipe-rows.mobile.spec.ts` (touch is driven through
 Chromium's DevTools protocol, since Playwright has no touch-drag API) and
