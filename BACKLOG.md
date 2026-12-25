@@ -545,7 +545,8 @@ prices with a running total, voice input, aisle order, per-store prices
 (GAP-6), who added an item (GAP-65), offline ticks (UX-36), and pantry,
 recipe, meal-plan and shopping tools for assistants. Bring!'s item photos
 wait on INFRA-1. Two gaps were left, one on the receipt → budget step and
-one in the assistant tools:
+one in the assistant tools (since built: GAP-102, see REQUIREMENTS.md, "MCP
+server"):
 
 - [ ] **GAP-101. Split an expense across budget categories** (impact: med, effort: M) —
       YNAB lets one purchase count against several categories. Here a
@@ -584,38 +585,6 @@ one in the assistant tools:
       test on `mobile` and `desktop` adds a 500 expense, moves 120 to
       another category, and after a reload sees 380 and 120 in Activity
       with the month's expense total unchanged.
-- [ ] **GAP-102. Let an assistant tick off several shopping items in one call** (impact: med, effort: S) —
-      Pantry Persona's shopping tool takes multiple items per call. Ours
-      adds in bulk (`add_shopping_list_items`), but
-      `set_shopping_item_purchased` (`src/lib/mcp/tools/shopping.ts:338`)
-      takes one `itemId`, so "I bought everything except the milk" on a
-      25-row list is 24 calls: slow, possibly 24 approvals, and 24 of the
-      token's 300 requests per 10 minutes. Build
-      `set_shopping_items_purchased` with `itemIds` (1 to 100, duplicates
-      counted once) and `purchased`, leaving the single tool as it is.
-      One household-scoped query up front finds the unknown ids, and only
-      those: `togglePurchasedAction` flips whatever the row holds when it
-      runs, so a state read before the loop could untick a row another
-      member ticked meanwhile. Then go one row at a time: re-read the row's
-      `purchased` (household-scoped) right before its own toggle, and call
-      `togglePurchasedAction` only if it differs, so stock, put-away mode
-      and low-stock auto-add behave as in the app and repeating a finished
-      call changes nothing. `replayTickAction`
-      (`src/app/dashboard/shopping-list/purchase-actions.ts`) is the
-      pattern, but don't call it: it returns `{}` for a skipped row and a
-      missing one alike. The short gap between the re-read and the toggle
-      is the one the single tool already has. Answer per row, so one bad
-      id doesn't hide what was done: `failed` with a message when the id is
-      unknown, the row is gone at the re-read or the toggle returns an
-      error; `unchanged` when the re-read already shows the asked state;
-      `changed` when the toggle ran without an error.
-      Acceptance: unit tests show an unknown or other household's id is
-      reported as failed while the rest go through, a row already in the
-      asked state isn't toggled, and neither is one that reaches it after
-      the first query (reported as unchanged).
-      `e2e/mcp-shopping.spec.ts` ticks three rows in one call, repeats it
-      with no further stock change, and sees all three ticked on the list
-      page.
 
 ## Needs a decision before building
 

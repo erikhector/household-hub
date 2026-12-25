@@ -4,6 +4,7 @@
 // The Server Actions themselves are mocked; they have their own tests.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { ZodType } from "zod";
 
 const mocks = vi.hoisted(() => ({
   requireHousehold: vi.fn(),
@@ -27,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   deleteShoppingListAction: vi.fn(),
   createShoppingListAction: vi.fn(),
   putAwayItemsAction: vi.fn(),
+  togglePurchasedAction: vi.fn(),
   revokeShareLinkAction: vi.fn(),
   applyReceiptScanAction: vi.fn(),
   saveAsTemplateAction: vi.fn(),
@@ -60,7 +62,7 @@ vi.mock("@/app/dashboard/shopping-list/list-actions", () => ({
 }));
 vi.mock("@/app/dashboard/shopping-list/purchase-actions", () => ({
   putAwayItemsAction: mocks.putAwayItemsAction,
-  togglePurchasedAction: vi.fn(),
+  togglePurchasedAction: mocks.togglePurchasedAction,
 }));
 vi.mock("@/app/dashboard/shopping-list/item-actions", () => ({
   createInventoryItemFromShoppingListItemAction: mocks.createInventoryItemFromShoppingListItemAction,
@@ -96,8 +98,12 @@ const { registerShoppingTools } = await import("@/lib/mcp/tools/shopping");
 
 type Handler = (args: Record<string, unknown>) => Promise<CallToolResult>;
 const handlers = new Map<string, Handler>();
+const inputSchemas = new Map<string, Record<string, ZodType>>();
 registerShoppingTools({
-  registerTool: (name: string, _config: unknown, handler: Handler) => handlers.set(name, handler),
+  registerTool: (name: string, config: { inputSchema?: Record<string, ZodType> }, handler: Handler) => {
+    handlers.set(name, handler);
+    inputSchemas.set(name, config.inputSchema ?? {});
+  },
 } as never);
 
 async function call(name: string, args: Record<string, unknown> = {}) {
@@ -368,6 +374,122 @@ describe("put_away_shopping_items", () => {
       text: "Item not found",
     });
     expect(mocks.putAwayItemsAction).toHaveBeenCalledWith("l1", items);
+  });
+});
+
+describe("set_shopping_items_purchased", () => {
+  // The household's rows as the database holds them; the toggle flips the
+  // stored state, as the real action does.
+  let rows: Map<string, boolean>;
+
+  beforeEach(() => {
+    rows = new Map();
+    mocks.itemFindMany.mockImplementation(async ({ where }) =>
+      where.id.in.filter((id: string) => rows.has(id)).map((id: string) => ({ id })),
+    );
+    mocks.itemFindFirst.mockImplementation(async ({ where }) =>
+      rows.has(where.id) ? { purchased: rows.get(where.id) } : null,
+    );
+    mocks.togglePurchasedAction.mockImplementation(async (id: string) => {
+      rows.set(id, !rows.get(id));
+      return {};
+    });
+  });
+  afterEach(() => {
+    mocks.itemFindMany.mockReset();
+    mocks.itemFindFirst.mockReset();
+    mocks.togglePurchasedAction.mockReset();
+  });
+
+  it("reports an unknown or other household's id as failed while the rest go through", async () => {
+    rows.set("i1", false).set("i2", false);
+    const { isError, data } = await call("set_shopping_items_purchased", { itemIds: ["i1", "other", "i2"], purchased: true });
+    expect(isError).toBe(false);
+    expect(data).toEqual({
+      ok: false,
+      purchased: true,
+      results: [
+        { itemId: "i1", status: "changed" },
+        { itemId: "other", status: "failed", message: "No such shopping-list item." },
+        { itemId: "i2", status: "changed" },
+      ],
+      autoAdded: [],
+    });
+    expect(mocks.togglePurchasedAction.mock.calls).toEqual([["i1"], ["i2"]]);
+    // Both look-ups are what keeps another household's row out.
+    expect(mocks.itemFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: { in: ["i1", "other", "i2"] }, shoppingList: { householdId: "h1" } } }),
+    );
+    expect(mocks.itemFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "i1", shoppingList: { householdId: "h1" } } }),
+    );
+  });
+
+  it.each([true, false])("leaves a row already at purchased: %s alone, and repeating changes nothing", async (purchased) => {
+    rows.set("i1", purchased).set("i2", !purchased);
+    const args = { itemIds: ["i1", "i2"], purchased };
+    expect((await call("set_shopping_items_purchased", args)).data).toMatchObject({
+      ok: true,
+      results: [
+        { itemId: "i1", status: "unchanged" },
+        { itemId: "i2", status: "changed" },
+      ],
+    });
+    const again = await call("set_shopping_items_purchased", args);
+    expect(again.data.results.map((row: { status: string }) => row.status)).toEqual(["unchanged", "unchanged"]);
+    expect(mocks.togglePurchasedAction.mock.calls).toEqual([["i2"]]);
+  });
+
+  it("doesn't untick a row another member ticks after the first query", async () => {
+    rows.set("i1", false).set("i2", false);
+    mocks.togglePurchasedAction.mockImplementationOnce(async (id: string) => {
+      rows.set(id, true).set("i2", true);
+      return {};
+    });
+    const { data } = await call("set_shopping_items_purchased", { itemIds: ["i1", "i2"], purchased: true });
+    expect(data.results).toEqual([
+      { itemId: "i1", status: "changed" },
+      { itemId: "i2", status: "unchanged" },
+    ]);
+    expect(mocks.togglePurchasedAction.mock.calls).toEqual([["i1"]]);
+    expect(rows.get("i2")).toBe(true);
+  });
+
+  it("goes on past a row that's deleted meanwhile, refused by the action or throws", async () => {
+    rows.set("i1", false).set("i2", false).set("i3", false).set("i4", false);
+    const added = { shoppingListItemId: "new", listId: "l1", listName: "Next", itemName: "Milk" };
+    mocks.togglePurchasedAction
+      .mockImplementationOnce(async () => {
+        rows.delete("i2");
+        return { error: "Item not found" };
+      })
+      .mockRejectedValueOnce(new Error("secret detail"))
+      .mockResolvedValueOnce({ autoAdded: [added] });
+    const { data } = await call("set_shopping_items_purchased", { itemIds: ["i1", "i2", "i3", "i4"], purchased: true });
+    expect(data).toEqual({
+      ok: false,
+      purchased: true,
+      results: [
+        { itemId: "i1", status: "failed", message: "Item not found" },
+        { itemId: "i2", status: "failed", message: "No such shopping-list item." },
+        { itemId: "i3", status: "failed", message: "Something went wrong. Please try again." },
+        { itemId: "i4", status: "changed" },
+      ],
+      autoAdded: [added],
+    });
+  });
+
+  it("counts a repeated id once", async () => {
+    rows.set("i1", false);
+    const { data } = await call("set_shopping_items_purchased", { itemIds: ["i1", "i1"], purchased: true });
+    expect(data.results).toEqual([{ itemId: "i1", status: "changed" }]);
+    expect(mocks.togglePurchasedAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes 1 to 100 ids", () => {
+    const { itemIds } = inputSchemas.get("set_shopping_items_purchased")!;
+    const ids = (count: number) => Array.from({ length: count }, (_, i) => `i${i}`);
+    expect([0, 1, 100, 101].map((count) => itemIds.safeParse(ids(count)).success)).toEqual([false, true, true, false]);
   });
 });
 

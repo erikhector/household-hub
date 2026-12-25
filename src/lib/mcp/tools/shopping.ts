@@ -2,7 +2,15 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { requireHousehold } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
-import { callRedirecting, fromActionResult, runTool, toFormData, toolError, toolOk } from "@/lib/mcp/result";
+import {
+  callRedirecting,
+  fromActionResult,
+  runTool,
+  thrownErrorMessage,
+  toFormData,
+  toolError,
+  toolOk,
+} from "@/lib/mcp/result";
 import { smartAddShoppingListItemsAction } from "@/app/dashboard/shopping-list/smart-add-actions";
 import { putAwayItemsAction, togglePurchasedAction } from "@/app/dashboard/shopping-list/purchase-actions";
 import {
@@ -69,6 +77,7 @@ const NO_SUCH_LIST = "No such shopping list. Use list_shopping_lists (includeDon
 const LIST_ARCHIVED = "That list is archived. Unarchive it first with set_shopping_list_archived.";
 const LIST_NOT_ACTIVE =
   "That list isn't active. Reopen or unarchive it first, or leave listId out for the default list.";
+const NO_SUCH_ITEM = "No such shopping-list item.";
 const NO_ACTIVE_LIST = "No active shopping list found. Create one first.";
 
 /** The list an assistant means when it names none: the household's default
@@ -214,6 +223,66 @@ async function findRecentReceiptList(
   return null;
 }
 
+type TickResult = { itemId: string } & (
+  | { status: "changed" | "unchanged" }
+  | { status: "failed"; message: string }
+);
+
+/**
+ * GAP-102: sets several rows to `purchased`, one at a time through the
+ * list's own toggle, and says what happened to each, so one bad id doesn't
+ * hide what was done. The query up front only finds the unknown ids: the
+ * action flips whatever the row holds when it runs, so each row's state is
+ * read again right before its own toggle. A state read before the loop could
+ * untick a row another member ticked meanwhile. replayTickAction does the
+ * same for one row, but answers `{}` for a skipped and a missing row alike.
+ */
+async function setItemsPurchased(householdId: string, itemIds: string[], purchased: boolean) {
+  const unique = [...new Set(itemIds)];
+  const known = new Set(
+    (
+      await prisma.shoppingListItem.findMany({
+        where: { id: { in: unique }, shoppingList: { householdId } },
+        select: { id: true },
+      })
+    ).map((row) => row.id),
+  );
+  const results: TickResult[] = [];
+  const autoAdded: NonNullable<Awaited<ReturnType<typeof togglePurchasedAction>>["autoAdded"]> = [];
+  for (const itemId of unique) {
+    if (!known.has(itemId)) {
+      results.push({ itemId, status: "failed", message: NO_SUCH_ITEM });
+      continue;
+    }
+    // Caught per row: a throw here must not lose the answer for the rows
+    // already done.
+    try {
+      const row = await prisma.shoppingListItem.findFirst({
+        where: { id: itemId, shoppingList: { householdId } },
+        select: { purchased: true },
+      });
+      if (!row) {
+        results.push({ itemId, status: "failed", message: NO_SUCH_ITEM });
+        continue;
+      }
+      if (row.purchased === purchased) {
+        results.push({ itemId, status: "unchanged" });
+        continue;
+      }
+      const result = await togglePurchasedAction(itemId);
+      if (result.error) {
+        results.push({ itemId, status: "failed", message: result.error });
+        continue;
+      }
+      results.push({ itemId, status: "changed" });
+      autoAdded.push(...(result.autoAdded ?? []));
+    } catch (error) {
+      results.push({ itemId, status: "failed", message: thrownErrorMessage(error) });
+    }
+  }
+  return { results, autoAdded };
+}
+
 export function registerShoppingTools(server: McpServer) {
   server.registerTool(
     "list_shopping_lists",
@@ -356,6 +425,22 @@ export function registerShoppingTools(server: McpServer) {
         if (item.purchased === purchased) return toolOk({ ok: true, purchased });
         const result = await togglePurchasedAction(itemId);
         return fromActionResult(result, { ok: true, purchased, autoAdded: result.autoAdded ?? [] });
+      }),
+  );
+
+  server.registerTool(
+    "set_shopping_items_purchased",
+    {
+      title: "Tick or untick several shopping-list items",
+      description:
+        "Marks several shopping-list items bought (purchased: true) or not bought in one call, each exactly as set_shopping_item_purchased would. Answers per item: changed, unchanged (it already was) or failed with a message; a failed item doesn't stop the others, and sending the call again is safe.",
+      inputSchema: { itemIds: z.array(z.string()).min(1).max(100), purchased: z.boolean() },
+    },
+    ({ itemIds, purchased }) =>
+      runTool(async () => {
+        const { household } = await requireHousehold();
+        const { results, autoAdded } = await setItemsPurchased(household.id, itemIds, purchased);
+        return toolOk({ ok: results.every((row) => row.status !== "failed"), purchased, results, autoAdded });
       }),
   );
 

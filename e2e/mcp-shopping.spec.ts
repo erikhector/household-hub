@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { unique, uniqueId, withDb } from "./db";
 import { E2E_HOUSEHOLD, E2E_USER, STORAGE_STATE } from "./seed";
+import { dismissCookieNotice, expectHydrated } from "./ui";
 import { en } from "@/lib/i18n/dictionaries/en";
 
 // MCP-3: the shopping-list tools beyond MCP-1's basics, called over HTTP the
@@ -38,17 +39,23 @@ async function toolError(request: APIRequestContext, token: string, name: string
   return body.result.content[0].text as string;
 }
 
-type Row = { id: string; name: string; purchased: boolean; awaitingPutAway: boolean; category: string | null; estimatedPrice: number | null; inventoryItemId: string | null };
-
-test("an assistant can run a whole shopping trip over MCP", async ({ page }) => {
-  const tokenName = unique("Assistant");
+/** A token for the seeded user, as the Profile page would make one. */
+async function createToken(name: string) {
   const token = `sqr_${randomBytes(32).toString("base64url")}`;
   await withDb((db) =>
     db.query(
       `INSERT INTO "AgentToken" (id, "userId", "householdId", name, "tokenHash", prefix) VALUES ($1, $2, $3, $4, $5, $6)`,
-      [uniqueId("mcp-token"), E2E_USER.id, E2E_HOUSEHOLD.id, tokenName, createHash("sha256").update(token).digest("hex"), token.slice(0, 8)],
+      [uniqueId("mcp-token"), E2E_USER.id, E2E_HOUSEHOLD.id, name, createHash("sha256").update(token).digest("hex"), token.slice(0, 8)],
     ),
   );
+  return token;
+}
+
+type Row = { id: string; name: string; purchased: boolean; awaitingPutAway: boolean; category: string | null; estimatedPrice: number | null; inventoryItemId: string | null };
+
+test("an assistant can run a whole shopping trip over MCP", async ({ page }) => {
+  const tokenName = unique("Assistant");
+  const token = await createToken(tokenName);
   // Completing with an amount logs into the household's shopping expense
   // category, which would otherwise create "Groceries" in the worker's
   // shared household. Point it at a category of this test's own instead, and
@@ -225,6 +232,83 @@ test("an assistant can run a whole shopping trip over MCP", async ({ page }) => 
       await db.query(`UPDATE "Household" SET "shoppingExpenseCategoryId" = $1 WHERE id = $2`, [previousCategory, E2E_HOUSEHOLD.id]);
       await db.query(`DELETE FROM "Transaction" WHERE "categoryId" = $1 AND "householdId" = $2`, [categoryId, E2E_HOUSEHOLD.id]);
       await db.query(`DELETE FROM "BudgetCategory" WHERE id = $1 AND "householdId" = $2`, [categoryId, E2E_HOUSEHOLD.id]);
+    });
+  }
+});
+
+// GAP-102: "I bought everything except the milk" in one call.
+test("an assistant can tick off several items in one call", async ({ page, context, baseURL }) => {
+  await dismissCookieNotice(context, baseURL!);
+  const tokenName = unique("Assistant");
+  const bought = [
+    { name: unique("Lentils"), quantity: 2 },
+    { name: unique("Oats"), quantity: 3 },
+    { name: unique("Rice"), quantity: 1 },
+  ];
+  const milk = unique("Milk");
+  const names = [...bought.map((item) => item.name), milk];
+  const request = page.request;
+  const listIds: string[] = [];
+  // Counting on the tick makes a second toggle show up in the stock.
+  const previousMode = await withDb(async (db) => {
+    const { rows } = await db.query(`SELECT "inventorySyncMode" FROM "Household" WHERE id = $1`, [E2E_HOUSEHOLD.id]);
+    await db.query(`UPDATE "Household" SET "inventorySyncMode" = 'ON_CHECK' WHERE id = $1`, [E2E_HOUSEHOLD.id]);
+    return rows[0].inventorySyncMode as string;
+  });
+
+  try {
+    const token = await createToken(tokenName);
+    const created = await callTool(request, token, "create_shopping_list", { name: unique("Trip") });
+    listIds.push(created.id);
+    await callTool(request, token, "add_shopping_list_items", { listId: created.id, items: [...bought, { name: milk }] });
+    const list = await callTool(request, token, "get_shopping_list", { listId: created.id });
+    const idOf = (name: string) => (list.items as Row[]).find((item) => item.name.toLowerCase() === name.toLowerCase())!.id;
+    const itemIds = bought.map((item) => idOf(item.name));
+
+    const stock = () =>
+      withDb(async (db) => {
+        const { rows } = await db.query(
+          `SELECT i.quantity FROM "ShoppingListItem" s JOIN "InventoryItem" i ON i.id = s."inventoryItemId"
+           WHERE s.id = ANY($1) ORDER BY array_position($1, s.id)`,
+          [[...itemIds, idOf(milk)]],
+        );
+        return rows.map((row) => row.quantity as number);
+      });
+    expect(await stock()).toEqual([0, 0, 0, 0]);
+
+    // An id that isn't the household's is reported without stopping the rest.
+    const unknownId = uniqueId("mcp-no-such-item");
+    const first = await callTool(request, token, "set_shopping_items_purchased", {
+      itemIds: [unknownId, ...itemIds],
+      purchased: true,
+    });
+    expect(first.results).toEqual([
+      { itemId: unknownId, status: "failed", message: "No such shopping-list item." },
+      ...itemIds.map((itemId) => ({ itemId, status: "changed" })),
+    ]);
+    expect(await stock()).toEqual([2, 3, 1, 0]);
+
+    const again = await callTool(request, token, "set_shopping_items_purchased", { itemIds, purchased: true });
+    expect(again).toMatchObject({ ok: true, results: itemIds.map((itemId) => ({ itemId, status: "unchanged" })) });
+    expect(await stock()).toEqual([2, 3, 1, 0]);
+
+    // The list page shows the three in the cart, and the milk still to buy.
+    await page.goto(`/dashboard/shopping-list/${created.id}`);
+    const main = page.getByRole("main");
+    const cart = main.getByRole("button", { name: /^In the cart/ });
+    await expectHydrated(cart);
+    await expect(cart).toContainText("3");
+    await cart.click();
+    for (const { name } of bought) {
+      await expect(main.getByRole("checkbox", { name: new RegExp(name, "i") })).toBeChecked();
+    }
+    await expect(main.getByRole("checkbox", { name: new RegExp(milk, "i") })).not.toBeChecked();
+  } finally {
+    await withDb(async (db) => {
+      await db.query(`UPDATE "Household" SET "inventorySyncMode" = $1::"InventorySyncMode" WHERE id = $2`, [previousMode, E2E_HOUSEHOLD.id]);
+      await db.query(`DELETE FROM "ShoppingList" WHERE id = ANY($1) AND "householdId" = $2`, [listIds, E2E_HOUSEHOLD.id]);
+      await db.query(`DELETE FROM "InventoryItem" WHERE name ILIKE ANY($1) AND "householdId" = $2`, [names, E2E_HOUSEHOLD.id]);
+      await db.query(`DELETE FROM "AgentToken" WHERE "userId" = $1 AND name = $2`, [E2E_USER.id, tokenName]);
     });
   }
 });
