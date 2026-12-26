@@ -104,3 +104,58 @@ export function splitOut(split: { householdMemberId: string; amountOwed: number;
     ...(split.amountPaid === undefined ? {} : { paid: split.amountPaid }),
   };
 }
+
+// --- Retries (GAP-103) --------------------------------------------------------
+// An assistant whose call times out may send it again, which would log the
+// money twice. add_transaction, record_repayment and add_personal_transaction
+// therefore look for the row the first call made before creating another, as
+// register_receipt and cook_recipe do. Two calls that overlap can still both
+// miss each other's row and both create one.
+
+const RETRY_WINDOW_MS = 5 * 60 * 1000;
+
+/** The `createdAt` filter for a row a retried call could have made. */
+export function withinRetryWindow() {
+  return { gte: new Date(Date.now() - RETRY_WINDOW_MS) };
+}
+
+export const allowDuplicate = z
+  .boolean()
+  .optional()
+  .describe(
+    "Create it even though an identical one was just created. Only when the user means a second one (two equal bus tickets), never to retry a call.",
+  );
+
+const cents = (amount: number) => Math.round(amount * 100);
+
+type LoggedMoney = { amount: number; date: Date; description?: string | null };
+
+/** Whether a stored row holds the amount (to the cent), date and description
+ * a call asks for. Compared here rather than in the query: a date that
+ * doesn't exist (2026-02-31) then matches nothing and reaches the action,
+ * and the description is trimmed as the action trims it. */
+export function sameMoney(row: LoggedMoney, call: { amount: number; date: string; description?: string }): boolean {
+  return (
+    cents(row.amount) === cents(call.amount) &&
+    dayKey(row.date) === call.date &&
+    (row.description ?? "").trim() === (call.description ?? "").trim()
+  );
+}
+
+/** Whether two splits give every member the same share and payment, to the
+ * cent and in any order. What each one paid counts, since that decides who
+ * owes whom. A member with neither is left out, as createTransactionAction
+ * doesn't store them. */
+export function sameSplit(
+  a: readonly { memberId: string; share: number; paid?: number }[],
+  b: readonly { memberId: string; share: number; paid?: number }[],
+): boolean {
+  const key = (splits: typeof a) =>
+    splits
+      .map((s) => ({ memberId: s.memberId, share: cents(s.share), paid: cents(s.paid ?? 0) }))
+      .filter((s) => s.share > 0 || s.paid > 0)
+      .map((s) => `${s.memberId}|${s.share}|${s.paid}`)
+      .sort()
+      .join("\n");
+  return key(a) === key(b);
+}

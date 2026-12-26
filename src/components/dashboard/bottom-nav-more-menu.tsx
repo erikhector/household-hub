@@ -79,7 +79,9 @@ export function BottomNavMoreMenu({
       >
         {triggerContent}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" side="top" sideOffset={8} className="w-56">
+      {/* 14rem is wider than the phone at 200% text, which pushed the menu
+          (and the page with it) past the screen's edge (UX-226). */}
+      <DropdownMenuContent align="end" side="top" sideOffset={8} className="w-56 max-w-[calc(100vw-1rem)]">
         {/* UX-165 (M2): the menu opens upward from the bottom bar, so the
             last row is the one under the thumb. Log out is the first row,
             farthest from it, and the rest follow below a rule. */}
