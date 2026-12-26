@@ -2,8 +2,9 @@ import { expect, test } from "@playwright/test";
 import { overflowMobileNavItems, primaryMobileNavItems } from "@/components/dashboard/nav-items";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { sv } from "@/lib/i18n/dictionaries/sv";
-import { STORAGE_STATE, STORAGE_STATE_SV } from "./seed";
+import { E2E_USER, STORAGE_STATE, STORAGE_STATE_SV } from "./seed";
 import { E2E_SHOPPING_LIST } from "./seed-data";
+import { startOwnSession } from "./session";
 import { dismissCookieNotice, gotoRevealed, LOCALES } from "./ui";
 
 // Mobile only (the `mobile` project in playwright.config.ts): the bottom
@@ -35,7 +36,8 @@ test("the More menu reaches every other section", async ({ page }) => {
 // endpoint client-side before signing out — check it still logs out and
 // redirects even though there's no subscription to find in a fresh test
 // browser.
-test("logs out and redirects to login", async ({ page }) => {
+test("logs out and redirects to login", async ({ page, context, baseURL }) => {
+  await startOwnSession(context, baseURL!, E2E_USER.id);
   await page.goto("/dashboard");
   await page.getByRole("navigation").getByRole("button", { name: en.nav.more }).click();
   await page.getByRole("menuitem", { name: en.nav.logOut }).click();

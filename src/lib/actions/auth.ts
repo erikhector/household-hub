@@ -9,12 +9,12 @@ import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { AuthError } from "next-auth";
 import { prisma } from "@/lib/prisma";
-import { auth, signIn, signOut, EmailNotVerifiedSignin, RateLimitedSignin } from "@/lib/auth";
+import { signIn, signOut, EmailNotVerifiedSignin, RateLimitedSignin } from "@/lib/auth";
 import { redeemEmailVerificationToken } from "@/lib/email-verification";
 import { sendPasswordResetEmail, sendVerificationEmail } from "@/lib/email";
 import { errorText, fail, toFriendlyError, v, zodFail } from "@/lib/actions/errors";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { requireUserId } from "@/lib/session";
+import { getSignedInUserId, requireUserId } from "@/lib/session";
 import { getLocale } from "@/lib/i18n/get-dictionary";
 import { defaultCurrencyForNewHousehold } from "@/lib/currency";
 import { logger } from "@/lib/logger";
@@ -335,6 +335,9 @@ export async function loginAction(
 // absent or not a string — no regression for a browser with no active
 // subscription, and this is a public Server Action, so a malformed or
 // tampered call must degrade to a plain sign-out rather than a 500.
+//
+// signOut also revokes this session on the server (BUG-7, `events.signOut` in
+// src/lib/auth.ts), so a response still in flight can't sign it back in.
 export async function logoutAction(endpoint?: string) {
   if (typeof endpoint === "string" && endpoint) {
     const userId = await requireUserId();
@@ -578,7 +581,7 @@ export async function verifyEmailAction(
   // and be reused. Someone already signed in (the dashboard banner's link)
   // keeps the plain verify below: there is no session to start, and a
   // signed-in account must not be swapped by opening another link.
-  if (!(await auth())?.user) {
+  if (!(await getSignedInUserId())) {
     try {
       await signIn("verification-link", { token, redirectTo: WELCOME_PATH });
     } catch (error) {

@@ -279,8 +279,6 @@ const {
 
 vi.mock("@/lib/prisma", () => ({ prisma: fakePrisma }));
 vi.mock("@/lib/auth", () => ({
-  // Nobody is signed in when the emailed link is opened (UX-135).
-  auth: vi.fn(async () => null),
   signIn: signInMock,
   signOut: signOutMock,
   EmailNotVerifiedSignin,
@@ -295,6 +293,8 @@ vi.mock("@/lib/email", () => ({
 vi.mock("@/lib/session", () => ({
   requireHousehold: requireHouseholdMock,
   requireUserId: requireUserIdMock,
+  // Nobody is signed in when the emailed link is opened (UX-135).
+  getSignedInUserId: vi.fn(async () => null),
 }));
 // Real getDictionary/getLocale (src/lib/i18n/get-dictionary.ts) go through
 // React's request-scoped `cache()` over a real `cookies()` call, which has

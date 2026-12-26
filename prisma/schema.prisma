@@ -113,6 +113,28 @@ model User {
   invitationsSent            Invitation[]
   agentTokens                AgentToken[]
   oauthCodes                 OAuthAuthorizationCode[]
+  revokedSessions            RevokedSession[]
+}
+
+// BUG-7: one browser session that was logged out. Sessions are stateless
+// JWTs that proxy.ts renews on every request, so deleting the cookie isn't
+// enough: a response already on its way can set it again after the logout.
+// The row makes that cookie worthless on the server, for this session only
+// (the user's other devices have ids of their own). `id` is the token's
+// session id, see sessionIdOf in src/lib/session-revocation.ts.
+//
+// Never pruned while the account exists: proxy.ts can't see this table, so
+// it keeps renewing a logged-out cookie for whoever holds on to one, and
+// removing the row would bring that session back to life. It's one small
+// row per logout.
+model RevokedSession {
+  id        String   @id
+  userId    String
+  revokedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 // One row per subscribed browser/device (src/lib/actions/push.ts). Per-user

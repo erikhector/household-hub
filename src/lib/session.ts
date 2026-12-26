@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { isSessionRevoked, SESSION_EXPIRED_PATH } from "@/lib/session-revocation";
+import { isSessionRevoked, revocationSelect, SESSION_EXPIRED_PATH } from "@/lib/session-revocation";
 import { AgentAccessError, getAgentPrincipal, type AgentPrincipal } from "@/lib/agent-context";
 
 export const ACTIVE_HOUSEHOLD_COOKIE = "active_household";
@@ -26,8 +26,9 @@ export const NO_HOUSEHOLD_PATH = "/no-household";
 // instead of re-querying the DB per call.
 //
 // Both guards also reject a session issued before the user's last password
-// change (SCALE-H, see src/lib/session-revocation.ts). That's the one DB
-// read this function does — a JWT alone can't know the password changed.
+// change (SCALE-H) or since logged out (BUG-7), see
+// src/lib/session-revocation.ts. That's the one DB read this function does —
+// a JWT alone can't know either.
 export const requireUserId = cache(async () => {
   // MCP-1: an AI assistant's request carries a verified token, not a cookie.
   const agent = getAgentPrincipal();
@@ -44,13 +45,29 @@ export const requireUserId = cache(async () => {
 
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
-    select: { passwordChangedAt: true },
+    select: revocationSelect(session.user.sid),
   });
   if (isSessionRevoked(user, session.user.pwdChangedAt)) {
     redirect(SESSION_EXPIRED_PATH);
   }
 
   return session.user.id;
+});
+
+// For the few places that serve signed-in and signed-out visitors alike, and
+// so can't use the guards above (they redirect). Same rule: null for a
+// revoked session, never the bare auth(), or on a shared device the next
+// person would still be treated as the one who logged out (BUG-7).
+export const getSignedInUserId = cache(async () => {
+  await connection();
+  const session = await auth();
+  if (!session?.user?.id) return null;
+
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: revocationSelect(session.user.sid),
+  });
+  return isSessionRevoked(user, session.user.pwdChangedAt) ? null : session.user.id;
 });
 
 // Guard for the NO_HOUSEHOLD_PATH page itself: signed-out visitors go to
@@ -86,7 +103,7 @@ export const requireHousehold = cache(async () => {
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
     select: {
-      passwordChangedAt: true,
+      ...revocationSelect(session.user.sid),
       memberships: {
         include: { household: true },
         orderBy: { createdAt: "asc" },

@@ -1,6 +1,6 @@
 // Tests the /session-expired Route Handler (SCALE-H). The property that
-// matters most is that it only signs out a session a password change has
-// actually revoked — it's a GET, so if it signed out unconditionally any
+// matters most is that it only signs out a session a password change or a
+// logout has actually revoked — it's a GET, so if it signed out unconditionally any
 // third-party page could log users out with an <img> tag. Auth and Prisma
 // are mocked; no database or real cookie is touched.
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -34,7 +34,7 @@ describe("GET /session-expired", () => {
     authMock.mockResolvedValue({
       user: { id: "user-1", pwdChangedAt: CHANGED_AT.getTime() - 1000 },
     });
-    findUniqueMock.mockResolvedValue({ passwordChangedAt: CHANGED_AT });
+    findUniqueMock.mockResolvedValue({ passwordChangedAt: CHANGED_AT, revokedSessions: [] });
 
     await expect(GET(request())).rejects.toThrow("REDIRECT:/login?expired=password");
     expect(signOutMock).toHaveBeenCalledWith({ redirectTo: "/login?expired=password" });
@@ -51,7 +51,7 @@ describe("GET /session-expired", () => {
     authMock.mockResolvedValue({
       user: { id: "user-1", pwdChangedAt: CHANGED_AT.getTime() },
     });
-    findUniqueMock.mockResolvedValue({ passwordChangedAt: CHANGED_AT });
+    findUniqueMock.mockResolvedValue({ passwordChangedAt: CHANGED_AT, revokedSessions: [] });
 
     const response = await GET(request());
 
@@ -62,7 +62,7 @@ describe("GET /session-expired", () => {
 
   it("leaves a never-changed password's session alone", async () => {
     authMock.mockResolvedValue({ user: { id: "user-1" } });
-    findUniqueMock.mockResolvedValue({ passwordChangedAt: null });
+    findUniqueMock.mockResolvedValue({ passwordChangedAt: null, revokedSessions: [] });
 
     const response = await GET(request());
 
@@ -78,5 +78,14 @@ describe("GET /session-expired", () => {
     expect(findUniqueMock).not.toHaveBeenCalled();
     expect(signOutMock).not.toHaveBeenCalled();
     expect(response?.headers.get("location")).toBe("http://localhost:3000/login");
+  });
+
+  // BUG-7: a cookie set again by a response that lost the race with a logout.
+  it("signs out a logged-out session, without blaming a password change", async () => {
+    authMock.mockResolvedValue({ user: { id: "user-1", sid: "s1" } });
+    findUniqueMock.mockResolvedValue({ passwordChangedAt: null, revokedSessions: [{ id: "s1" }] });
+
+    await expect(GET(request())).rejects.toThrow("REDIRECT:/login");
+    expect(signOutMock).toHaveBeenCalledWith({ redirectTo: "/login" });
   });
 });

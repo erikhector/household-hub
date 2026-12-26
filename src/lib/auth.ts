@@ -6,6 +6,9 @@ import { authConfig } from "@/lib/auth.config";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { hashToken } from "@/lib/token-hash";
 import { redeemEmailVerificationToken } from "@/lib/email-verification";
+import { logger } from "@/lib/logger";
+import { isForeignKeyError } from "@/lib/prisma-errors";
+import { sessionIdOf } from "@/lib/session-revocation";
 
 // Thrown from `authorize` below once the password checks out but the
 // account's email is still unverified — lets loginAction (src/lib/actions/
@@ -52,6 +55,32 @@ const VERIFICATION_LINK_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   ...authConfig,
+  events: {
+    // BUG-7: clearing the cookie doesn't end a session by itself, since a
+    // response to a request sent just before the logout can set it again. An
+    // event rather than a line in logoutAction, so that Auth.js's own
+    // POST /api/auth/signout does it too.
+    //
+    // If the write fails, the logout still goes through and clears the
+    // cookie: refusing would leave someone on a shared device certainly
+    // signed in, against possibly signed in if a late response also lands.
+    // (Auth.js swallows an error thrown here; caught so it reaches our log.)
+    async signOut(message) {
+      const token = "token" in message ? message.token : null;
+      const id = token ? sessionIdOf(token) : undefined;
+      if (!token?.id || !id) return;
+      try {
+        await prisma.revokedSession.createMany({
+          data: { id, userId: token.id as string },
+          skipDuplicates: true,
+        });
+      } catch (error) {
+        // The account itself was just deleted, which ends every session.
+        if (isForeignKeyError(error)) return;
+        logger.error("Failed to revoke the session at logout", { error });
+      }
+    },
+  },
   providers: [
     Credentials({
       credentials: {

@@ -53,7 +53,7 @@ const {
   transactionMock,
   txUserCreateMock,
   signInMock,
-  authMock,
+  getSignedInUserIdMock,
   signOutMock,
   passwordResetTokenFindUniqueMock,
   passwordResetTokenDeleteManyMock,
@@ -95,7 +95,7 @@ const {
   signInMock: vi.fn(),
   // A signed-in visitor by default: verifyEmailAction signs a signed-out one in
   // via the verification link (UX-135), which its own tests opt into.
-  authMock: vi.fn(async (): Promise<unknown> => ({ user: { id: "signed-in" } })),
+  getSignedInUserIdMock: vi.fn(async (): Promise<string | null> => "signed-in"),
   signOutMock: vi.fn(),
   passwordResetTokenFindUniqueMock: vi.fn(),
   passwordResetTokenDeleteManyMock: vi.fn(async () => ({ count: 0 })),
@@ -137,7 +137,6 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 vi.mock("@/lib/auth", () => ({
-  auth: authMock,
   signIn: signInMock,
   signOut: signOutMock,
   EmailNotVerifiedSignin,
@@ -154,7 +153,10 @@ vi.mock("@/lib/email", () => ({
 // auth() and a real DB call — resendVerificationEmailAction only needs the
 // resolved userId, so stub the whole module rather than mock those
 // transitively.
-vi.mock("@/lib/session", () => ({ requireUserId: requireUserIdMock }));
+vi.mock("@/lib/session", () => ({
+  requireUserId: requireUserIdMock,
+  getSignedInUserId: getSignedInUserIdMock,
+}));
 // src/lib/i18n/get-dictionary.ts pulls in next/headers cookies() and
 // @/lib/preferences (itself pulling in @/lib/auth + @/lib/prisma) — mock the
 // whole module rather than those transitively, same reasoning as the
@@ -1013,8 +1015,8 @@ describe("verifyEmailAction", () => {
 
   // UX-135: a visitor with no session is signed in by the link.
   describe("signed out", () => {
-    beforeEach(() => authMock.mockResolvedValue(null));
-    afterEach(() => authMock.mockResolvedValue({ user: { id: "signed-in" } }));
+    beforeEach(() => getSignedInUserIdMock.mockResolvedValue(null));
+    afterEach(() => getSignedInUserIdMock.mockResolvedValue("signed-in"));
 
     const freshToken = () =>
       emailVerificationTokenFindUniqueMock.mockResolvedValue({
