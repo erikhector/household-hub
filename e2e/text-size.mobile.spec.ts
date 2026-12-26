@@ -2,9 +2,9 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import bcrypt from "bcryptjs";
 import type { Client } from "pg";
 import { DASHBOARD_ROUTES, PUBLIC_ROUTES, type UiRoute } from "./routes";
-import { E2E_HOUSEHOLD, STORAGE_STATE, STORAGE_STATE_SV } from "./seed";
+import { E2E_HOUSEHOLD, E2E_USER, E2E_USER_SV, STORAGE_STATE, STORAGE_STATE_SV } from "./seed";
 import { budgetTag, insertHouseholdCategory, todayUtc } from "./budget-seed";
-import { uniqueId, withDb } from "./db";
+import { mondayOf, uniqueId, withDb } from "./db";
 import { E2E_SHOPPING_LIST, E2E_WORKER } from "./seed-data";
 import {
   dismissCookieNotice,
@@ -237,6 +237,149 @@ for (const locale of LOCALES) {
           .map((el) => (el.textContent ?? "").trim()),
       );
       expect(clipped, "buttons cut off at their card's edge").toEqual([]);
+    });
+  });
+
+  // UX-226: the seed has no notifications and nothing planned for tonight,
+  // so the route sweep above passed while a notification's message was 21 px
+  // wide beside its time ("T a.") and Home's "Missing …" line ran out of its
+  // card, which clips it instead of scrolling the page.
+  test.describe(`notifications and Home's warnings at 200% text and at 320 px (${locale})`, () => {
+    test.use({ storageState: locale === "sv" ? STORAGE_STATE_SV : STORAGE_STATE });
+    const words =
+      locale === "sv"
+        ? {
+            item: "Extra jungfruolivolja från Kalamata",
+            out: "Extra jungfruolivolja från Kalamata har tagit slut",
+            missing: /^Saknar Basmatiris, /,
+            restock: "1 är slut, 1 börjar ta slut",
+          }
+        : {
+            item: "Extra virgin olive oil from Kalamata",
+            out: "Extra virgin olive oil from Kalamata is out of stock",
+            missing: /^Missing Basmatiris, /,
+            restock: "1 out of stock, 1 running low",
+          };
+    let householdId: string;
+
+    // Its own household, made the active one: the worker's shared one holds
+    // whatever dinners and stock earlier specs left.
+    test.beforeEach(async ({ context, baseURL }) => {
+      await dismissCookieNotice(context, baseURL!);
+      householdId = uniqueId("e2e-ux226-household");
+      await context.addCookies([{ name: "active_household", value: householdId, url: baseURL! }]);
+      const today = todayUtc();
+      const [itemId, planId] = [uniqueId("e2e-ux226-item"), uniqueId("e2e-ux226-plan")];
+      await withDb(async (client) => {
+        await client.query(`INSERT INTO "Household" (id, name) VALUES ($1, 'Text size')`, [householdId]);
+        await client.query(
+          `INSERT INTO "HouseholdMember" (id, "householdId", "userId", role) VALUES ($1, $2, $3, 'OWNER')`,
+          [uniqueId("e2e-ux226-member"), householdId, (locale === "sv" ? E2E_USER_SV : E2E_USER).id],
+        );
+        // One item out and one running low, so the card names both.
+        await client.query(
+          `INSERT INTO "InventoryItem" (id, "householdId", name, category, quantity, unit, "lowStockThreshold", "everStocked", "updatedAt")
+           VALUES ($1, $3, $4, 'Pantry', 0, 'pcs', 1, true, now()), ($2, $3, 'Salt', 'Pantry', 1, 'pcs', 2, true, now())`,
+          [itemId, uniqueId("e2e-ux226-low"), householdId, words.item],
+        );
+        await client.query(
+          `INSERT INTO "Notification" (id, "householdId", kind, "inventoryItemId") VALUES ($1, $2, 'OUT_OF_STOCK', $3)`,
+          [uniqueId("e2e-ux226-out"), householdId, itemId],
+        );
+        await client.query(`INSERT INTO "MealPlan" (id, "householdId", "weekStartDate") VALUES ($1, $2, $3)`, [
+          planId,
+          householdId,
+          mondayOf(today),
+        ]);
+        await client.query(
+          `INSERT INTO "MealPlanEntry" (id, "mealPlanId", date, "mealType", "freeformName", "freeformIngredients")
+           VALUES ($1, $2, $3, 'DINNER', 'Curry', $4)`,
+          [uniqueId("e2e-ux226-meal"), planId, today, "300 g Basmatiris\n200 g Haricots verts\n1 Vitlöksklyfta"],
+        );
+      });
+    });
+
+    // The household's rows go with it.
+    test.afterEach(async () => {
+      await withDb((client) => client.query(`DELETE FROM "Household" WHERE id = $1`, [householdId]));
+    });
+
+    /** How `target`'s text is laid out: what its box clips, which words are
+     * broken across lines, and whether it or its box runs past `container`. */
+    const layout = (target: Locator, container: string) =>
+      target.evaluate((el, container) => {
+        const node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!;
+        const rects = (start: number, end: number) => {
+          const range = document.createRange();
+          range.setStart(node, start);
+          range.setEnd(node, end);
+          return [...range.getClientRects()];
+        };
+        const edge = el.closest(container)!.getBoundingClientRect();
+        const all = [el.getBoundingClientRect(), ...rects(0, node.nodeValue!.length)];
+        return {
+          clipped: el.scrollHeight > el.clientHeight,
+          split: [...node.nodeValue!.matchAll(/\S+/g)]
+            .filter((w) => new Set(rects(w.index, w.index + w[0].length).map((r) => Math.round(r.top))).size > 1)
+            .map((w) => w[0]),
+          outside: all.some((r) => r.left < edge.left - 0.5 || r.right > edge.right + 0.5),
+        };
+      }, container);
+    const WHOLE = { clipped: false, split: [], outside: false };
+
+    /** Runs `check` on a 320 px phone at normal text, then on the project's
+     * own phone at 200%. */
+    async function atBothSizes(page: Page, check: (at: string) => Promise<void>) {
+      const own = page.viewportSize()!;
+      await page.setViewportSize({ width: 320, height: own.height });
+      await check("at 320 px");
+      await page.setViewportSize(own);
+      await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+      await expect(page.locator("html")).toHaveAttribute("data-large-text", "", { timeout: 20_000 });
+      await check("at 200% text");
+    }
+
+    test("a notification shows its whole message", async ({ page }) => {
+      await gotoRevealed(page, "/dashboard/notifications");
+      const message = page.getByRole("main").getByText(words.out, { exact: true });
+      await expect(message).toBeVisible();
+      await atBothSizes(page, async (at) => {
+        await expect.poll(() => layout(message, "li"), `the message ${at}`).toEqual(WHOLE);
+        await expectNoHorizontalOverflow(page);
+      });
+    });
+
+    test("Home's missing ingredients and low stock end inside their card", async ({ page }) => {
+      await gotoRevealed(page, "/dashboard");
+      const main = page.getByRole("main");
+      const missing = main.getByText(words.missing);
+      const restock = main.getByText(words.restock, { exact: true });
+      await expect(missing).toBeVisible();
+      await expect(restock).toBeVisible();
+      await atBothSizes(page, async (at) => {
+        await expect.poll(() => layout(missing, '[data-slot="card"]'), `the missing line ${at}`).toEqual(WHOLE);
+        await expect.poll(() => layout(restock, '[data-slot="card"]'), `the low-stock line ${at}`).toEqual(WHOLE);
+        await expectNoHorizontalOverflow(page);
+      });
+    });
+
+    test("the bell's panel shows the whole message on the screen", async ({ page }) => {
+      await gotoRevealed(page, "/dashboard/inventory");
+      const more = page.getByRole("navigation").getByRole("button", { name: locale === "sv" ? /Mer$/ : /More$/ });
+      await expectHydrated(more);
+      await atBothSizes(page, async (at) => {
+        await more.tap();
+        await page.getByRole("menuitem", { name: locale === "sv" ? /^Aviseringar/ : /^Notifications/ }).tap();
+        const message = page.getByRole("menuitem", { name: words.out }).getByText(words.out, { exact: true });
+        await expect(message).toBeVisible();
+        await expect.poll(() => layout(message, "body"), `the bell's message ${at}`).toEqual(WHOLE);
+        // The row's ✕ too: the panel itself ends on the screen.
+        const dismiss = page.getByRole("menuitem", { name: locale === "sv" ? "Avfärda" : "Dismiss", exact: true });
+        await expect(dismiss, `the ✕ ${at}`).toBeInViewport({ ratio: 1 });
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("Escape");
+        await expect(message).toBeHidden();
+      });
     });
   });
 

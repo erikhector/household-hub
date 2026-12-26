@@ -150,7 +150,9 @@ function NotificationRow({ item, dict }: { item: NotificationItem; dict: Diction
             assigned to a capitalized variable and used as a JSX tag; this
             sidesteps that false positive without changing behavior. */}
         {createElement(notificationIcon(item.kind), { className: cn("size-4 shrink-0", isGoodNews && "text-success") })}
-        <span className="line-clamp-2 break-words sm:line-clamp-1">{notificationLabel(item, dict)}</span>
+        {/* Never clamped (UX-226): the row is a link away from here, so a cut
+            message couldn't be read without leaving; the panel scrolls. */}
+        <span className="min-w-0 break-words">{notificationLabel(item, dict)}</span>
       </DropdownMenuItem>
       <DropdownMenuItem
         closeOnClick={false}
@@ -269,7 +271,7 @@ export function NotificationBell({
         <BellIcon count={items.length} />
         {expanded && dict.title}
       </Tooltip>
-      <DropdownMenuContent align="start" className="w-64">
+      <DropdownMenuContent align="start" className="w-64 max-w-[calc(100vw-1rem)]">
         <NotificationEntries items={items} dict={dict} />
         <DropdownMenuSeparator />
         <DismissAllItem items={items} dict={dict} />
@@ -300,7 +302,9 @@ export function NotificationMenuItem({
         {dict.title}
         <NotificationCountBadge count={items.length} className="static h-4.5 min-w-4.5 px-1 text-xs text-white!" />
       </DropdownMenuSubTrigger>
-      <DropdownMenuSubContent className="w-64">
+      {/* 16rem is wider than the phone at 200% text, which put the ✕ off the
+          screen (UX-226). */}
+      <DropdownMenuSubContent className="w-64 max-w-[calc(100vw-1rem)]">
         <NotificationEntries items={items} dict={dict} />
         <DropdownMenuSeparator />
         <DismissAllItem items={items} dict={dict} />

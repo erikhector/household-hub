@@ -175,37 +175,6 @@ Parallel-safe except where noted.
       other action above shows an error (toast or line) and its control goes
       back to the saved value; the navigation stays; and neither error
       boundary ever shows.
-- [ ] **UX-226. Let notifications and Home's Today card be read at 200% text, and in the bell on a tablet** (impact: high, effort: S) —
-      with text at 200% on Pixel 7, a row on `/dashboard/notifications` gives
-      its message 21 px in English (69 px in Swedish), so every notification
-      reads "T a.", "E x.", "C r.". The time and the unread dot are
-      `shrink-0` beside it (`src/components/notifications/notifications-history.tsx:93`).
-      At normal text on a 320 px phone "Extra virgin olive oil from Kalamata
-      is…" already loses what happened to it. In the sidebar bell at 810 px
-      and in landscape, `sm:line-clamp-1` in a `w-64` menu cuts even
-      "Fullkornsknäckebröd is…" (`notification-bell.tsx:153`), and the row
-      has no way to see the rest. On Home at 200%, "Missing Basmatiris,
-      Haricots…" runs out of its card and is cut by the screen edge, because
-      `min-w-44` is 352 px there (`src/components/dashboard/today-block.tsx:213`;
-      the low-stock row in `shopping-pantry-card.tsx` has the same class and
-      its box also passes the edge). Breaks M9. The `text-200` sweep misses
-      all of it because the seed has no notifications or planned dinner. Fix:
-      put the time under the message when there isn't room (`flex-wrap` with
-      a rem minimum width on the message), drop the clamp on the history
-      page, allow two or more lines in the bell at every width, and cap the
-      two minimum widths at the row (`min-w-[min(11rem,100%)]`).
-      Acceptance: extend `e2e/text-size.mobile.spec.ts` (`mobile`, `en` and
-      `sv`) with an out-of-stock notification for a long item name and a
-      dinner missing three ingredients: at 200% text, and at 320 px with
-      normal text, the whole message shows on the notifications page
-      (`scrollHeight <= clientHeight`) with no ordinary word split across
-      lines, and Home's "Missing …" and low-stock text end inside their card.
-      In `desktop`, `tablet` and `landscape`, a new
-      `e2e/ux-226.desktop.spec.ts` shows "Fullkornsknäckebröd is out of
-      stock" whole in the sidebar bell; add `ux-226\.desktop` to the
-      `tablet` and `landscape` `testMatch` in `playwright.config.ts`. Don't
-      add `text-size.mobile` there: it checks the phone's bottom bar, which
-      is hidden from 640 px up.
 
 ---
 

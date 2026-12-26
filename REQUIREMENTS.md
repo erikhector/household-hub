@@ -11972,7 +11972,8 @@ dismissing a second out-of-stock alert while already on
   clears the alert without leaving the page or closing the menu. On touch
   screens the ✕ is at least 44 × 44 px and 8 px from the row's link
   (DESIGN.md M3, UX-189); with a mouse it keeps its denser size. Covered by
-  `e2e/ux-189.spec.ts`.
+  `e2e/ux-189.spec.ts`. The message wraps in full at every width (UX-226,
+  "200% text size").
 - **Clicking an alert navigates**: an out-of-stock alert links to
   `/dashboard/inventory?status=out`; a meal-not-logged alert links to
   `/dashboard/meal-planning?week={weekStartKey}` (the week containing that
@@ -12994,6 +12995,17 @@ approximating them, so the email never disagrees with the app.
   (`amountFontSize`, `src/lib/amount-font-size.ts`, shared with Home's
   tiles). Covered in `e2e/text-size.mobile.spec.ts` with a seeded budget, at
   200% text and at 320 px, en and sv.
+  **Notifications and Home's warnings (UX-226)**: a notification's message is
+  never clamped, on the history page or in the bell. On the history page it
+  keeps at least 12rem (`min-w-[min(12rem,100%)]` in a `flex-wrap` row), and
+  with less room than that the time and the unread dot drop under it. The
+  bell's panel and the phone's "More" menu around it are never wider than the
+  screen, so the panel's ✕ stays in reach at 200% text. Home's "Missing …" line and low-stock line keep 11rem, capped at
+  their row, so they wrap inside the card instead of being cut off at its
+  edge. Covered in `e2e/text-size.mobile.spec.ts` with a seeded alert and
+  dinner, at 200% text and at 320 px (en and sv), and in
+  `e2e/ux-226.desktop.spec.ts` for the sidebar's bell (`desktop`, `tablet`
+  and `landscape`).
 - Form fields never go below 16 px on touch screens (UX-10, UX-8): iOS zooms
   the page when a smaller field is focused, at any width (an iPad, a phone in
   landscape). `Input`, `Combobox`/`Autocomplete` input groups
