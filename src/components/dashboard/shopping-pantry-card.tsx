@@ -145,6 +145,7 @@ export function ShoppingPantryCard({
                 // flex-wrap + the label's min width: with a long (Swedish)
                 // summary the "Add N" button drops to its own line instead of
                 // squeezing the label into a column that strands one word.
+                // Capped at the row: 11rem is wider than the card at 200% text (UX-226).
                 "flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg py-1.5 pr-1.5 pl-3",
                 pantry.outCount > 0 ? "bg-destructive/10 dark:bg-destructive/20" : "bg-warning/10 dark:bg-warning/20",
               )}
@@ -155,7 +156,7 @@ export function ShoppingPantryCard({
               />
               <Link
                 href={lowHref}
-                className="flex min-h-9 min-w-44 flex-1 flex-col justify-center rounded-md text-pretty hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none max-sm:min-h-11 pointer-coarse:min-h-11"
+                className="flex min-h-9 min-w-[min(11rem,100%)] flex-1 flex-col justify-center rounded-md text-pretty hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none max-sm:min-h-11 pointer-coarse:min-h-11"
               >
                 <span className="text-sm font-medium text-foreground">{problem}</span>
                 {pantry.onListCount > 0 && (
