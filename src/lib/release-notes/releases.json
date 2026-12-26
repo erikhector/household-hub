@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.180.0",
+    "date": "2026-12-26",
+    "pr": 2478,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "Long task titles are easier to read on tablets and with large text: they no longer get cut through behind the \"Overdue\" badge or broken in the middle of a word.\n\nNotifications now show their whole message, on phones with large text and in the menu on a tablet or computer. On Home, the lines about missing ingredients and low stock no longer run off the edge when your text is large.\n\nAn AI assistant connected to Squirrel can now look up what's about to expire in your pantry, soonest first. Try asking \"what should we eat up this week?\"\n\nIf your AI assistant sends the same expense or repayment twice after a lost connection, Squirrel now logs it only once. If you really made two equal purchases, tell the assistant and it can log both.",
+      "sv": "Långa uppgiftsnamn är lättare att läsa på surfplattor och med stor text: de kapas inte längre bakom märket \"Försenad\" och bryts inte mitt i ord.\n\nAviseringar visar nu hela meddelandet, både på mobilen med stor text och i menyn på surfplatta och dator. På startsidan hamnar raderna om saknade ingredienser och varor som börjar ta slut inte längre utanför kanten när du har stor text.\n\nEn AI-assistent som är kopplad till Squirrel kan nu ta reda på vad som snart går ut i skafferiet, med det som går ut först överst. Prova att fråga \"vad borde vi äta upp den här veckan?\"\n\nOm din AI-assistent skickar samma utgift eller återbetalning två gånger efter ett tappat svar loggar Squirrel den nu bara en gång. Har du verkligen gjort två likadana köp säger du det till assistenten, så kan den logga båda."
+    }
+  },
+  {
     "version": "0.179.0",
     "date": "2026-12-25",
     "pr": 2459,
