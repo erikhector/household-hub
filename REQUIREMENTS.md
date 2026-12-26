@@ -11414,6 +11414,12 @@ version or the notes by hand.
   PR's running workflow, and nothing runs on push, since every commit
   reaching `next` or `master` was already checked on its PR. The
   Playwright browsers and `.next/cache` are cached between runs.
+  Installing the browsers and their OS packages (both workflows) is tried
+  three times, and when apt doesn't know Ubuntu's `universe` packages
+  after a failure, `archive.ubuntu.com` is added as a source before the
+  next try: a runner once came up with no Ubuntu source at all, so the
+  fonts couldn't be found and the shard failed before any test (issue
+  2116). Three failures still fail the job, and tests aren't retried.
 - **Migration drift and tooling pins** (MAINT-12). A `Migration drift`
   job in `ci.yml` (same code-changed condition as the fast job, not a
   required check) starts a Postgres service, runs `prisma validate` and
