@@ -112,6 +112,96 @@ Parallel-safe except where noted.
 
 ### UX
 
+- [ ] **UX-225. Keep the profile, notifications, Home and menus on screen when a save doesn't get through** (impact: high, effort: M) —
+      on a dropped connection, saving the display name, email, password or
+      Swish number replaces the whole profile with "This page hit a problem"
+      and what was typed is lost. From the More menu and the email banner it
+      is worse: dismissing a notification, "Dismiss all", switching language,
+      logging out and resending the verification email throw in the layout, so
+      the bottom bar goes too and only "Something went wrong" is left.
+      Reproduced on Pixel 7 by aborting the POST: 23 of 24 actions did it,
+      and only Home's "Add N" for low stock (`settleOptimisticAction`) held.
+      Nothing catches the rejected action in `src/components/profile/`
+      `display-name-form.tsx:30`, `email-form.tsx:36` and `:56`,
+      `password-form.tsx:25`, `swish-number-form.tsx:32`,
+      `agent-tokens-card.tsx:48`, `delete-account-dialog.tsx:36`,
+      `weekly-digest-setting.tsx:29`, `tonights-dinner-setting.tsx:23`,
+      `task-due-setting.tsx:23`, `event-reminder-setting.tsx:23` and
+      `preferences-controls.tsx:82`; `src/components/notifications/`
+      `notification-bell.tsx:160` and `:208` and
+      `notifications-history.tsx:59`; `src/components/dashboard/`
+      `home-add-buttons.tsx:90` (tonight's missing ingredients),
+      `email-verification-banner.tsx:33`, and the plain form actions in
+      `sample-data-card.tsx` (try) and `getting-started.tsx` (hide, skip);
+      `src/components/language/use-locale-toggle.ts:18`; and `logoutAction`
+      in `src/lib/push-client.ts`. By reading, `push-quiet-hours-form.tsx:65`
+      has the same gap. Breaks M8 and M5; UX-220 and UX-222 fixed the same
+      thing for household settings, tasks and the budgets. Fix, with
+      `errors.requestFailed` as the message: `guardFormAction` plus
+      `useKeptFormValues` for the `useActionState` forms, and
+      `settleOptimisticAction` or a caught toast for the click actions. Log
+      out and delete account redirect when they work, so a catch there calls
+      `unstable_rethrow` first.
+      Acceptance: in `mobile` and `desktop`, with the action's POST aborted
+      (`dropServerActions`), the name, new email, Swish number and token name
+      stay filled in with an error line, and a retry of the name saves it;
+      the password form and the delete dialog stay open with an error; every
+      other action above shows an error (toast or line) and its control goes
+      back to the saved value; the navigation stays; and neither error
+      boundary ever shows.
+- [ ] **UX-226. Let notifications and Home's Today card be read at 200% text, and in the bell on a tablet** (impact: high, effort: S) —
+      with text at 200% on Pixel 7, a row on `/dashboard/notifications` gives
+      its message 21 px in English (69 px in Swedish), so every notification
+      reads "T a.", "E x.", "C r.". The time and the unread dot are
+      `shrink-0` beside it (`src/components/notifications/notifications-history.tsx:93`).
+      At normal text on a 320 px phone "Extra virgin olive oil from Kalamata
+      is…" already loses what happened to it. In the sidebar bell at 810 px
+      and in landscape, `sm:line-clamp-1` in a `w-64` menu cuts even
+      "Fullkornsknäckebröd is…" (`notification-bell.tsx:153`), and the row
+      has no way to see the rest. On Home at 200%, "Missing Basmatiris,
+      Haricots…" runs out of its card and is cut by the screen edge, because
+      `min-w-44` is 352 px there (`src/components/dashboard/today-block.tsx:213`;
+      the low-stock row in `shopping-pantry-card.tsx` has the same class and
+      its box also passes the edge). Breaks M9. The `text-200` sweep misses
+      all of it because the seed has no notifications or planned dinner. Fix:
+      put the time under the message when there isn't room (`flex-wrap` with
+      a rem minimum width on the message), drop the clamp on the history
+      page, allow two or more lines in the bell at every width, and cap the
+      two minimum widths at the row (`min-w-[min(11rem,100%)]`).
+      Acceptance: extend `e2e/text-size.mobile.spec.ts` (`mobile`, `en` and
+      `sv`) with an out-of-stock notification for a long item name and a
+      dinner missing three ingredients: at 200% text, and at 320 px with
+      normal text, the whole message shows on the notifications page
+      (`scrollHeight <= clientHeight`) with no ordinary word split across
+      lines, and Home's "Missing …" and low-stock text end inside their card.
+      In `desktop`, `tablet` and `landscape`, a new
+      `e2e/ux-226.desktop.spec.ts` shows "Fullkornsknäckebröd is out of
+      stock" whole in the sidebar bell; add `ux-226\.desktop` to the
+      `tablet` and `landscape` `testMatch` in `playwright.config.ts`. Don't
+      add `text-size.mobile` there: it checks the phone's bottom bar, which
+      is hidden from 640 px up.
+- [ ] **UX-227. Stop long task titles spilling behind their badge on a tablet, and show them at 200% text** (impact: med, effort: S) —
+      on `/dashboard/tasks` at 810 px, and at 863 px (a phone in landscape),
+      a title that wraps shows "…" and then the top half of its second line
+      behind the "Overdue · 6 days" badge, so the row looks broken. In
+      `src/components/tasks/tasks-client.tsx:551`, `sm:line-clamp-1` cuts the
+      title to one 20 px-odd line while `pointer-coarse:min-h-11` keeps the
+      button 44 px tall, which leaves the clamped line visible (measured
+      44 px box, 58 px content). At 200% text on Pixel 7 the title gets
+      59–88 px beside the assignee badge and words are cut mid-letter
+      ("Vatt / blon / vard" for "Vattna blommorna i vardagsrummet"). Breaks
+      M9. The sweeps miss it because the seed has no tasks. Fix: clamp an
+      inner `span` instead of the button that carries the touch height, allow
+      two lines on touch screens, and let the assignee badge wrap under the
+      title when the title has less than a rem minimum width.
+      Acceptance: in `tablet` and `landscape`, an overdue task with a title
+      too long for one line shows no text outside its clamped lines (the
+      span's box ends above the badge's) and the title button stays at least
+      44 px tall; in `mobile` at 200% text, `en` and `sv`, the title is at
+      least half the row's width and "Dammsug" and "Take out the recycling"
+      show whole (`scrollWidth <= clientWidth`). Add the spec to the
+      `tablet` and `landscape` `testMatch` in `playwright.config.ts`.
+
 ---
 
 ## Phase 2 — schema changes, one at a time
