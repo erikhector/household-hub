@@ -36,8 +36,9 @@ async function getCurrentPushSubscription(): Promise<PushSubscription | null> {
 // own cleanup has run by then, so its push subscription and offline shopping
 // data are gone. It stays first on purpose: sending the logout sooner makes it
 // likelier that a prefetch still in flight sets the session cookie again after
-// the logout has deleted it. That cookie is revoked by then (BUG-7), but it
-// still costs the next visitor a detour through /session-expired.
+// the logout has deleted it. That cookie is revoked by then and opens nothing
+// (BUG-7), but proxy.ts still counts it as signed in, so until the next login
+// or page load replaces it, it is best not to bring it back at all.
 export function useLogout(requestFailed: string) {
   const [pending, startTransition] = useTransition();
 

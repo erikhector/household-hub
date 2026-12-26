@@ -1,6 +1,8 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page, type Request } from "@playwright/test";
+import bcrypt from "bcryptjs";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { unique, uniqueId, withDb } from "./db";
+import { E2E_PASSWORD } from "./seed-data";
 import { SESSION_COOKIE, startOwnSession } from "./session";
 import { dismissCookieNotice, expectHydrated, expectRouterPatched } from "./ui";
 
@@ -25,8 +27,8 @@ test.beforeEach(async ({ context, baseURL }) => {
   await withDb(async (client) => {
     await client.query(
       `INSERT INTO "User" (id, email, "passwordHash", "displayName", "emailVerifiedAt", locale)
-       VALUES ($1, $2, 'never-used', 'Ada', now(), 'en')`,
-      [userId, `${userId}@squirrel.test`],
+       VALUES ($1, $2, $3, 'Ada', now(), 'en')`,
+      [userId, `${userId}@squirrel.test`, await bcrypt.hash(E2E_PASSWORD, 10)],
     );
     await client.query(`INSERT INTO "Household" (id, name) VALUES ($1, $2)`, [homeId, unique("Home")]);
     await client.query(
@@ -45,6 +47,25 @@ test.afterEach(async () => {
 
 async function sessionCookie(context: BrowserContext) {
   return (await context.cookies()).find((cookie) => cookie.name === SESSION_COOKIE);
+}
+
+/** Watches from now on; the returned wait resolves once every
+ * request is answered and none has started for a second. `networkidle` can't do this: a soft navigation doesn't reset it. */
+function trackRequests(page: Page) {
+  const open = new Set<Request>();
+  let last = Date.now();
+  const done = (request: Request) => {
+    open.delete(request);
+    last = Date.now();
+  };
+  page.on("request", (request) => {
+    open.add(request);
+    last = Date.now();
+  });
+  // The answer's headers are what sets a cookie, not the end of its body.
+  page.on("response", (response) => done(response.request()));
+  page.on("requestfailed", done);
+  return () => expect.poll(() => open.size === 0 && Date.now() - last > 1000, { timeout: 20_000 }).toBe(true);
 }
 
 /** Logs out from the Profile while a `/dashboard/tasks` request sent before
@@ -110,6 +131,37 @@ test("a session from before sessions had ids stays signed in, and its logout hol
   await logOutWithLateResponse(page);
   await page.goto("/dashboard");
   await expect(page).toHaveURL(/\/login$/, { timeout: 20_000 });
+});
+
+// The restored cookie still looks signed in to proxy.ts, which used to send the
+// form's own POST /login to /dashboard: no login ran, and the form blamed the
+// connection.
+test("the next person can log in from the page the logout landed on, without a reload", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await startOwnSession(context, baseURL!, userId);
+  const requestsSettled = trackRequests(page);
+  await logOutWithLateResponse(page);
+  // The login page prefetches its links with the restored cookie. Logging in
+  // before those are answered can lose to them (REQUIREMENTS.md, BUG-7), and
+  // no person types a password that fast.
+  await requestsSettled();
+
+  const submit = page.getByRole("button", { name: en.auth.login.submit });
+  await expectHydrated(submit);
+  // The Profile stays mounted, hidden, after the soft navigation here, and it
+  // has fields with the same labels.
+  const form = page.locator("form").filter({ has: submit });
+  await form.getByLabel(en.auth.login.email).fill(`${userId}@squirrel.test`);
+  await form.getByLabel(en.auth.login.password, { exact: true }).fill(E2E_PASSWORD);
+  await submit.click();
+  await expect(page).toHaveURL(/\/dashboard$/, { timeout: 20_000 });
+
+  await page.goto("/dashboard/profile");
+  await expect(page).toHaveURL(/\/dashboard\/profile$/);
+  await expect(page.getByRole("main").getByRole("button", { name: en.nav.logOut })).toBeVisible();
 });
 
 test("an active session is still renewed", async ({ page, context, baseURL }) => {

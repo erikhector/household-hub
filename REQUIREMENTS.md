@@ -672,7 +672,7 @@ it shouldn't stop them removing someone). So a signed-in user with zero
 
 - `requireHousehold()` redirects such a user to `/no-household`
   (`NO_HOUSEHOLD_PATH` in `src/lib/session.ts`). It used to redirect to
-  `/login`, but `src/proxy.ts` sends any request that has a session away from
+  `/login`, but `src/proxy.ts` sends any page load that has a session away from
   `/login` to `/dashboard`, so that looped forever. Signing the user out
   instead was rejected: their account (and user-scoped data like the personal
   budget) is still valid, and they would just log back in to the same dead
@@ -10501,6 +10501,17 @@ responses can't be controlled, so logging out now revokes that one session:
   `isSessionRevoked()` covers both reasons. A revoked cookie goes through
   `/session-expired` as above, but lands on plain `/login`, as no password
   was changed.
+- `proxy.ts` can't see the table, so the restored cookie still counts as
+  signed in there. Its redirect away from `/login`, `/signup` and `/` to
+  `/dashboard` therefore covers page loads only, never a `POST`: it used to
+  catch the login form's own Server Action, so nobody could log in from the
+  page a raced logout had landed on until they reloaded it
+  (`src/proxy.test.ts`).
+- **Known gap**: `/login` prefetches its links with the restored cookie. A
+  login sent while those are unanswered can lose to one of them, which puts
+  the revoked cookie back over the new session, and the next page load goes
+  to `/login` again. It takes a raced logout and then a login within a
+  fraction of a second of `/login` opening, or longer on a slow connection.
 - **Sessions from before this shipped** have no `sid`. The token's `jti`
   stands in on its first renewal: every request sent with that same cookie
   derives the same id, so racing requests agree. Nobody was logged out.
