@@ -13,14 +13,14 @@ const mocks = vi.hoisted(() => ({
   categoryFindFirst: vi.fn(),
   categoryFindMany: vi.fn(async () => []),
   transactionFindFirst: vi.fn(),
-  transactionFindMany: vi.fn(async () => []),
+  transactionFindMany: vi.fn(async (): Promise<unknown> => []),
   templateFindFirst: vi.fn(),
   templateFindMany: vi.fn(async () => []),
   ackFindMany: vi.fn(async () => []),
   plannedFindFirst: vi.fn(),
   plannedFindMany: vi.fn(async () => []),
   memberFindMany: vi.fn(async () => []),
-  settlementFindMany: vi.fn(async () => []),
+  settlementFindMany: vi.fn(async (): Promise<unknown> => []),
   settlementGroupBy: vi.fn(async () => []),
   loadUnsettledSplitBills: vi.fn(async () => []),
   loadHouseholdSafeToSpend: vi.fn(async () => ({ amount: 1234, status: "healthy" })),
@@ -448,5 +448,154 @@ describe("balances and repayments", () => {
       amount: "100",
       date: today(),
     });
+  });
+});
+
+type Row = Record<string, unknown> & { createdAt: Date };
+
+/** Answers a findMany from `rows`, applying its `where` (plain values and
+ * `createdAt: { gte }`), so a test shows which stored rows a guard reaches. */
+function storedRows(rows: Row[]) {
+  return async ({ where }: { where: Record<string, unknown> }) =>
+    rows.filter((row) =>
+      Object.entries(where).every(([key, value]) =>
+        key === "createdAt" ? row.createdAt >= (value as { gte: Date }).gte : row[key] === value,
+      ),
+    );
+}
+
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60 * 1000);
+
+// GAP-103: an assistant that got no answer sends the same call again.
+describe("a repeated add_transaction", () => {
+  // allowDuplicate skips the read, which would leave its rows for the next test.
+  afterEach(() => mocks.transactionFindMany.mockReset().mockResolvedValue([]));
+
+  const args = {
+    categoryId: "c1",
+    amount: 300.1,
+    date: "2026-12-20",
+    description: " Groceries ",
+    splits: [
+      { memberId: "m1", share: 150.05, paid: 300.1 },
+      { memberId: "m2", share: 150.05 },
+    ],
+  };
+  const row = {
+    id: "tx-first",
+    householdId: "h1",
+    createdByUserId: "u1",
+    createdAt: minutesAgo(1),
+    categoryId: "c1",
+    plannedExpenseId: null,
+    amount: 300.1,
+    date: new Date("2026-12-20T00:00:00Z"),
+    description: "Groceries",
+    splits: [
+      { householdMemberId: "m1", amountOwed: 150.05, amountPaid: 300.1 },
+      { householdMemberId: "m2", amountOwed: 150.05, amountPaid: 0 },
+    ],
+  };
+  const unsplit = { categoryId: "c1", amount: 300.1, date: "2026-12-20", description: "Groceries" };
+
+  function store(...rows: Row[]) {
+    mocks.transactionFindMany.mockImplementationOnce(storedRows(rows) as never);
+  }
+
+  it.each([
+    ["the same call", row, args],
+    ["the members in another order", row, { ...args, splits: [...args.splits].reverse() }],
+    [
+      "a member with no share and no payment added",
+      row,
+      { ...args, splits: [...args.splits, { memberId: "m3", share: 0, paid: 0 }] },
+    ],
+    ["a payment of 0 spelled out", row, { ...args, splits: [args.splits[0], { ...args.splits[1], paid: 0 }] }],
+    ["no split", { ...row, splits: [] }, unsplit],
+    ["an empty split", { ...row, splits: [] }, { ...unsplit, splits: [] }],
+    ["no description", { ...row, description: null }, { ...args, description: undefined }],
+    ["a blank description", { ...row, description: null }, { ...args, description: "  " }],
+    ["the same planned bill", { ...row, plannedExpenseId: "p1" }, { ...args, plannedExpenseId: "p1" }],
+  ])("returns the first transaction for %s", async (_name, stored, repeat) => {
+    store(stored);
+    const { data } = await call("add_transaction", repeat);
+    expect(data).toEqual({ ok: true, duplicate: true, id: "tx-first" });
+    expect(mocks.createTransactionAction).not.toHaveBeenCalled();
+  });
+
+  it("matches today's date when none is given", async () => {
+    store({ ...row, date: new Date(`${today()}T00:00:00Z`) });
+    const { data } = await call("add_transaction", { ...args, date: undefined });
+    expect(data).toEqual({ ok: true, duplicate: true, id: "tx-first" });
+  });
+
+  it.each([
+    ["allowDuplicate", row, { ...args, allowDuplicate: true }],
+    ["another amount", { ...row, splits: [] }, { ...unsplit, amount: 300.11 }],
+    ["another date", row, { ...args, date: "2026-12-21" }],
+    ["another description", row, { ...args, description: "Groceries again" }],
+    ["another category", row, { ...args, categoryId: "c2" }],
+    ["a planned bill", row, { ...args, plannedExpenseId: "p1" }],
+    ["no planned bill where the first paid one", { ...row, plannedExpenseId: "p1" }, args],
+    [
+      "other shares",
+      row,
+      { ...args, splits: [{ memberId: "m1", share: 200.1, paid: 300.1 }, { memberId: "m2", share: 100 }] },
+    ],
+    [
+      "equal shares paid by the other member",
+      row,
+      { ...args, splits: [{ memberId: "m1", share: 150.05 }, { memberId: "m2", share: 150.05, paid: 300.1 }] },
+    ],
+    ["no split where the first had one", row, unsplit],
+    ["a split where the first had none", { ...row, splits: [] }, args],
+    ["a row older than 5 minutes", { ...row, createdAt: minutesAgo(5.1) }, args],
+    ["another member's row", { ...row, createdByUserId: "u2" }, args],
+    ["another household's row", { ...row, householdId: "h2" }, args],
+  ])("still logs it with %s", async (_name, stored, next) => {
+    store(stored);
+    const { data } = await call("add_transaction", next);
+    expect(data).toEqual({ ok: true, id: "tx-new" });
+    expect(mocks.createTransactionAction).toHaveBeenCalledOnce();
+    expect(postedForm(mocks.createTransactionAction)).not.toHaveProperty("allowDuplicate");
+  });
+});
+
+describe("a repeated record_repayment", () => {
+  afterEach(() => mocks.settlementFindMany.mockReset().mockResolvedValue([]));
+
+  const args = { fromMemberId: "m2", toMemberId: "m1", amount: 77.5, date: "2026-12-20" };
+  const row = {
+    id: "s-first",
+    householdId: "h1",
+    createdByUserId: "u1",
+    createdAt: minutesAgo(1),
+    fromMemberId: "m2",
+    toMemberId: "m1",
+    amount: 77.5,
+    date: new Date("2026-12-20T00:00:00Z"),
+  };
+
+  it("returns the first repayment and records nothing", async () => {
+    mocks.settlementFindMany.mockImplementationOnce(storedRows([row]) as never);
+    const { data } = await call("record_repayment", args);
+    expect(data).toEqual({ ok: true, duplicate: true, id: "s-first" });
+    expect(mocks.recordSettlementAction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["allowDuplicate", row, { ...args, allowDuplicate: true }],
+    ["another amount", row, { ...args, amount: 77.51 }],
+    ["another date", row, { ...args, date: "2026-12-21" }],
+    ["the other direction", row, { ...args, fromMemberId: "m1", toMemberId: "m2" }],
+    ["a row older than 5 minutes", { ...row, createdAt: minutesAgo(5.1) }, args],
+    ["another member's row", { ...row, createdByUserId: "u2" }, args],
+    ["another household's row", { ...row, householdId: "h2" }, args],
+  ])("still records it with %s", async (_name, stored, next) => {
+    mocks.settlementFindMany.mockImplementationOnce(storedRows([stored]) as never);
+    const { data } = await call("record_repayment", next);
+    expect(data).toEqual({ ok: true });
+    expect(mocks.recordSettlementAction).toHaveBeenCalledOnce();
+    expect(postedForm(mocks.recordSettlementAction)).not.toHaveProperty("allowDuplicate");
   });
 });

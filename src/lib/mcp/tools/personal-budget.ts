@@ -7,12 +7,15 @@ import { getDictionary } from "@/lib/i18n/get-dictionary";
 import { dayKey, todayKey } from "@/lib/mcp/context";
 import { fromActionResult, runTool, toFormData, toolError, toolOk } from "@/lib/mcp/result";
 import {
+  allowDuplicate,
   categoryFormValues,
   categorySettings,
   categoryType,
   dateKey,
   frequency,
   newCategoryFormValues,
+  sameMoney,
+  withinRetryWindow,
 } from "@/lib/mcp/tools/budget-shared";
 import { periodBounds, periodKeyOf } from "@/lib/budget-date-utils";
 import { getPersonalBudgetStartDay } from "@/lib/personal-budget-period";
@@ -61,6 +64,28 @@ async function personalPosition(userId: string, date?: string) {
     sharedLabel: dict.personalBudget.shared.sharedBadge,
   });
   return { start, end, position };
+}
+
+/** The transaction an add_personal_transaction retry would repeat, if any. */
+async function recentPersonalTransaction(input: {
+  categoryId: string;
+  amount: number;
+  date: string;
+  description?: string;
+  plannedExpenseId?: string;
+}) {
+  const userId = await requireUserId();
+  const recent = await prisma.personalTransaction.findMany({
+    where: {
+      userId,
+      createdAt: withinRetryWindow(),
+      categoryId: input.categoryId,
+      plannedExpenseId: input.plannedExpenseId || null,
+    },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, amount: true, date: true, description: true },
+  });
+  return recent.find((row) => sameMoney(row, input));
 }
 
 const PERSONAL = "Only you can see your personal budget; it isn't shared with the household.";
@@ -195,21 +220,22 @@ export function registerPersonalBudgetTools(server: McpServer) {
     {
       title: "Log a personal transaction",
       description:
-        "Logs an expense, income or saving in your personal budget: a categoryId from list_personal_budget_categories (its type decides which), a positive amount, and the date (today when left out). Optionally pay a personal planned bill (plannedExpenseId from list_personal_planned_bills). A cost shared with the household goes in the household budget instead (add_transaction with splits).",
+        "Logs an expense, income or saving in your personal budget: a categoryId from list_personal_budget_categories (its type decides which), a positive amount, and the date (today when left out). Optionally pay a personal planned bill (plannedExpenseId from list_personal_planned_bills). A cost shared with the household goes in the household budget instead (add_transaction with splits). Safe to retry: an identical one you logged in the last 5 minutes is returned with duplicate: true and nothing is created. Set allowDuplicate only when the user means a second, equal one.",
       inputSchema: {
         categoryId: z.string(),
         amount: z.number().positive(),
         date: dateKey.optional(),
         description: z.string().max(200).optional(),
         plannedExpenseId: z.string().optional(),
+        allowDuplicate,
       },
     },
-    (input) =>
+    ({ allowDuplicate: second, ...input }) =>
       runTool(async () => {
-        const result = await createPersonalTransactionAction(
-          {},
-          toFormData({ ...input, date: input.date ?? (await todayKey()) }),
-        );
+        const transaction = { ...input, date: input.date ?? (await todayKey()) };
+        const earlier = second ? undefined : await recentPersonalTransaction(transaction);
+        if (earlier) return toolOk({ ok: true, duplicate: true, id: earlier.id });
+        const result = await createPersonalTransactionAction({}, toFormData(transaction));
         return fromActionResult(result, { ok: true, id: result.createdId ?? null });
       }),
   );

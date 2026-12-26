@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   categoryFindFirst: vi.fn(),
   categoryFindMany: vi.fn(async () => []),
   transactionFindFirst: vi.fn(),
-  transactionFindMany: vi.fn(async () => []),
+  transactionFindMany: vi.fn(async (): Promise<unknown> => []),
   templateFindFirst: vi.fn(),
   plannedFindFirst: vi.fn(),
   getPersonalBudgetStartDay: vi.fn(async () => 25),
@@ -280,5 +280,66 @@ describe("reads from the page's loader", () => {
     const result = await call("set_personal_budget_month_start_day", { day: 31 });
     expect(mocks.setPersonalBudgetMonthStartDayAction).toHaveBeenCalledWith(31);
     expect(result).toMatchObject({ isError: true, text: "Choose a day from 1 to 28" });
+  });
+});
+
+type Row = Record<string, unknown> & { createdAt: Date };
+
+/** Answers a findMany from `rows`, applying its `where` (plain values and
+ * `createdAt: { gte }`), so a test shows which stored rows a guard reaches. */
+function storedRows(rows: Row[]) {
+  return async ({ where }: { where: Record<string, unknown> }) =>
+    rows.filter((row) =>
+      Object.entries(where).every(([key, value]) =>
+        key === "createdAt" ? row.createdAt >= (value as { gte: Date }).gte : row[key] === value,
+      ),
+    );
+}
+
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60 * 1000);
+
+// GAP-103: an assistant that got no answer sends the same call again.
+describe("a repeated add_personal_transaction", () => {
+  // allowDuplicate skips the read, which would leave its rows for the next test.
+  afterEach(() => mocks.transactionFindMany.mockReset().mockResolvedValue([]));
+
+  const args = { categoryId: "c1", amount: 120.5, date: "2026-12-20", description: "Lunch " };
+  const row = {
+    id: "pt-first",
+    userId: "u1",
+    createdAt: minutesAgo(1),
+    categoryId: "c1",
+    plannedExpenseId: null,
+    amount: 120.5,
+    date: new Date("2026-12-20T00:00:00Z"),
+    description: "Lunch",
+  };
+
+  it.each([
+    ["the same call", row, args],
+    ["no description", { ...row, description: null }, { ...args, description: undefined }],
+    ["the same planned bill", { ...row, plannedExpenseId: "p1" }, { ...args, plannedExpenseId: "p1" }],
+  ])("returns the first transaction for %s", async (_name, stored, repeat) => {
+    mocks.transactionFindMany.mockImplementationOnce(storedRows([stored]) as never);
+    const { data } = await call("add_personal_transaction", repeat);
+    expect(data).toEqual({ ok: true, duplicate: true, id: "pt-first" });
+    expect(mocks.createPersonalTransactionAction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["allowDuplicate", row, { ...args, allowDuplicate: true }],
+    ["another amount", row, { ...args, amount: 120.51 }],
+    ["another date", row, { ...args, date: "2026-12-21" }],
+    ["another description", row, { ...args, description: "Dinner" }],
+    ["another category", row, { ...args, categoryId: "c2" }],
+    ["a planned bill", row, { ...args, plannedExpenseId: "p1" }],
+    ["a row older than 5 minutes", { ...row, createdAt: minutesAgo(5.1) }, args],
+    ["another member's row", { ...row, userId: "u2" }, args],
+  ])("still logs it with %s", async (_name, stored, next) => {
+    mocks.transactionFindMany.mockImplementationOnce(storedRows([stored]) as never);
+    const { data } = await call("add_personal_transaction", next);
+    expect(data).toEqual({ ok: true, id: "pt-new" });
+    expect(mocks.createPersonalTransactionAction).toHaveBeenCalledOnce();
+    expect(postedForm(mocks.createPersonalTransactionAction)).not.toHaveProperty("allowDuplicate");
   });
 });

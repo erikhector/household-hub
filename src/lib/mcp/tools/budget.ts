@@ -6,6 +6,7 @@ import { fail } from "@/lib/actions/errors";
 import { dayKey, todayKey } from "@/lib/mcp/context";
 import { fromActionResult, runTool, toFormData, toolError, toolOk } from "@/lib/mcp/result";
 import {
+  allowDuplicate,
   categoryFormValues,
   categorySettings,
   categoryType,
@@ -13,9 +14,12 @@ import {
   frequency,
   newCategoryFormValues,
   paidSplit,
+  sameMoney,
+  sameSplit,
   shareSplit,
   splitFormValues,
   splitOut,
+  withinRetryWindow,
 } from "@/lib/mcp/tools/budget-shared";
 import {
   addMonths,
@@ -79,6 +83,54 @@ async function budgetPeriod(startDayValue: number | null | undefined, date?: str
   const key = periodKeyOf(reference, startDay);
   const { start, end } = periodBounds(key, startDay);
   return { startDay, key, start, end, current: key === periodKeyOf(new Date(), startDay) };
+}
+
+/** The transaction an add_transaction retry would repeat, if any: made by
+ * this user, so another member's equal purchase never counts as one. */
+async function recentTransaction(input: {
+  categoryId: string;
+  amount: number;
+  date: string;
+  description?: string;
+  plannedExpenseId?: string;
+  splits?: z.infer<typeof paidSplit>;
+}) {
+  const { household, userId } = await requireHousehold();
+  const recent = await prisma.transaction.findMany({
+    where: {
+      householdId: household.id,
+      createdByUserId: userId,
+      createdAt: withinRetryWindow(),
+      categoryId: input.categoryId,
+      plannedExpenseId: input.plannedExpenseId || null,
+    },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      amount: true,
+      date: true,
+      description: true,
+      splits: { select: { householdMemberId: true, amountOwed: true, amountPaid: true } },
+    },
+  });
+  return recent.find((row) => sameMoney(row, input) && sameSplit(row.splits.map(splitOut), input.splits ?? []));
+}
+
+/** The repayment a record_repayment retry would repeat, if any. */
+async function recentRepayment(input: { fromMemberId: string; toMemberId: string; amount: number; date: string }) {
+  const { household, userId } = await requireHousehold();
+  const recent = await prisma.memberSettlement.findMany({
+    where: {
+      householdId: household.id,
+      createdByUserId: userId,
+      createdAt: withinRetryWindow(),
+      fromMemberId: input.fromMemberId,
+      toMemberId: input.toMemberId,
+    },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, amount: true, date: true },
+  });
+  return recent.find((row) => sameMoney(row, input));
 }
 
 export function registerBudgetTools(server: McpServer) {
@@ -223,7 +275,7 @@ export function registerBudgetTools(server: McpServer) {
     {
       title: "Log a budget transaction",
       description:
-        "Logs an expense, income or saving in the household budget: a categoryId from list_budget_categories (its type decides which), a positive amount, and the date (today when left out). Optionally split it between members, or pay a planned bill (plannedExpenseId from list_planned_bills).",
+        "Logs an expense, income or saving in the household budget: a categoryId from list_budget_categories (its type decides which), a positive amount, and the date (today when left out). Optionally split it between members, or pay a planned bill (plannedExpenseId from list_planned_bills). Safe to retry: an identical one you logged in the last 5 minutes is returned with duplicate: true and nothing is created. Set allowDuplicate only when the user means a second, equal one.",
       inputSchema: {
         categoryId: z.string(),
         amount: z.number().positive(),
@@ -231,16 +283,20 @@ export function registerBudgetTools(server: McpServer) {
         description: z.string().max(200).optional(),
         splits: paidSplit.optional(),
         plannedExpenseId: z.string().optional(),
+        allowDuplicate,
       },
     },
     (input) =>
       runTool(async () => {
+        const date = input.date ?? (await todayKey());
+        const earlier = input.allowDuplicate ? undefined : await recentTransaction({ ...input, date });
+        if (earlier) return toolOk({ ok: true, duplicate: true, id: earlier.id });
         const result = await createTransactionAction(
           {},
           toFormData({
             categoryId: input.categoryId,
             amount: input.amount,
-            date: input.date ?? (await todayKey()),
+            date,
             description: input.description,
             plannedExpenseId: input.plannedExpenseId,
             ...splitFormValues(input.splits, { withPaid: true }),
@@ -743,20 +799,21 @@ export function registerBudgetTools(server: McpServer) {
     {
       title: "Record a repayment",
       description:
-        "Records that one member paid another back (fromMemberId paid toMemberId), dated today when left out. get_budget_balances suggests who should pay whom.",
+        "Records that one member paid another back (fromMemberId paid toMemberId), dated today when left out. get_budget_balances suggests who should pay whom. Safe to retry: an identical one you recorded in the last 5 minutes is returned with duplicate: true and nothing is created. Set allowDuplicate only when the user means a second, equal one.",
       inputSchema: {
         fromMemberId: z.string(),
         toMemberId: z.string(),
         amount: z.number().positive(),
         date: dateKey.optional(),
+        allowDuplicate,
       },
     },
-    (input) =>
+    ({ allowDuplicate: second, ...input }) =>
       runTool(async () => {
-        const result = await recordSettlementAction(
-          {},
-          toFormData({ ...input, date: input.date ?? (await todayKey()) }),
-        );
+        const repayment = { ...input, date: input.date ?? (await todayKey()) };
+        const earlier = second ? undefined : await recentRepayment(repayment);
+        if (earlier) return toolOk({ ok: true, duplicate: true, id: earlier.id });
+        const result = await recordSettlementAction({}, toFormData(repayment));
         return fromActionResult(result, { ok: true });
       }),
   );

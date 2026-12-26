@@ -9934,6 +9934,21 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
     `create_`, `update_`, `delete_personal_planned_bill`). Logging a shared
     cost from the personal budget is `add_transaction` with a split, which
     makes the same household rows.
+  - **Retries are safe (GAP-103).** An assistant whose call times out may
+    send it again, so `add_transaction`, `record_repayment` and
+    `add_personal_transaction` first look for a row this user created in the
+    last 5 minutes with the same values, and return its id with
+    `duplicate: true` instead of creating a second one. The same values are
+    the category, amount (to the cent), date, trimmed description, planned
+    bill and split for a transaction, and both members, amount and date for
+    a repayment. Two splits are the same when every member's share and paid
+    amount match, in any order; a member with neither is ignored, since the
+    action doesn't store them. Another member's equal purchase never
+    matches. `allowDuplicate: true` skips the check, for when the user
+    means a second one (two bus tickets). The guard is in the tools
+    (`sameMoney` and `sameSplit` in `budget-shared.ts`), so the app's own
+    forms still log equal rows without asking. As with the receipt and
+    cooking guards, two calls that overlap can still both create a row.
   - **Edits are patches.** The update actions replace every field, a split
     included (an unsent split is deleted), so each `update_` tool reads the
     stored row, scoped by household or user, and posts it back with only
