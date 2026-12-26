@@ -561,7 +561,7 @@ function TaskItemRow({
               {/* The clamp is on the text, not on the button: the button is
                   44 px tall for the finger, taller than one clamped line, and
                   showed the top of the next one below it (UX-227). */}
-              <span className="min-w-0 line-clamp-2 break-words sm:pointer-fine:line-clamp-1 large-text:max-sm:line-clamp-3">
+              <span className="min-w-0 line-clamp-2 break-words sm:pointer-fine:line-clamp-1">
                 {task.title}
               </span>
             </button>

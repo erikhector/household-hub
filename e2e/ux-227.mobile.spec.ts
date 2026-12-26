@@ -17,12 +17,13 @@ for (const locale of LOCALES) {
       await dismissCookieNotice(context, baseURL!);
       const ids = TITLES.map(() => uniqueId("e2e-ux227-text"));
       await withDb(async (client) => {
-        // The last one repeats, for the longest badge a row can carry.
+        // The last one repeats weekly, whose badge ("Repeats every 7 days on
+        // Sundays") is wider than the row at this size.
         for (const [i, title] of TITLES.entries()) {
           await client.query(
             `INSERT INTO "HouseholdTask" (id, "householdId", title, "assignedToMemberId", "recurrenceIntervalDays", "createdAt")
              VALUES ($1, $2, $3, $4, $5, now() - interval '6 days')`,
-            [ids[i], E2E_HOUSEHOLD.id, title, i === 0 ? null : E2E_MEMBER, i === 2 ? 10 : null],
+            [ids[i], E2E_HOUSEHOLD.id, title, i === 0 ? null : E2E_MEMBER, i === 2 ? 7 : null],
           );
         }
       });
