@@ -109,6 +109,32 @@ Parallel-safe except where noted.
       declare `eslint` peers up to `^9`, so 10 only installs by overriding
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
+- [ ] **MAINT-139. Flaky: "Split by category" opens scrolled, its amount
+      field 0 px from the sheet's grabber** (medium, S) —
+      `e2e/split-by-category.spec.ts:57`, "personal budget: 120 of a 500
+      expense moves to another category", on `mobile`. Failed once in the
+      release gate's `ci:local` at 57bb9945 (#2471, BACKLOG.md only) on
+      2026-12-26; the same test passed when the spec file was re-run once on
+      that commit, and in that day's Nightly e2e run (51922955123, on
+      389677b8). Failing assertion, line 103: `expectTargetsApart(split)`,
+      `"Expand sheet" and "input" are 0px apart` (DESIGN.md M3).
+      This is an app bug the test catches only when the sheet is tall. In
+      the failure's trace the edit form is scrolled when "Split by category"
+      is tapped, and the split view is already 114 px down when it opens,
+      before the test touches it. The edit form's scroll carries over, and
+      `split-by-category-form.tsx:55` focuses the amount on mount, which
+      scrolls only far enough to put the field at the top edge, under the
+      grabber, with its label out of sight. It needs many categories (about
+      ten here, left by other specs in the worker's household), so the spec
+      run alone may never fail.
+      Fix: open the split view with the sheet body scrolled to the top
+      (reset the scroll on opening, and focus with `preventScroll`). The
+      test must not scroll the sheet itself, and the assertion stays as it
+      is. Acceptance: the test seeds about ten extra personal categories and
+      asserts the "Amount to move" label is in view when the split view
+      opens (it fails without the fix), and `npx playwright test
+      e2e/split-by-category.spec.ts --project=mobile --repeat-each=30`
+      passes 30/30.
 
 ### UX
 
