@@ -109,6 +109,27 @@ Parallel-safe except where noted.
       declare `eslint` peers up to `^9`, so 10 only installs by overriding
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
+- [ ] **MAINT-139. Flaky: "Split by category" measures its amount field 0 px
+      from the sheet's grabber** (medium, S) —
+      `e2e/split-by-category.spec.ts:57`, "personal budget: 120 of a 500
+      expense moves to another category", on `mobile`. Failed once in the
+      release gate's `ci:local` at 57bb9945 (#2471, BACKLOG.md only) on
+      2026-12-26; the spec file passed 10/10 when re-run on that commit, and
+      the same test passed in that day's Nightly e2e run (51922955123, on
+      389677b8). Failing assertion, line 103: `expectTargetsApart(split)`,
+      `"Expand sheet" and "input" are 0px apart` (DESIGN.md M3). In the
+      screenshot the sheet had scrolled, so "Amount to move" sat right under
+      the grabber, and "Move to" listed about ten categories left by other
+      specs in the same worker's household. Likely cause, not proven: that
+      long list makes the sheet tall enough to scroll, so the result depends
+      on which specs the worker ran before. Running the spec alone may
+      therefore never show it: first reproduce it by seeding about ten extra
+      personal categories in the test. Then decide whether a scrolled field
+      touching the grabber is an app problem (keep a gap below the grabber)
+      or only the moment the test measures (scroll the sheet to a known
+      position first). Never loosen the assertion. Acceptance: with the extra
+      categories seeded, `npx playwright test e2e/split-by-category.spec.ts
+      --project=mobile --repeat-each=30` passes 30/30.
 
 ### UX
 
