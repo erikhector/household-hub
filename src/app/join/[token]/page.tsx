@@ -5,7 +5,7 @@ import Link from "next/link";
 import { XCircle } from "lucide-react";
 import { BrandBadge } from "@/components/brand/brand-badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { auth } from "@/lib/auth";
+import { getSignedInUserId } from "@/lib/session";
 import { getInvitationForDisplay } from "@/lib/actions/household";
 import { AcceptInviteForm } from "@/components/household/accept-invite-form";
 import { JoinSignupForm } from "@/components/household/join-signup-form";
@@ -45,9 +45,9 @@ export async function generateMetadata(props: PageProps<"/join/[token]">): Promi
 export default async function JoinPage(props: PageProps<"/join/[token]">) {
   const { token } = await props.params;
   await connection();
-  const [invitation, session, dict] = await Promise.all([
+  const [invitation, userId, dict] = await Promise.all([
     loadInvitation(token),
-    auth(),
+    getSignedInUserId(),
     getDictionary(),
   ]);
 
@@ -64,7 +64,7 @@ export default async function JoinPage(props: PageProps<"/join/[token]">) {
             <p className="text-sm text-muted-foreground">{dict.auth.join.invalidDescription}</p>
             {/* Someone who followed a dead invite may never have had an account,
                 so "Back to log in" was wrong: offer the front door first (UX-62). */}
-            {session?.user ? (
+            {userId ? (
               <StatusCardLink href="/dashboard">{dict.auth.join.goToDashboard}</StatusCardLink>
             ) : (
               <>
@@ -95,7 +95,7 @@ export default async function JoinPage(props: PageProps<"/join/[token]">) {
                 <CardDescription>{dict.auth.join.pitch}</CardDescription>
               </CardHeader>
               <CardContent>
-                {session?.user ? (
+                {userId ? (
                   <AcceptInviteForm token={token} dict={dict.auth.join} requestFailed={dict.errors.requestFailed} />
                 ) : (
                   <JoinSignupForm
