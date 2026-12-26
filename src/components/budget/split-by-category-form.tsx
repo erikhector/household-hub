@@ -52,7 +52,14 @@ export function SplitByCategoryForm({
   const [amount, setAmount] = useState("");
   const amountRef = useRef<HTMLInputElement>(null);
   // As when adding a transaction (UX-109): the view exists to type this.
-  useEffect(() => amountRef.current?.focus(), []);
+  // MAINT-139: from the top. The edit form's button sits at its end, and its
+  // scroll carried over to this view: focusing then scrolled only as far as
+  // putting the field at the sheet's top edge, under the grabber, with the
+  // hint and the label out of sight.
+  useEffect(() => {
+    amountRef.current?.closest('[data-slot="dialog-body"]')?.scrollTo({ top: 0, behavior: "instant" });
+    amountRef.current?.focus({ preventScroll: true });
+  }, []);
 
   const targets = splitTargets(categories, transaction.categoryId);
   const currentName = categories.find((c) => c.id === transaction.categoryId)?.name ?? "";
@@ -114,6 +121,9 @@ export function SplitByCategoryForm({
           ref={amountRef}
           name="amount"
           enterKeyHint="done"
+          // A refused amount takes focus again, maybe from far down the
+          // chips. Room for the label and the grabber's tap area above it.
+          className="scroll-mt-9"
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
           aria-invalid={req.messageFor("amount") ? true : undefined}

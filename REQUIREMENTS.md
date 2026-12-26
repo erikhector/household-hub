@@ -4260,6 +4260,11 @@ expense" above, which divides a bill between members.
   dialog, opens on the amount, and says what stays ("380.00 stays in
   Groceries"). It works on the saved expense, so with unsaved edits the button
   asks to save them first. Back returns to the edit form.
+- **It opens at the top** (MAINT-139), though the edit form was scrolled to
+  its button: the sheet's body scrolls to 0 and the amount takes focus with
+  `preventScroll`. The field's `scroll-mt-9` keeps its label in view, clear of
+  the grabber, when a refused amount takes focus again from down among the
+  chips.
 
 Covered by `e2e/split-by-category.spec.ts`.
 
