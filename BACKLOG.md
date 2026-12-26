@@ -99,38 +99,6 @@ Parallel-safe except where noted.
 
 ### Performance
 
-### Bugs
-
-- [ ] **BUG-7. Logging out can leave you signed in** (impact: high, effort: M) —
-      on a page that is still prefetching, the logout response deletes the
-      session cookie and a request sent just before it then sets it again.
-      The person lands on `/login`, but opening `/dashboard` shows the
-      household, which matters most on a shared device. Seen in a trace on
-      2026-12-26 while building UX-225 (#2481), then measured on `next` at
-      b2e23da2 by logging out from the Profile as soon as it had hydrated
-      (`desktop`, production build): signed in again in 24 of 60 runs. That
-      timing is close to the worst case; the rate in normal use isn't known.
-      In every such run the response that restored the cookie belonged to a
-      request sent before the logout response arrived.
-      Cause, from the code: `src/proxy.ts` wraps every matched request in
-      Auth.js's `auth()`, which signs a new token and sends `Set-Cookie`
-      whenever the request carried a valid one
-      (`@auth/core/lib/actions/session.js`). Sessions are stateless JWTs and
-      `logoutAction` (`src/lib/actions/auth.ts`) revokes nothing on the
-      server, so the late cookie is valid.
-      Fix on the server, so the order of responses can't matter: either the
-      proxy stops renewing the cookie on requests that race with a logout,
-      without shortening how long an active user stays signed in, or logout
-      revokes that one session (not the user's other devices). Waiting in
-      `useLogout` before the POST only makes it rarer. Auth code, so flag it
-      as human-only (AUTOPILOT.md); split off a Phase 2 item if it needs a
-      migration.
-      Acceptance: an e2e test with its own user holds back the response to a
-      `/dashboard/...` request sent before the logout, lets it arrive after
-      the logout's, then opens `/dashboard` and lands on `/login` (it fails
-      without the fix); a session on another device stays signed in; and an
-      active session is still renewed.
-
 ### Maintainability
 
 - [ ] **MAINT-140. Flaky: the Discover sheet closes again right after it is
@@ -232,6 +200,36 @@ Parallel-safe except where noted.
 Each item adds a migration (`npx prisma migrate dev --name <name>`, local
 only — production only ever runs `migrate deploy`), so land them one at a
 time.
+
+- [ ] **BUG-7. Logging out can leave you signed in** (impact: high, effort: M) —
+      on a page that is still prefetching, the logout response deletes the
+      session cookie and a request sent just before it then sets it again.
+      The person lands on `/login`, but opening `/dashboard` shows the
+      household, which matters most on a shared device. Seen in a trace on
+      2026-12-26 while building UX-225 (#2481), then measured on `next` at
+      b2e23da2 by logging out from the Profile as soon as it had hydrated
+      (`desktop`, production build): signed in again in 24 of 60 runs. That
+      timing is close to the worst case; the rate in normal use isn't known.
+      In every such run the response that restored the cookie belonged to a
+      request sent before the logout response arrived.
+      Cause, from the code: `src/proxy.ts` wraps every matched request in
+      Auth.js's `auth()`, which signs a new token and sends `Set-Cookie`
+      whenever the request carried a valid one
+      (`@auth/core/lib/actions/session.js`). Sessions are stateless JWTs and
+      `logoutAction` (`src/lib/actions/auth.ts`) revokes nothing on the
+      server, so the late cookie is valid.
+      Fix on the server, so the order of responses can't matter: either the
+      proxy stops renewing the cookie on requests that race with a logout,
+      without shortening how long an active user stays signed in, or logout
+      revokes that one session (not the user's other devices). Waiting in
+      `useLogout` before the POST only makes it rarer. Auth code, so flag it
+      as human-only (AUTOPILOT.md). It is in Phase 2 because revoking one
+      session probably needs a migration; the proxy fix wouldn't.
+      Acceptance: an e2e test with its own user holds back the response to a
+      `/dashboard/...` request sent before the logout, lets it arrive after
+      the logout's, then opens `/dashboard` and lands on `/login` (it fails
+      without the fix); a session on another device stays signed in; and an
+      active session is still renewed.
 
 ## Phase 3 — larger items, own PR each
 
