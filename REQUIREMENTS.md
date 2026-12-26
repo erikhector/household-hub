@@ -672,7 +672,7 @@ it shouldn't stop them removing someone). So a signed-in user with zero
 
 - `requireHousehold()` redirects such a user to `/no-household`
   (`NO_HOUSEHOLD_PATH` in `src/lib/session.ts`). It used to redirect to
-  `/login`, but `src/proxy.ts` sends any request that has a session away from
+  `/login`, but `src/proxy.ts` sends any page load that has a session away from
   `/login` to `/dashboard`, so that looped forever. Signing the user out
   instead was rejected: their account (and user-scoped data like the personal
   budget) is still valid, and they would just log back in to the same dead
@@ -10455,11 +10455,15 @@ intruder out. The fix is a password "version" stamped into the token:
   so it can't be abused as a cross-site GET logout link. `/login` shows
   "You were signed out because your password was changed" for
   `?expired=password`.
-- Code that calls `auth()` directly without either guard (`/join/[token]`,
-  `/verify-email/[token]`, the locale/theme preference sync) isn't
-  covered — none of it exposes account or household data. Everything under
-  `/dashboard` and every data-touching Server Action goes through one of
-  the two guards.
+- Code that serves signed-in and signed-out visitors alike can't use the
+  guards, since they redirect. `/join/[token]`, `/verify-email/[token]` and
+  its action, the locale/theme preference sync and `/api/auth/session` call
+  `getSignedInUserId()` (`src/lib/session.ts`) instead, which applies the
+  same rule and returns null, and `getUserPreferences()` checks it in its own
+  query. Only four places read a bare `auth()`: `/session-expired` (which
+  checks for itself), `/oauth/authorize` (whose consent card then calls
+  `requireHousehold()`), and the not-found page and `/dashboard/share`, which
+  only use it to pick a wording or a redirect.
 - This revocation doesn't reach `PushSubscription` (Web Push, not a
   session cookie), so `resetPasswordAction` and `updatePasswordAction` also
   `deleteMany` every `PushSubscription` row for the user in the same
@@ -10476,6 +10480,52 @@ intruder out. The fix is a password "version" stamped into the token:
   require JavaScript (it no longer degrades to a plain form submit), which
   matches the rest of the sidebar/bottom-nav's other buttons (theme,
   locale) — none of them work without JS either.
+
+### Logging out ends the session on the server (BUG-7)
+
+`proxy.ts` answers every request with a renewed session cookie, so a
+response to a request sent just before a logout (a prefetch, usually) could
+land after it and set the cookie the logout had just deleted. The person saw
+`/login`, but opening `/dashboard` showed the household again. The order of
+responses can't be controlled, so logging out now revokes that one session:
+
+- Every sign-in stamps the token with its own `sid`
+  (`src/lib/auth.config.ts`), and every renewal keeps it, so all the cookies
+  one session is ever given share it. The user's other devices have ids of
+  their own and stay signed in.
+- Auth.js's `events.signOut` (`src/lib/auth.ts`) writes a `RevokedSession`
+  row with that id, on every way out: the log out buttons, a password
+  change, and Auth.js's own `/api/auth/signout`.
+- The guards read that row in the query that already loads the user
+  (`revocationSelect`, `src/lib/session-revocation.ts`), and
+  `isSessionRevoked()` covers both reasons. A revoked cookie goes through
+  `/session-expired` as above, but lands on plain `/login`, as no password
+  was changed.
+- `proxy.ts` can't see the table, so the restored cookie still counts as
+  signed in there. Its redirect away from `/login`, `/signup` and `/` to
+  `/dashboard` therefore covers page loads only, never a `POST`: it used to
+  catch the login form's own Server Action, so nobody could log in from the
+  page a raced logout had landed on until they reloaded it
+  (`src/proxy.test.ts`).
+- **Known gap**: `/login` prefetches its links with the restored cookie. A
+  login sent while those are unanswered can lose to one of them, which puts
+  the revoked cookie back over the new session, and the next page load goes
+  to `/login` again. It takes a raced logout and then a login within a
+  fraction of a second of `/login` opening, or longer on a slow connection.
+- **Sessions from before this shipped** have no `sid`. The token's `jti`
+  stands in on its first renewal: every request sent with that same cookie
+  derives the same id, so racing requests agree. Nobody was logged out.
+- If the write fails, the logout still clears the cookie and the failure is
+  logged. Refusing to log out would leave someone on a shared device
+  signed in for certain.
+- Rows are kept until the account is deleted (cascade). `proxy.ts` can't see
+  the table, so it goes on renewing a logged-out cookie for anyone who kept
+  one, and deleting the row would make that cookie work again.
+- An active session is still renewed on every request, for 30 days.
+- `e2e/logout-race.spec.ts` holds a response back until after the logout and
+  checks all of this. Because a logout now ends the session for every
+  browser holding its cookie, a spec that logs out as the shared seeded user
+  calls `startOwnSession` (`e2e/session.ts`) first.
 
 ### Login rate limiting (SEC-1)
 

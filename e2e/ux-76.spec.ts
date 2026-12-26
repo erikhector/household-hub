@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { en } from "../src/lib/i18n/dictionaries/en";
+import { E2E_USER } from "./seed";
+import { startOwnSession } from "./session";
 import { dismissCookieNotice, expectHydrated, expectNoHorizontalOverflow, expectRouterPatched, gotoRevealed } from "./ui";
 
 // UX-76: the Profile is four sections (Account, Preferences, Notifications,
@@ -73,7 +75,8 @@ test("desktop lays sections in two columns, phones in one", async ({ page }) => 
   }
 });
 
-test("Log out is the last thing on the profile and signs out", async ({ page }) => {
+test("Log out is the last thing on the profile and signs out", async ({ page, context, baseURL }) => {
+  await startOwnSession(context, baseURL!, E2E_USER.id);
   await gotoRevealed(page, "/dashboard/profile");
   const logOut = page.locator("main").getByRole("button", { name: en.nav.logOut });
   const lastHeading = await page.locator("#profile-data").boundingBox();

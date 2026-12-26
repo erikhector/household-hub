@@ -354,7 +354,9 @@ loop".
   ids with `E2E_WORKER` in them. A test must set up what it needs (a
   budget category, say), never count on another spec having made it,
   and clean up only rows in `E2E_HOUSEHOLD` (a cleanup by id prefix
-  alone deletes another worker's rows mid-test).
+  alone deletes another worker's rows mid-test). A spec that logs out
+  calls `startOwnSession` (`e2e/session.ts`) first: a logout ends the
+  worker's shared session for every spec after it.
 - **Shared checks** live in `e2e/ui.ts` (`collectErrors`,
   `expectRendersCleanly`, `expectNoHorizontalOverflow`, `saveScreenshot`,
   `dismissCookieNotice` for specs where the cookie notice would get in

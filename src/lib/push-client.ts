@@ -34,9 +34,11 @@ async function getCurrentPushSubscription(): Promise<PushSubscription | null> {
 // UX-225: a logout that never reaches the server toasts `requestFailed`
 // (`errors.requestFailed`) and the page stays, still signed in. The device's
 // own cleanup has run by then, so its push subscription and offline shopping
-// data are gone. It stays first on purpose: sending the logout sooner made it
-// likelier that a prefetch still in flight set the session cookie again after
-// the logout had deleted it.
+// data are gone. It stays first on purpose: sending the logout sooner makes it
+// likelier that a prefetch still in flight sets the session cookie again after
+// the logout has deleted it. That cookie is revoked by then and opens nothing
+// (BUG-7), but proxy.ts still counts it as signed in, so until the next login
+// or page load replaces it, it is best not to bring it back at all.
 export function useLogout(requestFailed: string) {
   const [pending, startTransition] = useTransition();
 

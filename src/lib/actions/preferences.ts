@@ -1,8 +1,7 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
-import { auth } from "@/lib/auth";
-import { requireUserId } from "@/lib/session";
+import { getSignedInUserId, requireUserId } from "@/lib/session";
 import { logger } from "@/lib/logger";
 import { isThemeChoice, type ThemeChoice } from "@/components/theme/theme-choice";
 import type { InventoryViewPrefs } from "@/components/inventory/inventory-table-utils";
@@ -19,11 +18,9 @@ export async function setThemeAction(theme: ThemeChoice) {
   // the browser alone. requireUserId() would redirect such a visitor to
   // /login (away from /join, say), so an anonymous call is a no-op instead,
   // like setLocaleAction's.
-  const session = await auth();
-  const userId = session?.user?.id;
-  if (!userId) return;
-
   try {
+    const userId = await getSignedInUserId();
+    if (!userId) return;
     await prisma.user.update({ where: { id: userId }, data: { theme } });
   } catch (error) {
     logger.error("Failed to persist theme preference", { error });

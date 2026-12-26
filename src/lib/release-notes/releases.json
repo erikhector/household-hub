@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.181.1",
+    "date": "2026-12-26",
+    "pr": 2490,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Logging out now always keeps you logged out. Before, if a page was still loading when you logged out, the next person to open Squirrel on that device could sometimes still see your household.",
+      "sv": "När du loggar ut förblir du nu alltid utloggad. Tidigare kunde nästa person som öppnade Squirrel på samma enhet ibland fortfarande se ditt hushåll, om en sida höll på att laddas när du loggade ut."
+    }
+  },
+  {
     "version": "0.181.0",
     "date": "2026-12-26",
     "pr": 2484,

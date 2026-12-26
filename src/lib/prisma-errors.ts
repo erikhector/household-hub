@@ -9,6 +9,12 @@ export function isUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 }
 
+/** True when the row a write points at doesn't exist (P2003), e.g. it was
+ * deleted between the read and the write. */
+export function isForeignKeyError(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003";
+}
+
 /**
  * Whether a P2002 came from the unique index on plannedExpenseId. With the pg
  * driver adapter (Prisma 7) there is no `meta.target`: the violated

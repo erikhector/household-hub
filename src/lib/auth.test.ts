@@ -9,6 +9,7 @@
 // src/lib/actions/auth.test.ts does. See REQUIREMENTS.md's "Testing" and
 // "Login rate limiting" sections.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Prisma } from "@/generated/prisma/client";
 
 // Real `next-auth`'s entrypoint imports "next/server", which Vitest's Node
 // environment can't resolve outside a Next.js build (same issue
@@ -20,10 +21,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // RateLimitedSignin extend.
 class CredentialsSignin extends Error {}
 
-const { nextAuthMock, findUniqueMock, compareMock, tokenFindUniqueMock, transactionMock } = vi.hoisted(() => ({
+const { nextAuthMock, findUniqueMock, compareMock, tokenFindUniqueMock, transactionMock, revokeMock } = vi.hoisted(() => ({
   tokenFindUniqueMock: vi.fn(),
   transactionMock: vi.fn(),
   nextAuthMock: vi.fn(),
+  revokeMock: vi.fn(),
   findUniqueMock: vi.fn(),
   compareMock: vi.fn(),
 }));
@@ -40,6 +42,7 @@ vi.mock("@/lib/prisma", () => ({
     user: { findUnique: findUniqueMock },
     emailVerificationToken: { findUnique: tokenFindUniqueMock },
     $transaction: transactionMock,
+    revokedSession: { createMany: revokeMock },
   },
 }));
 vi.mock("bcryptjs", () => ({ default: { compare: compareMock } }));
@@ -60,6 +63,8 @@ const { hashToken } = await import("@/lib/token-hash");
 // its `authorize` is the exact closure src/lib/auth.ts defines.
 const nextAuthConfig = nextAuthMock.mock.calls[0][0] as {
   providers: Array<{ authorize: (credentials: unknown) => Promise<unknown> }>;
+  events: { signOut: (message: unknown) => Promise<void> };
+  callbacks: { jwt: (args: unknown) => Record<string, unknown> };
 };
 const authorize = nextAuthConfig.providers[0].authorize;
 
@@ -272,5 +277,66 @@ describe("verification-link authorize", () => {
 
     await expect(verifyLink.authorize({ token: "guessed" })).rejects.toBeInstanceOf(RateLimitedSignin);
     expect(tokenFindUniqueMock).not.toHaveBeenCalled();
+  });
+});
+
+// BUG-7: which session a token belongs to, and ending it at logout.
+describe("session id", () => {
+  const { jwt } = nextAuthConfig.callbacks;
+
+  it("gives every sign-in its own id and keeps it through renewals", () => {
+    const first = jwt({ token: {}, user: { id: "user-1" } });
+    const second = jwt({ token: {}, user: { id: "user-1" } });
+    expect(first.sid).toEqual(expect.any(String));
+    expect(first.sid).not.toBe(second.sid);
+
+    // Auth.js signs each renewal with a new jti.
+    expect(jwt({ token: { ...first, jti: "renewed" } }).sid).toBe(first.sid);
+  });
+
+  // Requests racing with the same pre-BUG-7 cookie must agree on the id, or a
+  // logout would revoke one of them and miss the rest.
+  it("derives the same id every time from a token issued before it had one", () => {
+    expect(jwt({ token: { id: "user-1", jti: "j1" } }).sid).toBe("j1");
+    expect(jwt({ token: { id: "user-1", jti: "j1" } }).sid).toBe("j1");
+  });
+});
+
+describe("events.signOut", () => {
+  const { signOut } = nextAuthConfig.events;
+
+  it.each([
+    ["the session's id", { id: "user-1", sid: "s1", jti: "j2" }, "s1"],
+    ["the jti of a token without one", { id: "user-1", jti: "j1" }, "j1"],
+  ])("revokes this session only, by %s", async (_label, token, id) => {
+    await signOut({ token });
+
+    expect(revokeMock).toHaveBeenCalledTimes(1);
+    expect(revokeMock).toHaveBeenCalledWith({ data: { id, userId: "user-1" }, skipDuplicates: true });
+  });
+
+  it("writes nothing when there was no readable session", async () => {
+    await signOut({ token: null });
+    expect(revokeMock).not.toHaveBeenCalled();
+  });
+
+  it("logs a failed write instead of keeping the user signed in", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    revokeMock.mockRejectedValueOnce(new Error("db down"));
+
+    await expect(signOut({ token: { id: "user-1", sid: "s1" } })).resolves.toBeUndefined();
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("Failed to revoke the session at logout"));
+    errorSpy.mockRestore();
+  });
+
+  it("is quiet when the account was just deleted, which ends its sessions anyway", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    revokeMock.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError("no such user", { code: "P2003", clientVersion: "7" }),
+    );
+
+    await signOut({ token: { id: "user-1", sid: "s1" } });
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
   });
 });
