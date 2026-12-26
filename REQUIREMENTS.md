@@ -9847,6 +9847,12 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
   `src/lib/mcp/tools/meals.test.ts` and `e2e/mcp-meals.spec.ts`.
 - **Pantry tools (MCP-4)**, in `src/lib/mcp/tools/inventory.ts`, cover the
   inventory page, the item page and the item catalog. Reads:
+  `list_inventory` (from MCP-1; GAP-104 added `expiringWithinDays`, 0 to
+  365: items in stock whose expiry date is at most that many days from
+  today in the user's time zone, already expired ones included, soonest
+  first. It combines with the other filters and `total` counts the
+  matches; without it the list is by name. Each item also says whether its
+  date is an estimate, `expiresAtEstimated`),
   `get_inventory_item` (the item page: every field, whether the expiry is
   an estimate, opened/frozen, barcode, unit conversions, aliases, recipes
   and pending list rows that use it, the stock history with who changed

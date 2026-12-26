@@ -529,7 +529,8 @@ already here: Plan to Eat's staples list (low-stock auto-add and list
 templates), AnyList's recipe queue (GAP-51), planner search (GAP-59) and
 saved menus (GAP-52), Bring!'s activity log (GAP-65) and Grocy's prices per
 store (GAP-6). Searches on KitchenOwl and Todoist turned up nothing usable.
-Three gaps were left, all in the assistant tools:
+Three gaps were left, all in the assistant tools (GAP-104 is since built:
+REQUIREMENTS.md, "MCP server"):
 
 - [ ] **GAP-103. Don't log an expense twice when an assistant retries** (impact: high, effort: M) —
       an assistant whose call times out may well send it again.
@@ -567,27 +568,6 @@ Three gaps were left, all in the assistant tools:
       one with no share and no payment, still matches.
       `e2e/mcp-budget.spec.ts` sends the same `add_transaction` twice and
       sees one expense, then a third time with `allowDuplicate` and sees two.
-- [ ] **GAP-104. Let an assistant ask what's expiring** (impact: med, effort: S) —
-      Pantryfy's connector has a tool for it (`pantry_expiring`, 1 to 30
-      days). Ours has no expiry filter: `list_inventory`
-      (`src/lib/mcp/tools/inventory.ts:60`) can narrow to low stock but not
-      to dates, and it returns the first 200 items by name, so "what should
-      we eat up this week?" means reading the whole pantry, and in a larger
-      one misses whatever sorts after the 200th. Build an optional
-      `expiringWithinDays` (whole number, 0 to 365) on `list_inventory`:
-      in-stock items (`quantity > 0`, as the expiry alert in
-      `src/lib/notifications.ts` counts them) whose `expiresAt` is on or
-      before that many days from today in the user's time zone, already
-      expired ones included, soonest first. It combines with the other
-      filters, and `total` counts the matches. Also return each item's
-      `expiresAtEstimated`, so the assistant can say "probably", as the app
-      does. Without the new input, the order and the matches stay as they
-      are.
-      Acceptance: unit tests show the filter's `where` and order, that it
-      combines with `location`, and that an out-of-stock or undated item is
-      left out. `e2e/mcp-pantry.spec.ts` adds an expired item, one due in 2
-      days, one due in 20 and one with no date, asks for 7 days, and gets
-      the first two, in that order.
 - [ ] **GAP-105. Let an assistant search transactions, and say when the list is cut** (impact: med, effort: S) —
       a community Monarch connector has `search_transactions` by merchant
       or keyword. The Transactions tab has had search since GAP-63, but
