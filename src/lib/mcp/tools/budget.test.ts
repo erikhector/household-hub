@@ -273,9 +273,82 @@ describe("transactions", () => {
     ] as never);
     const { data } = await call("list_transactions", { from: "2026-11-01", to: "2026-11-30" });
     expect(data.transactions[0]).toMatchObject({ date: "2026-11-03", splits: [{ memberId: "m1", share: 300, paid: 300 }] });
-    expect(mocks.transactionFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ householdId: "h1" }) }),
-    );
+    expect(data).toMatchObject({ total: 1, totalsByType: { INCOME: 0, EXPENSE: 300, SAVINGS: 0 }, truncated: false });
+  });
+
+  // GAP-105. The first read is the light rows, the second the full ones.
+  describe("search and totals", () => {
+    const light = (id: string, over: Record<string, unknown> = {}) => ({
+      id,
+      amount: 100,
+      type: "EXPENSE",
+      description: null,
+      category: { name: "Food" },
+      ...over,
+    });
+    /** Answers the light read with `rows` and the full read with the ids it asks for. */
+    const store = (rows: ReturnType<typeof light>[]) => {
+      mocks.transactionFindMany.mockResolvedValueOnce(rows);
+      mocks.transactionFindMany.mockImplementationOnce((async ({ where }: { where: { id: { in: string[] } } }) =>
+        rows
+          .filter((row) => where.id.in.includes(row.id))
+          .map((row) => ({ ...row, date: new Date("2026-11-03T00:00:00Z"), splits: [] }))) as never);
+    };
+    const ids = (data: { transactions: { id: string }[] }) => data.transactions.map((tx) => tx.id);
+
+    it("finds a word without its accents, in the description or the category name", async () => {
+      store([
+        light("t1", { description: "Café Örebro" }),
+        light("t2", { description: "Bakery" }),
+        light("t3", { category: { name: "Caféer" } }),
+      ]);
+      const { data } = await call("list_transactions", { search: " cafe " });
+      expect(ids(data)).toEqual(["t1", "t3"]);
+      expect(data).toMatchObject({ total: 2, totalsByType: { EXPENSE: 200 }, truncated: false });
+    });
+
+    it("finds an exact amount", async () => {
+      store([light("t1", { amount: 340.5 }), light("t2", { amount: 340 })]);
+      expect(ids((await call("list_transactions", { search: "340,50" })).data)).toEqual(["t1"]);
+    });
+
+    it("sums each type on its own, to the cent", async () => {
+      store([
+        light("t1", { amount: 0.1 }),
+        light("t2", { amount: 0.2 }),
+        light("t3", { amount: 1000, type: "INCOME" }),
+        light("t4", { amount: 50, type: "SAVINGS" }),
+      ]);
+      const { data } = await call("list_transactions");
+      expect(data.totalsByType).toEqual({ INCOME: 1000, EXPENSE: 0.3, SAVINGS: 50 });
+    });
+
+    it("returns the newest 500 of 501 matches, says so, and totals all 501", async () => {
+      store(Array.from({ length: 501 }, (_, i) => light(`t${i}`, { amount: 2 })));
+      const { data } = await call("list_transactions", { search: "food" });
+      expect(data.transactions).toHaveLength(500);
+      expect(ids(data)).not.toContain("t500");
+      expect(data).toMatchObject({ total: 501, totalsByType: { EXPENSE: 1002 }, truncated: true });
+    });
+
+    it("keeps both reads in the household, dates and category", async () => {
+      store([light("t1")]);
+      await call("list_transactions", { from: "2026-11-01", to: "2026-11-30", categoryId: "c1", search: "food" });
+      const wheres = mocks.transactionFindMany.mock.calls.map((args: unknown[]) => (args[0] as { where: unknown }).where);
+      expect(wheres).toEqual([
+        {
+          householdId: "h1",
+          categoryId: "c1",
+          date: { gte: new Date("2026-11-01T00:00:00.000Z"), lte: new Date("2026-11-30T23:59:59.999Z") },
+        },
+        { householdId: "h1", id: { in: ["t1"] } },
+      ]);
+    });
+
+    it("refuses a search over 80 characters", async () => {
+      expect((await call("list_transactions", { search: "a".repeat(81) })).isError).toBe(true);
+      expect(mocks.transactionFindMany).not.toHaveBeenCalled();
+    });
   });
 });
 

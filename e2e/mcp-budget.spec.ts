@@ -232,6 +232,48 @@ test("an assistant that sends an expense twice logs it once, unless a second one
   }
 });
 
+test("an assistant searches transactions and gets the sum of every match (GAP-105)", async ({ page }) => {
+  const token = await makeToken(E2E_USER.id);
+  const request = page.request;
+  let categoryId = "";
+  let personalCategoryId = "";
+
+  try {
+    categoryId = (await callTool(request, token, "create_budget_category", { name: unique("Home"), type: "EXPENSE" })).id;
+    personalCategoryId = (
+      await callTool(request, token, "create_personal_budget_category", { name: unique("Mine"), type: "EXPENSE" })
+    ).id;
+    const word = unique("Möbler");
+    const range = { from: "2031-05-01", to: "2031-05-31" };
+    for (const [add, list, category] of [
+      ["add_transaction", "list_transactions", categoryId],
+      ["add_personal_transaction", "list_personal_transactions", personalCategoryId],
+    ]) {
+      const first = await callTool(request, token, add, { categoryId: category, amount: 340.5, date: "2031-05-16", description: `${word} lamp` });
+      const second = await callTool(request, token, add, { categoryId: category, amount: 99.25, date: "2031-05-17", description: word });
+      await callTool(request, token, add, { categoryId: category, amount: 10, date: "2031-05-17", description: "Hooks" });
+
+      // No accent and no category: the word alone finds its two rows.
+      const found = await callTool(request, token, list, { ...range, search: word.replace("ö", "o").toLowerCase() });
+      expect(found.transactions.map((tx: { id: string }) => tx.id)).toEqual([second.id, first.id]);
+      expect(found).toMatchObject({
+        total: 2,
+        totalsByType: { INCOME: 0, EXPENSE: 439.75, SAVINGS: 0 },
+        truncated: false,
+      });
+    }
+  } finally {
+    await withDb(async (db) => {
+      const h = E2E_HOUSEHOLD.id;
+      const u = E2E_USER.id;
+      await db.query(`DELETE FROM "Transaction" WHERE "categoryId" = $1 AND "householdId" = $2`, [categoryId, h]);
+      await db.query(`DELETE FROM "BudgetCategory" WHERE id = $1 AND "householdId" = $2`, [categoryId, h]);
+      await db.query(`DELETE FROM "PersonalTransaction" WHERE "categoryId" = $1 AND "userId" = $2`, [personalCategoryId, u]);
+      await db.query(`DELETE FROM "PersonalBudgetCategory" WHERE id = $1 AND "userId" = $2`, [personalCategoryId, u]);
+    });
+  }
+});
+
 test("an assistant runs the user's personal budget, which another member's assistant can't see", async ({ page }) => {
   const token = await makeToken(E2E_USER.id);
   const otherToken = await makeToken(E2E_USER_SV.id);

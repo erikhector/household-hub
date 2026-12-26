@@ -529,34 +529,8 @@ already here: Plan to Eat's staples list (low-stock auto-add and list
 templates), AnyList's recipe queue (GAP-51), planner search (GAP-59) and
 saved menus (GAP-52), Bring!'s activity log (GAP-65) and Grocy's prices per
 store (GAP-6). Searches on KitchenOwl and Todoist turned up nothing usable.
-Three gaps were left, all in the assistant tools (GAP-103 and GAP-104 are
-since built: REQUIREMENTS.md, "MCP server"):
-
-- [ ] **GAP-105. Let an assistant search transactions, and say when the list is cut** (impact: med, effort: S) —
-      a community Monarch connector has `search_transactions` by merchant
-      or keyword. The Transactions tab has had search since GAP-63, but
-      `list_transactions` (`src/lib/mcp/tools/budget.ts:181`) and
-      `list_personal_transactions`
-      (`src/lib/mcp/tools/personal-budget.ts:162`) filter only by date and
-      category, so "how much have we spent at IKEA this year?" makes the
-      assistant read every row. Both also stop at 500 rows without saying
-      so, so a sum over a long range can be wrong with no sign of it.
-      Build an optional `search` (trimmed, up to 80 characters) on both
-      tools, matching as the tab does with `transactionMatchesSearch`
-      (`src/lib/budget-transaction-search.ts`: description or category
-      name, ignoring case and accents, or an exact amount). Postgres can't
-      ignore accents without an extension, so match in code over light rows
-      (id, description, category name, amount) for the dates, then load the
-      full rows for the newest 500 matches. Both tools also return `total`
-      (every match), `totalsByType` (the matches' amounts summed per
-      transaction type, over all of them and not just the rows returned)
-      and `truncated`. Reads only: no stored amount changes.
-      Acceptance: unit tests show that "cafe" finds "Café", "340,50" finds
-      that amount, 501 matches return 500 rows with `truncated: true` and
-      totals over all 501, and that each query stays scoped to the
-      household or user. `e2e/mcp-budget.spec.ts` adds two expenses with
-      one unique word and one without, searches for the word, and gets two
-      rows and their sum.
+Three gaps were left, all in the assistant tools and all since built: GAP-103,
+GAP-104 and GAP-105 (see REQUIREMENTS.md, "MCP server").
 
 ## Needs a decision before building
 

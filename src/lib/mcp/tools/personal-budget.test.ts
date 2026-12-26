@@ -148,9 +148,43 @@ describe("scoping to the user", () => {
     await call("list_personal_budget_categories");
     await call("list_personal_transactions", { from: "2026-12-01", to: "2026-12-31" });
     expect(mocks.categoryFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: "u1" } }));
-    expect(mocks.transactionFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ userId: "u1" }) }),
-    );
+    // The light rows, then the full ones (GAP-105).
+    expect(mocks.transactionFindMany).toHaveBeenCalledTimes(2);
+    for (const nth of [1, 2]) {
+      expect(mocks.transactionFindMany).toHaveBeenNthCalledWith(
+        nth,
+        expect.objectContaining({ where: expect.objectContaining({ userId: "u1" }) }),
+      );
+    }
+  });
+
+  it("searches the user's transactions, and totals every match when the list is cut (GAP-105)", async () => {
+    const row = (id: string, description: string, amount: number) => ({
+      id,
+      amount,
+      type: "EXPENSE",
+      description,
+      category: { name: "Fun" },
+    });
+    const cafes = Array.from({ length: 501 }, (_, i) => row(`pt${i}`, "Café", 2));
+    const rows = [...cafes, row("pt-other", "Cinema", 340.5)];
+    const load = async ({ where }: { where: { id?: { in: string[] } } }) =>
+      rows
+        .filter((r) => !where.id || where.id.in.includes(r.id))
+        .map((r) => ({ ...r, date: new Date("2026-12-03T00:00:00Z") }));
+    for (let i = 0; i < 4; i++) mocks.transactionFindMany.mockImplementationOnce(load as never);
+
+    const cut = (await call("list_personal_transactions", { search: "cafe" })).data;
+    expect(cut.transactions).toHaveLength(500);
+    expect(cut).toMatchObject({
+      total: 501,
+      totalsByType: { INCOME: 0, EXPENSE: 1002, SAVINGS: 0 },
+      truncated: true,
+    });
+
+    const byAmount = (await call("list_personal_transactions", { search: "340,50" })).data;
+    expect(byAmount.transactions.map((tx: { id: string }) => tx.id)).toEqual(["pt-other"]);
+    expect(byAmount).toMatchObject({ total: 1, truncated: false });
   });
 
   it("refuses to edit a transaction that isn't the user's", async () => {
