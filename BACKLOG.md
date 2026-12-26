@@ -174,9 +174,12 @@ Parallel-safe except where noted.
       normal text, the whole message shows on the notifications page
       (`scrollHeight <= clientHeight`) with no ordinary word split across
       lines, and Home's "Missing …" and low-stock text end inside their card.
-      In `tablet` and `landscape`, "Fullkornsknäckebröd is out of stock"
-      shows whole in the bell; add that spec to both projects' `testMatch`
-      in `playwright.config.ts`.
+      In `desktop`, `tablet` and `landscape`, a new
+      `e2e/ux-226.desktop.spec.ts` shows "Fullkornsknäckebröd is out of
+      stock" whole in the sidebar bell; add `ux-226\.desktop` to the
+      `tablet` and `landscape` `testMatch` in `playwright.config.ts`. Don't
+      add `text-size.mobile` there: it checks the phone's bottom bar, which
+      is hidden from 640 px up.
 - [ ] **UX-227. Stop long task titles spilling behind their badge on a tablet, and show them at 200% text** (impact: med, effort: S) —
       on `/dashboard/tasks` at 810 px, and at 863 px (a phone in landscape),
       a title that wraps shows "…" and then the top half of its second line
