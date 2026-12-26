@@ -3,13 +3,16 @@
 // what's checked here is what the tools add on top: building the item
 // form from today's values, mapping arguments onto the actions, household
 // scoping of the reads, and turning refusals into tool errors.
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 const mocks = vi.hoisted(() => ({
   itemFindFirst: vi.fn(),
+  itemFindMany: vi.fn(),
+  itemCount: vi.fn(),
+  getTimeZone: vi.fn(async () => "UTC"),
   recipeIngredientFindMany: vi.fn(async () => []),
   shoppingListItemFindMany: vi.fn(async () => []),
   eventFindMany: vi.fn(async () => []),
@@ -33,7 +36,12 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    inventoryItem: { findFirst: mocks.itemFindFirst },
+    inventoryItem: {
+      findFirst: mocks.itemFindFirst,
+      findMany: mocks.itemFindMany,
+      count: mocks.itemCount,
+      fields: { lowStockThreshold: "lowStockThreshold-column" },
+    },
     recipeIngredient: { findMany: mocks.recipeIngredientFindMany },
     shoppingListItem: { findMany: mocks.shoppingListItemFindMany },
     inventoryItemEvent: { findMany: mocks.eventFindMany },
@@ -72,7 +80,7 @@ vi.mock("@/lib/actions/barcode", () => ({
   findItemByBarcodeAction: mocks.findItemByBarcodeAction,
   linkBarcodeAction: mocks.linkBarcodeAction,
 }));
-vi.mock("@/lib/get-time-zone", () => ({ getTimeZone: async () => "UTC" }));
+vi.mock("@/lib/get-time-zone", () => ({ getTimeZone: mocks.getTimeZone }));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 const { registerInventoryTools } = await import("@/lib/mcp/tools/inventory");
@@ -113,6 +121,112 @@ const flour = {
   shelfLifeDays: null,
   useWithinDaysOpened: 30,
 };
+
+describe("list_inventory", () => {
+  type Row = { name: string; quantity: number; expiresAt: Date | null; expiresAtEstimated: boolean };
+  type Where = { quantity?: { gt: number }; expiresAt?: { lt: Date } };
+
+  const row = (name: string, quantity: number, expiresAt: string | null, expiresAtEstimated = false): Row => ({
+    name,
+    quantity,
+    expiresAt: expiresAt ? new Date(expiresAt) : null,
+    expiresAtEstimated,
+  });
+
+  /** Answers both queries from `rows`, applying the quantity and expiry
+   * conditions as Postgres would (NULL never matches a comparison). */
+  function stubPantry(rows: Row[]) {
+    const matching = (where: Where) =>
+      rows.filter(
+        (r) =>
+          (!where.quantity || r.quantity > where.quantity.gt) &&
+          (!where.expiresAt || (r.expiresAt !== null && r.expiresAt < where.expiresAt.lt)),
+      );
+    mocks.itemCount.mockImplementation(async ({ where }: { where: Where }) => matching(where).length);
+    mocks.itemFindMany.mockImplementation(async ({ where }: { where: Where }) => matching(where));
+  }
+
+  beforeEach(() => {
+    // Only the clock: the in-memory transport needs real timers.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-10T23:30:00Z") });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("without expiringWithinDays keeps every item, by name, and says which dates are estimates", async () => {
+    stubPantry([row("Apples", 0, null), row("Milk", 1, "2026-03-12T09:15:00Z", true)]);
+
+    const { data } = await call("list_inventory", {});
+
+    const query = mocks.itemFindMany.mock.calls[0][0];
+    expect(query.where).toEqual({ householdId: "h1" });
+    expect(query.orderBy).toEqual({ name: "asc" });
+    expect(query.select.expiresAtEstimated).toBe(true);
+    expect(data.total).toBe(2);
+    expect(data.items[1]).toMatchObject({ name: "Milk", expiresAt: "2026-03-12", expiresAtEstimated: true });
+  });
+
+  it("expiringWithinDays asks for in-stock items up to the end of that day, soonest first", async () => {
+    stubPantry([]);
+
+    await call("list_inventory", { expiringWithinDays: 7 });
+
+    const where = {
+      householdId: "h1",
+      quantity: { gt: 0 },
+      expiresAt: { lt: new Date("2026-03-18T00:00:00Z") },
+    };
+    expect(mocks.itemFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where, orderBy: [{ expiresAt: "asc" }, { name: "asc" }] }),
+    );
+    expect(mocks.itemCount).toHaveBeenCalledWith({ where });
+  });
+
+  it("leaves out items that are out of stock, undated or due later, and counts only the matches", async () => {
+    stubPantry([
+      row("Expired", 1, "2026-03-01T00:00:00Z"),
+      row("Opened, last day", 1, "2026-03-17T18:00:00Z", true),
+      row("Day after", 1, "2026-03-18T00:00:00Z"),
+      row("Out of stock", 0, "2026-03-11T00:00:00Z"),
+      row("Undated", 1, null),
+    ]);
+
+    const { data } = await call("list_inventory", { expiringWithinDays: 7 });
+
+    expect(data.items.map((i: Row) => i.name)).toEqual(["Expired", "Opened, last day"]);
+    expect(data.total).toBe(2);
+  });
+
+  it("counts from today in the user's time zone", async () => {
+    // 23:30 UTC on the 10th is already the 11th in Stockholm.
+    mocks.getTimeZone.mockResolvedValueOnce("Europe/Stockholm");
+    stubPantry([]);
+
+    await call("list_inventory", { expiringWithinDays: 0 });
+
+    expect(mocks.itemFindMany.mock.calls[0][0].where.expiresAt).toEqual({ lt: new Date("2026-03-12T00:00:00Z") });
+  });
+
+  it("combines with location and lowStockOnly", async () => {
+    stubPantry([]);
+
+    await call("list_inventory", { expiringWithinDays: 2, location: "Fridge", lowStockOnly: true });
+
+    expect(mocks.itemFindMany.mock.calls[0][0].where).toEqual({
+      householdId: "h1",
+      location: { equals: "Fridge", mode: "insensitive" },
+      OR: [{ quantity: { lt: "lowStockThreshold-column" } }, { quantity: { lte: 0 } }],
+      quantity: { gt: 0 },
+      expiresAt: { lt: new Date("2026-03-13T00:00:00Z") },
+    });
+  });
+
+  it.each([-1, 366, 1.5])("refuses %s days", async (expiringWithinDays) => {
+    expect((await call("list_inventory", { expiringWithinDays })).isError).toBe(true);
+    expect(mocks.itemFindMany).not.toHaveBeenCalled();
+  });
+});
 
 describe("update_inventory_item", () => {
   it("posts the whole form, keeping every field the assistant left out", async () => {

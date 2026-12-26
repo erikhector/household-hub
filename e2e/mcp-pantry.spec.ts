@@ -43,15 +43,21 @@ async function toolRefusal(request: APIRequestContext, token: string, name: stri
   return body.result.content[0].text as string;
 }
 
-test("an assistant can do on the pantry what the inventory and item pages do", async ({ page }) => {
-  const tokenName = unique("Assistant");
+/** A new access token for the e2e user, stored under `name`. */
+async function insertToken(name: string) {
   const token = `sqr_${randomBytes(32).toString("base64url")}`;
   await withDb((db) =>
     db.query(
       `INSERT INTO "AgentToken" (id, "userId", "householdId", name, "tokenHash", prefix) VALUES ($1, $2, $3, $4, $5, $6)`,
-      [uniqueId("mcp-token"), E2E_USER.id, E2E_HOUSEHOLD.id, tokenName, createHash("sha256").update(token).digest("hex"), token.slice(0, 8)],
+      [uniqueId("mcp-token"), E2E_USER.id, E2E_HOUSEHOLD.id, name, createHash("sha256").update(token).digest("hex"), token.slice(0, 8)],
     ),
   );
+  return token;
+}
+
+test("an assistant can do on the pantry what the inventory and item pages do", async ({ page }) => {
+  const tokenName = unique("Assistant");
+  const token = await insertToken(tokenName);
   const request = page.request;
   const tag = uniqueTag();
   // Far enough apart that the duplicate finder never pairs flour with sugar
@@ -174,6 +180,50 @@ test("an assistant can do on the pantry what the inventory and item pages do", a
            AND "shoppingListId" IN (SELECT id FROM "ShoppingList" WHERE "householdId" = $1)`,
         [E2E_HOUSEHOLD.id, `% ${tag}`],
       );
+      await db.query(`DELETE FROM "InventoryItem" WHERE "householdId" = $1 AND name LIKE $2`, [E2E_HOUSEHOLD.id, `% ${tag}`]);
+      await db.query(`DELETE FROM "AgentToken" WHERE "userId" = $1 AND name = $2`, [E2E_USER.id, tokenName]);
+    });
+  }
+});
+
+// GAP-104: "what should we eat up this week?" in one call.
+test("an assistant can list what expires soon, soonest first", async ({ request }) => {
+  const tokenName = unique("Assistant");
+  const token = await insertToken(tokenName);
+  const tag = uniqueTag();
+  // Alphabetically the reverse of their dates, so name order can't pass.
+  const expired = `Yoghurt ${tag}`;
+  const dueSoon = `Ham ${tag}`;
+  const dueLater = `Cheese ${tag}`;
+  const undated = `Apples ${tag}`;
+  const usedUp = `Butter ${tag}`;
+
+  try {
+    const { today } = await callTool(request, token, "get_household");
+    const inDays = (days: number) =>
+      new Date(Date.parse(`${today}T00:00:00Z`) + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+    await callTool(request, token, "add_inventory_items", {
+      items: [expired, dueSoon, dueLater, undated, usedUp].map((name) => ({ name, quantity: name === usedUp ? 0 : 1 })),
+      // A category with no shelf-life estimate, so `undated` stays undated.
+      category: "Baking",
+    });
+    const listed = await callTool(request, token, "list_inventory", { search: tag });
+    expect(listed.items.map((i: { name: string }) => i.name)).toEqual([undated, usedUp, dueLater, dueSoon, expired]);
+    expect(listed.items[0]).toMatchObject({ expiresAt: null });
+    const id = (name: string) => listed.items.find((i: { name: string }) => i.name === name).id as string;
+    for (const [name, days] of [[expired, -1], [dueSoon, 2], [dueLater, 20], [usedUp, 1]] as const) {
+      await callTool(request, token, "update_inventory_item", { itemId: id(name), expiresAt: inDays(days) });
+    }
+
+    const expiring = await callTool(request, token, "list_inventory", { search: tag, expiringWithinDays: 7 });
+    expect(expiring.total).toBe(2);
+    expect(expiring.items).toEqual([
+      expect.objectContaining({ name: expired, expiresAt: inDays(-1), expiresAtEstimated: false }),
+      expect.objectContaining({ name: dueSoon, expiresAt: inDays(2), expiresAtEstimated: false }),
+    ]);
+  } finally {
+    await withDb(async (db) => {
       await db.query(`DELETE FROM "InventoryItem" WHERE "householdId" = $1 AND name LIKE $2`, [E2E_HOUSEHOLD.id, `% ${tag}`]);
       await db.query(`DELETE FROM "AgentToken" WHERE "userId" = $1 AND name = $2`, [E2E_USER.id, tokenName]);
     });
