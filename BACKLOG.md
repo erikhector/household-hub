@@ -101,23 +101,31 @@ Parallel-safe except where noted.
 
 ### Maintainability
 
-- [ ] **MAINT-140. Flaky: the Discover sheet closes again right after it is
-      reopened** (medium, S) — `e2e/recipe-discover.spec.ts:299`, "ask for
-      ideas lists AI ideas and previews one without pantry markers", on
-      `mobile`. Failed once in the full `ci:local` for #2481 at 93df6502 on
+- [ ] **MAINT-140. Flaky: the Discover sheet isn't there after it is
+      reopened** (medium, S) `[!]` — cause unknown; blocked until a failure
+      leaves a trace. `e2e/recipe-discover.spec.ts:299`, "ask for ideas
+      lists AI ideas and previews one without pantry markers", on `mobile`.
+      Failed once in the full `ci:local` for #2481 at 93df6502 on
       2026-12-26 (a diff that doesn't touch recipes) and passed in the next
-      full run on the same commit. Failing assertion: `openDiscover`, line
-      101, called from line 338: `getByRole('dialog', { name: 'Discover
-      recipes' })` isn't visible.
-      Likely cause, from reading the spec: line 336 closes the sheet with
-      Escape and line 338 reopens it without `waitForDialogHistory`, so the
-      close's late history step can shut the new sheet. The file's other
-      tests call that helper first. Confirm it from a trace before fixing:
-      if someone reopening the sheet quickly can hit it too, fix the app
-      instead of the test's waiting.
-      Acceptance: `npx playwright test e2e/recipe-discover.spec.ts
-      --project=mobile --repeat-each=30` passes 30/30, with no assertion
-      loosened.
+      full run on the same commit; no trace was kept. Failing assertion:
+      `openDiscover`, line 101, called from line 338:
+      `getByRole('dialog', { name: 'Discover recipes' })` isn't visible.
+      The first guess, that the close's late `history.back()` shuts the new
+      sheet, didn't hold up on 2026-12-26: the back lands about 15 ms after
+      Escape and the test's tap comes over 400 ms after it, and with the
+      `back()` call held until after the reopen the sheet stayed open
+      (`dialog-history.ts` defers the new entry, MAINT-23). So adding
+      `waitForDialogHistory` isn't a known fix. Nor did it fail when
+      reopened 0-600 ms after Escape or, by a scripted click, on the frames
+      around the old sheet's unmount (both at 1x and 6x CPU), at up to 20x CPU, with 8 busy
+      processes beside 6 workers, or in 30 repeats of the whole file.
+      Question: wait for a trace, or drop the item if it doesn't recur?
+      Default: wait. When it next fails, copy its `test-results/` folder
+      before any re-run (Playwright empties it) and read from the trace
+      whether the tap reached the button and whether the sheet ever opened.
+      Acceptance: the cause is shown by a trace or a forced reproduction,
+      the fix passes that reproduction, and no assertion is loosened. A
+      green `--repeat-each=30` alone proves nothing: it already passes.
 - [ ] **MAINT-12. ESLint 10** (low, S, own PR — touches `package.json`/lockfile) `[!]` —
       the rest of MAINT-12 is done (REQUIREMENTS.md, "Migration drift and
       tooling pins"). Waiting on `eslint-config-next`'s plugins:
