@@ -516,7 +516,8 @@ locale-specific URLs) — it's a considered tradeoff, not an oversight.
   the cookie and calls `revalidatePath("/", "layout")`; the client-side
   `useLocaleToggle` hook (`src/components/language/use-locale-toggle.ts`)
   calls it then `router.refresh()` so the current tab updates immediately
-  without a full navigation. The toggle lives in the sidebar (desktop) and
+  without a full navigation. A change that never arrives toasts
+  `errors.requestFailed` and the page stays in its language (UX-225). The toggle lives in the sidebar (desktop) and
   the bottom nav's "More" menu (mobile) — see "Navigation & responsive
   layout".
 - **Tradeoff**: because the landing/login/signup pages now read the
@@ -4260,6 +4261,11 @@ expense" above, which divides a bill between members.
   dialog, opens on the amount, and says what stays ("380.00 stays in
   Groceries"). It works on the saved expense, so with unsaved edits the button
   asks to save them first. Back returns to the edit form.
+- **It opens at the top** (MAINT-139), though the edit form was scrolled to
+  its button: the sheet's body scrolls to 0 and the amount takes focus with
+  `preventScroll`. The field's `scroll-mt-9` keeps its label in view, clear of
+  the grabber, when a refused amount takes focus again from down among the
+  chips.
 
 Covered by `e2e/split-by-category.spec.ts`.
 
@@ -5038,7 +5044,8 @@ read once on the first render, carried by `MonthNavigator`), so a reload
 keeps the list narrowed. Period totals and Insights are unaffected; only
 the list and its day headers narrow. No match shows "No transactions
 match “{query}”." with a "Clear search" button; the field's own x clears
-it too. Cross-month search is not built. In the read-only household view
+it too. Cross-month search is not built in the app (an assistant can
+search any dates, see "MCP server"). In the read-only household view
 the field is disabled with every other control. Covered by
 `src/lib/budget-transaction-search.test.ts`, `src/lib/budget-url.test.ts`
 and `e2e/budget-search.spec.ts`.
@@ -9948,6 +9955,20 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
     `create_`, `update_`, `delete_personal_planned_bill`). Logging a shared
     cost from the personal budget is `add_transaction` with a split, which
     makes the same household rows.
+  - **Search and totals (GAP-105).** `list_transactions` and
+    `list_personal_transactions` take an optional `search` (trimmed, up to
+    80 characters), so "how much have we spent at IKEA this year?" is one
+    call. It matches as the Transactions tab's search does
+    (`transactionMatchesSearch`: description or category name, ignoring
+    case and accents, or an exact amount) and combines with the dates and
+    category. Both tools return the newest 500 matches, plus `total` (how
+    many matched), `totalsByType` (their amounts summed per INCOME, EXPENSE
+    and SAVINGS, rounded to the cent) and `truncated`. The totals cover
+    every match, not only the rows returned, so a long range still gives
+    the right sum. Matching runs in code over light rows for the dates
+    (`findTransactions` in `budget-shared.ts`), since Postgres can't ignore
+    accents without an extension; only the returned rows are then loaded
+    in full. Both reads are scoped to the household or user.
   - **Retries are safe (GAP-103).** An assistant whose call times out may
     send it again, so `add_transaction`, `record_repayment` and
     `add_personal_transaction` first look for a row this user created in the
@@ -10449,7 +10470,9 @@ intruder out. The fix is a password "version" stamped into the token:
   (the sidebar and bottom-nav menus, and the no-household page's
   `LogoutButton`) calls `src/lib/push-client.ts`'s `useLogout()` hook
   instead of `logoutAction` directly, which also exposes a `pending` flag
-  so the button disables itself during the lookup. This makes logout
+  so the button disables itself during the lookup. The browser side is
+  cleaned up before the request is sent, so a logout that never arrives
+  leaves the user signed in without this device's push subscription (UX-225). This makes logout
   require JavaScript (it no longer degrades to a plain form submit), which
   matches the rest of the sidebar/bottom-nav's other buttons (theme,
   locale) — none of them work without JS either.
@@ -11076,7 +11099,8 @@ components directly.
   page's main call to action is a solid `default` Button. Profile's four
   save buttons (display name, Swish number, email, password) are `secondary`
   until their form differs from what is saved (`useFormDirty`,
-  `src/components/shared/use-form-dirty.ts`). On Household, "Invite member"
+  `src/components/shared/use-form-dirty.ts`); after a failed save that kept
+  what was typed they stay solid. On Household, "Invite member"
   is the primary; "Add note" and "Turn on calendar feed" are `secondary`,
   and the role badge is `secondary` for the owner and `outline` for members.
   Each possible-duplicates group's "Merge" is `secondary`.
@@ -11667,6 +11691,36 @@ first, SEC-5) is the last element. One column on phones; from `lg` up
 the sections sit in two columns, row by row, so the DOM order is the phone
 order. The display-name card no longer repeats "Display name" as its own
 heading. `e2e/ux-76.spec.ts` covers it.
+
+**Dropped requests on the Profile, Home and the menus (UX-225, M8/M5)**: a
+save that never arrives (offline, a flaky mobile connection) leaves the page
+and its navigation on screen instead of reaching an error boundary, and says
+`errors.requestFailed`:
+
+- **Forms** wrap their action in `guardFormAction` (UX-210) and show the text
+  as an error line: the display name, email, password and Swish number, a new
+  AI assistant token, quiet hours, and "Resend verification email" on the
+  Profile and in the banner. `useKeptFormValues` (UX-13) keeps the name, the
+  new email, the Swish number and the token's name for a retry; passwords
+  clear. A token made just before stays on screen when the next one fails,
+  since it can't be shown again.
+- **The delete-account dialog** stays open with the password typed and the
+  error under it. A delete that works redirects, so its catch calls
+  `unstable_rethrow` first.
+- **Taps** go through `settleOptimisticAction`: an error toast, and the
+  control goes back to the saved value. That covers the four notification
+  opt-ins, the language (Profile, sidebar, More menu and the signed-out
+  footer), dismissing one or all notifications in the bell, "Mark all as
+  read", and "Add N" for tonight's missing ingredients. Home's "Try with
+  sample data" and the setup card's "Skip this step" and "Hide the setup card"
+  are forms in Server Components, so they use `ToastingActionForm`
+  (`src/components/dashboard/toasting-action-form.tsx`), which does the same.
+- **Log out** (`useLogout`) toasts and the user stays signed in. The device's
+  push subscription, offline list and queued ticks are cleared before the
+  request is sent, so a logout that fails still loses them.
+
+`e2e/ux-225.spec.ts` aborts the Server Action requests for each, except quiet
+hours, which need a push subscription the e2e browser doesn't have.
 
 **Profile jump bar (UX-178)**: below `lg`, a row of four chips under the
 title (Account, Preferences, Notifications, Data & privacy, reusing the
@@ -12534,7 +12588,8 @@ deletes and every other page stay online-only, so money stays online
   list completed or deleted meanwhile) is dropped with a toast naming it
   ("“Milk” wasn't added to the list", the reason underneath).
 - **Logout** (`useLogout`) deletes the cached list and clears the queue
-  (`src/lib/shopping/offline-cache.ts`).
+  (`src/lib/shopping/offline-cache.ts`) before it asks the server, so one
+  that never arrives has cleared both too (UX-225).
 - Covered by `e2e/shopping-offline.spec.ts` (offline tick, chip, back
   online, persisted after reload; an offline add shown pending and in the
   chip, saved once after reload, with a name already on the list deduped;
@@ -12690,7 +12745,8 @@ approximating them, so the email never disagrees with the app.
   calls `kept.reset()` when it reopens. Used by signup, login, forgot
   password and the first household's name (UX-210), the switcher's create
   dialog (UX-220), the invite sign-up
-  form, the display-name form, add/edit
+  form, the display-name, new-email, Swish number and token-name forms on
+  the Profile (UX-225), add/edit
   item (quantity, low-stock threshold, expiry, use-within). The budget
   dialogs cancel the reset instead (`keepFormOnReset`, UX-222; see
   "Dropped requests on the budget pages"). After a *successful* "save & add another", the

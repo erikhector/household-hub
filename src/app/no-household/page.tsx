@@ -39,7 +39,9 @@ export default async function NoHouseholdPage() {
               <h2 className="text-sm font-semibold">{t.joinHeading}</h2>
               <p className="text-sm text-muted-foreground">{t.joinDescription}</p>
             </section>
-            <LogoutButton className="w-full">{t.logOut}</LogoutButton>
+            <LogoutButton className="w-full" requestFailed={dict.errors.requestFailed}>
+              {t.logOut}
+            </LogoutButton>
           </CardContent>
         </Card>
       </main>

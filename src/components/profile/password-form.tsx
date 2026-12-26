@@ -5,6 +5,7 @@ import { Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { guardFormAction } from "@/components/shared/guard-form-action";
 import { useFormDirty } from "@/components/shared/use-form-dirty";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
@@ -18,11 +19,17 @@ const initialState: ActionState = {};
 export function PasswordForm({
   email,
   dict,
+  requestFailed,
 }: {
   email: string;
   dict: Dictionary["profile"]["passwordForm"];
+  /** `errors.requestFailed`, for a save that never arrives (UX-225). */
+  requestFailed: string;
 }) {
-  const [state, formAction, pending] = useActionState(updatePasswordAction, initialState);
+  const [state, formAction, pending] = useActionState(
+    guardFormAction(updatePasswordAction, requestFailed),
+    initialState,
+  );
   const { dirty, formProps } = useFormDirty(pending);
   // UX-183b: a missing password is worded under its field in the page's
   // language (`noValidate`), not by the browser's own bubble. The length and
@@ -122,7 +129,7 @@ export function PasswordForm({
           </div>
           <FieldError fieldId="confirmPassword">{req.messageFor("confirmPassword")}</FieldError>
         </div>
-        {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+        {state.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
         <Button type="submit" variant={dirty ? "default" : "secondary"} disabled={pending} className="self-start">
           <PendingLabel pending={pending} busy={dict.saving} idle={dict.save} />
         </Button>

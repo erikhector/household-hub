@@ -286,6 +286,7 @@ export default async function DashboardOverviewPage(props: PageProps<"/dashboard
       steps={gettingStartedSteps}
       celebrated={gettingStartedCelebrated}
       dict={dict.dashboard.gettingStarted}
+      requestFailed={dict.errors.requestFailed}
     />
   );
 
@@ -337,6 +338,7 @@ export default async function DashboardOverviewPage(props: PageProps<"/dashboard
                 missingIngredientsAddedAndToppedUpToast: dict.mealPlanning.missingIngredientsAddedAndToppedUpToast,
                 missingIngredientsAlreadyOnListToast: dict.mealPlanning.missingIngredientsAlreadyOnListToast,
                 openList: dict.mealPlanning.openShoppingList,
+                requestFailed: dict.errors.requestFailed,
               }}
               locale={locale}
               taskDict={{
@@ -433,7 +435,11 @@ export default async function DashboardOverviewPage(props: PageProps<"/dashboard
 
         {/* UX-136: opt-in sample data for an empty household, and the way out. */}
         {(sampleState.hasSample || sampleState.isEmpty) && (
-          <SampleDataCard mode={sampleState.hasSample ? "clear" : "offer"} dict={dict.dashboard.sampleData} />
+          <SampleDataCard
+            mode={sampleState.hasSample ? "clear" : "offer"}
+            dict={dict.dashboard.sampleData}
+            requestFailed={dict.errors.requestFailed}
+          />
         )}
       </div>
     </LazyDialogErrorMessage>

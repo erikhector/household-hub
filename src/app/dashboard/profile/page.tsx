@@ -66,6 +66,8 @@ export default async function ProfilePage({
     absoluteAppUrl("/api/mcp"),
     getTimeZone(),
   ]);
+  // UX-225: what every save on the page says when its request never arrives.
+  const { requestFailed } = dict.errors;
   const tokenDate = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone });
 
   return (
@@ -107,13 +109,18 @@ export default async function ProfilePage({
               one group, and the name field is no longer labelled twice. */}
           <div className="list-bleed flex flex-col divide-y rounded-md border">
             <div className="p-4">
-              <DisplayNameForm displayName={user.displayName} dict={dict.profile.displayNameForm} />
+              <DisplayNameForm displayName={user.displayName} dict={dict.profile.displayNameForm} requestFailed={requestFailed} />
             </div>
             <div className="p-4">
-              <EmailForm email={user.email} verified={Boolean(user.emailVerifiedAt)} dict={dict.profile.emailForm} />
+              <EmailForm
+                email={user.email}
+                verified={Boolean(user.emailVerifiedAt)}
+                dict={dict.profile.emailForm}
+                requestFailed={requestFailed}
+              />
             </div>
             <div className="p-4">
-              <PasswordForm email={user.email} dict={dict.profile.passwordForm} />
+              <PasswordForm email={user.email} dict={dict.profile.passwordForm} requestFailed={requestFailed} />
             </div>
           </div>
         </section>
@@ -124,10 +131,10 @@ export default async function ProfilePage({
           <div className="list-bleed flex flex-col divide-y rounded-md border">
             {/* UX-51: every choice named, where the menu shortcut only cycles. */}
             <div className="p-4">
-              <PreferencesControls locale={locale} theme={dict.theme} language={dict.language} />
+              <PreferencesControls locale={locale} theme={dict.theme} language={dict.language} requestFailed={requestFailed} />
             </div>
             <div className="p-4">
-              <SwishNumberForm swishNumber={user.swishNumber} dict={dict.profile.swishForm} />
+              <SwishNumberForm swishNumber={user.swishNumber} dict={dict.profile.swishForm} requestFailed={requestFailed} />
             </div>
           </div>
         </section>
@@ -135,15 +142,16 @@ export default async function ProfilePage({
           <h2 id="profile-notifications" className={sectionHeading}>
             {dict.profile.sections.notifications}
           </h2>
-          <PushNotificationsCard subscriptions={pushSubscriptions} dict={dict.profile.pushNotifications} />
+          <PushNotificationsCard subscriptions={pushSubscriptions} dict={dict.profile.pushNotifications} requestFailed={requestFailed} />
           <WeeklyDigestSetting
             enabled={user.weeklyDigestEnabled}
             emailVerified={Boolean(user.emailVerifiedAt)}
             dict={dict.profile.weeklyDigest}
+            requestFailed={requestFailed}
           />
-          <TonightsDinnerSetting enabled={user.tonightsDinnerNudge} dict={dict.profile.tonightsDinner} />
-          <TaskDueSetting enabled={user.taskDueNudge} dict={dict.profile.taskDue} />
-          <EventReminderSetting enabled={user.eventReminderNudge} dict={dict.profile.eventReminders} />
+          <TonightsDinnerSetting enabled={user.tonightsDinnerNudge} dict={dict.profile.tonightsDinner} requestFailed={requestFailed} />
+          <TaskDueSetting enabled={user.taskDueNudge} dict={dict.profile.taskDue} requestFailed={requestFailed} />
+          <EventReminderSetting enabled={user.eventReminderNudge} dict={dict.profile.eventReminders} requestFailed={requestFailed} />
           <InstallAppCard dict={dict.profile.installApp} />
         </section>
         <section aria-labelledby="profile-data" className="flex flex-col gap-3">
@@ -172,6 +180,7 @@ export default async function ProfilePage({
               }))}
               mcpUrl={mcpUrl}
               dict={dict.profile.agentTokens}
+              requestFailed={requestFailed}
             />
           </ProfileDisclosure>
           <ProfileDisclosure title={dict.profile.about.title}>
@@ -185,14 +194,14 @@ export default async function ProfilePage({
           <ProfileDisclosure id="profile-danger" defaultOpen={open === "danger"} title={dict.profile.dangerZoneTitle} tone="destructive">
             <p className="text-sm text-muted-foreground">{dict.profile.dangerZoneDescription}</p>
             <div>
-              <DeleteAccountDialog dict={dict.profile.deleteAccount} />
+              <DeleteAccountDialog dict={dict.profile.deleteAccount} requestFailed={requestFailed} />
             </div>
           </ProfileDisclosure>
         </section>
         {/* The end of the page. The sidebar and More menu have the same
             button, but a settings page should be able to end the session. */}
         <div className="lg:col-span-2">
-          <LogoutButton>{dict.nav.logOut}</LogoutButton>
+          <LogoutButton requestFailed={requestFailed}>{dict.nav.logOut}</LogoutButton>
         </div>
       </div>
     </div>

@@ -1,7 +1,9 @@
 // The Transactions tab's search box (GAP-63): "where did that 340 kr go?".
 // A pure matcher over rows the page has already loaded, so typing never
 // refetches. No "use server", no Prisma: safe in Client Components and
-// unit-tested directly. Reading only, so it never touches money maths.
+// unit-tested directly. Reading only, so it never touches money maths. The
+// assistant's transaction lists match with it too (GAP-105,
+// src/lib/mcp/tools/budget-shared.ts).
 
 /** Lowercase and strip accents, so "cafe" finds "Café" and "ost" finds
  * "Öst". Both sides of every comparison go through this. */

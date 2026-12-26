@@ -101,6 +101,23 @@ Parallel-safe except where noted.
 
 ### Maintainability
 
+- [ ] **MAINT-140. Flaky: the Discover sheet closes again right after it is
+      reopened** (medium, S) — `e2e/recipe-discover.spec.ts:299`, "ask for
+      ideas lists AI ideas and previews one without pantry markers", on
+      `mobile`. Failed once in the full `ci:local` for #2481 at 93df6502 on
+      2026-12-26 (a diff that doesn't touch recipes) and passed in the next
+      full run on the same commit. Failing assertion: `openDiscover`, line
+      101, called from line 338: `getByRole('dialog', { name: 'Discover
+      recipes' })` isn't visible.
+      Likely cause, from reading the spec: line 336 closes the sheet with
+      Escape and line 338 reopens it without `waitForDialogHistory`, so the
+      close's late history step can shut the new sheet. The file's other
+      tests call that helper first. Confirm it from a trace before fixing:
+      if someone reopening the sheet quickly can hit it too, fix the app
+      instead of the test's waiting.
+      Acceptance: `npx playwright test e2e/recipe-discover.spec.ts
+      --project=mobile --repeat-each=30` passes 30/30, with no assertion
+      loosened.
 - [ ] **MAINT-12. ESLint 10** (low, S, own PR — touches `package.json`/lockfile) `[!]` —
       the rest of MAINT-12 is done (REQUIREMENTS.md, "Migration drift and
       tooling pins"). Waiting on `eslint-config-next`'s plugins:
@@ -109,72 +126,8 @@ Parallel-safe except where noted.
       declare `eslint` peers up to `^9`, so 10 only installs by overriding
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
-- [ ] **MAINT-139. Flaky: "Split by category" opens scrolled, its amount
-      field 0 px from the sheet's grabber** (medium, S) —
-      `e2e/split-by-category.spec.ts:57`, "personal budget: 120 of a 500
-      expense moves to another category", on `mobile`. Failed once in the
-      release gate's `ci:local` at 57bb9945 (#2471, BACKLOG.md only) on
-      2026-12-26; the same test passed when the spec file was re-run once on
-      that commit, and in that day's Nightly e2e run (51922955123, on
-      389677b8). Failing assertion, line 103: `expectTargetsApart(split)`,
-      `"Expand sheet" and "input" are 0px apart` (DESIGN.md M3).
-      This is an app bug the test catches only when the sheet is tall. In
-      the failure's trace the edit form is scrolled when "Split by category"
-      is tapped, and the split view is already 114 px down when it opens,
-      before the test touches it. The edit form's scroll carries over, and
-      `split-by-category-form.tsx:55` focuses the amount on mount, which
-      scrolls only far enough to put the field at the top edge, under the
-      grabber, with its label out of sight. It needs many categories (about
-      ten here, left by other specs in the worker's household), so the spec
-      run alone may never fail.
-      Fix: open the split view with the sheet body scrolled to the top
-      (reset the scroll on opening, and focus with `preventScroll`). The
-      test must not scroll the sheet itself, and the assertion stays as it
-      is. Acceptance: the test seeds about ten extra personal categories and
-      asserts the "Amount to move" label is in view when the split view
-      opens (it fails without the fix), and `npx playwright test
-      e2e/split-by-category.spec.ts --project=mobile --repeat-each=30`
-      passes 30/30.
 
 ### UX
-
-- [ ] **UX-225. Keep the profile, notifications, Home and menus on screen when a save doesn't get through** (impact: high, effort: M) —
-      on a dropped connection, saving the display name, email, password or
-      Swish number replaces the whole profile with "This page hit a problem"
-      and what was typed is lost. From the More menu and the email banner it
-      is worse: dismissing a notification, "Dismiss all", switching language,
-      logging out and resending the verification email throw in the layout, so
-      the bottom bar goes too and only "Something went wrong" is left.
-      Reproduced on Pixel 7 by aborting the POST: 23 of 24 actions did it,
-      and only Home's "Add N" for low stock (`settleOptimisticAction`) held.
-      Nothing catches the rejected action in `src/components/profile/`
-      `display-name-form.tsx:30`, `email-form.tsx:36` and `:56`,
-      `password-form.tsx:25`, `swish-number-form.tsx:32`,
-      `agent-tokens-card.tsx:48`, `delete-account-dialog.tsx:36`,
-      `weekly-digest-setting.tsx:29`, `tonights-dinner-setting.tsx:23`,
-      `task-due-setting.tsx:23`, `event-reminder-setting.tsx:23` and
-      `preferences-controls.tsx:82`; `src/components/notifications/`
-      `notification-bell.tsx:160` and `:208` and
-      `notifications-history.tsx:59`; `src/components/dashboard/`
-      `home-add-buttons.tsx:90` (tonight's missing ingredients),
-      `email-verification-banner.tsx:33`, and the plain form actions in
-      `sample-data-card.tsx` (try) and `getting-started.tsx` (hide, skip);
-      `src/components/language/use-locale-toggle.ts:18`; and `logoutAction`
-      in `src/lib/push-client.ts`. By reading, `push-quiet-hours-form.tsx:65`
-      has the same gap. Breaks M8 and M5; UX-220 and UX-222 fixed the same
-      thing for household settings, tasks and the budgets. Fix, with
-      `errors.requestFailed` as the message: `guardFormAction` plus
-      `useKeptFormValues` for the `useActionState` forms, and
-      `settleOptimisticAction` or a caught toast for the click actions. Log
-      out and delete account redirect when they work, so a catch there calls
-      `unstable_rethrow` first.
-      Acceptance: in `mobile` and `desktop`, with the action's POST aborted
-      (`dropServerActions`), the name, new email, Swish number and token name
-      stay filled in with an error line, and a retry of the name saves it;
-      the password form and the delete dialog stay open with an error; every
-      other action above shows an error (toast or line) and its control goes
-      back to the saved value; the navigation stays; and neither error
-      boundary ever shows.
 
 ---
 
@@ -183,6 +136,36 @@ Parallel-safe except where noted.
 Each item adds a migration (`npx prisma migrate dev --name <name>`, local
 only — production only ever runs `migrate deploy`), so land them one at a
 time.
+
+- [ ] **BUG-7. Logging out can leave you signed in** (impact: high, effort: M) —
+      on a page that is still prefetching, the logout response deletes the
+      session cookie and a request sent just before it then sets it again.
+      The person lands on `/login`, but opening `/dashboard` shows the
+      household, which matters most on a shared device. Seen in a trace on
+      2026-12-26 while building UX-225 (#2481), then measured on `next` at
+      b2e23da2 by logging out from the Profile as soon as it had hydrated
+      (`desktop`, production build): signed in again in 24 of 60 runs. That
+      timing is close to the worst case; the rate in normal use isn't known.
+      In every such run the response that restored the cookie belonged to a
+      request sent before the logout response arrived.
+      Cause, from the code: `src/proxy.ts` wraps every matched request in
+      Auth.js's `auth()`, which signs a new token and sends `Set-Cookie`
+      whenever the request carried a valid one
+      (`@auth/core/lib/actions/session.js`). Sessions are stateless JWTs and
+      `logoutAction` (`src/lib/actions/auth.ts`) revokes nothing on the
+      server, so the late cookie is valid.
+      Fix on the server, so the order of responses can't matter: either the
+      proxy stops renewing the cookie on requests that race with a logout,
+      without shortening how long an active user stays signed in, or logout
+      revokes that one session (not the user's other devices). Waiting in
+      `useLogout` before the POST only makes it rarer. Auth code, so flag it
+      as human-only (AUTOPILOT.md). It is in Phase 2 because revoking one
+      session probably needs a migration; the proxy fix wouldn't.
+      Acceptance: an e2e test with its own user holds back the response to a
+      `/dashboard/...` request sent before the logout, lets it arrive after
+      the logout's, then opens `/dashboard` and lands on `/login` (it fails
+      without the fix); a session on another device stays signed in; and an
+      active session is still renewed.
 
 ## Phase 3 — larger items, own PR each
 
@@ -529,34 +512,8 @@ already here: Plan to Eat's staples list (low-stock auto-add and list
 templates), AnyList's recipe queue (GAP-51), planner search (GAP-59) and
 saved menus (GAP-52), Bring!'s activity log (GAP-65) and Grocy's prices per
 store (GAP-6). Searches on KitchenOwl and Todoist turned up nothing usable.
-Three gaps were left, all in the assistant tools (GAP-103 and GAP-104 are
-since built: REQUIREMENTS.md, "MCP server"):
-
-- [ ] **GAP-105. Let an assistant search transactions, and say when the list is cut** (impact: med, effort: S) —
-      a community Monarch connector has `search_transactions` by merchant
-      or keyword. The Transactions tab has had search since GAP-63, but
-      `list_transactions` (`src/lib/mcp/tools/budget.ts:181`) and
-      `list_personal_transactions`
-      (`src/lib/mcp/tools/personal-budget.ts:162`) filter only by date and
-      category, so "how much have we spent at IKEA this year?" makes the
-      assistant read every row. Both also stop at 500 rows without saying
-      so, so a sum over a long range can be wrong with no sign of it.
-      Build an optional `search` (trimmed, up to 80 characters) on both
-      tools, matching as the tab does with `transactionMatchesSearch`
-      (`src/lib/budget-transaction-search.ts`: description or category
-      name, ignoring case and accents, or an exact amount). Postgres can't
-      ignore accents without an extension, so match in code over light rows
-      (id, description, category name, amount) for the dates, then load the
-      full rows for the newest 500 matches. Both tools also return `total`
-      (every match), `totalsByType` (the matches' amounts summed per
-      transaction type, over all of them and not just the rows returned)
-      and `truncated`. Reads only: no stored amount changes.
-      Acceptance: unit tests show that "cafe" finds "Café", "340,50" finds
-      that amount, 501 matches return 500 rows with `truncated: true` and
-      totals over all 501, and that each query stays scoped to the
-      household or user. `e2e/mcp-budget.spec.ts` adds two expenses with
-      one unique word and one without, searches for the word, and gets two
-      rows and their sum.
+Three gaps were left, all in the assistant tools and all since built: GAP-103,
+GAP-104 and GAP-105 (see REQUIREMENTS.md, "MCP server").
 
 ## Needs a decision before building
 

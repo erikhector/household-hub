@@ -9,6 +9,7 @@
 
 import { useActionState, useState, useTransition } from "react";
 import { toast } from "sonner";
+import { guardFormAction, type GuardedState } from "@/components/shared/guard-form-action";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -44,25 +45,28 @@ function browserTimeZone(): string {
   }
 }
 
-const initialState: ActionState = {};
+const initialState: GuardedState<ActionState> = {};
 
 export function PushQuietHoursForm({
   endpoint,
   quietHoursStart,
   quietHoursEnd,
   dict,
+  requestFailed,
 }: {
   endpoint: string;
   quietHoursStart: number | null;
   quietHoursEnd: number | null;
   dict: Dictionary["profile"]["pushNotifications"]["quietHours"];
+  /** `errors.requestFailed`, for a save that never arrives (UX-225). */
+  requestFailed: string;
 }) {
   const active = quietHoursStart !== null && quietHoursEnd !== null;
   const [start, setStart] = useState(active ? String(quietHoursStart) : DEFAULT_START);
   const [end, setEnd] = useState(active ? String(quietHoursEnd) : DEFAULT_END);
   const [clearing, startClearing] = useTransition();
 
-  const [state, formAction, saving] = useActionState(async (
+  const [state, formAction, saving] = useActionState(guardFormAction(async (
     prevState: ActionState,
     formData: FormData,
   ): Promise<ActionState> => {
@@ -71,7 +75,7 @@ export function PushQuietHoursForm({
     if (result.error) return { error: result.error };
     toast.success(dict.saved);
     return {};
-  }, initialState);
+  }, requestFailed), initialState);
 
   function handleClear() {
     startClearing(async () => {
@@ -136,7 +140,11 @@ export function PushQuietHoursForm({
           blocked here with an explanation rather than saved as a schedule
           that never takes effect (the action rejects it too). */}
       {sameHours && <p className="text-sm text-muted-foreground">{dict.sameHours}</p>}
-      {state.error && <p className="text-sm text-destructive">{dict.error}</p>}
+      {state.error && (
+        <p role="alert" className="text-sm text-destructive">
+          {state.requestFailed ? state.error : dict.error}
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" size="sm" disabled={pending || sameHours}>
           <PendingLabel pending={saving} busy={dict.saving} idle={dict.save} />

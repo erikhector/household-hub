@@ -84,15 +84,16 @@ export function AddMissingButton({
   dict: AddMissingToastDict & {
     newListName: string;
     openList: string;
+    requestFailed: string;
   };
 }) {
   const router = useRouter();
   const [, formAction, pending] = useActionState(async (prev: AddMissingState, formData: FormData) => {
-    const result = await addMissingIngredientsToShoppingListAction(prev, formData);
-    if (result.error) {
-      toast.error(result.error);
-      return result;
-    }
+    const result = await settleOptimisticAction(
+      () => addMissingIngredientsToShoppingListAction(prev, formData),
+      dict.requestFailed,
+    );
+    if (!result) return {};
     const list = target?.name ?? dict.newListName;
     const listId = result.listId;
     // Kitchen loop: the same wording as the planner's dialog, so a tap that

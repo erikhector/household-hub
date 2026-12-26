@@ -32,10 +32,12 @@ import { CURRENT_VERSION, hasUnseenRelease, LAST_SEEN_RELEASE_COOKIE } from "@/l
 async function EmailVerificationCheck({
   userId,
   dict,
+  requestFailed,
   dismissed,
 }: {
   userId: string;
   dict: Dictionary["emailVerification"];
+  requestFailed: string;
   dismissed: boolean;
 }) {
   // Checked before the DB round trip: once dismissed for this session there's
@@ -43,7 +45,7 @@ async function EmailVerificationCheck({
   if (dismissed) return null;
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { emailVerifiedAt: true } });
   if (user?.emailVerifiedAt) return null;
-  return <EmailVerificationBanner dict={dict} />;
+  return <EmailVerificationBanner dict={dict} requestFailed={requestFailed} />;
 }
 
 // PERF-31 (Cache Components): the shell needs the session, the household and
@@ -80,6 +82,7 @@ async function DashboardShell({ children }: { children: React.ReactNode }) {
     notifications: dict.notifications,
     language: dict.language,
     theme: dict.theme,
+    requestFailed: dict.errors.requestFailed,
   };
   const switcherDict = { ...dict.household.switcher, requestFailed: dict.errors.requestFailed };
   const current = { id: household.id, name: household.name, role };
@@ -193,6 +196,7 @@ async function DashboardShell({ children }: { children: React.ReactNode }) {
           <EmailVerificationCheck
             userId={userId}
             dict={dict.emailVerification}
+            requestFailed={dict.errors.requestFailed}
             dismissed={emailVerificationDismissed}
           />
         </Suspense>

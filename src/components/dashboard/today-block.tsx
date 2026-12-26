@@ -96,7 +96,7 @@ export function TodayBlock({
   /** Prep batches with portions left, soonest eat-by first. */
   leftovers: TodayLeftover[];
   dict: Dictionary["dashboard"]["today"];
-  missingDict: AddMissingToastDict & { openList: string };
+  missingDict: AddMissingToastDict & { openList: string; requestFailed: string };
   /** GAP-87: the decimal mark of the "Used …" toast line. */
   locale: string;
   taskDict: Pick<Dictionary["tasks"], "toggleCompleteAriaLabel" | "toggleIncompleteAriaLabel" | "doneToast" | "usedToast"> & {

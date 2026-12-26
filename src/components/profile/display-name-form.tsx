@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { guardFormAction } from "@/components/shared/guard-form-action";
 import { useKeptFormValues } from "@/components/shared/use-kept-form-values";
 import { useFormDirty } from "@/components/shared/use-form-dirty";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
@@ -20,14 +21,17 @@ const initialState: FormState = {};
 export function DisplayNameForm({
   displayName,
   dict,
+  requestFailed,
 }: {
   displayName: string;
   dict: Dictionary["profile"]["displayNameForm"];
+  /** `errors.requestFailed`, for a save that never arrives (UX-225). */
+  requestFailed: string;
 }) {
   // UX-13: a rejected name stays in the field to fix, rather than snapping
   // back to the saved one.
   const kept = useKeptFormValues(["displayName"]);
-  const [state, formAction, pending] = useActionState(async (
+  const [state, formAction, pending] = useActionState(guardFormAction(async (
     prevState: FormState,
     formData: FormData,
   ): Promise<FormState> => {
@@ -35,9 +39,9 @@ export function DisplayNameForm({
     if (result.error) return { error: result.error };
     toast.success(dict.saved);
     return {};
-  }, initialState);
+  }, requestFailed), initialState);
 
-  const { dirty, formProps } = useFormDirty(pending);
+  const { dirty, formProps } = useFormDirty(pending, Boolean(state.error));
   // UX-183b: an empty (or all-space) name is worded under the field in the
   // page's language (`noValidate`), not by the browser's own bubble.
   const req = useRequiredFields();
@@ -74,7 +78,7 @@ export function DisplayNameForm({
         />
         <FieldError fieldId="displayName">{req.messageFor("displayName")}</FieldError>
       </div>
-      {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+      {state.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
       <Button type="submit" variant={dirty ? "default" : "secondary"} disabled={pending} className="self-start">
         <PendingLabel pending={pending} busy={dict.saving} idle={dict.save} />
       </Button>

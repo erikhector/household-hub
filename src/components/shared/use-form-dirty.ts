@@ -12,10 +12,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
  * Read off the DOM on each input rather than mirrored into state per field,
  * so the forms stay plain uncontrolled Server Action forms. It is read again
  * whenever `pending` flips: a settled action resets the form to its
- * (possibly new) defaults, so a saved card goes back to `secondary`, while a
- * rejected one that kept what was typed stays solid.
+ * (possibly new) defaults, so a saved card goes back to `secondary`.
+ *
+ * `failed` keeps it solid after a rejected or dropped save: a form using
+ * `useKeptFormValues` has what was typed as its new `defaultValue`, so the
+ * fields alone would read as saved.
  */
-export function useFormDirty(pending: boolean) {
+export function useFormDirty(pending: boolean, failed = false) {
   const formRef = useRef<HTMLFormElement>(null);
   const [dirty, setDirty] = useState(false);
 
@@ -36,5 +39,5 @@ export function useFormDirty(pending: boolean) {
     return () => clearTimeout(timer);
   }, [pending, recheck]);
 
-  return { dirty, formProps: { ref: formRef, onInput: recheck } };
+  return { dirty: dirty || failed, formProps: { ref: formRef, onInput: recheck } };
 }

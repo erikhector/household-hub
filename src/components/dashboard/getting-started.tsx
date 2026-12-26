@@ -25,6 +25,7 @@ import type { ComponentType } from "react";
 import { Package, ShoppingCart, Users, Wallet, CalendarDays, Check, ChevronRight, X } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { PendingSubmitButton } from "@/components/dashboard/pending-submit-button";
+import { ToastingActionForm } from "@/components/dashboard/toasting-action-form";
 import { GettingStartedAllSet } from "@/components/dashboard/getting-started-all-set";
 import { dismissGettingStartedAction, skipHouseholdStepAction } from "@/lib/actions/household";
 import { format } from "@/lib/i18n/format";
@@ -54,11 +55,14 @@ export function GettingStarted({
   steps,
   celebrated,
   dict,
+  requestFailed,
 }: {
   steps: GettingStartedStep[];
   /** True once this browser has seen the finish moment for this household. */
   celebrated: boolean;
   dict: Dictionary["dashboard"]["gettingStarted"];
+  /** `errors.requestFailed`, for a tap that never arrives (UX-225). */
+  requestFailed: string;
 }) {
   const isFinished = (s: GettingStartedStep) => s.done || !!s.skipped;
   const finished = steps.filter(isFinished).length;
@@ -73,7 +77,7 @@ export function GettingStarted({
   const ordered = [...steps.filter((s) => !isFinished(s)), ...steps.filter(isFinished)];
 
   const dismissButton = (
-    <form action={dismissGettingStartedAction} className="shrink-0">
+    <ToastingActionForm action={dismissGettingStartedAction} requestFailed={requestFailed} className="shrink-0">
       <PendingSubmitButton
         variant="ghost"
         size="icon-sm"
@@ -83,7 +87,7 @@ export function GettingStarted({
       >
         <X />
       </PendingSubmitButton>
-    </form>
+    </ToastingActionForm>
   );
 
   if (finished > SETUP_FULL_CARD_MAX_DONE) {
@@ -211,11 +215,15 @@ export function GettingStarted({
                   <Link href={step.href} className="@container">
                     {content}
                   </Link>
-                  <form action={skipHouseholdStepAction} className="self-end">
+                  <ToastingActionForm
+                    action={skipHouseholdStepAction}
+                    requestFailed={requestFailed}
+                    className="self-end"
+                  >
                     <PendingSubmitButton variant="ghost" size="xs" className="text-muted-foreground">
                       {dict.skip}
                     </PendingSubmitButton>
-                  </form>
+                  </ToastingActionForm>
                 </div>
               );
             }

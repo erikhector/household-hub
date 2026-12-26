@@ -27,7 +27,7 @@ export default async function NotificationsPage() {
           {dict.notifications.history.settingsLink}
         </Link>
       </div>
-      <NotificationsHistory items={items} dict={dict.notifications} locale={locale} />
+      <NotificationsHistory items={items} dict={dict.notifications} requestFailed={dict.errors.requestFailed} locale={locale} />
     </div>
   );
 }

@@ -11,6 +11,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { guardFormAction } from "@/components/shared/guard-form-action";
+import { useKeptFormValues } from "@/components/shared/use-kept-form-values";
 import { useFormDirty } from "@/components/shared/use-form-dirty";
 import { updateSwishNumberAction } from "@/app/dashboard/profile/actions";
 import { INVALID_SWISH_NUMBER_ERROR, formatSwishNumber } from "@/lib/swish";
@@ -24,12 +26,16 @@ const initialState: FormState = {};
 export function SwishNumberForm({
   swishNumber,
   dict,
+  requestFailed,
 }: {
   /** Stored alias ("46701234567"), or null when not set. */
   swishNumber: string | null;
   dict: Dictionary["profile"]["swishForm"];
+  /** `errors.requestFailed`, for a save that never arrives (UX-225). */
+  requestFailed: string;
 }) {
-  const [state, formAction, pending] = useActionState(async (
+  const kept = useKeptFormValues(["swishNumber"]);
+  const [state, formAction, pending] = useActionState(guardFormAction(async (
     prevState: FormState,
     formData: FormData,
   ): Promise<FormState> => {
@@ -39,18 +45,20 @@ export function SwishNumberForm({
       // profile/actions.ts; this one is common enough to translate.
       return { error: result.error === INVALID_SWISH_NUMBER_ERROR ? dict.invalid : result.error };
     }
+    // Back to the saved number, which is shown formatted, not as typed.
+    kept.reset();
     toast.success(dict.saved);
     return {};
-  }, initialState);
+  }, requestFailed), initialState);
 
-  const { dirty, formProps } = useFormDirty(pending);
+  const { dirty, formProps } = useFormDirty(pending, Boolean(state.error));
 
   // Shown the way Swedes write it ("070-123 45 67"), not as the stored
   // alias — the action accepts either form back.
   const displayValue = swishNumber ? formatSwishNumber(swishNumber) : "";
 
   return (
-    <form action={formAction} {...formProps} className="flex flex-col gap-4">
+    <form action={formAction} onSubmit={kept.onSubmit} {...formProps} className="flex flex-col gap-4">
       <div>
         <h3 className="font-heading text-base font-semibold">{dict.title}</h3>
         <p className="text-sm text-muted-foreground">{dict.description}</p>
@@ -66,11 +74,11 @@ export function SwishNumberForm({
           inputMode="tel"
           autoComplete="tel"
           placeholder={dict.placeholder}
-          defaultValue={displayValue}
+          defaultValue={kept.values.swishNumber ?? displayValue}
           maxLength={24}
         />
       </div>
-      {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+      {state.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
       <Button type="submit" variant={dirty ? "default" : "secondary"} disabled={pending} className="self-start">
         <PendingLabel pending={pending} busy={dict.saving} idle={dict.save} />
       </Button>
