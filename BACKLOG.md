@@ -127,6 +127,31 @@ Parallel-safe except where noted.
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
 
+### Signing in and out
+
+- [ ] **BUG-8. A very fast login after a raced logout is thrown out again**
+      (impact: medium, effort: S) — depends on BUG-7 (#2486), so build it
+      after that merges. When a late response has put the logged-out cookie
+      back, `/login` prefetches its links with that cookie, and `src/proxy.ts`
+      renews it on every answer. If one of those answers lands after the
+      login's, the revoked cookie replaces the new session and the next page
+      load goes back to `/login`. Measured on 2026-12-26 while fixing #2486:
+      45 of 60 logins sent the moment the form was ready were thrown out, and
+      0 of 160 sent 0.5 to 4 seconds later. So it takes a raced logout and
+      then a login as fast as a password manager's, or a slow connection.
+      Suggested, not built or tested: have the proxy send a renewed cookie
+      only when the token is more than about a day old. Answers to a recent
+      session's requests then carry no cookie, which should also remove most
+      of the logout race itself. The cost is that an idle session lasts 29 to
+      30 days instead of exactly 30. Telling prefetches apart by their header
+      looks unworkable, as Next strips it before the proxy runs. Auth code, so
+      flag it as human-only (AUTOPILOT.md).
+      Acceptance: an e2e test holds back a `/login` prefetch's answer until
+      after the login's, then loads a dashboard page and stays signed in (it
+      fails without the fix); a session older than the threshold is still
+      renewed; and the "Known gap" note in REQUIREMENTS.md's BUG-7 text is
+      removed.
+
 ### UX
 
 ---
