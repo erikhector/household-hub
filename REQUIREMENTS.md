@@ -5038,7 +5038,8 @@ read once on the first render, carried by `MonthNavigator`), so a reload
 keeps the list narrowed. Period totals and Insights are unaffected; only
 the list and its day headers narrow. No match shows "No transactions
 match “{query}”." with a "Clear search" button; the field's own x clears
-it too. Cross-month search is not built. In the read-only household view
+it too. Cross-month search is not built in the app (an assistant can
+search any dates, see "MCP server"). In the read-only household view
 the field is disabled with every other control. Covered by
 `src/lib/budget-transaction-search.test.ts`, `src/lib/budget-url.test.ts`
 and `e2e/budget-search.spec.ts`.
@@ -9948,6 +9949,20 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
     `create_`, `update_`, `delete_personal_planned_bill`). Logging a shared
     cost from the personal budget is `add_transaction` with a split, which
     makes the same household rows.
+  - **Search and totals (GAP-105).** `list_transactions` and
+    `list_personal_transactions` take an optional `search` (trimmed, up to
+    80 characters), so "how much have we spent at IKEA this year?" is one
+    call. It matches as the Transactions tab's search does
+    (`transactionMatchesSearch`: description or category name, ignoring
+    case and accents, or an exact amount) and combines with the dates and
+    category. Both tools return the newest 500 matches, plus `total` (how
+    many matched), `totalsByType` (their amounts summed per INCOME, EXPENSE
+    and SAVINGS, rounded to the cent) and `truncated`. The totals cover
+    every match, not only the rows returned, so a long range still gives
+    the right sum. Matching runs in code over light rows for the dates
+    (`findTransactions` in `budget-shared.ts`), since Postgres can't ignore
+    accents without an extension; only the returned rows are then loaded
+    in full. Both reads are scoped to the household or user.
   - **Retries are safe (GAP-103).** An assistant whose call times out may
     send it again, so `add_transaction`, `record_repayment` and
     `add_personal_transaction` first look for a row this user created in the

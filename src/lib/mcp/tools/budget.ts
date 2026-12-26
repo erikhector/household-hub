@@ -6,12 +6,15 @@ import { fail } from "@/lib/actions/errors";
 import { dayKey, todayKey } from "@/lib/mcp/context";
 import { fromActionResult, runTool, toFormData, toolError, toolOk } from "@/lib/mcp/result";
 import {
+  TRANSACTION_LIST_HELP,
   allowDuplicate,
   categoryFormValues,
   categorySettings,
   categoryType,
   dateKey,
+  findTransactions,
   frequency,
+  lightTransaction,
   newCategoryFormValues,
   paidSplit,
   sameMoney,
@@ -19,6 +22,7 @@ import {
   shareSplit,
   splitFormValues,
   splitOut,
+  transactionSearch,
   withinRetryWindow,
 } from "@/lib/mcp/tools/budget-shared";
 import {
@@ -233,20 +237,30 @@ export function registerBudgetTools(server: McpServer) {
     "list_transactions",
     {
       title: "List budget transactions",
-      description:
-        "Household budget transactions between two dates (YYYY-MM-DD, inclusive; the last 31 days when left out), newest first, with any split between members.",
-      inputSchema: { from: dateKey.optional(), to: dateKey.optional(), categoryId: z.string().optional() },
+      description: `Household budget transactions between two dates (YYYY-MM-DD, inclusive; the last 31 days when left out), newest first, with any split between members. ${TRANSACTION_LIST_HELP}`,
+      inputSchema: {
+        from: dateKey.optional(),
+        to: dateKey.optional(),
+        categoryId: z.string().optional(),
+        search: transactionSearch,
+      },
       annotations: { readOnlyHint: true },
     },
-    ({ from, to, categoryId }) =>
+    ({ from, to, categoryId, search }) =>
       runTool(async () => {
         const { household } = await requireHousehold();
         const end = new Date(`${to ?? (await todayKey())}T23:59:59.999Z`);
         const start = from ? new Date(`${from}T00:00:00.000Z`) : new Date(end.getTime() - 31 * 24 * 60 * 60 * 1000);
-        const transactions = await prisma.transaction.findMany({
+        const newestFirst = [{ date: "desc" as const }, { createdAt: "desc" as const }];
+        const rows = await prisma.transaction.findMany({
           where: { householdId: household.id, date: { gte: start, lte: end }, ...(categoryId ? { categoryId } : {}) },
-          orderBy: [{ date: "desc" }, { createdAt: "desc" }],
-          take: 500,
+          orderBy: newestFirst,
+          select: lightTransaction,
+        });
+        const { ids, summary } = findTransactions(rows, search);
+        const transactions = await prisma.transaction.findMany({
+          where: { id: { in: ids }, householdId: household.id },
+          orderBy: newestFirst,
           select: {
             id: true,
             date: true,
@@ -261,6 +275,7 @@ export function registerBudgetTools(server: McpServer) {
         });
         return toolOk({
           currency: household.currencyCode,
+          ...summary,
           transactions: transactions.map(({ splits, ...t }) => ({
             ...t,
             date: dayKey(t.date),
