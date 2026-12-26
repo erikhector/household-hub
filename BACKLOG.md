@@ -479,8 +479,12 @@ Three gaps were left, all in the assistant tools:
       connectors; no competitor's retry handling was confirmed.
       Build: before calling the action, each tool looks for a row created
       in the last 5 minutes with the same values: category, amount to the
-      cent, date, trimmed description, planned bill and member shares for
-      an expense; both members, amount and date for a repayment. Scope it
+      cent, date, trimmed description, planned bill and split for an
+      expense; both members, amount and date for a repayment. Two splits are
+      the same when each member's share and paid amount (0 when left out)
+      match to the cent, in any member order; ignore members with neither,
+      since `createTransactionAction` doesn't store them. Paid amounts
+      decide who owes whom, so equal shares alone aren't a repeat. Scope it
       by household and by the token's own user as creator (by user for the
       personal budget), so another member's equal purchase never matches.
       On a match, create nothing and return that row's id with
@@ -493,11 +497,12 @@ Three gaps were left, all in the assistant tools:
       REQUIREMENTS.md. Money code, so flag it as human-only (AUTOPILOT.md).
       Acceptance: for each of the three tools, unit tests show that a
       repeat returns the first id and doesn't call the action, and that
-      `allowDuplicate`, another amount, date or description, other shares,
-      a row older than 5 minutes and another member's row all still
-      create. `e2e/mcp-budget.spec.ts` sends the same `add_transaction`
-      twice and sees one expense, then a third time with `allowDuplicate`
-      and sees two.
+      `allowDuplicate`, another amount, date or description, other shares or
+      paid amounts, a row older than 5 minutes and another member's row all
+      still create. A repeat that lists the members in another order, or adds
+      one with no share and no payment, still matches.
+      `e2e/mcp-budget.spec.ts` sends the same `add_transaction` twice and
+      sees one expense, then a third time with `allowDuplicate` and sees two.
 - [ ] **GAP-104. Let an assistant ask what's expiring** (impact: med, effort: S) —
       Pantryfy's connector has a tool for it (`pantry_expiring`, 1 to 30
       days). Ours has no expiry filter: `list_inventory`
