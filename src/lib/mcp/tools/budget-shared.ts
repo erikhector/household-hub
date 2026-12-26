@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { transactionMatchesSearch } from "@/lib/budget-transaction-search";
+import { round2 } from "@/lib/math";
 import { dayKey } from "@/lib/mcp/context";
 
 // MCP-6: what the household budget tools (budget.ts) and the personal budget
@@ -102,6 +104,65 @@ export function splitOut(split: { householdMemberId: string; amountOwed: number;
     memberId: split.householdMemberId,
     share: split.amountOwed,
     ...(split.amountPaid === undefined ? {} : { paid: split.amountPaid }),
+  };
+}
+
+// --- Finding transactions (GAP-105) -------------------------------------------
+// list_transactions and list_personal_transactions read every transaction in
+// the dates as a light row first, because the search ignores accents (which
+// Postgres can't without an extension) and the totals must cover every match.
+// Only the newest matches are then loaded in full.
+
+const MAX_TRANSACTIONS = 500;
+
+export const transactionSearch = z
+  .string()
+  .trim()
+  .max(80)
+  .optional()
+  .describe(
+    "Only transactions whose description or category name contains this text, ignoring case and accents, or whose amount equals it when it's a number (340 or 340,50).",
+  );
+
+/** What both list tools say about their dates, search and totals. */
+export const TRANSACTION_LIST_HELP =
+  "Pass an earlier from date for a longer period, and search to find a shop, a word or an amount. Returns the newest 500 matches; total and totalsByType (amounts summed per type) cover every match, so use them for sums, and truncated is true when older matches were left out.";
+
+export const lightTransaction = {
+  id: true,
+  amount: true,
+  type: true,
+  description: true,
+  category: { select: { name: true } },
+} as const;
+
+type LightTransaction = {
+  id: string;
+  amount: number;
+  type: z.infer<typeof categoryType>;
+  description: string | null;
+  category: { name: string };
+};
+
+/** The rows matching `search` (all of them without one): the ids of the
+ * newest ones to load in full, and the totals over every match. `rows` come
+ * newest first. */
+export function findTransactions(rows: readonly LightTransaction[], search: string | undefined) {
+  const matches = rows.filter((row) =>
+    transactionMatchesSearch(
+      { description: row.description, categoryName: row.category.name, amount: row.amount },
+      search ?? "",
+    ),
+  );
+  const sumOf = (type: LightTransaction["type"]) =>
+    round2(matches.reduce((sum, row) => (row.type === type ? sum + row.amount : sum), 0));
+  return {
+    ids: matches.slice(0, MAX_TRANSACTIONS).map((row) => row.id),
+    summary: {
+      total: matches.length,
+      totalsByType: { INCOME: sumOf("INCOME"), EXPENSE: sumOf("EXPENSE"), SAVINGS: sumOf("SAVINGS") },
+      truncated: matches.length > MAX_TRANSACTIONS,
+    },
   };
 }
 
