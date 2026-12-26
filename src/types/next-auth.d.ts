@@ -8,6 +8,9 @@ declare module "next-auth" {
       // null if it had never changed. Compared against the database by
       // src/lib/session.ts to reject sessions from before a password change.
       pwdChangedAt?: number | null;
+      // BUG-7: which sign-in this is (sessionIdOf in
+      // src/lib/session-revocation.ts), so logging out can end just this one.
+      sid?: string;
     } & DefaultSession["user"];
   }
 
@@ -22,5 +25,6 @@ declare module "next-auth/jwt" {
   interface JWT {
     id?: string;
     pwdChangedAt?: number | null;
+    sid?: string;
   }
 }

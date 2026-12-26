@@ -26,7 +26,11 @@ export default auth((req) => {
     loginUrl.searchParams.set("next", pathname + req.nextUrl.search);
     return NextResponse.redirect(loginUrl);
   }
-  if (isLoggedIn && (isAuthPage || isLandingPage)) {
+  // Page loads only. This runs without the database, so a session that was
+  // logged out or outlived a password change still counts as logged in here,
+  // and redirecting a form's own POST would keep its Server Action (log in,
+  // sign up, change language) from ever running on these pages (BUG-7).
+  if (isLoggedIn && req.method !== "POST" && (isAuthPage || isLandingPage)) {
     return NextResponse.redirect(new URL("/dashboard", req.nextUrl));
   }
 });

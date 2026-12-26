@@ -34,9 +34,8 @@ vi.mock("next/navigation", () => ({ redirect: redirectMock }));
 // PERF-31: connection() throws outside a request; the guards call it before auth().
 vi.mock("next/server", () => ({ connection: async () => {} }));
 
-const { requireHousehold, requireUserId, requireUserWithoutHousehold, NO_HOUSEHOLD_PATH } = await import(
-  "@/lib/session"
-);
+const { getSignedInUserId, requireHousehold, requireUserId, requireUserWithoutHousehold, NO_HOUSEHOLD_PATH } =
+  await import("@/lib/session");
 
 function membership(householdId: string, role: "OWNER" | "CONTRIBUTOR" = "OWNER") {
   return {
@@ -49,9 +48,10 @@ function membership(householdId: string, role: "OWNER" | "CONTRIBUTOR" = "OWNER"
 // The User row as requireHousehold's query returns it.
 function userRow(
   memberships: ReturnType<typeof membership>[],
-  passwordChangedAt: Date | null = null
+  passwordChangedAt: Date | null = null,
+  revokedSessions: { id: string }[] = []
 ) {
-  return { passwordChangedAt, memberships };
+  return { passwordChangedAt, memberships, revokedSessions };
 }
 
 afterEach(() => {
@@ -200,7 +200,7 @@ describe("requireUserId", () => {
 
   it("rejects a session issued before the password change", async () => {
     authMock.mockResolvedValue({ user: { id: "user-1", pwdChangedAt: BEFORE } });
-    findUniqueMock.mockResolvedValue({ passwordChangedAt: CHANGED_AT });
+    findUniqueMock.mockResolvedValue({ passwordChangedAt: CHANGED_AT, revokedSessions: [] });
 
     await expect(requireUserId()).rejects.toThrow("REDIRECT:/session-expired");
   });
@@ -209,28 +209,28 @@ describe("requireUserId", () => {
     authMock.mockResolvedValue({
       user: { id: "user-1", pwdChangedAt: CHANGED_AT.getTime() },
     });
-    findUniqueMock.mockResolvedValue({ passwordChangedAt: CHANGED_AT });
+    findUniqueMock.mockResolvedValue({ passwordChangedAt: CHANGED_AT, revokedSessions: [] });
 
     await expect(requireUserId()).resolves.toBe("user-1");
   });
 
   it("accepts any session when the password has never changed", async () => {
     authMock.mockResolvedValue({ user: { id: "user-1", pwdChangedAt: BEFORE } });
-    findUniqueMock.mockResolvedValue({ passwordChangedAt: null });
+    findUniqueMock.mockResolvedValue({ passwordChangedAt: null, revokedSessions: [] });
 
     await expect(requireUserId()).resolves.toBe("user-1");
   });
 
   it("accepts a legacy token with no claim when the password has never changed", async () => {
     authMock.mockResolvedValue({ user: { id: "user-1" } });
-    findUniqueMock.mockResolvedValue({ passwordChangedAt: null });
+    findUniqueMock.mockResolvedValue({ passwordChangedAt: null, revokedSessions: [] });
 
     await expect(requireUserId()).resolves.toBe("user-1");
   });
 
   it("rejects a pre-SCALE-H token with no claim once the password has changed", async () => {
     authMock.mockResolvedValue({ user: { id: "user-1" } });
-    findUniqueMock.mockResolvedValue({ passwordChangedAt: CHANGED_AT });
+    findUniqueMock.mockResolvedValue({ passwordChangedAt: CHANGED_AT, revokedSessions: [] });
 
     await expect(requireUserId()).rejects.toThrow("REDIRECT:/session-expired");
   });
@@ -246,7 +246,7 @@ describe("requireUserWithoutHousehold", () => {
 
   it("redirects to /dashboard when the user does have a household", async () => {
     authMock.mockResolvedValue({ user: { id: "user-1" } });
-    findUniqueMock.mockResolvedValue({ passwordChangedAt: null });
+    findUniqueMock.mockResolvedValue({ passwordChangedAt: null, revokedSessions: [] });
     countMock.mockResolvedValue(1);
 
     await expect(requireUserWithoutHousehold()).rejects.toThrow("REDIRECT:/dashboard");
@@ -255,7 +255,7 @@ describe("requireUserWithoutHousehold", () => {
 
   it("returns the user id when the user has no household memberships", async () => {
     authMock.mockResolvedValue({ user: { id: "user-1" } });
-    findUniqueMock.mockResolvedValue({ passwordChangedAt: null });
+    findUniqueMock.mockResolvedValue({ passwordChangedAt: null, revokedSessions: [] });
     countMock.mockResolvedValue(0);
 
     await expect(requireUserWithoutHousehold()).resolves.toBe("user-1");
@@ -309,5 +309,46 @@ describe("an agent token's request", async () => {
   it("refuses when the user no longer exists", async () => {
     findUniqueMock.mockResolvedValue(null);
     await expect(runAsAgent(agent, () => requireHousehold())).rejects.toBeInstanceOf(AgentAccessError);
+  });
+});
+
+// BUG-7: the browser may still hold a valid cookie for a session that was
+// logged out, put back by a response that was already on its way.
+describe("a logged-out session", () => {
+  const session = { user: { id: "user-1", sid: "s1", pwdChangedAt: null } };
+  const forThisSession = expect.objectContaining({
+    where: { id: "user-1" },
+    select: expect.objectContaining({ revokedSessions: { where: { id: "s1" }, select: { id: true } } }),
+  });
+
+  it("is refused by both guards and by getSignedInUserId", async () => {
+    authMock.mockResolvedValue(session);
+    findUniqueMock.mockResolvedValue(userRow([membership("h1")], null, [{ id: "s1" }]));
+
+    await expect(requireHousehold()).rejects.toThrow("REDIRECT:/session-expired");
+    await expect(requireUserId()).rejects.toThrow("REDIRECT:/session-expired");
+    expect(await getSignedInUserId()).toBeNull();
+    expect(findUniqueMock).toHaveBeenCalledTimes(3);
+    for (let call = 1; call <= 3; call++) expect(findUniqueMock).toHaveBeenNthCalledWith(call, forThisSession);
+  });
+});
+
+describe("getSignedInUserId", () => {
+  it("is null, not a redirect, for a visitor with no session", async () => {
+    authMock.mockResolvedValue(null);
+    expect(await getSignedInUserId()).toBeNull();
+    expect(findUniqueMock).not.toHaveBeenCalled();
+  });
+
+  it("returns the user of a live session", async () => {
+    authMock.mockResolvedValue({ user: { id: "user-1", sid: "s2" } });
+    findUniqueMock.mockResolvedValue(userRow([]));
+    expect(await getSignedInUserId()).toBe("user-1");
+  });
+
+  it("is null for a session from before a password change", async () => {
+    authMock.mockResolvedValue({ user: { id: "user-1", pwdChangedAt: BEFORE } });
+    findUniqueMock.mockResolvedValue(userRow([], CHANGED_AT));
+    expect(await getSignedInUserId()).toBeNull();
   });
 });

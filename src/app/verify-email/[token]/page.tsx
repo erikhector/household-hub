@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { titleOnlyMetadata } from "@/lib/page-metadata";
 import { VerifyEmailClient } from "@/components/auth/verify-email-client";
 import { LegalFooter } from "@/components/legal-footer";
-import { auth } from "@/lib/auth";
+import { getSignedInUserId } from "@/lib/session";
 import { getDictionary } from "@/lib/i18n/get-dictionary";
 
 // No server-side token-validity check before rendering (same reasoning as
@@ -18,7 +18,7 @@ import { getDictionary } from "@/lib/i18n/get-dictionary";
 // auto-submits a real <form>/Server Action on mount to keep the "click the
 // link, see verified" UX without mutating inside this Server Component.
 //
-// `session` is only used to point an invalid/expired-link error state at
+// `userId` is only used to point an invalid/expired-link error state at
 // the right recovery link: an already-signed-in visitor gets sent to the
 // dashboard (where the resend banner lives), everyone else to /login first.
 export async function generateMetadata(): Promise<Metadata> {
@@ -28,7 +28,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function VerifyEmailPage(props: PageProps<"/verify-email/[token]">) {
   await connection();
-  const [{ token }, session, dict] = await Promise.all([props.params, auth(), getDictionary()]);
+  const [{ token }, userId, dict] = await Promise.all([props.params, getSignedInUserId(), getDictionary()]);
 
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-6 px-4 py-12">
@@ -36,7 +36,7 @@ export default async function VerifyEmailPage(props: PageProps<"/verify-email/[t
         <VerifyEmailClient
           token={token}
           brand={dict.auth.brand}
-          isAuthenticated={Boolean(session?.user)}
+          isAuthenticated={Boolean(userId)}
           dict={dict.auth.verifyEmail}
         />
       </main>

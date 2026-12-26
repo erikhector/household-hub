@@ -1,14 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { auth, signOut } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { isSessionRevoked, SESSION_EXPIRED_LOGIN_PATH } from "@/lib/session-revocation";
+import { isSessionRevoked, revocationSelect, signedOutPath } from "@/lib/session-revocation";
 
 // SCALE-H: where requireHousehold/requireUserId (src/lib/session.ts) send a
-// session that was revoked by a password change. It exists because they
-// can't just redirect("/login"): the revoked JWT cookie is still present,
-// so proxy.ts would treat the request as logged in and bounce /login back
-// to /dashboard, which would bounce back to /login, forever. Clearing the
-// cookie has to happen somewhere cookies can be written — a Server
+// session that was revoked by a password change, or by logging out (BUG-7).
+// It exists because they can't just redirect("/login"): the revoked JWT
+// cookie is still present, so proxy.ts would treat the request as logged in
+// and bounce /login back to /dashboard, which would bounce back to /login,
+// forever. Clearing the cookie has to happen somewhere cookies can be written — a Server
 // Component render can't — hence a Route Handler.
 //
 // Deliberately NOT a general-purpose "GET to log out" endpoint: it
@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
 
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
-    select: { passwordChangedAt: true },
+    select: revocationSelect(session.user.sid),
   });
 
   if (!isSessionRevoked(user, session.user.pwdChangedAt)) {
@@ -36,5 +36,5 @@ export async function GET(request: NextRequest) {
 
   // signOut clears the session cookie(s) and throws Next's redirect, which
   // must propagate — no try/catch here (see AGENTS.md, "Auth redirects").
-  await signOut({ redirectTo: SESSION_EXPIRED_LOGIN_PATH });
+  await signOut({ redirectTo: signedOutPath(user) });
 }
