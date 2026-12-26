@@ -9155,6 +9155,14 @@ this section still holds.
   the title) has a quiet **Delete** button that closes the sheet and hands
   over to the row's own trash button, so the same confirm dialog opens
   (M7: the sheet is the visible path). From `sm` up the icons stay.
+  A long title is cut after two whole lines on a phone or any touch screen
+  and after one with a mouse; the edit sheet has all of it. The clamp sits on
+  a `span` inside the title button, never on the button, whose 44 px touch
+  height is taller than one clamped line and used to show the top of the next
+  one behind the "Overdue" badge (UX-227). The title keeps at least 6rem: with less than that beside it, the
+  assignee badge and the icons drop under it, which on a phone only happens
+  at large text (`e2e/ux-227.spec.ts`, also on `tablet` and `landscape`, and
+  `e2e/ux-227.mobile.spec.ts` at 200% text).
   Above the list, in a household of two or more, an **Everyone / Mine**
   switch (a segmented `Tabs` track, UX-153, so it never reads as a second solid button beside "Add task") shows only the tasks assigned to you
   (`filterTasks`, `src/app/dashboard/tasks/task-filter.ts`: open or
@@ -12330,7 +12338,8 @@ than trust training data). `src/app/manifest.ts` is the app's manifest
 - **Long names** (shopping lists, recipes, members, items, notifications and
   similar) use `line-clamp-2 break-words sm:line-clamp-1` instead of
   `truncate`: two wrapped lines on phones, where the `title` tooltip never
-  shows on touch, one ellipsised line from `sm` up. The due rows in the
+  shows on touch, one ellipsised line from `sm` up. Task titles keep the two
+  lines on every touch screen (UX-227, "Compact rows"). The due rows in the
   budget's Needs attention card are the unclamped case (UX-216): they wrap in
   full with `break-words` at every width, since two lines can't hold a long
   name at 320 px and the row has nowhere to open the rest. A shared row's

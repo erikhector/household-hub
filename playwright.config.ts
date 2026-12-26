@@ -100,7 +100,8 @@ export default defineConfig({
       // ux-219: a shopping row's name isn't squeezed out by its controls.
       // ux-223: a transaction's amount and actions fit beside the sidebar.
       // ux-226: the sidebar bell shows a notification's whole message.
-      testMatch: /(smoke|navigation\.desktop|form-control-sizes\.mobile|ux-199|ux-219|ux-223|ux-226\.desktop)\.spec\.ts$/,
+      // ux-227: a long task title isn't cut through above its badge.
+      testMatch: /(smoke|navigation\.desktop|form-control-sizes\.mobile|ux-199|ux-219|ux-223|ux-226\.desktop|ux-227)\.spec\.ts$/,
     },
     {
       name: "tablet",
@@ -120,7 +121,8 @@ export default defineConfig({
       // ux-219: a shopping row's name isn't squeezed out by its controls.
       // ux-223: a transaction's amount and actions fit beside the sidebar.
       // ux-226: the sidebar bell shows a notification's whole message.
-      testMatch: /(smoke|navigation\.desktop|form-control-sizes\.mobile|ux-141|ux-196|ux-199|ux-203|ux-212\.mobile|ux-219|ux-223|ux-226\.desktop)\.spec\.ts$/,
+      // ux-227: a long task title isn't cut through above its badge.
+      testMatch: /(smoke|navigation\.desktop|form-control-sizes\.mobile|ux-141|ux-196|ux-199|ux-203|ux-212\.mobile|ux-219|ux-223|ux-226\.desktop|ux-227)\.spec\.ts$/,
     },
     // UX-32: iOS Safari renders and zooms differently from Chromium
     // (16 px field zoom, 100vh, number inputs, safe areas), so the Pixel 7

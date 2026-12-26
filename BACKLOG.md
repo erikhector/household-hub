@@ -109,6 +109,32 @@ Parallel-safe except where noted.
       declare `eslint` peers up to `^9`, so 10 only installs by overriding
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
+- [ ] **MAINT-139. Flaky: "Split by category" opens scrolled, its amount
+      field 0 px from the sheet's grabber** (medium, S) —
+      `e2e/split-by-category.spec.ts:57`, "personal budget: 120 of a 500
+      expense moves to another category", on `mobile`. Failed once in the
+      release gate's `ci:local` at 57bb9945 (#2471, BACKLOG.md only) on
+      2026-12-26; the same test passed when the spec file was re-run once on
+      that commit, and in that day's Nightly e2e run (51922955123, on
+      389677b8). Failing assertion, line 103: `expectTargetsApart(split)`,
+      `"Expand sheet" and "input" are 0px apart` (DESIGN.md M3).
+      This is an app bug the test catches only when the sheet is tall. In
+      the failure's trace the edit form is scrolled when "Split by category"
+      is tapped, and the split view is already 114 px down when it opens,
+      before the test touches it. The edit form's scroll carries over, and
+      `split-by-category-form.tsx:55` focuses the amount on mount, which
+      scrolls only far enough to put the field at the top edge, under the
+      grabber, with its label out of sight. It needs many categories (about
+      ten here, left by other specs in the worker's household), so the spec
+      run alone may never fail.
+      Fix: open the split view with the sheet body scrolled to the top
+      (reset the scroll on opening, and focus with `preventScroll`). The
+      test must not scroll the sheet itself, and the assertion stays as it
+      is. Acceptance: the test seeds about ten extra personal categories and
+      asserts the "Amount to move" label is in view when the split view
+      opens (it fails without the fix), and `npx playwright test
+      e2e/split-by-category.spec.ts --project=mobile --repeat-each=30`
+      passes 30/30.
 
 ### UX
 
@@ -149,27 +175,6 @@ Parallel-safe except where noted.
       other action above shows an error (toast or line) and its control goes
       back to the saved value; the navigation stays; and neither error
       boundary ever shows.
-- [ ] **UX-227. Stop long task titles spilling behind their badge on a tablet, and show them at 200% text** (impact: med, effort: S) —
-      on `/dashboard/tasks` at 810 px, and at 863 px (a phone in landscape),
-      a title that wraps shows "…" and then the top half of its second line
-      behind the "Overdue · 6 days" badge, so the row looks broken. In
-      `src/components/tasks/tasks-client.tsx:551`, `sm:line-clamp-1` cuts the
-      title to one 20 px-odd line while `pointer-coarse:min-h-11` keeps the
-      button 44 px tall, which leaves the clamped line visible (measured
-      44 px box, 58 px content). At 200% text on Pixel 7 the title gets
-      59–88 px beside the assignee badge and words are cut mid-letter
-      ("Vatt / blon / vard" for "Vattna blommorna i vardagsrummet"). Breaks
-      M9. The sweeps miss it because the seed has no tasks. Fix: clamp an
-      inner `span` instead of the button that carries the touch height, allow
-      two lines on touch screens, and let the assignee badge wrap under the
-      title when the title has less than a rem minimum width.
-      Acceptance: in `tablet` and `landscape`, an overdue task with a title
-      too long for one line shows no text outside its clamped lines (the
-      span's box ends above the badge's) and the title button stays at least
-      44 px tall; in `mobile` at 200% text, `en` and `sv`, the title is at
-      least half the row's width and "Dammsug" and "Take out the recycling"
-      show whole (`scrollWidth <= clientWidth`). Add the spec to the
-      `tablet` and `landscape` `testMatch` in `playwright.config.ts`.
 
 ---
 
@@ -514,6 +519,100 @@ recipe, meal-plan and shopping tools for assistants. Bring!'s item photos
 wait on INFRA-1. Two gaps were left, both since built: GAP-101 on the receipt
 → budget step (REQUIREMENTS.md, "Split an expense by category") and GAP-102
 in the assistant tools ("MCP server").
+
+### 2026-12-26 scan
+
+Checked Plan to Eat, AnyList, Bring! and Grocy, plus the MCP connectors of
+Pantryfy, YNAB and Monarch (community-built for Monarch), from search
+summaries, since the sites themselves weren't reachable. Most of it is
+already here: Plan to Eat's staples list (low-stock auto-add and list
+templates), AnyList's recipe queue (GAP-51), planner search (GAP-59) and
+saved menus (GAP-52), Bring!'s activity log (GAP-65) and Grocy's prices per
+store (GAP-6). Searches on KitchenOwl and Todoist turned up nothing usable.
+Three gaps were left, all in the assistant tools:
+
+- [ ] **GAP-103. Don't log an expense twice when an assistant retries** (impact: high, effort: M) —
+      an assistant whose call times out may well send it again.
+      `register_receipt`, `cook_recipe` and `record_prep` already answer
+      such a repeat with the earlier result and `duplicate: true`, but
+      `add_transaction` (`src/lib/mcp/tools/budget.ts:222`),
+      `record_repayment` (`:742`) and `add_personal_transaction`
+      (`src/lib/mcp/tools/personal-budget.ts:194`) create a second row, so
+      the category total, Safe to spend or who owes whom is wrong until
+      someone notices. Found while comparing with the budget apps'
+      connectors; no competitor's retry handling was confirmed.
+      Build: before calling the action, each tool looks for a row created
+      in the last 5 minutes with the same values: category, amount to the
+      cent, date, trimmed description, planned bill and split for an
+      expense; both members, amount and date for a repayment. Two splits are
+      the same when each member's share and paid amount (0 when left out)
+      match to the cent, in any member order; ignore members with neither,
+      since `createTransactionAction` doesn't store them. Paid amounts
+      decide who owes whom, so equal shares alone aren't a repeat. Scope it
+      by household and by the token's own user as creator (by user for the
+      personal budget), so another member's equal purchase never matches.
+      On a match, create nothing and return that row's id with
+      `duplicate: true`. Two equal purchases in five minutes do happen
+      (two bus tickets), so add an optional `allowDuplicate: true` that
+      skips the check, and have the description tell the assistant to use
+      it only when the user means a second one. Keep it in the tools: the
+      app's own forms don't change. No migration. Two calls that overlap
+      can still both create a row, as with the existing guards; say so in
+      REQUIREMENTS.md. Money code, so flag it as human-only (AUTOPILOT.md).
+      Acceptance: for each of the three tools, unit tests show that a
+      repeat returns the first id and doesn't call the action, and that
+      `allowDuplicate`, another amount, date or description, other shares or
+      paid amounts, a row older than 5 minutes and another member's row all
+      still create. A repeat that lists the members in another order, or adds
+      one with no share and no payment, still matches.
+      `e2e/mcp-budget.spec.ts` sends the same `add_transaction` twice and
+      sees one expense, then a third time with `allowDuplicate` and sees two.
+- [ ] **GAP-104. Let an assistant ask what's expiring** (impact: med, effort: S) —
+      Pantryfy's connector has a tool for it (`pantry_expiring`, 1 to 30
+      days). Ours has no expiry filter: `list_inventory`
+      (`src/lib/mcp/tools/inventory.ts:60`) can narrow to low stock but not
+      to dates, and it returns the first 200 items by name, so "what should
+      we eat up this week?" means reading the whole pantry, and in a larger
+      one misses whatever sorts after the 200th. Build an optional
+      `expiringWithinDays` (whole number, 0 to 365) on `list_inventory`:
+      in-stock items (`quantity > 0`, as the expiry alert in
+      `src/lib/notifications.ts` counts them) whose `expiresAt` is on or
+      before that many days from today in the user's time zone, already
+      expired ones included, soonest first. It combines with the other
+      filters, and `total` counts the matches. Also return each item's
+      `expiresAtEstimated`, so the assistant can say "probably", as the app
+      does. Without the new input, the order and the matches stay as they
+      are.
+      Acceptance: unit tests show the filter's `where` and order, that it
+      combines with `location`, and that an out-of-stock or undated item is
+      left out. `e2e/mcp-pantry.spec.ts` adds an expired item, one due in 2
+      days, one due in 20 and one with no date, asks for 7 days, and gets
+      the first two, in that order.
+- [ ] **GAP-105. Let an assistant search transactions, and say when the list is cut** (impact: med, effort: S) —
+      a community Monarch connector has `search_transactions` by merchant
+      or keyword. The Transactions tab has had search since GAP-63, but
+      `list_transactions` (`src/lib/mcp/tools/budget.ts:181`) and
+      `list_personal_transactions`
+      (`src/lib/mcp/tools/personal-budget.ts:162`) filter only by date and
+      category, so "how much have we spent at IKEA this year?" makes the
+      assistant read every row. Both also stop at 500 rows without saying
+      so, so a sum over a long range can be wrong with no sign of it.
+      Build an optional `search` (trimmed, up to 80 characters) on both
+      tools, matching as the tab does with `transactionMatchesSearch`
+      (`src/lib/budget-transaction-search.ts`: description or category
+      name, ignoring case and accents, or an exact amount). Postgres can't
+      ignore accents without an extension, so match in code over light rows
+      (id, description, category name, amount) for the dates, then load the
+      full rows for the newest 500 matches. Both tools also return `total`
+      (every match), `totalsByType` (the matches' amounts summed per
+      transaction type, over all of them and not just the rows returned)
+      and `truncated`. Reads only: no stored amount changes.
+      Acceptance: unit tests show that "cafe" finds "Café", "340,50" finds
+      that amount, 501 matches return 500 rows with `truncated: true` and
+      totals over all 501, and that each query stays scoped to the
+      household or user. `e2e/mcp-budget.spec.ts` adds two expenses with
+      one unique word and one without, searches for the word, and gets two
+      rows and their sum.
 
 ## Needs a decision before building
 
