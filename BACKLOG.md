@@ -206,27 +206,6 @@ Parallel-safe except where noted.
       `tablet` and `landscape` `testMatch` in `playwright.config.ts`. Don't
       add `text-size.mobile` there: it checks the phone's bottom bar, which
       is hidden from 640 px up.
-- [ ] **UX-227. Stop long task titles spilling behind their badge on a tablet, and show them at 200% text** (impact: med, effort: S) —
-      on `/dashboard/tasks` at 810 px, and at 863 px (a phone in landscape),
-      a title that wraps shows "…" and then the top half of its second line
-      behind the "Overdue · 6 days" badge, so the row looks broken. In
-      `src/components/tasks/tasks-client.tsx:551`, `sm:line-clamp-1` cuts the
-      title to one 20 px-odd line while `pointer-coarse:min-h-11` keeps the
-      button 44 px tall, which leaves the clamped line visible (measured
-      44 px box, 58 px content). At 200% text on Pixel 7 the title gets
-      59–88 px beside the assignee badge and words are cut mid-letter
-      ("Vatt / blon / vard" for "Vattna blommorna i vardagsrummet"). Breaks
-      M9. The sweeps miss it because the seed has no tasks. Fix: clamp an
-      inner `span` instead of the button that carries the touch height, allow
-      two lines on touch screens, and let the assignee badge wrap under the
-      title when the title has less than a rem minimum width.
-      Acceptance: in `tablet` and `landscape`, an overdue task with a title
-      too long for one line shows no text outside its clamped lines (the
-      span's box ends above the badge's) and the title button stays at least
-      44 px tall; in `mobile` at 200% text, `en` and `sv`, the title is at
-      least half the row's width and "Dammsug" and "Take out the recycling"
-      show whole (`scrollWidth <= clientWidth`). Add the spec to the
-      `tablet` and `landscape` `testMatch` in `playwright.config.ts`.
 
 ---
 
