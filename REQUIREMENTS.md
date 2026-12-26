@@ -9155,6 +9155,14 @@ this section still holds.
   the title) has a quiet **Delete** button that closes the sheet and hands
   over to the row's own trash button, so the same confirm dialog opens
   (M7: the sheet is the visible path). From `sm` up the icons stay.
+  A long title is cut after two whole lines on a phone or any touch screen
+  and after one with a mouse; the edit sheet has all of it. The clamp sits on
+  a `span` inside the title button, never on the button, whose 44 px touch
+  height is taller than one clamped line and used to show the top of the next
+  one behind the "Overdue" badge (UX-227). The title keeps at least 6rem: with less than that beside it, the
+  assignee badge and the icons drop under it, which on a phone only happens
+  at large text (`e2e/ux-227.spec.ts`, also on `tablet` and `landscape`, and
+  `e2e/ux-227.mobile.spec.ts` at 200% text).
   Above the list, in a household of two or more, an **Everyone / Mine**
   switch (a segmented `Tabs` track, UX-153, so it never reads as a second solid button beside "Add task") shows only the tasks assigned to you
   (`filterTasks`, `src/app/dashboard/tasks/task-filter.ts`: open or
@@ -9839,6 +9847,12 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
   `src/lib/mcp/tools/meals.test.ts` and `e2e/mcp-meals.spec.ts`.
 - **Pantry tools (MCP-4)**, in `src/lib/mcp/tools/inventory.ts`, cover the
   inventory page, the item page and the item catalog. Reads:
+  `list_inventory` (from MCP-1; GAP-104 added `expiringWithinDays`, 0 to
+  365: items in stock whose expiry date is at most that many days from
+  today in the user's time zone, already expired ones included, soonest
+  first. It combines with the other filters and `total` counts the
+  matches; without it the list is by name. Each item also says whether its
+  date is an estimate, `expiresAtEstimated`),
   `get_inventory_item` (the item page: every field, whether the expiry is
   an estimate, opened/frozen, barcode, unit conversions, aliases, recipes
   and pending list rows that use it, the stock history with who changed
@@ -11979,7 +11993,8 @@ dismissing a second out-of-stock alert while already on
   clears the alert without leaving the page or closing the menu. On touch
   screens the ✕ is at least 44 × 44 px and 8 px from the row's link
   (DESIGN.md M3, UX-189); with a mouse it keeps its denser size. Covered by
-  `e2e/ux-189.spec.ts`.
+  `e2e/ux-189.spec.ts`. The message wraps in full at every width (UX-226,
+  "200% text size").
 - **Clicking an alert navigates**: an out-of-stock alert links to
   `/dashboard/inventory?status=out`; a meal-not-logged alert links to
   `/dashboard/meal-planning?week={weekStartKey}` (the week containing that
@@ -12344,7 +12359,8 @@ than trust training data). `src/app/manifest.ts` is the app's manifest
 - **Long names** (shopping lists, recipes, members, items, notifications and
   similar) use `line-clamp-2 break-words sm:line-clamp-1` instead of
   `truncate`: two wrapped lines on phones, where the `title` tooltip never
-  shows on touch, one ellipsised line from `sm` up. The due rows in the
+  shows on touch, one ellipsised line from `sm` up. Task titles keep the two
+  lines on every touch screen (UX-227, "Compact rows"). The due rows in the
   budget's Needs attention card are the unclamped case (UX-216): they wrap in
   full with `break-words` at every width, since two lines can't hold a long
   name at 320 px and the row has nowhere to open the rest. A shared row's
@@ -13000,6 +13016,17 @@ approximating them, so the email never disagrees with the app.
   (`amountFontSize`, `src/lib/amount-font-size.ts`, shared with Home's
   tiles). Covered in `e2e/text-size.mobile.spec.ts` with a seeded budget, at
   200% text and at 320 px, en and sv.
+  **Notifications and Home's warnings (UX-226)**: a notification's message is
+  never clamped, on the history page or in the bell. On the history page it
+  keeps at least 12rem (`min-w-[min(12rem,100%)]` in a `flex-wrap` row), and
+  with less room than that the time and the unread dot drop under it. The
+  bell's panel and the phone's "More" menu around it are never wider than the
+  screen, so the panel's ✕ stays in reach at 200% text. Home's "Missing …" line and low-stock line keep 11rem, capped at
+  their row, so they wrap inside the card instead of being cut off at its
+  edge. Covered in `e2e/text-size.mobile.spec.ts` with a seeded alert and
+  dinner, at 200% text and at 320 px (en and sv), and in
+  `e2e/ux-226.desktop.spec.ts` for the sidebar's bell (`desktop`, `tablet`
+  and `landscape`).
 - Form fields never go below 16 px on touch screens (UX-10, UX-8): iOS zooms
   the page when a smaller field is focused, at any width (an iPad, a phone in
   landscape). `Input`, `Combobox`/`Autocomplete` input groups

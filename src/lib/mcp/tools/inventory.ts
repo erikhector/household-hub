@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { requireHousehold } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
-import { dayKey } from "@/lib/mcp/context";
+import { dayKey, todayKey } from "@/lib/mcp/context";
 import { fromActionResult, runTool, toFormData, toolError, toolOk } from "@/lib/mcp/result";
 import { fail } from "@/lib/actions/errors";
 import { STOCK_HISTORY_CAP } from "@/lib/inventory/stock-history";
@@ -32,6 +32,7 @@ import {
   saveUnitConversionAction,
 } from "@/app/dashboard/inventory/items/actions";
 import { findItemByBarcodeAction, linkBarcodeAction } from "@/lib/actions/barcode";
+import { addDays, parseDateKey } from "@/app/dashboard/meal-planning/date-utils";
 
 // MCP-1: pantry (inventory) tools. Writes reuse the inventory page's actions,
 // so a change that takes an item below its low-stock level adds it to the
@@ -61,18 +62,32 @@ export function registerInventoryTools(server: McpServer) {
     {
       title: "List pantry items",
       description:
-        "Items in the household's pantry/inventory with quantity, unit, category, location, low-stock level and expiry date. Filter by a name search, category or location, or only those running low or out (below their low-stock level). At most 200 items; `total` counts all matches.",
+        "Items in the household's pantry/inventory with quantity, unit, category, location, low-stock level and expiry date (`expiresAtEstimated`: a guess, not a date someone entered, so say it probably expires then). Filter by a name search, category or location, only those running low or out (below their low-stock level), or only those expiring soon (`expiringWithinDays`); filters combine. Sorted by name, or soonest expiry first with `expiringWithinDays`. At most 200 items; `total` counts all matches.",
       inputSchema: {
         search: z.string().optional(),
         category: z.string().optional(),
         location: z.string().optional(),
         lowStockOnly: z.boolean().optional(),
+        expiringWithinDays: z
+          .number()
+          .int()
+          .min(0)
+          .max(365)
+          .optional()
+          .describe(
+            "Only items in stock whose expiry date is at most this many days from today (0 = today), already expired ones included.",
+          ),
       },
       annotations: { readOnlyHint: true },
     },
-    ({ search, category, location, lowStockOnly }) =>
+    ({ search, category, location, lowStockOnly, expiringWithinDays }) =>
       runTool(async () => {
         const { household } = await requireHousehold();
+        // The day after the last one that counts. Opened, frozen and
+        // estimated dates carry a time of day, so "on or before that day"
+        // has to mean "before the next midnight", not "at most midnight".
+        const expiresBefore =
+          expiringWithinDays === undefined ? null : addDays(parseDateKey(await todayKey()), expiringWithinDays + 1);
         const where = {
           householdId: household.id,
           ...(search ? { name: { contains: search, mode: "insensitive" as const } } : {}),
@@ -83,12 +98,15 @@ export function registerInventoryTools(server: McpServer) {
           ...(lowStockOnly
             ? { OR: [{ quantity: { lt: prisma.inventoryItem.fields.lowStockThreshold } }, { quantity: { lte: 0 } }] }
             : {}),
+          // In stock only, as the expiry alert (src/lib/notifications.ts)
+          // counts them. An item with no date never matches `lt`.
+          ...(expiresBefore ? { quantity: { gt: 0 }, expiresAt: { lt: expiresBefore } } : {}),
         };
         const [total, filtered] = await Promise.all([
           prisma.inventoryItem.count({ where }),
           prisma.inventoryItem.findMany({
             where,
-            orderBy: { name: "asc" },
+            orderBy: expiresBefore ? [{ expiresAt: "asc" }, { name: "asc" }] : { name: "asc" },
             take: MAX_RESULTS,
             select: {
               id: true,
@@ -99,6 +117,7 @@ export function registerInventoryTools(server: McpServer) {
               location: true,
               lowStockThreshold: true,
               expiresAt: true,
+              expiresAtEstimated: true,
               openedAt: true,
               frozenAt: true,
             },

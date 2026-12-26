@@ -207,10 +207,11 @@ export function TodayBlock({
           {missing && (
             // flex-wrap + the text's min width: a long "Missing …" line pushes
             // "Add N" onto its own line rather than wrapping into a narrow
-            // column beside it.
+            // column beside it. Capped at the row, since 11rem is wider than the
+            // card at 200% text (UX-226).
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-warning/10 py-1.5 pr-1.5 pl-3 dark:bg-warning/20">
               <ShoppingBasket className="size-4 shrink-0 text-warning" aria-hidden />
-              <p className="min-w-44 flex-1 text-sm font-medium break-words text-pretty">{missing.text}</p>
+              <p className="min-w-[min(11rem,100%)] flex-1 text-sm font-medium break-words text-pretty">{missing.text}</p>
               <AddMissingButton
                 rows={missing.rows}
                 target={missing.target}
