@@ -1,6 +1,8 @@
 "use client";
 
 import { useTransition } from "react";
+import { unstable_rethrow } from "next/navigation";
+import { toast } from "sonner";
 import { logoutAction } from "@/lib/actions/auth";
 import { clearOfflineShoppingData } from "@/lib/shopping/offline-cache";
 
@@ -28,7 +30,14 @@ async function getCurrentPushSubscription(): Promise<PushSubscription | null> {
 // this existed. `pending` lets every entry point (sidebar, bottom-nav,
 // LogoutButton) disable itself while the lookup + sign-out are in flight,
 // since this is no longer a plain form submit.
-export function useLogout() {
+//
+// UX-225: a logout that never reaches the server toasts `requestFailed`
+// (`errors.requestFailed`) and the page stays, still signed in. The device's
+// own cleanup has run by then, so its push subscription and offline shopping
+// data are gone. It stays first on purpose: sending the logout sooner made it
+// likelier that a prefetch still in flight set the session cookie again after
+// the logout had deleted it.
+export function useLogout(requestFailed: string) {
   const [pending, startTransition] = useTransition();
 
   function logOut() {
@@ -37,7 +46,13 @@ export function useLogout() {
       await subscription?.unsubscribe().catch(() => {});
       // UX-36: the offline shopping copy and tick queue go with the session.
       await clearOfflineShoppingData();
-      await logoutAction(subscription?.endpoint);
+      try {
+        await logoutAction(subscription?.endpoint);
+      } catch (error) {
+        // Logging out redirects, which arrives here as a rejection too.
+        unstable_rethrow(error);
+        toast.error(requestFailed);
+      }
     });
   }
 

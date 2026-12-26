@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useRef } from "react";
+import { useActionState } from "react";
 import { Bot, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CopyLinkButton } from "@/components/ui/copy-link-button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { guardFormAction } from "@/components/shared/guard-form-action";
+import { useKeptFormValues } from "@/components/shared/use-kept-form-values";
 import { PendingLabel } from "@/components/ui/pending-label";
 import { createAgentTokenAction, revokeAgentTokenAction } from "@/app/dashboard/profile/agent-token-actions";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
@@ -39,16 +41,20 @@ export function AgentTokensCard({
   tokens,
   mcpUrl,
   dict,
+  requestFailed,
 }: {
   tokens: AgentTokenRow[];
   mcpUrl: string;
   dict: Dictionary["profile"]["agentTokens"];
+  /** `errors.requestFailed`, for a save that never arrives (UX-225). */
+  requestFailed: string;
 }) {
-  const formRef = useRef<HTMLFormElement>(null);
+  const kept = useKeptFormValues(["name"]);
   const [state, formAction, pending] = useActionState(async (prev: FormState, formData: FormData) => {
-    const result = await createAgentTokenAction(prev, formData);
-    if (result.error) return { error: result.error };
-    formRef.current?.reset();
+    const result = await guardFormAction(createAgentTokenAction, requestFailed)(prev, formData);
+    // A token made just before stays on screen: it can't be shown again.
+    if (result.error) return { error: result.error, token: prev.token };
+    kept.reset();
     toast.success(dict.createdToast);
     return { token: result.token };
   }, {} as FormState);
@@ -112,12 +118,13 @@ export function AgentTokensCard({
 
       {/* noValidate: an empty name is refused by the action, worded in the
           page's language, rather than by the browser's own bubble (UX-183b). */}
-      <form ref={formRef} action={formAction} noValidate className="flex flex-col gap-2">
+      <form action={formAction} onSubmit={kept.onSubmit} noValidate className="flex flex-col gap-2">
         <Label htmlFor="agent-token-name">{dict.nameLabel}</Label>
         <div className="flex flex-wrap gap-2">
           <Input
             id="agent-token-name"
             name="name"
+            defaultValue={kept.values.name}
             required
             maxLength={60}
             autoComplete="off"
@@ -129,7 +136,7 @@ export function AgentTokensCard({
             <PendingLabel pending={pending} busy={dict.creating} idle={dict.create} />
           </Button>
         </div>
-        {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+        {state.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
       </form>
 
       {tokens.length === 0 ? (

@@ -33,12 +33,14 @@ import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
 function NotificationMenuItemContent({
   notifications,
   dict,
+  requestFailed,
 }: {
   notifications: Promise<NotificationItem[]>;
   dict: Dictionary["notifications"];
+  requestFailed: string;
 }) {
   const items = use(notifications);
-  return <NotificationMenuItem items={items} dict={dict} />;
+  return <NotificationMenuItem items={items} dict={dict} requestFailed={requestFailed} />;
 }
 
 export function BottomNavMoreMenu({
@@ -68,8 +70,8 @@ export function BottomNavMoreMenu({
   const { current: themeChoice, Icon: ThemeIcon, cycle: cycleTheme } = useThemeCycle();
   // UX-51: both shortcuts name the setting in use ("Theme: Dark", with the
   // matching icon); a tap still moves to the next one.
-  const { toggle: toggleLocale } = useLocaleToggle(locale);
-  const { logOut, pending: loggingOut } = useLogout();
+  const { toggle: toggleLocale } = useLocaleToggle(locale, dict.requestFailed);
+  const { logOut, pending: loggingOut } = useLogout(dict.requestFailed);
 
   return (
     <>
@@ -120,7 +122,11 @@ export function BottomNavMoreMenu({
           <span className="min-w-0 truncate">{dict.nav.wrapped}</span>
         </DropdownMenuItem>
         <Suspense fallback={null}>
-          <NotificationMenuItemContent notifications={notifications} dict={dict.notifications} />
+          <NotificationMenuItemContent
+            notifications={notifications}
+            dict={dict.notifications}
+            requestFailed={dict.requestFailed}
+          />
         </Suspense>
         {createHouseholdDict && (
           <DropdownMenuItem onClick={() => setCreateOpen(true)}>

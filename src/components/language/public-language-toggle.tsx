@@ -15,11 +15,14 @@ import type { Locale } from "@/lib/i18n/locales";
 export function PublicLanguageToggle({
   locale,
   dict,
+  requestFailed,
 }: {
   locale: Locale;
   dict: Dictionary["language"];
+  /** `errors.requestFailed`, for a change that never arrives (UX-225). */
+  requestFailed: string;
 }) {
-  const { toggle, isPending } = useLocaleToggle(locale);
+  const { toggle, isPending } = useLocaleToggle(locale, requestFailed);
   const current = locale === "sv" ? dict.swedish : dict.english;
 
   return (

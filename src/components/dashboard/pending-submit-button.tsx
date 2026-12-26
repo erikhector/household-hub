@@ -5,7 +5,7 @@ import { useFormStatus } from "react-dom";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-// A submit button for a plain `<form action={serverAction}>` rendered by a
+// A submit button for a one-tap form (ToastingActionForm) rendered by a
 // Server Component (the getting-started card's "Skip" and "Hide"), so the
 // tap still shows it's working (DESIGN.md M5) without turning the whole
 // card into a Client Component: useFormStatus reads the parent form's

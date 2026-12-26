@@ -3,6 +3,7 @@
 import { useOptimistic, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Monitor, Moon, Sun } from "lucide-react";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { setLocaleAction } from "@/lib/actions/locale";
 import { THEME_CHOICES } from "@/components/theme/theme-choice";
 import { useThemeCycle } from "@/components/theme/use-theme-cycle";
@@ -63,17 +64,21 @@ export function PreferencesControls({
   locale,
   theme,
   language,
+  requestFailed,
 }: {
   locale: Locale;
   theme: Dictionary["theme"];
   language: Dictionary["language"];
+  /** `errors.requestFailed`, for a save that never arrives (UX-225). */
+  requestFailed: string;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   // The language is the server's (a cookie and the account), so a change is
   // a round trip. The optimistic value checks the tapped segment at once
   // (M5), and the async transition keeps `isPending` true until the refreshed
-  // page arrives, when `locale` catches up and the optimistic value drops.
+  // page arrives, when `locale` catches up and the optimistic value drops. A
+  // change that never arrives drops it too, with a toast (UX-225).
   const [shownLocale, setShownLocale] = useOptimistic(locale);
   const { current, select } = useThemeCycle();
 
@@ -81,8 +86,11 @@ export function PreferencesControls({
     if (next === shownLocale) return;
     startTransition(async () => {
       setShownLocale(next);
-      await setLocaleAction(next);
-      router.refresh();
+      const saved = await settleOptimisticAction(async () => {
+        await setLocaleAction(next);
+        return {};
+      }, requestFailed);
+      if (saved) router.refresh();
     });
   }
 

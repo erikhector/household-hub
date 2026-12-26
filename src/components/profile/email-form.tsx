@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { guardFormAction } from "@/components/shared/guard-form-action";
+import { useKeptFormValues } from "@/components/shared/use-kept-form-values";
 import { useFormDirty } from "@/components/shared/use-form-dirty";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
@@ -28,33 +30,41 @@ export function EmailForm({
   email,
   verified,
   dict,
+  requestFailed,
 }: {
   email: string;
   verified: boolean;
   dict: Dictionary["profile"]["emailForm"];
+  /** `errors.requestFailed`, for a save that never arrives (UX-225). */
+  requestFailed: string;
 }) {
-  const [state, formAction, pending] = useActionState(async (
+  // The new address survives a failed save (M8); the password clears, as it
+  // always does.
+  const kept = useKeptFormValues(["newEmail"]);
+  const [state, formAction, pending] = useActionState(guardFormAction(async (
     prevState: FormState,
     formData: FormData,
   ): Promise<FormState> => {
     const result = await updateEmailAction(prevState, formData);
     if (result.error) return { error: result.error };
+    kept.reset();
     toast.success(dict.saved);
     return {};
-  }, initialState);
-  const { dirty, formProps } = useFormDirty(pending);
+  }, requestFailed), initialState);
+  const { dirty, formProps } = useFormDirty(pending, Boolean(state.error));
   // UX-183b: a missing new email or password is worded under its field in the
   // page's language (`noValidate`), not by the browser's own bubble. A
   // malformed address still reaches the server, which words that too.
   const req = useRequiredFields();
   function onSubmit(event: FormEvent<HTMLFormElement>) {
-    req.check(event, [
+    const blocked = req.check(event, [
       { name: "newEmail", id: "newEmail", message: dict.newEmailRequired },
       { name: "currentPassword", id: "currentPasswordForEmail", message: dict.currentPasswordRequired },
     ]);
+    if (!blocked) kept.onSubmit(event);
   }
   const [resendState, resendFormAction, resendPending] = useActionState(
-    resendVerificationEmailAction,
+    guardFormAction(resendVerificationEmailAction, requestFailed),
     initialResendState,
   );
 
@@ -68,7 +78,7 @@ export function EmailForm({
         <Label htmlFor="currentEmail">{dict.currentEmailLabel}</Label>
         <Input key={email} id="currentEmail" defaultValue={email} disabled />
         {!verified && (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-warning">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-warning">
             <MailWarning className="size-3.5 shrink-0" />
             <span>{resendState.sent ? dict.verificationSent : dict.notVerified}</span>
             <form action={resendFormAction}>
@@ -82,6 +92,11 @@ export function EmailForm({
                 {resendPending ? dict.resendingVerification : dict.resendVerification}
               </Button>
             </form>
+            {resendState.error && (
+              <p role="alert" className="basis-full text-sm text-destructive">
+                {resendState.error}
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -105,6 +120,7 @@ export function EmailForm({
               id="newEmail"
               name="newEmail"
               type="email"
+              defaultValue={kept.values.newEmail}
               required
               maxLength={254}
               autoComplete="email"
@@ -133,7 +149,7 @@ export function EmailForm({
           </div>
           <FieldError fieldId="currentPasswordForEmail">{req.messageFor("currentPassword")}</FieldError>
         </div>
-        {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+        {state.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
         <Button type="submit" variant={dirty ? "default" : "secondary"} disabled={pending} className="self-start">
           <PendingLabel pending={pending} busy={dict.saving} idle={dict.save} />
         </Button>

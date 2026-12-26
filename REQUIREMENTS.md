@@ -516,7 +516,8 @@ locale-specific URLs) — it's a considered tradeoff, not an oversight.
   the cookie and calls `revalidatePath("/", "layout")`; the client-side
   `useLocaleToggle` hook (`src/components/language/use-locale-toggle.ts`)
   calls it then `router.refresh()` so the current tab updates immediately
-  without a full navigation. The toggle lives in the sidebar (desktop) and
+  without a full navigation. A change that never arrives toasts
+  `errors.requestFailed` and the page stays in its language (UX-225). The toggle lives in the sidebar (desktop) and
   the bottom nav's "More" menu (mobile) — see "Navigation & responsive
   layout".
 - **Tradeoff**: because the landing/login/signup pages now read the
@@ -10469,7 +10470,9 @@ intruder out. The fix is a password "version" stamped into the token:
   (the sidebar and bottom-nav menus, and the no-household page's
   `LogoutButton`) calls `src/lib/push-client.ts`'s `useLogout()` hook
   instead of `logoutAction` directly, which also exposes a `pending` flag
-  so the button disables itself during the lookup. This makes logout
+  so the button disables itself during the lookup. The browser side is
+  cleaned up before the request is sent, so a logout that never arrives
+  leaves the user signed in without this device's push subscription (UX-225). This makes logout
   require JavaScript (it no longer degrades to a plain form submit), which
   matches the rest of the sidebar/bottom-nav's other buttons (theme,
   locale) — none of them work without JS either.
@@ -11096,7 +11099,8 @@ components directly.
   page's main call to action is a solid `default` Button. Profile's four
   save buttons (display name, Swish number, email, password) are `secondary`
   until their form differs from what is saved (`useFormDirty`,
-  `src/components/shared/use-form-dirty.ts`). On Household, "Invite member"
+  `src/components/shared/use-form-dirty.ts`); after a failed save that kept
+  what was typed they stay solid. On Household, "Invite member"
   is the primary; "Add note" and "Turn on calendar feed" are `secondary`,
   and the role badge is `secondary` for the owner and `outline` for members.
   Each possible-duplicates group's "Merge" is `secondary`.
@@ -11687,6 +11691,36 @@ first, SEC-5) is the last element. One column on phones; from `lg` up
 the sections sit in two columns, row by row, so the DOM order is the phone
 order. The display-name card no longer repeats "Display name" as its own
 heading. `e2e/ux-76.spec.ts` covers it.
+
+**Dropped requests on the Profile, Home and the menus (UX-225, M8/M5)**: a
+save that never arrives (offline, a flaky mobile connection) leaves the page
+and its navigation on screen instead of reaching an error boundary, and says
+`errors.requestFailed`:
+
+- **Forms** wrap their action in `guardFormAction` (UX-210) and show the text
+  as an error line: the display name, email, password and Swish number, a new
+  AI assistant token, quiet hours, and "Resend verification email" on the
+  Profile and in the banner. `useKeptFormValues` (UX-13) keeps the name, the
+  new email, the Swish number and the token's name for a retry; passwords
+  clear. A token made just before stays on screen when the next one fails,
+  since it can't be shown again.
+- **The delete-account dialog** stays open with the password typed and the
+  error under it. A delete that works redirects, so its catch calls
+  `unstable_rethrow` first.
+- **Taps** go through `settleOptimisticAction`: an error toast, and the
+  control goes back to the saved value. That covers the four notification
+  opt-ins, the language (Profile, sidebar, More menu and the signed-out
+  footer), dismissing one or all notifications in the bell, "Mark all as
+  read", and "Add N" for tonight's missing ingredients. Home's "Try with
+  sample data" and the setup card's "Skip this step" and "Hide the setup card"
+  are forms in Server Components, so they use `ToastingActionForm`
+  (`src/components/dashboard/toasting-action-form.tsx`), which does the same.
+- **Log out** (`useLogout`) toasts and the user stays signed in. The device's
+  push subscription, offline list and queued ticks are cleared before the
+  request is sent, so a logout that fails still loses them.
+
+`e2e/ux-225.spec.ts` aborts the Server Action requests for each, except quiet
+hours, which need a push subscription the e2e browser doesn't have.
 
 **Profile jump bar (UX-178)**: below `lg`, a row of four chips under the
 title (Account, Preferences, Notifications, Data & privacy, reusing the
@@ -12554,7 +12588,8 @@ deletes and every other page stay online-only, so money stays online
   list completed or deleted meanwhile) is dropped with a toast naming it
   ("“Milk” wasn't added to the list", the reason underneath).
 - **Logout** (`useLogout`) deletes the cached list and clears the queue
-  (`src/lib/shopping/offline-cache.ts`).
+  (`src/lib/shopping/offline-cache.ts`) before it asks the server, so one
+  that never arrives has cleared both too (UX-225).
 - Covered by `e2e/shopping-offline.spec.ts` (offline tick, chip, back
   online, persisted after reload; an offline add shown pending and in the
   chip, saved once after reload, with a name already on the list deduped;
@@ -12710,7 +12745,8 @@ approximating them, so the email never disagrees with the app.
   calls `kept.reset()` when it reopens. Used by signup, login, forgot
   password and the first household's name (UX-210), the switcher's create
   dialog (UX-220), the invite sign-up
-  form, the display-name form, add/edit
+  form, the display-name, new-email, Swish number and token-name forms on
+  the Profile (UX-225), add/edit
   item (quantity, low-stock threshold, expiry, use-within). The budget
   dialogs cancel the reset instead (`keepFormOnReset`, UX-222; see
   "Dropped requests on the budget pages"). After a *successful* "save & add another", the

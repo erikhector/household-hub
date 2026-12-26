@@ -112,44 +112,6 @@ Parallel-safe except where noted.
 
 ### UX
 
-- [ ] **UX-225. Keep the profile, notifications, Home and menus on screen when a save doesn't get through** (impact: high, effort: M) —
-      on a dropped connection, saving the display name, email, password or
-      Swish number replaces the whole profile with "This page hit a problem"
-      and what was typed is lost. From the More menu and the email banner it
-      is worse: dismissing a notification, "Dismiss all", switching language,
-      logging out and resending the verification email throw in the layout, so
-      the bottom bar goes too and only "Something went wrong" is left.
-      Reproduced on Pixel 7 by aborting the POST: 23 of 24 actions did it,
-      and only Home's "Add N" for low stock (`settleOptimisticAction`) held.
-      Nothing catches the rejected action in `src/components/profile/`
-      `display-name-form.tsx:30`, `email-form.tsx:36` and `:56`,
-      `password-form.tsx:25`, `swish-number-form.tsx:32`,
-      `agent-tokens-card.tsx:48`, `delete-account-dialog.tsx:36`,
-      `weekly-digest-setting.tsx:29`, `tonights-dinner-setting.tsx:23`,
-      `task-due-setting.tsx:23`, `event-reminder-setting.tsx:23` and
-      `preferences-controls.tsx:82`; `src/components/notifications/`
-      `notification-bell.tsx:160` and `:208` and
-      `notifications-history.tsx:59`; `src/components/dashboard/`
-      `home-add-buttons.tsx:90` (tonight's missing ingredients),
-      `email-verification-banner.tsx:33`, and the plain form actions in
-      `sample-data-card.tsx` (try) and `getting-started.tsx` (hide, skip);
-      `src/components/language/use-locale-toggle.ts:18`; and `logoutAction`
-      in `src/lib/push-client.ts`. By reading, `push-quiet-hours-form.tsx:65`
-      has the same gap. Breaks M8 and M5; UX-220 and UX-222 fixed the same
-      thing for household settings, tasks and the budgets. Fix, with
-      `errors.requestFailed` as the message: `guardFormAction` plus
-      `useKeptFormValues` for the `useActionState` forms, and
-      `settleOptimisticAction` or a caught toast for the click actions. Log
-      out and delete account redirect when they work, so a catch there calls
-      `unstable_rethrow` first.
-      Acceptance: in `mobile` and `desktop`, with the action's POST aborted
-      (`dropServerActions`), the name, new email, Swish number and token name
-      stay filled in with an error line, and a retry of the name saves it;
-      the password form and the delete dialog stay open with an error; every
-      other action above shows an error (toast or line) and its control goes
-      back to the saved value; the navigation stays; and neither error
-      boundary ever shows.
-
 ---
 
 ## Phase 2 — schema changes, one at a time

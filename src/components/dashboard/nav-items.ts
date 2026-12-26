@@ -19,7 +19,10 @@ import type { Dictionary } from "@/lib/i18n/get-dictionary";
 // a client prop is serialized into every dashboard document and every
 // layout-re-rendering action response, and the full dictionary is ~87 KB
 // against ~7 KB actually used here (PERF-5).
-export type ShellDictionary = Pick<Dictionary, "nav" | "notifications" | "language" | "theme">;
+export type ShellDictionary = Pick<Dictionary, "nav" | "notifications" | "language" | "theme"> & {
+  /** `errors.requestFailed`, for a tap in the shell that never arrives (UX-225). */
+  requestFailed: string;
+};
 
 export const SIDEBAR_COOKIE = "sidebar_expanded";
 

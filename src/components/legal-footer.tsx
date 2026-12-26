@@ -20,7 +20,7 @@ import { CURRENT_VERSION } from "@/lib/release-notes";
  * which Squirrel they're looking at and what changed lately.
  */
 export async function LegalFooter({ dict }: { dict: Dictionary["legal"] }) {
-  const [locale, { language, theme }] = await Promise.all([getLocale(), getDictionary()]);
+  const [locale, { language, theme, errors }] = await Promise.all([getLocale(), getDictionary()]);
   return (
     <footer className="flex flex-col items-center gap-1 py-4 text-xs text-muted-foreground">
       {/* UX-178: on a phone the 44 px target comes from px-2 padding, not
@@ -49,7 +49,7 @@ export async function LegalFooter({ dict }: { dict: Dictionary["legal"] }) {
         </Link>
       </nav>
       <div className="flex flex-wrap items-center justify-center gap-2">
-        <PublicLanguageToggle locale={locale} dict={language} />
+        <PublicLanguageToggle locale={locale} dict={language} requestFailed={errors.requestFailed} />
         <PublicThemeToggle dict={theme} />
       </div>
       <p>{format(dict.footerCopyright, { year: new Date().getFullYear() })}</p>
