@@ -20,6 +20,7 @@
 
 import { useActionState, useState } from "react";
 import { MailWarning, X } from "lucide-react";
+import { guardFormAction } from "@/components/shared/guard-form-action";
 import { Button } from "@/components/ui/button";
 import { resendVerificationEmailAction, type ResendVerificationState } from "@/lib/actions/auth";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
@@ -29,8 +30,18 @@ export const EMAIL_VERIFICATION_DISMISSED_COOKIE = "email_verification_dismissed
 
 const initialState: ResendVerificationState = {};
 
-export function EmailVerificationBanner({ dict }: { dict: Dictionary["emailVerification"] }) {
-  const [state, formAction, pending] = useActionState(resendVerificationEmailAction, initialState);
+export function EmailVerificationBanner({
+  dict,
+  requestFailed,
+}: {
+  dict: Dictionary["emailVerification"];
+  /** `errors.requestFailed`, for a request that never arrives (UX-225). */
+  requestFailed: string;
+}) {
+  const [state, formAction, pending] = useActionState(
+    guardFormAction(resendVerificationEmailAction, requestFailed),
+    initialState,
+  );
   const [dismissed, setDismissed] = useState(false);
 
   if (dismissed) return null;
@@ -46,7 +57,7 @@ export function EmailVerificationBanner({ dict }: { dict: Dictionary["emailVerif
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-3 print:hidden gap-y-2 border-b border-warning/20 bg-warning/10 px-4 py-2 text-sm text-warning">
       <MailWarning className="size-4 shrink-0" />
-      <span className="flex-1">
+      <span role={state.error ? "alert" : undefined} className="flex-1">
         {state.sent ? dict.sent : state.error ? state.error : dict.message}
       </span>
       <form action={formAction}>

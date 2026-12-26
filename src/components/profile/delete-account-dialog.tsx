@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { unstable_rethrow } from "next/navigation";
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -25,21 +26,38 @@ import { PendingLabel } from "@/components/ui/pending-label";
 // deleteAccountAction requires it as a re-authentication gate (same
 // reasoning as EmailForm/PasswordForm), so this dialog collects it directly
 // rather than duplicating that check client-side.
-export function DeleteAccountDialog({ dict }: { dict: Dictionary["profile"]["deleteAccount"] }) {
+export function DeleteAccountDialog({
+  dict,
+  requestFailed,
+}: {
+  dict: Dictionary["profile"]["deleteAccount"];
+  /** `errors.requestFailed`, for a request that never arrives (UX-225). */
+  requestFailed: string;
+}) {
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  function showError(message: string) {
+    setError(message);
+    toast.error(message);
+  }
 
   function handleDelete() {
     setError(null);
     startTransition(async () => {
       const formData = new FormData();
       formData.set("currentPassword", password);
-      const result = await deleteAccountAction({}, formData);
-      if (result.error) {
-        setError(result.error);
-        toast.error(result.error);
+      try {
+        const result = await deleteAccountAction({}, formData);
+        if (result.error) showError(result.error);
+      } catch (error) {
+        // A delete that works redirects, which is a rejection too and goes on
+        // to the router. A dropped connection keeps the dialog open, password
+        // typed, so a retry is one tap (M8).
+        unstable_rethrow(error);
+        showError(requestFailed);
       }
     });
   }
@@ -69,8 +87,9 @@ export function DeleteAccountDialog({ dict }: { dict: Dictionary["profile"]["del
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             autoComplete="current-password"
+            enterKeyHint="done"
           />
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         </div>
         <DialogFooter>
           <Button

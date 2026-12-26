@@ -15,9 +15,9 @@
 
 import { useTransition } from "react";
 import Link from "next/link";
-import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import {
   notificationHref,
   notificationLabel,
@@ -36,10 +36,13 @@ function formatTimestamp(date: Date, locale: Locale): string {
 export function NotificationsHistory({
   items,
   dict,
+  requestFailed,
   locale,
 }: {
   items: NotificationHistoryItem[];
   dict: Dictionary["notifications"];
+  /** `errors.requestFailed`, for a save that never arrives (UX-225). */
+  requestFailed: string;
   locale: Locale;
 }) {
   const unreadCount = items.filter((item) => item.dismissedAt === null).length;
@@ -57,8 +60,7 @@ export function NotificationsHistory({
           disabled={unreadCount === 0 || isPending}
           onClick={() =>
             startTransition(async () => {
-              const result = await dismissAllNotificationsAction();
-              if (result.error) toast.error(result.error);
+              await settleOptimisticAction(dismissAllNotificationsAction, requestFailed);
             })
           }
         >

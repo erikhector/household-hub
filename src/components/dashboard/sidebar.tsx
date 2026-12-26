@@ -27,16 +27,20 @@ type HouseholdOption = { id: string; name: string; role: string };
 function NotificationBellContent({
   notifications,
   dict,
+  requestFailed,
   expanded,
   active,
 }: {
   notifications: Promise<NotificationItem[]>;
   dict: Dictionary["notifications"];
+  requestFailed: string;
   expanded: boolean;
   active: boolean;
 }) {
   const items = use(notifications);
-  return <NotificationBell items={items} dict={dict} expanded={expanded} active={active} />;
+  return (
+    <NotificationBell items={items} dict={dict} requestFailed={requestFailed} expanded={expanded} active={active} />
+  );
 }
 
 // A footer action. Collapsed, it is an icon alone: `aria-label` names it for
@@ -113,8 +117,8 @@ export function Sidebar({
   const { current: themeChoice, Icon: ThemeIcon, cycle: cycleTheme } = useThemeCycle();
   // UX-51: both buttons name the setting in use ("Theme: Dark", with the
   // matching icon); a click still moves to the next one.
-  const { toggle: toggleLocale } = useLocaleToggle(locale);
-  const { logOut, pending: loggingOut } = useLogout();
+  const { toggle: toggleLocale } = useLocaleToggle(locale, dict.requestFailed);
+  const { logOut, pending: loggingOut } = useLogout(dict.requestFailed);
 
   function toggle() {
     const next = !expanded;
@@ -256,11 +260,20 @@ export function Sidebar({
           {expanded && <span className="truncate">{dict.nav.wrapped}</span>}
         </Tooltip>
         <Suspense
-          fallback={<NotificationBell items={[]} dict={dict.notifications} expanded={expanded} active={notificationsActive} />}
+          fallback={
+            <NotificationBell
+              items={[]}
+              dict={dict.notifications}
+              requestFailed={dict.requestFailed}
+              expanded={expanded}
+              active={notificationsActive}
+            />
+          }
         >
           <NotificationBellContent
             notifications={notifications}
             dict={dict.notifications}
+            requestFailed={dict.requestFailed}
             expanded={expanded}
             active={notificationsActive}
           />

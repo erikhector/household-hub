@@ -18,7 +18,6 @@
 
 import { createElement, useTransition } from "react";
 import Link from "next/link";
-import { toast } from "sonner";
 import { Bell, CalendarClock, CalendarDays, CheckCircle2, ListChecks, Package, ShoppingBag, TrendingUp, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -33,6 +32,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { format } from "@/lib/i18n/format";
 import { dismissNotificationAction, dismissAllNotificationsAction } from "@/lib/actions/notifications";
 import type { NotificationItem } from "@/lib/notifications";
@@ -131,7 +131,15 @@ function BellIcon({ count }: { count: number }) {
 // slip opened the notification's page instead of clearing it. The variants
 // are the ones DropdownMenuItem's own 44 px height uses, so the denser
 // mouse-sized row in the desktop sidebar is unchanged.
-function NotificationRow({ item, dict }: { item: NotificationItem; dict: Dictionary["notifications"] }) {
+function NotificationRow({
+  item,
+  dict,
+  requestFailed,
+}: {
+  item: NotificationItem;
+  dict: Dictionary["notifications"];
+  requestFailed: string;
+}) {
   const isGoodNews = GOOD_NEWS_KINDS.has(item.kind);
   const [isDismissing, startDismissing] = useTransition();
 
@@ -159,8 +167,7 @@ function NotificationRow({ item, dict }: { item: NotificationItem; dict: Diction
         disabled={isDismissing}
         onClick={() =>
           startDismissing(async () => {
-            const result = await dismissNotificationAction(item.id);
-            if (result.error) toast.error(result.error);
+            await settleOptimisticAction(() => dismissNotificationAction(item.id), requestFailed);
           })
         }
         aria-label={dict.dismiss}
@@ -176,9 +183,11 @@ function NotificationRow({ item, dict }: { item: NotificationItem; dict: Diction
 function NotificationEntries({
   items,
   dict,
+  requestFailed,
 }: {
   items: NotificationItem[];
   dict: Dictionary["notifications"];
+  requestFailed: string;
 }) {
   if (items.length === 0) {
     return <p className="px-1.5 py-2 text-sm text-muted-foreground">{dict.empty}</p>;
@@ -187,7 +196,7 @@ function NotificationEntries({
   return (
     <>
       {items.map((item) => (
-        <NotificationRow key={item.id} item={item} dict={dict} />
+        <NotificationRow key={item.id} item={item} dict={dict} requestFailed={requestFailed} />
       ))}
     </>
   );
@@ -198,7 +207,15 @@ function NotificationEntries({
 // this is the same action, reachable from the bell without a page
 // navigation). Hidden entirely when there's nothing to clear, same
 // threshold as the history page's disabled state.
-function DismissAllItem({ items, dict }: { items: NotificationItem[]; dict: Dictionary["notifications"] }) {
+function DismissAllItem({
+  items,
+  dict,
+  requestFailed,
+}: {
+  items: NotificationItem[];
+  dict: Dictionary["notifications"];
+  requestFailed: string;
+}) {
   const [isPending, startTransition] = useTransition();
   if (items.length === 0) return null;
 
@@ -208,8 +225,7 @@ function DismissAllItem({ items, dict }: { items: NotificationItem[]; dict: Dict
       disabled={isPending}
       onClick={() =>
         startTransition(async () => {
-          const result = await dismissAllNotificationsAction();
-          if (result.error) toast.error(result.error);
+          await settleOptimisticAction(dismissAllNotificationsAction, requestFailed);
         })
       }
       className="justify-center text-center text-muted-foreground"
@@ -234,11 +250,14 @@ function ViewAllLink({ dict }: { dict: Dictionary["notifications"] }) {
 export function NotificationBell({
   items,
   dict,
+  requestFailed,
   expanded,
   active,
 }: {
   items: NotificationItem[];
   dict: Dictionary["notifications"];
+  /** `errors.requestFailed`, for a dismissal that never arrives (UX-225). */
+  requestFailed: string;
   expanded: boolean;
   // On the notification centre page: the footer marks it like any other
   // current page (UX-27).
@@ -272,9 +291,9 @@ export function NotificationBell({
         {expanded && dict.title}
       </Tooltip>
       <DropdownMenuContent align="start" className="w-64 max-w-[calc(100vw-1rem)]">
-        <NotificationEntries items={items} dict={dict} />
+        <NotificationEntries items={items} dict={dict} requestFailed={requestFailed} />
         <DropdownMenuSeparator />
-        <DismissAllItem items={items} dict={dict} />
+        <DismissAllItem items={items} dict={dict} requestFailed={requestFailed} />
         <ViewAllLink dict={dict} />
       </DropdownMenuContent>
     </DropdownMenu>
@@ -284,9 +303,11 @@ export function NotificationBell({
 export function NotificationMenuItem({
   items,
   dict,
+  requestFailed,
 }: {
   items: NotificationItem[];
   dict: Dictionary["notifications"];
+  requestFailed: string;
 }) {
   return (
     <DropdownMenuSub>
@@ -305,9 +326,9 @@ export function NotificationMenuItem({
       {/* 16rem is wider than the phone at 200% text, which put the ✕ off the
           screen (UX-226). */}
       <DropdownMenuSubContent className="w-64 max-w-[calc(100vw-1rem)]">
-        <NotificationEntries items={items} dict={dict} />
+        <NotificationEntries items={items} dict={dict} requestFailed={requestFailed} />
         <DropdownMenuSeparator />
-        <DismissAllItem items={items} dict={dict} />
+        <DismissAllItem items={items} dict={dict} requestFailed={requestFailed} />
         <ViewAllLink dict={dict} />
       </DropdownMenuSubContent>
     </DropdownMenuSub>

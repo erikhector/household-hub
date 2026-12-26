@@ -75,9 +75,12 @@ export type StoredPushSubscription = {
 export function PushNotificationsCard({
   subscriptions,
   dict,
+  requestFailed,
 }: {
   subscriptions: StoredPushSubscription[];
   dict: Dictionary["profile"]["pushNotifications"];
+  /** `errors.requestFailed`, for quiet hours that never arrive (UX-225). */
+  requestFailed: string;
 }) {
   const support = useSyncExternalStore(noSubscription, getSupportSnapshot, getSupportServerSnapshot);
   // What the browser itself reports; reconciled against the server's rows
@@ -206,6 +209,7 @@ export function PushNotificationsCard({
           quietHoursStart={stored.quietHoursStart}
           quietHoursEnd={stored.quietHoursEnd}
           dict={dict.quietHours}
+          requestFailed={requestFailed}
         />
       )}
       {status === "unsubscribed" && (
