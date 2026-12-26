@@ -101,6 +101,23 @@ Parallel-safe except where noted.
 
 ### Maintainability
 
+- [ ] **MAINT-140. Flaky: the Discover sheet closes again right after it is
+      reopened** (medium, S) — `e2e/recipe-discover.spec.ts:299`, "ask for
+      ideas lists AI ideas and previews one without pantry markers", on
+      `mobile`. Failed once in the full `ci:local` for #2481 at 93df6502 on
+      2026-12-26 (a diff that doesn't touch recipes) and passed in the next
+      full run on the same commit. Failing assertion: `openDiscover`, line
+      101, called from line 338: `getByRole('dialog', { name: 'Discover
+      recipes' })` isn't visible.
+      Likely cause, from reading the spec: line 336 closes the sheet with
+      Escape and line 338 reopens it without `waitForDialogHistory`, so the
+      close's late history step can shut the new sheet. The file's other
+      tests call that helper first. Confirm it from a trace before fixing:
+      if someone reopening the sheet quickly can hit it too, fix the app
+      instead of the test's waiting.
+      Acceptance: `npx playwright test e2e/recipe-discover.spec.ts
+      --project=mobile --repeat-each=30` passes 30/30, with no assertion
+      loosened.
 - [ ] **MAINT-12. ESLint 10** (low, S, own PR — touches `package.json`/lockfile) `[!]` —
       the rest of MAINT-12 is done (REQUIREMENTS.md, "Migration drift and
       tooling pins"). Waiting on `eslint-config-next`'s plugins:
@@ -119,6 +136,36 @@ Parallel-safe except where noted.
 Each item adds a migration (`npx prisma migrate dev --name <name>`, local
 only — production only ever runs `migrate deploy`), so land them one at a
 time.
+
+- [ ] **BUG-7. Logging out can leave you signed in** (impact: high, effort: M) —
+      on a page that is still prefetching, the logout response deletes the
+      session cookie and a request sent just before it then sets it again.
+      The person lands on `/login`, but opening `/dashboard` shows the
+      household, which matters most on a shared device. Seen in a trace on
+      2026-12-26 while building UX-225 (#2481), then measured on `next` at
+      b2e23da2 by logging out from the Profile as soon as it had hydrated
+      (`desktop`, production build): signed in again in 24 of 60 runs. That
+      timing is close to the worst case; the rate in normal use isn't known.
+      In every such run the response that restored the cookie belonged to a
+      request sent before the logout response arrived.
+      Cause, from the code: `src/proxy.ts` wraps every matched request in
+      Auth.js's `auth()`, which signs a new token and sends `Set-Cookie`
+      whenever the request carried a valid one
+      (`@auth/core/lib/actions/session.js`). Sessions are stateless JWTs and
+      `logoutAction` (`src/lib/actions/auth.ts`) revokes nothing on the
+      server, so the late cookie is valid.
+      Fix on the server, so the order of responses can't matter: either the
+      proxy stops renewing the cookie on requests that race with a logout,
+      without shortening how long an active user stays signed in, or logout
+      revokes that one session (not the user's other devices). Waiting in
+      `useLogout` before the POST only makes it rarer. Auth code, so flag it
+      as human-only (AUTOPILOT.md). It is in Phase 2 because revoking one
+      session probably needs a migration; the proxy fix wouldn't.
+      Acceptance: an e2e test with its own user holds back the response to a
+      `/dashboard/...` request sent before the logout, lets it arrive after
+      the logout's, then opens `/dashboard` and lands on `/login` (it fails
+      without the fix); a session on another device stays signed in; and an
+      active session is still renewed.
 
 ## Phase 3 — larger items, own PR each
 
