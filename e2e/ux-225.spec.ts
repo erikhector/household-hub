@@ -1,6 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import bcrypt from "bcryptjs";
-import { SHOPPING_TICK_QUEUE_STORAGE_KEY } from "@/lib/cookie-inventory";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { format } from "@/lib/i18n/format";
 import { mondayOf, unique, uniqueId, withDb } from "./db";
@@ -250,15 +249,10 @@ test("a dropped language change or logout keeps the page, and a retry logs out",
   await expectFailedToast(page);
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
 
-  // A tick still waiting to sync outlives a logout that didn't happen.
   await openFresh(page, "/dashboard/inventory", heading);
-  const queue = JSON.stringify([{ itemId: `${homeId}-item`, purchased: true }]);
-  await page.evaluate(([key, value]) => localStorage.setItem(key, value), [SHOPPING_TICK_QUEUE_STORAGE_KEY, queue]);
-  const queued = () => page.evaluate((key) => localStorage.getItem(key), SHOPPING_TICK_QUEUE_STORAGE_KEY);
   await (await shellControl(page, isMobile, new RegExp(`^${en.nav.logOut}$`))).click();
   await expectFailedToast(page);
   await expect(page).toHaveURL(/\/dashboard\/inventory$/);
-  expect(await queued()).toBe(queue);
 
   // The Profile's own button is the same hook.
   await openProfile(page);
@@ -271,7 +265,6 @@ test("a dropped language change or logout keeps the page, and a retry logs out",
   await connection.restore();
   await logOut.click();
   await expect(page).toHaveURL(/\/login$/);
-  await expect.poll(queued).toBeNull();
 });
 
 test("a dropped language change on a signed-out page toasts and stays", async ({ page }) => {

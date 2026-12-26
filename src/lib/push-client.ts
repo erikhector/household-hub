@@ -25,36 +25,32 @@ async function getCurrentPushSubscription(): Promise<PushSubscription | null> {
 // it) and the browser's own registration (so push-notifications-card.tsx
 // doesn't keep showing "Subscribed" for a row the server no longer has,
 // e.g. after logging back in on the same browser). Best-effort: if the
-// browser-side unsubscribe fails, the server side has still run — the push
+// browser-side unsubscribe fails, the server side still runs — the push
 // card ends up stale rather than actively broken, no worse than before
 // this existed. `pending` lets every entry point (sidebar, bottom-nav,
 // LogoutButton) disable itself while the lookup + sign-out are in flight,
 // since this is no longer a plain form submit.
 //
 // UX-225: a logout that never reaches the server toasts `requestFailed`
-// (`errors.requestFailed`) and changes nothing, so this device is only
-// cleaned up once the server has answered. Doing it first would leave
-// someone who is still signed in without their push notifications and the
-// shopping ticks still waiting to sync.
+// (`errors.requestFailed`) and the page stays, still signed in. The device's
+// own cleanup has run by then, so its push subscription and offline shopping
+// data are gone. It stays first on purpose: sending the logout sooner made it
+// likelier that a prefetch still in flight set the session cookie again after
+// the logout had deleted it.
 export function useLogout(requestFailed: string) {
   const [pending, startTransition] = useTransition();
 
   function logOut() {
     startTransition(async () => {
       const subscription = await getCurrentPushSubscription();
+      await subscription?.unsubscribe().catch(() => {});
+      // UX-36: the offline shopping copy and tick queue go with the session.
+      await clearOfflineShoppingData();
       try {
         await logoutAction(subscription?.endpoint);
       } catch (error) {
-        try {
-          // Logging out redirects, which arrives here as a rejection.
-          unstable_rethrow(error);
-        } catch (redirect) {
-          // UX-36: the offline shopping copy and tick queue go with the
-          // session. They go first: clearing them needs no network.
-          await clearOfflineShoppingData();
-          await subscription?.unsubscribe().catch(() => {});
-          throw redirect;
-        }
+        // Logging out redirects, which arrives here as a rejection too.
+        unstable_rethrow(error);
         toast.error(requestFailed);
       }
     });

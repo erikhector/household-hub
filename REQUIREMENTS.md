@@ -10451,8 +10451,8 @@ intruder out. The fix is a password "version" stamped into the token:
   `LogoutButton`) calls `src/lib/push-client.ts`'s `useLogout()` hook
   instead of `logoutAction` directly, which also exposes a `pending` flag
   so the button disables itself during the lookup. The browser side is
-  cleaned up only after the server has logged the user out, so a logout that
-  never arrives leaves a signed-in device with its push subscription (UX-225). This makes logout
+  cleaned up before the request is sent, so a logout that never arrives
+  leaves the user signed in without this device's push subscription (UX-225). This makes logout
   require JavaScript (it no longer degrades to a plain form submit), which
   matches the rest of the sidebar/bottom-nav's other buttons (theme,
   locale) — none of them work without JS either.
@@ -11667,7 +11667,7 @@ digest, tonight's dinner, install app) and **Data & privacy** (Export my data; t
 Squirrel" version and "Danger zone" account deletion behind native
 `<details>` disclosures, `ProfileDisclosure`). "Log out" (the same
 `LogoutButton` as `no-household`, so the push subscription is dropped
-too, SEC-5) is the last element. One column on phones; from `lg` up
+first, SEC-5) is the last element. One column on phones; from `lg` up
 the sections sit in two columns, row by row, so the DOM order is the phone
 order. The display-name card no longer repeats "Display name" as its own
 heading. `e2e/ux-76.spec.ts` covers it.
@@ -11695,9 +11695,9 @@ and its navigation on screen instead of reaching an error boundary, and says
   sample data" and the setup card's "Skip this step" and "Hide the setup card"
   are forms in Server Components, so they use `ToastingActionForm`
   (`src/components/dashboard/toasting-action-form.tsx`), which does the same.
-- **Log out** (`useLogout`) toasts and changes nothing on the device: its
-  push subscription, offline list and queued ticks are only cleared once the
-  server has answered.
+- **Log out** (`useLogout`) toasts and the user stays signed in. The device's
+  push subscription, offline list and queued ticks are cleared before the
+  request is sent, so a logout that fails still loses them.
 
 `e2e/ux-225.spec.ts` aborts the Server Action requests for each, except quiet
 hours, which need a push subscription the e2e browser doesn't have.
@@ -12568,8 +12568,8 @@ deletes and every other page stay online-only, so money stays online
   list completed or deleted meanwhile) is dropped with a toast naming it
   ("“Milk” wasn't added to the list", the reason underneath).
 - **Logout** (`useLogout`) deletes the cached list and clears the queue
-  (`src/lib/shopping/offline-cache.ts`) once the server has logged the user
-  out. One that never arrives keeps both (UX-225).
+  (`src/lib/shopping/offline-cache.ts`) before it asks the server, so one
+  that never arrives has cleared both too (UX-225).
 - Covered by `e2e/shopping-offline.spec.ts` (offline tick, chip, back
   online, persisted after reload; an offline add shown pending and in the
   chip, saved once after reload, with a name already on the list deduped;
