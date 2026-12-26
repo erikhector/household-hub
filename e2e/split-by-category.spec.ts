@@ -7,6 +7,7 @@ import {
   insertPersonalTransaction,
 } from "./budget-seed";
 import { withDb } from "./db";
+import { E2E_HOUSEHOLD, E2E_USER } from "./seed";
 import {
   dismissCookieNotice,
   expectHydrated,
@@ -22,6 +23,15 @@ import {
 // total stays the same.
 test.beforeEach(async ({ context, baseURL }) => {
   await dismissCookieNotice(context, baseURL!);
+});
+
+// MAINT-139's extra chips go again, or every later sheet in this worker's
+// household would be that much taller.
+test.afterEach(async () => {
+  await withDb(async (client) => {
+    await client.query(`DELETE FROM "BudgetCategory" WHERE "householdId" = $1 AND id LIKE 'e2e-csplit-more-%'`, [E2E_HOUSEHOLD.id]);
+    await client.query(`DELETE FROM "PersonalBudgetCategory" WHERE "userId" = $1 AND id LIKE 'e2e-csplit-more-%'`, [E2E_USER.id]);
+  });
 });
 
 /** A row of the Activity list: phones have buttons, desktop a table. */
@@ -111,6 +121,63 @@ for (const budget of ["household", "personal"] as const) {
     await expect(txRow(page, isMobile, trip, groceries)).toContainText("380.00");
     await expect(txRow(page, isMobile, trip, home)).toContainText("120.00");
     expect(await monthExpenses(page, path)).toBe(before);
+  });
+
+  // MAINT-139: the edit form's scroll carried over, and focusing the amount
+  // then left it under the grabber with its label out of sight.
+  test(`${budget} budget: the split view opens at the top of a sheet that scrolls`, async ({ page, isMobile }) => {
+    const tag = budgetTag();
+    const food = `Food ${tag}`;
+    const trip = `Trip ${tag}`;
+    await withDb(async (client) => {
+      const insert = budget === "household" ? insertHouseholdCategory : insertPersonalCategory;
+      const insertTx = budget === "household" ? insertHouseholdTransaction : insertPersonalTransaction;
+      await insert(client, { id: `e2e-csplit-f-${tag}`, name: food });
+      for (let i = 0; i < 10; i++) {
+        await insert(client, { id: `e2e-csplit-more-${i}-${tag}`, name: `Extra ${i} ${tag}` });
+      }
+      await insertTx(client, { id: `e2e-csplit-t-${tag}`, categoryId: `e2e-csplit-f-${tag}`, amount: 80, description: trip });
+    });
+    await page.goto(`${path}?tab=transactions`);
+    const edit = await openEditSheet(page, isMobile, trip, food);
+    await edit.getByRole("button", { name: "Split by category" }).click();
+    const split = page.getByRole("dialog", { name: "Split by category" });
+    const amount = split.getByLabel("Amount to move");
+    const label = split.getByText("Amount to move", { exact: true });
+    await expect(amount).toBeFocused();
+    await expect(label).toBeInViewport({ ratio: 1 });
+
+    // The browser centres a field it finds fully out of view, which hides
+    // the bug, so the chips alone don't show it: how tall they are depends
+    // on what other specs left in this household. Size the screen (the sheet
+    // is at most 85% of it) so that this view overflows by exactly as much
+    // as puts the amount half out at the top.
+    const height = await amount.evaluate((el) => {
+      const body = el.closest('[data-slot="dialog-body"]')!;
+      const popup = el.closest('[data-slot="dialog-content"]')!;
+      const field = el.getBoundingClientRect();
+      const overflow = field.top + field.height / 2 - body.getBoundingClientRect().top + body.scrollTop;
+      // The view's own height: scrollHeight is never under clientHeight.
+      const chrome = popup.getBoundingClientRect().height - body.clientHeight;
+      return Math.round((body.scrollHeight - overflow + chrome) / 0.85);
+    });
+    await split.getByRole("button", { name: "Back" }).click();
+    await expect(edit.getByRole("button", { name: "Split by category" })).toBeFocused();
+    await page.setViewportSize({ width: page.viewportSize()!.width, height });
+    await edit.getByRole("button", { name: "Split by category" }).click();
+    await expect(amount).toBeFocused();
+    await expect(label).toBeInViewport({ ratio: 1 });
+    if (isMobile) await expectTargetsApart(split);
+
+    // Nor does a refused amount, focused again from down among the chips,
+    // end up there.
+    await amount.fill("80");
+    await split.getByText(`Extra 9 ${tag}`, { exact: true }).filter({ visible: true }).click();
+    await split.getByRole("button", { name: "Split expense" }).click();
+    await expect(split.getByText(/^Enter more than zero and less than .*80\.00/)).toBeVisible();
+    await expect(amount).toBeFocused();
+    await expect(label).toBeInViewport({ ratio: 1 });
+    if (isMobile) await expectTargetsApart(split);
   });
 }
 
