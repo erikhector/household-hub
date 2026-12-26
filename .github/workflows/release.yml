@@ -59,7 +59,9 @@ jobs:
       # meantime is bumped from, not overwritten.
       # The included PRs' titles and bodies, as the JSON file
       # scripts/release.ts reads via TRAIN_PRS_FILE. Gathered once, before
-      # the retry loop below: the merge commit pins the set.
+      # the retry loop below: the merge commit pins the set. Fails when a PR
+      # can't be read, rather than releasing without it; nothing has been
+      # pushed by then, so the job can simply be re-run.
       - name: Collect the release train's PRs
         id: train
         if: startsWith(github.event.pull_request.head.ref, 'release/')
@@ -73,7 +75,7 @@ jobs:
           fi
           prs=$(node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/release.ts train-prs "$MERGE_SHA^1..$MERGE_SHA^2")
           echo "PRs in this release: $(echo $prs)"
-          for n in $prs; do gh pr view "$n" --json number,title,body; done | jq -s . > "$RUNNER_TEMP/train-prs.json"
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/release.ts fetch-prs "$RUNNER_TEMP/train-prs.json" $prs
           echo "file=$RUNNER_TEMP/train-prs.json" >> "$GITHUB_OUTPUT"
 
       - name: Bump, commit, tag and push

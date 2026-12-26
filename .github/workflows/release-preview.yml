@@ -60,7 +60,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           prs=$(node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/release.ts train-prs "origin/master..$HEAD_SHA")
-          for n in $prs; do gh pr view "$n" --json number,title,body; done | jq -s . > "$RUNNER_TEMP/train-prs.json"
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/release.ts fetch-prs "$RUNNER_TEMP/train-prs.json" $prs
           echo "file=$RUNNER_TEMP/train-prs.json" >> "$GITHUB_OUTPUT"
 
       - name: Plan release

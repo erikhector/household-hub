@@ -14,11 +14,15 @@
 //
 //   node scripts/release.ts train-prs <master>..<release branch>
 //     Prints the numbers of the PRs squash-merged into `next` in that range,
-//     one per line, oldest first. The workflows fetch each one's title and
-//     body with `gh` into the JSON file below. A commit whose subject has no
+//     one per line, oldest first. A commit whose subject has no
 //     "(#N)" is looked up on GitHub by SHA with `gh api` (GH_TOKEN), and if
 //     that fails the command exits 1: silently dropping a PR means a
 //     release that ships its code without its version or note.
+//
+//   node scripts/release.ts fetch-prs <file> [<PR number>...]
+//     Writes those PRs' titles and bodies, read with `gh` (GH_TOKEN), to
+//     <file> as the TRAIN_PRS_FILE below. A failed read is retried; if a PR
+//     still can't be read it exits 1 and writes nothing, for the same reason.
 //
 // PR data comes in via env vars (PR_TITLE, PR_BODY, PR_NUMBER) rather than
 // being interpolated into the workflow's shell script, so a PR title can't
@@ -37,6 +41,7 @@ import {
   planTrainRelease,
   missingReleaseNotes,
   parseTrainLog,
+  readTrainPrs,
   type ReleaseEntry,
   type TrainPr,
 } from "../src/lib/release-notes/release-calc.ts";
@@ -97,6 +102,33 @@ if (mode === "train-prs") {
     if (!numbers.includes(pr)) numbers.push(pr);
   }
   console.log(numbers.join("\n"));
+  process.exit(0);
+}
+
+if (mode === "fetch-prs") {
+  const [file, ...numbers] = process.argv.slice(3);
+  if (!file) {
+    console.error("Usage: node scripts/release.ts fetch-prs <file> [<PR number>...]");
+    process.exit(2);
+  }
+  try {
+    const prs = readTrainPrs(
+      numbers.map(Number),
+      // `gh` prints its own error to stderr, so the log says why it failed.
+      (pr) =>
+        JSON.parse(
+          execFileSync("gh", ["pr", "view", String(pr), "--json", "number,title,body"], { encoding: "utf8", timeout: 60_000 }),
+        ) as TrainPr,
+      (attempt) => {
+        console.log(`Reading a PR failed (attempt ${attempt}); retrying.`);
+        execFileSync("sleep", [String(attempt * 3)]);
+      },
+    );
+    writeJson(file, prs);
+  } catch (error) {
+    console.log(`::error::${(error as Error).message} Nothing was released or changed; re-run this job.`);
+    process.exit(1);
+  }
   process.exit(0);
 }
 
@@ -231,5 +263,5 @@ if (mode === "apply") {
   process.exit(0);
 }
 
-console.error("Usage: node scripts/release.ts <preview|apply|train-prs>");
+console.error("Usage: node scripts/release.ts <preview|apply|train-prs|fetch-prs>");
 process.exit(2);
