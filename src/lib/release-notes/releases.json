@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.181.0",
+    "date": "2026-12-26",
+    "pr": 2484,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "\"Split by category\" on an expense now always opens at the top, with the amount field and its label in view.\n\nAn assistant connected to Squirrel can now search your household and personal budget transactions by shop, word or amount, and gives you the right total even over a long period.\n\nIf your connection drops while you save something on your profile, on Home or in the menus, Squirrel now tells you and keeps the page open. What you typed in your name, new email, Swish number or token name stays, ready to try again.",
+      "sv": "\"Dela upp på kategorier\" på en utgift öppnas nu alltid högst upp, så att beloppsfältet och dess rubrik syns.\n\nEn assistent som är kopplad till Squirrel kan nu söka bland transaktionerna i hushållets och din egen budget på butik, ord eller belopp, och ger rätt summa även för en lång period.\n\nOm anslutningen bryts när du sparar något i din profil, på Hem eller i menyerna säger Squirrel nu till och sidan ligger kvar. Namnet, den nya e-postadressen, Swishnumret eller nyckelnamnet du skrev finns kvar, så att du kan försöka igen."
+    }
+  },
+  {
     "version": "0.180.0",
     "date": "2026-12-26",
     "pr": 2478,
