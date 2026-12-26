@@ -190,6 +190,48 @@ test("an assistant runs the household budget: categories, splits, recurring item
   }
 });
 
+test("an assistant that sends an expense twice logs it once, unless a second one is meant", async ({ page }) => {
+  const token = await makeToken(E2E_USER.id);
+  const request = page.request;
+  let categoryId = "";
+
+  try {
+    categoryId = (await callTool(request, token, "create_budget_category", { name: unique("Transit"), type: "EXPENSE" })).id;
+    const date = "2031-05-15";
+    const ticket = {
+      categoryId,
+      amount: 42.5,
+      date,
+      description: "Bus ticket",
+      splits: [
+        { memberId: E2E_MEMBER, share: 21.25, paid: 42.5 },
+        { memberId: E2E_MEMBER_SV, share: 21.25 },
+      ],
+    };
+    const ids = async () =>
+      (await callTool(request, token, "list_transactions", { from: date, to: date, categoryId })).transactions
+        .map((tx: { id: string }) => tx.id)
+        .sort();
+
+    const first = await callTool(request, token, "add_transaction", ticket);
+    const repeat = await callTool(request, token, "add_transaction", ticket);
+    expect(repeat).toEqual({ ok: true, duplicate: true, id: first.id });
+    expect(await ids()).toEqual([first.id]);
+
+    const second = await callTool(request, token, "add_transaction", { ...ticket, allowDuplicate: true });
+    expect(second.id).not.toBe(first.id);
+    expect(await ids()).toEqual([first.id, second.id].sort());
+  } finally {
+    if (categoryId) {
+      await withDb(async (db) => {
+        const h = E2E_HOUSEHOLD.id;
+        await db.query(`DELETE FROM "Transaction" WHERE "categoryId" = $1 AND "householdId" = $2`, [categoryId, h]);
+        await db.query(`DELETE FROM "BudgetCategory" WHERE id = $1 AND "householdId" = $2`, [categoryId, h]);
+      });
+    }
+  }
+});
+
 test("an assistant runs the user's personal budget, which another member's assistant can't see", async ({ page }) => {
   const token = await makeToken(E2E_USER.id);
   const otherToken = await makeToken(E2E_USER_SV.id);

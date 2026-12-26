@@ -529,45 +529,9 @@ already here: Plan to Eat's staples list (low-stock auto-add and list
 templates), AnyList's recipe queue (GAP-51), planner search (GAP-59) and
 saved menus (GAP-52), Bring!'s activity log (GAP-65) and Grocy's prices per
 store (GAP-6). Searches on KitchenOwl and Todoist turned up nothing usable.
-Three gaps were left, all in the assistant tools (GAP-104 is since built:
-REQUIREMENTS.md, "MCP server"):
+Three gaps were left, all in the assistant tools (GAP-103 and GAP-104 are
+since built: REQUIREMENTS.md, "MCP server"):
 
-- [ ] **GAP-103. Don't log an expense twice when an assistant retries** (impact: high, effort: M) —
-      an assistant whose call times out may well send it again.
-      `register_receipt`, `cook_recipe` and `record_prep` already answer
-      such a repeat with the earlier result and `duplicate: true`, but
-      `add_transaction` (`src/lib/mcp/tools/budget.ts:222`),
-      `record_repayment` (`:742`) and `add_personal_transaction`
-      (`src/lib/mcp/tools/personal-budget.ts:194`) create a second row, so
-      the category total, Safe to spend or who owes whom is wrong until
-      someone notices. Found while comparing with the budget apps'
-      connectors; no competitor's retry handling was confirmed.
-      Build: before calling the action, each tool looks for a row created
-      in the last 5 minutes with the same values: category, amount to the
-      cent, date, trimmed description, planned bill and split for an
-      expense; both members, amount and date for a repayment. Two splits are
-      the same when each member's share and paid amount (0 when left out)
-      match to the cent, in any member order; ignore members with neither,
-      since `createTransactionAction` doesn't store them. Paid amounts
-      decide who owes whom, so equal shares alone aren't a repeat. Scope it
-      by household and by the token's own user as creator (by user for the
-      personal budget), so another member's equal purchase never matches.
-      On a match, create nothing and return that row's id with
-      `duplicate: true`. Two equal purchases in five minutes do happen
-      (two bus tickets), so add an optional `allowDuplicate: true` that
-      skips the check, and have the description tell the assistant to use
-      it only when the user means a second one. Keep it in the tools: the
-      app's own forms don't change. No migration. Two calls that overlap
-      can still both create a row, as with the existing guards; say so in
-      REQUIREMENTS.md. Money code, so flag it as human-only (AUTOPILOT.md).
-      Acceptance: for each of the three tools, unit tests show that a
-      repeat returns the first id and doesn't call the action, and that
-      `allowDuplicate`, another amount, date or description, other shares or
-      paid amounts, a row older than 5 minutes and another member's row all
-      still create. A repeat that lists the members in another order, or adds
-      one with no share and no payment, still matches.
-      `e2e/mcp-budget.spec.ts` sends the same `add_transaction` twice and
-      sees one expense, then a third time with `allowDuplicate` and sees two.
 - [ ] **GAP-105. Let an assistant search transactions, and say when the list is cut** (impact: med, effort: S) —
       a community Monarch connector has `search_transactions` by merchant
       or keyword. The Transactions tab has had search since GAP-63, but
