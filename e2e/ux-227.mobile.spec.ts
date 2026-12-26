@@ -13,7 +13,7 @@ for (const locale of LOCALES) {
     // Signed in, the language comes from the account (see smoke.spec.ts).
     test.use({ storageState: locale === "sv" ? STORAGE_STATE_SV : STORAGE_STATE });
 
-    test("a title has at least half its row and shows whole words", async ({ page, context, baseURL }, testInfo) => {
+    test("a title has at least half its row and shows whole words", async ({ page, context, baseURL }) => {
       await dismissCookieNotice(context, baseURL!);
       const ids = TITLES.map(() => uniqueId("e2e-ux227-text"));
       await withDb(async (client) => {
@@ -64,7 +64,6 @@ for (const locale of LOCALES) {
           expect(m.past, "badges stay inside the row").toEqual([]);
         }
         await expectNoHorizontalOverflow(page);
-        await testInfo.attach("tasks", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
       } finally {
         await withDb((client) =>
           client.query(`DELETE FROM "HouseholdTask" WHERE "householdId" = $1 AND id = ANY($2)`, [E2E_HOUSEHOLD.id, ids]),

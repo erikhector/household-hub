@@ -545,120 +545,131 @@ function TaskItemRow({
           })}
           onChange={handleToggleCompleted}
         />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <button
-            type="button"
-            className={`min-w-0 cursor-pointer rounded-sm text-left line-clamp-2 break-words focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:line-clamp-1 max-sm:min-h-11 pointer-coarse:min-h-11 max-sm:flex max-sm:items-center ${completed ? "text-muted-foreground line-through" : ""}`}
-            title={task.title}
-            onClick={(e) =>
-              e.currentTarget.closest("[data-swipe-row]")?.querySelector<HTMLElement>("[data-swipe-edit]")?.click()
-            }
-          >
-            {task.title}
-          </button>
-          {/* GAP-73: one truncated line of detail; the full text is in the
-              sheet the title opens. Plain text, so a pasted link stays text. */}
-          {task.notes && (
-            <p className="truncate pb-1 text-xs text-muted-foreground sm:pb-0" title={task.notes}>
-              {task.notes}
-            </p>
-          )}
-          {hasDetails && (
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pb-1 text-xs text-muted-foreground sm:pb-0">
-              {overdueDays > 0 && <TaskOverdueBadge days={overdueDays} label={dict.overdueLabel} />}
-              {dueLabel && <span>{dueLabel}</span>}
-              {startsLabel && <span>{startsLabel}</span>}
-              {recurrenceLabel && (
-                <Badge variant="outline" className="shrink-0 gap-1 text-muted-foreground">
-                  <Repeat className="size-3" />
-                  {recurrenceLabel}
-                </Badge>
-              )}
-              {nextDueLabel && <span>{nextDueLabel}</span>}
-              {/* Just whose turn is next — never a count or tally of who's
-                  done it how often (see REQUIREMENTS.md, "Household tasks"). */}
-              {nextInRotationName && <span>{format(dict.rotationNextLabel, { name: nextInRotationName })}</span>}
-              {task.skipped && <span>{dict.skippedLabel}</span>}
-              {task.completed && !task.skipped && (
-                <span>{format(dict.completedByLabel, { name: completerName ?? dict.unassignedBadge })}</span>
-              )}
-              {/* An open task can still carry a completedByMemberId from before it
-                  was reopened (manually, or automatically once its recurrence
-                  interval elapsed — see toggleTaskCompletedAction/recurrence.ts):
-                  that's real "last done by" history, not stale data, so surface it
-                  rather than letting it silently disappear once the task reopens. */}
-              {(!task.completed || task.skipped) && completerName && (
-                <span>{format(dict.lastCompletedByLabel, { name: completerName })}</span>
-              )}
-            </div>
-          )}
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {!task.completed && (
-            // A long name is cut short here (the full one is the tooltip and
-            // the edit sheet) so it can't squeeze the title.
-            <Badge
-              variant={assigneeName ? "secondary" : "outline"}
-              className="block max-w-28 truncate sm:max-w-48"
-              title={assigneeName}
+        {/* UX-227: the title keeps at least 6rem; with less than that beside
+            it, the assignee and the icons drop under it. In rem, so on a
+            phone it only trips at large text. */}
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 sm:gap-y-2">
+          <div className="flex min-w-0 grow basis-24 flex-col">
+            <button
+              type="button"
+              className={`flex min-w-0 cursor-pointer items-center rounded-sm text-left focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none max-sm:min-h-11 pointer-coarse:min-h-11 ${completed ? "text-muted-foreground line-through" : ""}`}
+              title={task.title}
+              onClick={(e) =>
+                e.currentTarget.closest("[data-swipe-row]")?.querySelector<HTMLElement>("[data-swipe-edit]")?.click()
+              }
             >
-              {assigneeName ?? dict.unassignedBadge}
-            </Badge>
-          )}
-          {/* Edit and Delete as icons from sm up. On a phone the row's left
-              swipe shows them, and the edit sheet (a tap on the title) has
-              Delete too, so the row carries neither (M6, M7); these buttons
-              stay mounted, hidden, for the swipe and the sheet to click. */}
-          <TaskFormDialog
-            mode="edit"
-            task={task}
-            todayWeekday={localWeekday(new Date(today * 24 * 60 * 60 * 1000), "UTC")}
-            members={members}
-            pantryItems={pantryItems}
-            dict={dict}
-            onDelete={() => deleteButtonRef.current?.click()}
-            onSkip={canSkip ? () => skipButtonRef.current?.click() : undefined}
-            trigger={
+              {/* The clamp is on the text, not on the button: the button is
+                  44 px tall for the finger, taller than one clamped line, and
+                  showed the top of the next one below it (UX-227). */}
+              <span className="min-w-0 line-clamp-2 break-words sm:pointer-fine:line-clamp-1 large-text:max-sm:line-clamp-3">
+                {task.title}
+              </span>
+            </button>
+            {/* GAP-73: one truncated line of detail; the full text is in the
+                sheet the title opens. Plain text, so a pasted link stays text. */}
+            {task.notes && (
+              <p className="truncate pb-1 text-xs text-muted-foreground sm:pb-0" title={task.notes}>
+                {task.notes}
+              </p>
+            )}
+            {hasDetails && (
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pb-1 text-xs text-muted-foreground sm:pb-0">
+                {overdueDays > 0 && <TaskOverdueBadge days={overdueDays} label={dict.overdueLabel} />}
+                {dueLabel && <span>{dueLabel}</span>}
+                {startsLabel && <span>{startsLabel}</span>}
+                {recurrenceLabel && (
+                  // Wraps rather than run past the row's edge at 200% text.
+                  <Badge variant="outline" className="h-auto min-h-5 max-w-full gap-1 whitespace-normal text-muted-foreground">
+                    <Repeat className="size-3" />
+                    {recurrenceLabel}
+                  </Badge>
+                )}
+                {nextDueLabel && <span>{nextDueLabel}</span>}
+                {/* Just whose turn is next — never a count or tally of who's
+                    done it how often (see REQUIREMENTS.md, "Household tasks"). */}
+                {nextInRotationName && <span>{format(dict.rotationNextLabel, { name: nextInRotationName })}</span>}
+                {task.skipped && <span>{dict.skippedLabel}</span>}
+                {task.completed && !task.skipped && (
+                  <span>{format(dict.completedByLabel, { name: completerName ?? dict.unassignedBadge })}</span>
+                )}
+                {/* An open task can still carry a completedByMemberId from before it
+                    was reopened (manually, or automatically once its recurrence
+                    interval elapsed — see toggleTaskCompletedAction/recurrence.ts):
+                    that's real "last done by" history, not stale data, so surface it
+                    rather than letting it silently disappear once the task reopens. */}
+                {(!task.completed || task.skipped) && completerName && (
+                  <span>{format(dict.lastCompletedByLabel, { name: completerName })}</span>
+                )}
+              </div>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-2 sm:ml-auto">
+            {!task.completed && (
+              // A long name is cut short here (the full one is the tooltip and
+              // the edit sheet) so it can't squeeze the title.
+              <Badge
+                variant={assigneeName ? "secondary" : "outline"}
+                className="block max-w-28 truncate sm:max-w-48"
+                title={assigneeName}
+              >
+                {assigneeName ?? dict.unassignedBadge}
+              </Badge>
+            )}
+            {/* Edit and Delete as icons from sm up. On a phone the row's left
+                swipe shows them, and the edit sheet (a tap on the title) has
+                Delete too, so the row carries neither (M6, M7); these buttons
+                stay mounted, hidden, for the swipe and the sheet to click. */}
+            <TaskFormDialog
+              mode="edit"
+              task={task}
+              todayWeekday={localWeekday(new Date(today * 24 * 60 * 60 * 1000), "UTC")}
+              members={members}
+              pantryItems={pantryItems}
+              dict={dict}
+              onDelete={() => deleteButtonRef.current?.click()}
+              onSkip={canSkip ? () => skipButtonRef.current?.click() : undefined}
+              trigger={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  data-swipe-edit
+                  className="size-7 shrink-0 text-muted-foreground hover:text-foreground max-sm:hidden"
+                  aria-label={format(dict.editTaskAriaLabel, { title: task.title })}
+                >
+                  <Pencil className="size-3.5" />
+                </Button>
+              }
+            />
+            {/* GAP-60: only a repeating task that is open can be skipped. From sm
+                up it is this icon; on a phone the edit sheet carries the button
+                (same hand-off as Delete), so the row stays one line. */}
+            {canSkip && (
               <Button
+                ref={skipButtonRef}
                 variant="ghost"
                 size="icon"
-                data-swipe-edit
                 className="size-7 shrink-0 text-muted-foreground hover:text-foreground max-sm:hidden"
-                aria-label={format(dict.editTaskAriaLabel, { title: task.title })}
+                aria-label={format(dict.skipTaskAriaLabel, { title: task.title })}
+                onClick={() => onSkip(task)}
               >
-                <Pencil className="size-3.5" />
+                <SkipForward className="size-3.5" />
               </Button>
-            }
-          />
-          {/* GAP-60: only a repeating task that is open can be skipped. From sm
-              up it is this icon; on a phone the edit sheet carries the button
-              (same hand-off as Delete), so the row stays one line. */}
-          {canSkip && (
+            )}
+            {/* UX-49: removes at once with the same Undo toast as the swipe,
+                not a "can't be undone" confirm for a task that is one tap to
+                add back. */}
             <Button
-              ref={skipButtonRef}
+              ref={deleteButtonRef}
               variant="ghost"
               size="icon"
-              className="size-7 shrink-0 text-muted-foreground hover:text-foreground max-sm:hidden"
-              aria-label={format(dict.skipTaskAriaLabel, { title: task.title })}
-              onClick={() => onSkip(task)}
+              data-row-delete
+              className="size-7 shrink-0 text-muted-foreground hover:text-destructive max-sm:hidden"
+              aria-label={format(dict.deleteTaskAriaLabel, { title: task.title })}
+              onClick={() => onDelete(task)}
             >
-              <SkipForward className="size-3.5" />
+              <Trash2 className="size-3.5" />
             </Button>
-          )}
-          {/* UX-49: removes at once with the same Undo toast as the swipe,
-              not a "can't be undone" confirm for a task that is one tap to
-              add back. */}
-          <Button
-            ref={deleteButtonRef}
-            variant="ghost"
-            size="icon"
-            data-row-delete
-            className="size-7 shrink-0 text-muted-foreground hover:text-destructive max-sm:hidden"
-            aria-label={format(dict.deleteTaskAriaLabel, { title: task.title })}
-            onClick={() => onDelete(task)}
-          >
-            <Trash2 className="size-3.5" />
-          </Button>
+          </div>
         </div>
       </div>
     </SwipeRow>

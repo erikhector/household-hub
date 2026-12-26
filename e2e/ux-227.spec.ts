@@ -76,7 +76,6 @@ for (const locale of LOCALES) {
           }
         }
         await expectNoHorizontalOverflow(page);
-        await testInfo.attach("tasks", { body: await page.screenshot(), contentType: "image/png" });
       } finally {
         await withDb((client) =>
           client.query(`DELETE FROM "HouseholdTask" WHERE "householdId" = $1 AND id = ANY($2)`, [
