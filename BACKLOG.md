@@ -456,6 +456,95 @@ wait on INFRA-1. Two gaps were left, both since built: GAP-101 on the receipt
 → budget step (REQUIREMENTS.md, "Split an expense by category") and GAP-102
 in the assistant tools ("MCP server").
 
+### 2026-12-26 scan
+
+Checked Plan to Eat, AnyList, Bring! and Grocy, plus the MCP connectors of
+Pantryfy, YNAB and Monarch (community-built for Monarch), from search
+summaries, since the sites themselves weren't reachable. Most of it is
+already here: Plan to Eat's staples list (low-stock auto-add and list
+templates), AnyList's recipe queue (GAP-51), planner search (GAP-59) and
+saved menus (GAP-52), Bring!'s activity log (GAP-65) and Grocy's prices per
+store (GAP-6). Searches on KitchenOwl and Todoist turned up nothing usable.
+Three gaps were left, all in the assistant tools:
+
+- [ ] **GAP-103. Don't log an expense twice when an assistant retries** (impact: high, effort: M) —
+      an assistant whose call times out may well send it again.
+      `register_receipt`, `cook_recipe` and `record_prep` already answer
+      such a repeat with the earlier result and `duplicate: true`, but
+      `add_transaction` (`src/lib/mcp/tools/budget.ts:222`),
+      `record_repayment` (`:742`) and `add_personal_transaction`
+      (`src/lib/mcp/tools/personal-budget.ts:194`) create a second row, so
+      the category total, Safe to spend or who owes whom is wrong until
+      someone notices. Found while comparing with the budget apps'
+      connectors; no competitor's retry handling was confirmed.
+      Build: before calling the action, each tool looks for a row created
+      in the last 5 minutes with the same values: category, amount to the
+      cent, date, trimmed description, planned bill and member shares for
+      an expense; both members, amount and date for a repayment. Scope it
+      by household and by the token's own user as creator (by user for the
+      personal budget), so another member's equal purchase never matches.
+      On a match, create nothing and return that row's id with
+      `duplicate: true`. Two equal purchases in five minutes do happen
+      (two bus tickets), so add an optional `allowDuplicate: true` that
+      skips the check, and have the description tell the assistant to use
+      it only when the user means a second one. Keep it in the tools: the
+      app's own forms don't change. No migration. Two calls that overlap
+      can still both create a row, as with the existing guards; say so in
+      REQUIREMENTS.md. Money code, so flag it as human-only (AUTOPILOT.md).
+      Acceptance: for each of the three tools, unit tests show that a
+      repeat returns the first id and doesn't call the action, and that
+      `allowDuplicate`, another amount, date or description, other shares,
+      a row older than 5 minutes and another member's row all still
+      create. `e2e/mcp-budget.spec.ts` sends the same `add_transaction`
+      twice and sees one expense, then a third time with `allowDuplicate`
+      and sees two.
+- [ ] **GAP-104. Let an assistant ask what's expiring** (impact: med, effort: S) —
+      Pantryfy's connector has a tool for it (`pantry_expiring`, 1 to 30
+      days). Ours has no expiry filter: `list_inventory`
+      (`src/lib/mcp/tools/inventory.ts:60`) can narrow to low stock but not
+      to dates, and it returns the first 200 items by name, so "what should
+      we eat up this week?" means reading the whole pantry, and in a larger
+      one misses whatever sorts after the 200th. Build an optional
+      `expiringWithinDays` (whole number, 0 to 365) on `list_inventory`:
+      in-stock items (`quantity > 0`, as the expiry alert in
+      `src/lib/notifications.ts` counts them) whose `expiresAt` is on or
+      before that many days from today in the user's time zone, already
+      expired ones included, soonest first. It combines with the other
+      filters, and `total` counts the matches. Also return each item's
+      `expiresAtEstimated`, so the assistant can say "probably", as the app
+      does. Without the new input, the order and the matches stay as they
+      are.
+      Acceptance: unit tests show the filter's `where` and order, that it
+      combines with `location`, and that an out-of-stock or undated item is
+      left out. `e2e/mcp-pantry.spec.ts` adds an expired item, one due in 2
+      days, one due in 20 and one with no date, asks for 7 days, and gets
+      the first two, in that order.
+- [ ] **GAP-105. Let an assistant search transactions, and say when the list is cut** (impact: med, effort: S) —
+      a community Monarch connector has `search_transactions` by merchant
+      or keyword. The Transactions tab has had search since GAP-63, but
+      `list_transactions` (`src/lib/mcp/tools/budget.ts:181`) and
+      `list_personal_transactions`
+      (`src/lib/mcp/tools/personal-budget.ts:162`) filter only by date and
+      category, so "how much have we spent at IKEA this year?" makes the
+      assistant read every row. Both also stop at 500 rows without saying
+      so, so a sum over a long range can be wrong with no sign of it.
+      Build an optional `search` (trimmed, up to 80 characters) on both
+      tools, matching as the tab does with `transactionMatchesSearch`
+      (`src/lib/budget-transaction-search.ts`: description or category
+      name, ignoring case and accents, or an exact amount). Postgres can't
+      ignore accents without an extension, so match in code over light rows
+      (id, description, category name, amount) for the dates, then load the
+      full rows for the newest 500 matches. Both tools also return `total`
+      (every match), `totalsByType` (the matches' amounts summed per
+      transaction type, over all of them and not just the rows returned)
+      and `truncated`. Reads only: no stored amount changes.
+      Acceptance: unit tests show that "cafe" finds "Café", "340,50" finds
+      that amount, 501 matches return 500 rows with `truncated: true` and
+      totals over all 501, and that each query stays scoped to the
+      household or user. `e2e/mcp-budget.spec.ts` adds two expenses with
+      one unique word and one without, searches for the word, and gets two
+      rows and their sum.
+
 ## Needs a decision before building
 
 - [ ] **AUTO-13. Receipts that arrive by themselves** `[!]` needs a product
