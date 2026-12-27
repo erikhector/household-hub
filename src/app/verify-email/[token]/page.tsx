@@ -37,6 +37,7 @@ export default async function VerifyEmailPage(props: PageProps<"/verify-email/[t
           token={token}
           brand={dict.auth.brand}
           isAuthenticated={Boolean(userId)}
+          requestFailed={dict.errors.requestFailed}
           dict={dict.auth.verifyEmail}
         />
       </main>
