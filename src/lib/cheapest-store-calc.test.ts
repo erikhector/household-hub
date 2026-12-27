@@ -1,15 +1,20 @@
 import { describe, expect, it } from "vitest";
-import {
-  computeBasketStoreComparison,
-  computeCheapestStoreComparisons,
-  type PriceHistoryStoreRow,
-} from "@/lib/cheapest-store-calc";
+import * as calc from "@/lib/cheapest-store-calc";
+import { unitPricesByItem, type PurchaseRow } from "@/lib/unit-price-calc";
 
-function row(overrides: Partial<PriceHistoryStoreRow>): PriceHistoryStoreRow {
+// From rows as the page has them, through the per-unit step it runs first.
+const computeCheapestStoreComparisons = (rows: PurchaseRow[]) =>
+  calc.computeCheapestStoreComparisons(unitPricesByItem(rows));
+const computeBasketStoreComparison = (rows: PurchaseRow[], pendingItemIds: string[]) =>
+  calc.computeBasketStoreComparison(unitPricesByItem(rows), pendingItemIds);
+
+function row(overrides: Partial<PurchaseRow>): PurchaseRow {
   return {
     inventoryItemId: "item-1",
     itemName: "Milk",
     price: 20,
+    quantity: 1,
+    unit: "pcs",
     store: "ICA",
     date: new Date(2026, 0, 1),
     ...overrides,
@@ -39,7 +44,7 @@ describe("computeCheapestStoreComparisons", () => {
       row({ store: "Coop", price: 19, date: new Date(2026, 0, 2) }),
     ]);
     expect(result).toEqual([
-      { id: "item-1", name: "Milk", cheapestStore: "Coop", cheapestPrice: 19, storeCount: 2 },
+      { id: "item-1", name: "Milk", cheapestStore: "Coop", cheapestPrice: 19, unit: "pcs", storeCount: 2 },
     ]);
   });
 
@@ -52,7 +57,7 @@ describe("computeCheapestStoreComparisons", () => {
       row({ store: "Coop", price: 20, date: new Date(2026, 0, 5) }),
     ]);
     expect(result).toEqual([
-      { id: "item-1", name: "Milk", cheapestStore: "Coop", cheapestPrice: 20, storeCount: 2 },
+      { id: "item-1", name: "Milk", cheapestStore: "Coop", cheapestPrice: 20, unit: "pcs", storeCount: 2 },
     ]);
   });
 
@@ -67,6 +72,7 @@ describe("computeCheapestStoreComparisons", () => {
       name: "Milk",
       cheapestStore: "Coop",
       cheapestPrice: 20,
+      unit: "pcs",
       storeCount: 2,
     });
   });
@@ -78,7 +84,7 @@ describe("computeCheapestStoreComparisons", () => {
       row({ store: "Hemköp", price: 22 }),
     ]);
     expect(result).toEqual([
-      { id: "item-1", name: "Milk", cheapestStore: "Coop", cheapestPrice: 19, storeCount: 3 },
+      { id: "item-1", name: "Milk", cheapestStore: "Coop", cheapestPrice: 19, unit: "pcs", storeCount: 3 },
     ]);
   });
 
@@ -107,8 +113,26 @@ describe("computeCheapestStoreComparisons", () => {
       row({ store: "Coop", price: 19, date: new Date(2026, 0, 2) }),
     ]);
     expect(result).toEqual([
-      { id: "item-1", name: "Milk", cheapestStore: "ICA Maxi", cheapestPrice: 17, storeCount: 2 },
+      { id: "item-1", name: "Milk", cheapestStore: "ICA Maxi", cheapestPrice: 17, unit: "pcs", storeCount: 2 },
     ]);
+  });
+
+  it("compares per unit: 2 for 30 beats 1 for 20", () => {
+    const result = computeCheapestStoreComparisons([
+      row({ store: "Coop", price: 20, quantity: 1 }),
+      row({ store: "ICA", price: 30, quantity: 2 }),
+    ]);
+    expect(result).toEqual([
+      { id: "item-1", name: "Milk", cheapestStore: "ICA", cheapestPrice: 15, unit: "pcs", storeCount: 2 },
+    ]);
+  });
+
+  it("doesn't count a store whose only price has no quantity", () => {
+    const result = computeCheapestStoreComparisons([
+      row({ store: "Coop", price: 5, quantity: null }),
+      row({ store: "ICA", price: 20 }),
+    ]);
+    expect(result).toEqual([]);
   });
 });
 
@@ -227,5 +251,19 @@ describe("computeBasketStoreComparison", () => {
       bread("Coop", 35),
     ];
     expect(computeBasketStoreComparison(rows, ["milk", "bread"])?.stores[0].total).toBe(50);
+  });
+  it("prices each item for the same amount at every store: what was bought last", () => {
+    const rows = [
+      // 20 each at ICA, 15 each at Coop; the newest purchase was 2.
+      { ...milk("ICA", 20, new Date(2026, 0, 1)), quantity: 1 },
+      { ...milk("Coop", 30, new Date(2026, 0, 2)), quantity: 2 },
+      // 60 per kg at ICA, 50 at Coop; the newest purchase was 500 g.
+      { ...bread("Coop", 100, new Date(2026, 0, 1)), quantity: 2, unit: "kg" },
+      { ...bread("ICA", 30, new Date(2026, 0, 2)), quantity: 500, unit: "g" },
+    ];
+    expect(computeBasketStoreComparison(rows, ["milk", "bread"])?.stores).toEqual([
+      { store: "Coop", total: 30 + 25, pricedCount: 2 },
+      { store: "ICA", total: 40 + 30, pricedCount: 2 },
+    ]);
   });
 });

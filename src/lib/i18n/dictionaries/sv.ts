@@ -3536,12 +3536,14 @@ export const sv = {
       spendingSubtitle:
         "Total uppskattad utgift per månad, från varor på inköpslistan som markerats köpta med ett pris.",
       trendsTitle: "Prisutveckling",
-      trendsSubtitle: "Varor med tillräcklig inköpshistorik för att visa en meningsfull trend.",
+      trendsSubtitle: "Vad en enhet kostar över tid, för varor du köpt tillräckligt ofta för att jämföra.",
       // UX-114: one line standing in for every card with nothing to show yet.
       emptyCollapsed: "Pris- och skafferiinsikter dyker upp när du skannar kvitton och anger butik.",
       latestPrice: "Senaste",
+      // GAP-106: "SEK 15.00 / l", as on the item page's recent prices.
+      pricePerUnit: "{price} / {unit}",
       cheapestStoreTitle: "Billigast butik",
-      cheapestStoreSubtitle: "Varor du köpt i mer än en butik, och vilken som var billigast senast.",
+      cheapestStoreSubtitle: "Varor du köpt i mer än en butik, och vilken som var billigast per enhet senast.",
       cheapestStoreLabel: "Billigast hos {store}:",
       stockValueTitle: "Hemma just nu",
       stockValueSubtitle:
@@ -3556,7 +3558,7 @@ export const sv = {
       },
       basketTitle: "Din lista, butik för butik",
       basketSubtitle:
-        "Vad de oavbockade varorna på dina inköpslistor kostade senast i varje butik. Bara varor du köpt i 2+ butiker räknas.",
+        "Vad de oavbockade varorna på dina inköpslistor skulle kosta i varje butik, till det pris du senast betalade där. Alla butiker räknas på samma mängd: den du köpte senast. Bara varor du köpt i 2+ butiker räknas.",
       basketCoverage: "{count} av {total} varor prissatta",
       basketAllPriced: "Alla {total} varor prissatta",
       basketCheapestBadge: "Billigast",

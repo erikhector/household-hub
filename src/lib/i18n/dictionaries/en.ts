@@ -3759,13 +3759,15 @@ export const en = {
       spendingSubtitle:
         "Total estimated spend per month, from shopping list items marked purchased with a price.",
       trendsTitle: "Price trends",
-      trendsSubtitle: "Items with enough purchase history to show a meaningful trend.",
+      trendsSubtitle: "What one unit costs over time, for items you've bought often enough to compare.",
       // UX-114: one line standing in for every card with nothing to show yet.
       emptyCollapsed: "Price and pantry insights appear once you scan receipts and add a store name when you do.",
       latestPrice: "Latest",
+      // GAP-106: "SEK 15.00 / l", as on the item page's recent prices.
+      pricePerUnit: "{price} / {unit}",
       cheapestStoreTitle: "Cheapest store",
       cheapestStoreSubtitle:
-        "Items you've bought at more than one store, and which was cheapest last time.",
+        "Items you've bought at more than one store, and which was cheapest per unit last time.",
       cheapestStoreLabel: "Cheapest at {store}:",
       stockValueTitle: "On hand now",
       stockValueSubtitle:
@@ -3780,7 +3782,7 @@ export const en = {
       },
       basketTitle: "Your list, store by store",
       basketSubtitle:
-        "What the unchecked items on your shopping lists cost last time at each store. Only items you've bought at 2+ stores are counted.",
+        "What the unchecked items on your shopping lists would cost at each store, at the last price you paid there. Every store is priced for the same amount: what you bought last time. Only items you've bought at 2+ stores are counted.",
       // {total} is always ≥ 2 (MIN_BASKET_ITEMS), so no singular form needed.
       basketCoverage: "{count} of {total} items priced",
       basketAllPriced: "All {total} items priced",

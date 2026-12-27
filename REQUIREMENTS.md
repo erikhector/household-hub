@@ -2943,6 +2943,29 @@ item is marked purchased with an estimated price
 `inventoryItem: { householdId }`, since `PriceHistory` itself has no
 `householdId` column).
 
+**Prices are compared per unit (GAP-106).** `PriceHistory.price` is what the
+whole purchased line cost, so one milk for 15 and later two for 30 used to
+read as "+100%", and a store where you bought two packs lost to one that
+sold you a single dearer pack. `unitPricesByItem`
+(`src/lib/unit-price-calc.ts`, pure and unit-tested) now puts each item's
+rows on a common footing before the trend, the cheapest store and the basket
+are worked out:
+
+- The unit of the item's newest usable row is the yardstick, and every price
+  is divided by its quantity in that unit (500 g for 30 and 1 kg for 60 are
+  the same price).
+- A row with no price, quantity or unit, or whose unit doesn't convert into
+  the yardstick, is left out. That includes every row from before GAP-9. The
+  rules are the price-jump alert's own (`isValid` and `quantityIn` in
+  `src/lib/price-spike.ts`), so the alert and the cards it links to count the
+  same rows.
+- Prices are shown with their unit, "SEK 15.00 / l", as in the item page's
+  "Recent prices". Grams and millilitres are shown per kg and per l, since a
+  price per gram would round to 0.06.
+
+"Grocery spending over time" is about what was spent, so it keeps the line
+totals. Nothing stored changed.
+
 - **Spending over time**: a per-month total of every priced purchase,
   shown as a simple bar per month (most recent 12 months). No charting
   library is installed in this app (checked `package.json` before adding
@@ -2958,14 +2981,23 @@ item is marked purchased with an estimated price
   year no longer counts as an item's "first" price or a store's "last"
   price).
 - **Price trend per item**: grouped by `inventoryItemId`, an item needs at
-  least 3 recorded `PriceHistory` points before it's considered to have
+  least 3 comparable purchases (see "Prices are compared per unit" above)
+  before it's considered to have
   "enough history to be meaningful" and gets a card — fewer than that and
   a trend line would be noise, not signal. Each qualifying item's card shows
   a small hand-rolled inline SVG polyline (a sparkline, not a library
-  chart), its latest recorded price and date, and the percent change from
-  its first to its latest recorded price (colored `text-success` when the
+  chart), its latest unit price and date, and the percent change from
+  its first to its latest unit price (`computeItemPriceTrends`; colored `text-success` when the
   price has gone down, `text-destructive` when it's gone up — the same
   green/red semantic the rest of the budget page uses for income/expense).
+  The sparkline stretches any spread to its full height, so it draws
+  `chartPrices`: prices less than 0.05% apart, too little to show in the
+  percentage, are drawn as equal and give a flat line. Otherwise the
+  rounding left by dividing (4.20 / 3, or 437 g for 52.00) would look like a
+  steep rise beside "0.0%".
+- Item and store names in the trend, "Cheapest store" and "Your list, store
+  by store" cards wrap instead of being cut, since the cards show the name
+  nowhere else.
 - Both charts use only the existing `--chart-1..5` tokens — the monthly bars
   via `bg-chart-1`, the sparkline via `stroke-chart-4`/`fill-chart-4` — using
   Tailwind v4's auto-generated utilities for those tokens (already mapped in
@@ -2975,7 +3007,7 @@ item is marked purchased with an estimated price
   are separate per section, same dashed-border/muted-text treatment as
   `noCategoriesWarning` elsewhere on the page.
 - **Cheapest store**: a third section below the two charts above, showing
-  which store had the cheapest last recorded price for any item bought at
+  which store had the cheapest last recorded unit price for any item bought at
   ≥2 distinct stores — see "Store name and cheapest-store comparison
   (GAP-6)" below for the full write-up (it's grouped there with the receipt
   scan/register changes that feed it `PriceHistory.store`
@@ -3228,7 +3260,8 @@ top of it. No migration was needed.
   spending over time" and "Price trends" — a plain one-line-per-item list,
   not a chart, since there's nothing to plot, just a fact to surface. For
   every item with at least 2 distinct non-null `store` values on record, it
-  shows which store had the *cheapest last recorded price* — deliberately
+  shows which store had the *cheapest last recorded price per unit*
+  (GAP-106; 2 for 30 beats 1 for 20), with that price and its unit — deliberately
   "last recorded", not "lowest ever", so it reflects what you'd likely pay
   today at each store rather than a historical low that might no longer
   hold (the ICA-app-style comparison this data already supported once
@@ -3238,9 +3271,9 @@ top of it. No migration was needed.
   page into a dependency-free calculator" convention as
   `safe-to-spend-calc.ts` — fed the same `priceHistoryRows` query
   `src/app/dashboard/budget/page.tsx` already runs for the two charts
-  above it, so it costs no extra query. It's independent of
-  `MIN_PRICE_POINTS_FOR_TREND`: an item only needs 2 rows from 2 different
-  stores to appear here, even if that's not (yet) enough total history for
+  above it (as unit prices), so it costs no extra query. It's independent of
+  `MIN_PRICE_POINTS_FOR_TREND`: an item only needs 2 comparable rows from 2
+  different stores to appear here, even if that's not (yet) enough total history for
   a trend card.
 - **Whole-basket comparison (GAP-34)**: a "Your list, store by store" card
   right below "Cheapest store" answers the Listonic/Out of Milk question —
@@ -3252,7 +3285,7 @@ top of it. No migration was needed.
   shows an empty state instead. `computeBasketStoreComparison` (same
   module, sharing GAP-6's "last recorded price per store, store names
   folded case/whitespace-insensitively" helper so the two can't drift)
-  sums each store's last recorded price over the items it has one for.
+  sums what each store would charge for the items it has a price for.
   - **Coverage is always shown, never hidden**: not every store has a price
     for every item. Rather than rank on only the items *every* store has in
     common — an intersection that one rarely visited store can collapse to
@@ -3263,9 +3296,11 @@ top of it. No migration was needed.
     under the list says so whenever any store is partial. The "Cheapest"
     badge only appears when at least two stores price the *whole* basket,
     and goes to the cheaper of those.
-  - Prices are summed as recorded (whole-line prices, not rescaled to the
-    list row's quantity — units differ too often between receipts and list
-    rows for rescaling to be honest). It reads the same `priceHistoryRows`
+  - **Same amount everywhere (GAP-106)**: each item's last unit price at a
+    store is multiplied by one amount, the one on the item's newest usable
+    purchase at any store, and the card's subtitle says so. The list row's
+    own quantity isn't used: it's often a default 1, or in a unit no receipt
+    uses. It reads the same `priceHistoryRows`
     as the rest of the analyzer plus one small `ShoppingListItem` id query
     in the same `Promise.all`. No schema change.
 

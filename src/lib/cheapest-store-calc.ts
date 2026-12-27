@@ -3,7 +3,8 @@
 // Budgeting. Kept dependency-free (no Prisma import) so it's unit-testable
 // with plain fixtures; src/app/dashboard/budget/page.tsx is the only
 // caller, feeding it the same `priceHistoryRows` query it already runs for
-// the rest of the analyzer.
+// the rest of the analyzer, as unit prices (GAP-106, unit-price-calc.ts):
+// two packs for 30 at one store is a better price than one for 20 at another.
 //
 // `PriceHistory.store` has existed in the schema since AUTO-9's groundwork,
 // but nothing ever wrote it until GAP-6 threaded an optional store name
@@ -11,20 +12,17 @@
 // null `store` — this only ever surfaces an item once *it* has at least two
 // rows with a *distinct, non-null* store, the same "enough data to mean
 // something" bar MIN_PRICE_POINTS_FOR_TREND sets for the trend cards above.
+// Rows that can't be put on a per-unit footing don't count towards it.
 
-export type PriceHistoryStoreRow = {
-  inventoryItemId: string;
-  itemName: string;
-  price: number;
-  store: string | null;
-  date: Date;
-};
+import type { ItemUnitPrices } from "@/lib/unit-price-calc";
 
 export type StoreComparison = {
   id: string;
   name: string;
   cheapestStore: string;
+  // For one `unit`, not for whatever amount was bought there.
   cheapestPrice: number;
+  unit: string;
   // How many distinct stores this item has been priced at — shown as "vs N
   // other store(s)" so the household knows there's more behind the headline
   // number, without listing every store's price (see cost-analyzer.tsx's
@@ -35,33 +33,23 @@ export type StoreComparison = {
 
 type LastStorePrice = { store: string; price: number; date: Date };
 
-// Shared by both calculators in this module: each item's *last recorded*
+// Shared by both calculators in this module: an item's *last recorded* unit
 // price at every distinct store, keyed by the case/whitespace-folded store
 // name. Factored out of computeCheapestStoreComparisons (GAP-34) so the
 // basket comparison can never drift from the per-item one on what "that
 // store's price" means.
-function lastPricePerItemStore(rows: PriceHistoryStoreRow[]) {
-  const lastByItemStore = new Map<string, Map<string, LastStorePrice>>();
-  const namesById = new Map<string, string>();
-
-  for (const row of rows) {
-    const store = row.store?.trim();
-    if (!store) continue;
-    namesById.set(row.inventoryItemId, row.itemName);
-    const perStore = lastByItemStore.get(row.inventoryItemId) ?? new Map<string, LastStorePrice>();
-    const storeKey = store.toLocaleLowerCase();
-    const existing = perStore.get(storeKey);
-    if (!existing || row.date >= existing.date) {
-      perStore.set(storeKey, { store, price: row.price, date: row.date });
-    }
-    lastByItemStore.set(row.inventoryItemId, perStore);
+function lastPricePerStore(item: ItemUnitPrices): Map<string, LastStorePrice> {
+  const perStore = new Map<string, LastStorePrice>();
+  // Oldest first, so the last one written per store is its newest.
+  for (const { price, date, store: recordedStore } of item.points) {
+    const store = recordedStore?.trim();
+    if (store) perStore.set(store.toLocaleLowerCase(), { store, price, date });
   }
-
-  return { lastByItemStore, namesById };
+  return perStore;
 }
 
 /**
- * For each item, finds the *last recorded* price at every distinct store
+ * For each item, finds the *last recorded* unit price at every distinct store
  * it's been bought at (not the lowest price ever seen — "last time" is the
  * ICA-app-style comparison this is modeled on: what would I pay *today* at
  * each store, going by the most recent data point), then picks the
@@ -72,18 +60,11 @@ function lastPricePerItemStore(rows: PriceHistoryStoreRow[]) {
  * case- and whitespace-insensitively — "ICA" one week and "ica " the next
  * is one store, not a two-store comparison against itself. The name shown
  * is whichever spelling that store's most recent row used.
- *
- * Rows are expected in no particular order; this sorts each store's
- * candidates by date itself rather than relying on the caller's query
- * order, so it's safe to feed it the same `orderBy: { date: "asc" }` rows
- * page.tsx already fetches for the trend charts above (or, in a test, an
- * unordered fixture).
  */
-export function computeCheapestStoreComparisons(rows: PriceHistoryStoreRow[]): StoreComparison[] {
-  const { lastByItemStore, namesById } = lastPricePerItemStore(rows);
-
+export function computeCheapestStoreComparisons(items: ItemUnitPrices[]): StoreComparison[] {
   const comparisons: StoreComparison[] = [];
-  for (const [itemId, perStore] of lastByItemStore) {
+  for (const item of items) {
+    const perStore = lastPricePerStore(item);
     if (perStore.size < 2) continue;
 
     let cheapestStore = "";
@@ -96,10 +77,11 @@ export function computeCheapestStoreComparisons(rows: PriceHistoryStoreRow[]): S
     }
 
     comparisons.push({
-      id: itemId,
-      name: namesById.get(itemId) ?? "",
+      id: item.id,
+      name: item.name,
       cheapestStore,
       cheapestPrice,
+      unit: item.unit,
       storeCount: perStore.size,
     });
   }
@@ -109,8 +91,8 @@ export function computeCheapestStoreComparisons(rows: PriceHistoryStoreRow[]): S
 
 type BasketStoreTotal = {
   store: string;
-  // Sum of this store's last recorded price for the `pricedCount` basket
-  // items it has one for — *only* those items. When pricedCount is below
+  // What the `pricedCount` basket items this store has a price for would cost
+  // there — *only* those items. When pricedCount is below
   // BasketComparison.itemCount this is a partial total and the UI must say
   // so ("N of M items priced"); it is never a whole-basket figure.
   total: number;
@@ -166,36 +148,40 @@ const MIN_BASKET_ITEMS = 2;
  * for the expensive coffee can't come out on top. Equal coverage and total
  * fall back to store name, for a stable order.
  *
- * Prices are summed as recorded: PriceHistory.price is the whole purchased
- * line's price, not per unit, and this deliberately doesn't rescale it to
- * the list row's quantity — units differ between receipts and list rows
- * often enough that rescaling would invent precision the data doesn't
- * have. It answers "what did these items cost last time at each store",
- * the same framing GAP-6 uses per item.
+ * Amounts (GAP-106): an item is priced for the same amount at every store,
+ * the one on its newest usable purchase, wherever that was. Summing the
+ * recorded line prices instead made a store look dear for having sold the
+ * household two packs. The amount is deliberately not the list row's:
+ * those are often a default "1" or in a unit no receipt uses, while the last
+ * purchase is by definition in a unit the prices convert to. The card says
+ * which amount it is.
  */
 export function computeBasketStoreComparison(
-  rows: PriceHistoryStoreRow[],
+  items: ItemUnitPrices[],
   pendingItemIds: Iterable<string>,
 ): BasketComparison | null {
   const pending = new Set(pendingItemIds);
-  const { lastByItemStore } = lastPricePerItemStore(
-    rows.filter((row) => pending.has(row.inventoryItemId)),
-  );
-
-  const qualifying = [...lastByItemStore.values()].filter((perStore) => perStore.size >= 2);
+  const qualifying = items
+    .filter((item) => pending.has(item.id))
+    .map((item) => ({
+      amount: item.points[item.points.length - 1].quantity,
+      perStore: lastPricePerStore(item),
+    }))
+    .filter(({ perStore }) => perStore.size >= 2);
   if (qualifying.length < MIN_BASKET_ITEMS) return null;
 
   // Keyed by the folded store name, same as per item; the spelling shown is
   // the most recent one that store was recorded under across the basket.
   const byStore = new Map<string, BasketStoreTotal & { date: Date }>();
-  for (const perStore of qualifying) {
+  for (const { amount, perStore } of qualifying) {
     for (const [storeKey, { store, price, date }] of perStore) {
+      const cost = price * amount;
       const existing = byStore.get(storeKey);
       if (!existing) {
-        byStore.set(storeKey, { store, total: price, pricedCount: 1, date });
+        byStore.set(storeKey, { store, total: cost, pricedCount: 1, date });
         continue;
       }
-      existing.total += price;
+      existing.total += cost;
       existing.pricedCount += 1;
       if (date >= existing.date) {
         existing.store = store;
