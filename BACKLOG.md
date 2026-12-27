@@ -137,6 +137,90 @@ Parallel-safe except where noted.
 
 ### UX
 
+- [ ] **UX-228. Keep the verify and unsubscribe links on their page when the request is dropped** (impact: high, effort: S) —
+      opening the link in the verification mail on a bad connection replaces
+      the page with "Something went wrong / An unexpected error occurred" and
+      a "Back to dashboard" button, for someone who can't log in until this
+      very link works. `/unsubscribe/[token]` does the same. Both pages submit
+      themselves on load, so the user hasn't even tapped anything. Reproduced
+      on Pixel 7 and at 320 px, in English and Swedish, by aborting the POST;
+      "Try again" while still offline lands on the same crash page. UX-210
+      guarded the other signed-out forms but not these two: the actions go
+      straight into `useActionState` in
+      `src/components/auth/verify-email-client.tsx:25` and
+      `src/components/auth/digest-unsubscribe-client.tsx:26`. By reading, the
+      "generic" failure in `verify-email-client.tsx` also says "Please try
+      again" but only offers "Log in to request a new link". Breaks M8 and
+      M5. Fix: wrap both in `guardFormAction` (it re-throws the redirect that
+      signs a new user in) with `errors.requestFailed` passed from the pages,
+      and show that message with a button that submits the same token again;
+      give the "generic" failure the same button. `DigestUnsubscribeState`
+      (`src/lib/actions/digest.ts:29`) has only `status`, so it needs an
+      optional `error` before `guardFormAction` type-checks on it. Wrapped,
+      neither form posts without JavaScript any more. Accept that, as UX-210
+      did, but correct the comment in each component that promises it
+      ("still works with JS disabled", "covers JS-disabled readers") and note
+      it in REQUIREMENTS.md, "Dropped requests on the signed-out forms
+      (UX-210)".
+      Acceptance: in `mobile` and `desktop`, in a new `e2e/ux-228.spec.ts`
+      with the page's POST aborted, `/verify-email/<valid token>` shows
+      `errors.requestFailed` in an alert and a retry button, never the crash
+      heading; a retry that is dropped too stays there; with the route
+      restored, the same button verifies the account and lands on
+      `/dashboard`. `/unsubscribe/<token>` shows the same message and button,
+      and a restored retry shows its normal result.
+- [ ] **UX-229. Let toasts follow the phone's text size, starting at 14 px** (impact: high, effort: S) —
+      every toast in the app (saved, failed, Undo) is 13 px and stays 13 px
+      when text is set to 200%, because Sonner's stylesheet fixes it in px.
+      The one message that says what just happened is then the smallest text
+      on the screen. The icon does grow (`size-4` is in rem,
+      `src/components/ui/sonner.tsx:41`), so at 200% it covers the message's
+      first letter: measured on Pixel 7 with "Välkommen till Squirrel, Maria",
+      the icon spans 29–61 px and the text starts at 56 px. Breaks M9 (body
+      text at least 14 px, zoom to 200%). The sweeps miss it because no toast
+      is open in them. Fix in the `[data-sonner-toast]` rules in
+      `src/app/globals.css` (about line 800): the `text-body` size in rem for
+      the title, description and the Undo/action buttons, a rem-sized icon
+      slot and gap, and room for the text and a button to wrap onto two rows
+      when the toast is narrow.
+      Acceptance: in `mobile`, `en` and `sv`, a toast's title, description
+      and action button compute to at least 14 px at normal text and at least
+      28 px at 200% (`text-size.mobile.spec.ts` sets it); at 200% the icon's
+      box ends before the title's begins, and an Undo toast with a long item
+      name keeps its text and a 44 px Undo inside the toast and the screen.
+      `toasts.spec.ts` and `toasts-clear-controls.spec.ts` still pass.
+- [ ] **UX-230. Keep the sign-up, login and invite cards' text inside the card at 200% text** (impact: med, effort: S) —
+      on Pixel 7 at 200% text, "Skicka verifieringslänk igen" is wider than
+      its card on the page right after signing up: the card cuts off both of
+      its sides (box 12–400 px in a card at 32–380 px). On `/login` with an
+      unverified account the same label runs out through both sides of its
+      button. English "Resend verification email" does both too, by less.
+      The invite page's "Skapa konto och gå med" doesn't fit its button
+      either, and on `/login` "Lösenord" touches "Glömt lösenordet?" with no
+      gap. A long surname in the invite's title (tried: "Långtefternamnsson")
+      is cut by the card's edge and takes the line under it along, so "sysslor
+      och" loses its end. Buttons are `whitespace-nowrap` at a fixed height;
+      the places are `src/components/auth/signup-form.tsx:333`,
+      `src/components/auth/login-form.tsx:123` (label row) and `:167`,
+      `src/components/household/join-signup-form.tsx:142` and `:260`, and the
+      `CardHeader` in `src/app/join/[token]/page.tsx:86`. Breaks M9. The
+      `text-200` sweep misses it: it never submits a form, and it only opens
+      a dead invite. Fix the buttons as the landing ones (`ctaClass` in
+      `src/app/page.tsx`) but keep their size at normal text:
+      `h-auto max-sm:h-auto pointer-coarse:h-auto min-h-8 max-sm:min-h-11
+      pointer-coarse:min-h-11 max-w-full py-1 whitespace-normal`. The
+      prefixed `h-auto`s are needed because `Button` sets `max-sm:h-11
+      pointer-coarse:h-11`, which a plain `h-auto` leaves in place. Also a
+      wrapping label row with a gap, and `min-w-0` with
+      `[overflow-wrap:anywhere]` on the invite title.
+      Acceptance: extend `e2e/text-size.mobile.spec.ts` (`mobile`, `en` and
+      `sv`): at 200% text, on the "Account created" view, on `/login` after
+      an unverified login and on `/join/<valid token>` with an inviter named
+      "Maria Långtefternamnsson", every button's label ends inside its
+      button, every button, title and description ends inside the card, and
+      the password label and "Forgot password?" are at least 8 px apart or on
+      separate rows.
+
 ---
 
 ## Phase 2 — schema changes, one at a time
@@ -492,6 +576,90 @@ saved menus (GAP-52), Bring!'s activity log (GAP-65) and Grocy's prices per
 store (GAP-6). Searches on KitchenOwl and Todoist turned up nothing usable.
 Three gaps were left, all in the assistant tools and all since built: GAP-103,
 GAP-104 and GAP-105 (see REQUIREMENTS.md, "MCP server").
+
+### 2026-12-27 scan
+
+Checked Plan to Eat's 2026 releases, Bring!, AnyList and Grocy, plus the
+receipt and price trackers GroceryTrack, GroceryTracker Pro and Grocery
+Tracker: Receipt Scan, from search summaries, since the sites themselves
+weren't reachable. Most of it is already here: Plan to Eat's assistant
+access ("MCP server"), AnyList's queue, templates and planner search
+(GAP-51, GAP-52, GAP-59), Bring!'s activity log (GAP-65), receipts into the
+pantry, and price rises flagged per unit (GAP-9). Not filed: Plan to Eat's
+daily nutrition logger (a new area) and home screen widgets (need a native
+app, INFRA-3). The price trackers compare what you pay per unit at each
+store, and show two gaps in ours:
+
+- [ ] **GAP-106. Compare prices per unit in Insights** (impact: high, effort: M) —
+      GroceryTrack ranks stores by unit price. Our "Price trends", "Cheapest
+      store" and "Your list, store by store" compare `PriceHistory.price`,
+      which is the whole line's price (`prisma/schema.prisma:896`). One milk
+      for 15 and later two for 30 shows as "+100%", and a store where you
+      bought two packs loses to one where you bought a single dearer pack.
+      The trend is computed in `src/app/dashboard/budget/page.tsx:229` and
+      `:264`, the store figures in `src/lib/cheapest-store-calc.ts`. The
+      price-jump alert (`src/lib/price-spike.ts`) already compares per unit
+      and links to this very tab, so the two can disagree.
+      Build: one pure helper that puts an item's rows on a common footing,
+      reusing the rules in `price-spike.ts` (`isValid`, `quantityIn`): the
+      unit of the item's newest usable row is the yardstick, every price is
+      divided by its quantity in that unit, and a row with no quantity or
+      unit, or one that doesn't convert, is left out. The trend (still at
+      least 3 points) and the cheapest store (still at least 2 stores) use
+      those prices and show the unit, "per l", as the item page's
+      `recentPricePerUnit` does; show g and ml as per kg and per l, so a
+      price isn't rounded to 0.06. The basket prices each item at every
+      store for the same amount, the one on the item's newest usable row,
+      and its note says so. "Grocery spending over time" keeps the line
+      totals, which are right there. No migration and no stored value
+      changes. Rewrite the parts of REQUIREMENTS.md's "Cost analyzer" and
+      GAP-6/GAP-34 sections that describe line prices. It edits budget
+      files, so flag it under "Human-only areas" (AUTOPILOT.md).
+      Acceptance: unit tests show that 1 for 15 then 2 for 30 is a 0% change,
+      that 500 g for 30 and 1 kg for 60 are the same price, that a store
+      with 2 for 30 beats one with 1 for 20, that rows without a quantity
+      are ignored, and that a basket uses the same amount at every store. A
+      new e2e spec (`mobile` and `desktop`) seeds three purchases of one item,
+      all in pcs, oldest first: 1 for 20 at store B, 1 for 15 at store A,
+      2 for 30 at store A. It opens `/dashboard/budget?tab=insights&prices=1`
+      (without `prices=1` the price cards sit in a closed disclosure), and
+      sees store A as the cheapest at 15 per pcs and a trend that falls 25%.
+      Today the same rows show store B as cheapest and a 50% rise.
+- [ ] **GAP-107. Let an assistant answer "where is this cheapest?"** (impact: med, effort: M) —
+      after GAP-106, so both give the same figures. GroceryTrack's connector
+      has a tool for the price per unit at each store. Ours covers the rest
+      of the budget page (MCP-6) but not the Insights tab's price figures.
+      Purchase prices by store come one item at a time, the last 10 each
+      (`get_inventory_item`), and `get_shopping_list` only has each row's
+      estimated price. So "which store is cheapest for this week's list?"
+      means opening every item on it. For expired food, `list_inventory`
+      with `expiringWithinDays: 0` already lists what is past its date and
+      still in stock, but not what it was worth, nor the items emptied after
+      their date, which the card counts (`computeExpiredWaste`). The on-hand
+      value can't be read at all.
+      Build a read-only `get_price_insights` in `src/lib/mcp/tools/budget.ts`.
+      It returns each item's price trend, each item's last price per unit at
+      every store (cheapest first, with date), the active lists' basket per
+      store with "N of M priced", what went past its date this month and
+      last (estimated dates kept apart, as on the card), and the on-hand
+      value with how many items have a known price. An optional `itemId`
+      narrows the trend and store prices to one item. Cap the item lists at
+      200 and return `total` and `truncated`, as `list_transactions` does.
+      Move the reads out of `CostAnalyzerSection`
+      (`src/app/dashboard/budget/page.tsx:144`) into a loader in `src/lib/`
+      that the page and the tool share. The loader takes `householdId` as an
+      argument, as `loadBudgetTabsData` does, and never calls
+      `requireHousehold()` itself: the page passes the household it resolved,
+      which in the read-only view (`?household=`) isn't the active one, and
+      the tool passes `household.id` from `requireHousehold()`. No migration.
+      It touches the budget page, so flag it under "Human-only areas"
+      (AUTOPILOT.md).
+      Acceptance: unit tests show that every query in the loader is scoped to
+      the `householdId` it was given, that the tool passes the session's
+      household, that another household's `itemId` gets an error and no data,
+      and that 201 items give 200 with `truncated: true`.
+      `e2e/mcp-budget.spec.ts` seeds one item at two stores, calls the tool
+      with its `itemId`, and gets both stores with the cheaper one first.
 
 ## Needs a decision before building
 
