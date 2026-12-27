@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import type { Client } from "pg";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { sv } from "@/lib/i18n/dictionaries/sv";
+import { format } from "@/lib/i18n/format";
 import { hashToken } from "@/lib/token-hash";
 import { DASHBOARD_ROUTES, PUBLIC_ROUTES, type UiRoute } from "./routes";
 import { E2E_HOUSEHOLD, E2E_USER, E2E_USER_SV, STORAGE_STATE, STORAGE_STATE_SV } from "./seed";
@@ -1053,10 +1054,11 @@ for (const locale of LOCALES) {
       }).toPass(ROUND_TRIP);
     }
 
-    test("the Account created view", async ({ page }) => {
+    test("the sign-up form, then the Account created view", async ({ page }) => {
       await page.goto("/signup");
       const submit = page.getByRole("button", { name: t.signup.submit, exact: true });
       await expectHydrated(submit);
+      await expectCardHoldsItsText(page);
       await page.getByLabel(t.signup.yourName).fill("Text Size");
       await page.getByLabel(t.signup.householdName).fill(householdName);
       await page.getByLabel(t.signup.email).fill(email);
@@ -1094,7 +1096,7 @@ for (const locale of LOCALES) {
       expect(apart, "the password label and the forgot-password link touch").toBe(true);
     });
 
-    async function openInvite(page: Page) {
+    async function openInvite(page: Page, householdId: string = E2E_HOUSEHOLD.id) {
       await withDb(async (client) => {
         await client.query(
           `INSERT INTO "User" (id, email, "passwordHash", "displayName") VALUES ($1, $2, 'unused', 'Maria Långtefternamnsson')`,
@@ -1103,7 +1105,7 @@ for (const locale of LOCALES) {
         await client.query(
           `INSERT INTO "Invitation" (id, "householdId", token, "expiresAt", "invitedById")
            VALUES ($1, $2, $3, now() + interval '1 day', $4)`,
-          [uniqueId("e2e-ux230-invitation"), E2E_HOUSEHOLD.id, hashToken(token), inviterId],
+          [uniqueId("e2e-ux230-invitation"), householdId, hashToken(token), inviterId],
         );
       });
       await page.goto(`/join/${token}`);
@@ -1113,6 +1115,32 @@ for (const locale of LOCALES) {
     test("an invite from someone with a long surname", async ({ page }) => {
       await openInvite(page);
       await expect(page.getByRole("button", { name: t.join.submit })).toBeVisible();
+      await expectCardHoldsItsText(page);
+    });
+
+    test("the account created view after joining a household with a long name", async ({ page }) => {
+      // Its own household, so its name can be one long word: the message
+      // repeats it. afterEach deletes it, and the user who joins, by email.
+      householdName = unique("Textstorlekshushållsgemenskapen");
+      const householdId = uniqueId("e2e-ux230-household");
+      await withDb((client) =>
+        client.query(`INSERT INTO "Household" (id, name, "currencyCode") VALUES ($1, $2, 'SEK')`, [
+          householdId,
+          householdName,
+        ]),
+      );
+      await openInvite(page, householdId);
+      const submit = page.getByRole("button", { name: t.join.submit, exact: true });
+      await expectHydrated(submit);
+      await page.getByLabel(t.join.yourName).fill("Text Size");
+      await page.getByLabel(t.join.email).fill(email);
+      await page.getByLabel(t.join.password, { exact: true }).fill(E2E_PASSWORD);
+      await page.getByLabel(t.join.confirmPassword).fill(E2E_PASSWORD);
+      await submit.click();
+      await expect(page.getByRole("button", { name: t.join.resend })).toBeVisible(ROUND_TRIP);
+      await expect(
+        page.getByRole("main").getByText(format(t.join.verificationSendFailedDescription, { household: householdName })),
+      ).toBeVisible();
       await expectCardHoldsItsText(page);
     });
 

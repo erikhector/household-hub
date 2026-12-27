@@ -13171,16 +13171,17 @@ approximating them, so the email never disagrees with the app.
   below the text, side by side or, at large text, stacked. On touch a button is still at least 44 px. Covered in
   `e2e/text-size.mobile.spec.ts` at normal and 200% text, en and sv.
   **Sign-up, login and invite cards (UX-230)**: the long-labelled buttons
-  ("Resend verification email" after signing up, joining or an unverified
-  login, "Create account & join", "Join household") take
+  ("Create your household", "Resend verification email" after signing up,
+  joining or an unverified login, "Create account & join", "Join household")
+  take
   `wrappingButtonClass` (`src/components/ui/button.tsx`), so the label wraps
   and the button grows, with the usual height as its floor. The login form's
   password label and "Forgot password?" go on separate rows when they don't
   fit side by side. A long name in the invite's title, and a long address or
   household name in the "account created" text, breaks inside the word rather
-  than run past the card, which clips. The buttons, the label row and the
-  invite's title are covered in `e2e/text-size.mobile.spec.ts` at 200% text,
-  en and sv.
+  than run past the card, which clips. The buttons, the label row, the
+  invite's title and a long household name after joining are covered in
+  `e2e/text-size.mobile.spec.ts` at 200% text, en and sv.
 - Form fields never go below 16 px on touch screens (UX-10, UX-8): iOS zooms
   the page when a smaller field is focused, at any width (an iPad, a phone in
   landscape). `Input`, `Combobox`/`Autocomplete` input groups

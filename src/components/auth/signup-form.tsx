@@ -25,6 +25,7 @@ import { loginPath } from "@/lib/login-path";
 import { format } from "@/lib/i18n/format";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import { PendingLabel } from "@/components/ui/pending-label";
+import { cn } from "@/lib/utils";
 
 const initialState: SignupState = {};
 const initialResendState: ResendVerificationForLoginState = {};
@@ -275,7 +276,7 @@ export function SignupForm({
         </Link>
         {legalDict.consentSuffix}
       </p>
-      <Button type="submit" disabled={pending} className="w-full">
+      <Button type="submit" disabled={pending} className={cn("w-full", wrappingButtonClass)}>
         <Sparkles className="size-4" />
         <PendingLabel pending={pending} busy={dict.creating} idle={dict.submit} />
       </Button>
