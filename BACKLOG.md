@@ -135,6 +135,52 @@ Parallel-safe except where noted.
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
 
+### Signing in and out
+
+- [ ] **BUG-8. A very fast login after a raced logout is thrown out again**
+      (impact: medium, effort: S) — left over from BUG-7, which has shipped.
+      When a late response has put the logged-out cookie back, `/login`
+      prefetches its links with that cookie, and `src/proxy.ts` renews it on
+      every answer. If one of those answers lands after the login's, the
+      revoked cookie replaces the new session and the next page load goes
+      back to `/login`. Measured on 2026-12-26 while building BUG-7: 45 of 60
+      logins sent the moment the form was ready were thrown out, and 0 of 160
+      sent 0.5 to 4 seconds later. So it takes a raced logout and then a
+      login as fast as a password manager's, or a slow connection.
+      Two ways to fix it, neither built nor tested in the app:
+      (1) Recommended: leave prefetches out of the proxy's `matcher`, with
+      `missing: [{ type: "header", key: "next-router-prefetch" }]`, as in
+      Next's own `file-conventions/proxy.md`. The proxy function can't see
+      that header (Next strips it first), but the `matcher` is checked
+      before that. Session length stays as it is. Skipped prefetches also
+      miss the proxy's redirects. `/dashboard` has its own guard
+      (`requireHousehold`), but `/`, `/login` and `/signup` have none, so
+      check that clicking a prefetched link still redirects: signed in to
+      one of those three, and signed out to a dashboard page (with `?next=`
+      kept). A late answer to an ordinary request still renews the cookie,
+      which BUG-7's revocation already covers. A `<Link prefetch={true}>` may
+      send no such header; the app has none today.
+      (2) Otherwise: have the proxy send a renewed cookie only when the
+      token (`iat`) is more than about a day old, while still clearing a
+      broken one. That covers ordinary requests too, but an idle session
+      then lasts 29 to 30 days instead of exactly 30, and the four tests in
+      `e2e/logout-race.spec.ts` that expect a seconds-old session to be
+      renewed fail. They need a backdated token, which `startOwnSession`
+      (`e2e/session.ts`) can't make yet: Auth.js's `encode` always sets
+      `iat` to now.
+      Auth code, so flag it as human-only (AUTOPILOT.md).
+      Acceptance: an e2e test holds back a `/login` prefetch's answer until
+      after the login's, then loads a dashboard page and stays signed in (it
+      fails without the fix); the tests in `e2e/logout-race.spec.ts` pass
+      with no assertion loosened. With (1), tests cover the `matcher` and the
+      redirects above. With (2), `startOwnSession` can backdate a token,
+      those four tests use it, and new tests show that a session older than
+      the threshold is renewed and a newer one isn't. Either way,
+      REQUIREMENTS.md's BUG-7 text loses its "Known gap" note, and its two
+      lines saying every request renews the cookie ("answers every request
+      with a renewed session cookie", "still renewed on every request, for
+      30 days") say what is now true.
+
 ### UX
 
 ---
