@@ -539,6 +539,78 @@ store (GAP-6). Searches on KitchenOwl and Todoist turned up nothing usable.
 Three gaps were left, all in the assistant tools and all since built: GAP-103,
 GAP-104 and GAP-105 (see REQUIREMENTS.md, "MCP server").
 
+### 2026-12-27 scan
+
+Checked Plan to Eat's 2026 releases, Bring!, AnyList and Grocy, plus the
+receipt and price trackers GroceryTrack, GroceryTracker Pro and Grocery
+Tracker: Receipt Scan, from search summaries, since the sites themselves
+weren't reachable. Most of it is already here: Plan to Eat's assistant
+access ("MCP server"), AnyList's queue, templates and planner search
+(GAP-51, GAP-52, GAP-59), Bring!'s activity log (GAP-65), receipts into the
+pantry, and price rises flagged per unit (GAP-9). Not filed: Plan to Eat's
+daily nutrition logger (a new area) and home screen widgets (need a native
+app, INFRA-3). The price trackers compare what you pay per unit at each
+store, and show two gaps in ours:
+
+- [ ] **GAP-106. Compare prices per unit in Insights** (impact: high, effort: M) —
+      GroceryTrack ranks stores by unit price. Our "Price trends", "Cheapest
+      store" and "Your list, store by store" compare `PriceHistory.price`,
+      which is the whole line's price (`prisma/schema.prisma:896`). One milk
+      for 15 and later two for 30 shows as "+100%", and a store where you
+      bought two packs loses to one where you bought a single dearer pack.
+      The trend is computed in `src/app/dashboard/budget/page.tsx:229` and
+      `:264`, the store figures in `src/lib/cheapest-store-calc.ts`. The
+      price-jump alert (`src/lib/price-spike.ts`) already compares per unit
+      and links to this very tab, so the two can disagree.
+      Build: one pure helper that puts an item's rows on a common footing,
+      reusing the rules in `price-spike.ts` (`isValid`, `quantityIn`): the
+      unit of the item's newest usable row is the yardstick, every price is
+      divided by its quantity in that unit, and a row with no quantity or
+      unit, or one that doesn't convert, is left out. The trend (still at
+      least 3 points) and the cheapest store (still at least 2 stores) use
+      those prices and show the unit, "per l", as the item page's
+      `recentPricePerUnit` does; show g and ml as per kg and per l, so a
+      price isn't rounded to 0.06. The basket prices each item at every
+      store for the same amount, the one on the item's newest usable row,
+      and its note says so. "Grocery spending over time" keeps the line
+      totals, which are right there. No migration and no stored value
+      changes. Rewrite the parts of REQUIREMENTS.md's "Cost analyzer" and
+      GAP-6/GAP-34 sections that describe line prices. It edits budget
+      files, so flag it under "Human-only areas" (AUTOPILOT.md).
+      Acceptance: unit tests show that 1 for 15 then 2 for 30 is a 0% change,
+      that 500 g for 30 and 1 kg for 60 are the same price, that a store
+      with 2 for 30 beats one with 1 for 20, that rows without a quantity
+      are ignored, and that a basket uses the same amount at every store. A
+      new e2e spec (`mobile` and `desktop`) seeds those rows for one item,
+      opens `/dashboard/budget?tab=insights`, and sees the cheaper store
+      with its price per unit and no rise in the trend.
+- [ ] **GAP-107. Let an assistant answer "where is this cheapest?"** (impact: med, effort: M) —
+      after GAP-106, so both give the same figures. GroceryTrack's connector
+      has a tool for the price per unit at each store. Ours covers the rest
+      of the budget page (MCP-6) but none of the Insights tab's price
+      figures: the only prices an assistant can read are one item's last 10
+      purchases (`get_inventory_item`), so "which store is cheapest for this
+      week's list?" or "what did we let expire this month?" can't be
+      answered without opening every item, if at all.
+      Build a read-only `get_price_insights` in `src/lib/mcp/tools/budget.ts`.
+      It returns each item's price trend, each item's last price per unit at
+      every store (cheapest first, with date), the active lists' basket per
+      store with "N of M priced", what went past its date this month and
+      last (estimated dates kept apart, as on the card), and the on-hand
+      value with how many items have a known price. An optional `itemId`
+      narrows the trend and store prices to one item. Cap the item lists at
+      200 and return `total` and `truncated`, as `list_transactions` does.
+      Move the reads out of `CostAnalyzerSection`
+      (`src/app/dashboard/budget/page.tsx:144`) into a loader in `src/lib/`
+      that the page and the tool share, scoped by `requireHousehold()`. No
+      migration. It touches the budget page, so flag it under "Human-only
+      areas" (AUTOPILOT.md).
+      Acceptance: unit tests show that every query is scoped to the
+      household, that another household's `itemId` gets an error and no
+      data, and that 201 items give 200 with `truncated: true`.
+      `e2e/mcp-budget.spec.ts` seeds one item at two stores, calls the tool
+      with its `itemId`, and gets both stores with the cheaper one first.
+
 ## Needs a decision before building
 
 - [ ] **AUTO-13. Receipts that arrive by themselves** `[!]` needs a product
