@@ -16,15 +16,12 @@ import { BudgetTabs } from "@/components/budget/budget-tabs";
 import { LazyDialogErrorMessage } from "@/components/ui/lazy-dialog";
 import { BudgetOnboarding } from "@/components/budget/budget-onboarding";
 import { CategoryManager } from "@/components/budget/category-manager";
-import {
-  CostAnalyzer,
-  type ItemPriceTrend,
-  type MonthlySpendPoint,
-} from "@/components/budget/cost-analyzer";
+import { CostAnalyzer, type MonthlySpendPoint } from "@/components/budget/cost-analyzer";
 import {
   computeBasketStoreComparison,
   computeCheapestStoreComparisons,
 } from "@/lib/cheapest-store-calc";
+import { computeItemPriceTrends, unitPricesByItem } from "@/lib/unit-price-calc";
 import { computeExpiredWaste } from "@/lib/inventory/expired-waste";
 import { computeStockValue } from "@/lib/inventory/stock-value";
 import { FixedBudgetSummary } from "@/components/budget/fixed-budget-summary";
@@ -103,10 +100,6 @@ import {
 } from "./category-actions";
 import { PageTitle } from "@/components/dashboard/page-title";
 
-// An item needs at least this many recorded prices before its trend is
-// considered meaningful enough to show — see REQUIREMENTS.md's "Cost
-// analyzer" subsection.
-const MIN_PRICE_POINTS_FOR_TREND = 3;
 // Cap the monthly spending chart to the most recent N months so it stays
 // readable once a household has years of price history.
 const MAX_SPENDING_MONTHS = 12;
@@ -144,12 +137,14 @@ const RECURRING_LOOKBACK_MONTHS = 12;
 async function CostAnalyzerSection({
   householdId,
   dict,
+  unitLabels,
   locale,
   hideAmounts,
   currencyCode,
 }: {
   householdId: string;
   dict: Dictionary["budget"]["costAnalyzer"];
+  unitLabels: Dictionary["units"];
   locale: Locale;
   hideAmounts: boolean;
   currencyCode: string | null;
@@ -182,7 +177,9 @@ async function CostAnalyzerSection({
     prisma.priceHistory.findMany({
       where: { inventoryItem: { householdId }, date: { gte: priceHistoryWindowStart } },
       include: { inventoryItem: { select: { id: true, name: true } } },
-      orderBy: { date: "asc" },
+      // The id settles which of two lines on one receipt is the newer, so
+      // the unit and amount taken from it don't change between renders.
+      orderBy: [{ date: "asc" }, { id: "asc" }],
     }),
     prisma.inventoryItem.findMany({
       where: { householdId, expiresAt: { gte: lastMonthStart, lt: now } },
@@ -216,6 +213,8 @@ async function CostAnalyzerSection({
   const expiredLastMonth = computeExpiredWaste(expiredCandidates, lastMonthStart, thisMonthStart, now);
   const stockValue = computeStockValue(inStockItems);
 
+  // What was spent, so this one sums the line prices as they are; every
+  // figure after it compares prices and goes per unit (GAP-106).
   const monthlyTotals = new Map<string, number>();
   for (const row of priceHistoryRows) {
     const key = toMonthKey(row.date);
@@ -226,51 +225,31 @@ async function CostAnalyzerSection({
     .slice(-MAX_SPENDING_MONTHS)
     .map(([month, total]) => ({ month, total }));
 
-  const pointsByItem = new Map<string, ItemPriceTrend>();
-  for (const row of priceHistoryRows) {
-    const point = { date: row.date, price: row.price };
-    const existing = pointsByItem.get(row.inventoryItemId);
-    if (existing) {
-      existing.points.push(point);
-    } else {
-      pointsByItem.set(row.inventoryItemId, {
-        id: row.inventoryItemId,
-        name: row.inventoryItem.name,
-        points: [point],
-        changePercent: 0,
-      });
-    }
-  }
+  const unitPrices = unitPricesByItem(
+    priceHistoryRows.map((row) => ({
+      inventoryItemId: row.inventoryItemId,
+      itemName: row.inventoryItem.name,
+      price: row.price,
+      quantity: row.quantity,
+      unit: row.unit,
+      store: row.store,
+      date: row.date,
+    })),
+  );
+  const itemTrends = computeItemPriceTrends(unitPrices);
   // GAP-6: which store was cheapest "last time" for an item bought at ≥2
-  // distinct stores — independent of MIN_PRICE_POINTS_FOR_TREND above, since
+  // distinct stores — independent of the trend's own minimum above, since
   // two rows at two different stores is already a meaningful comparison
   // even if it isn't (yet) enough purchase history for a trend line. See
   // computeCheapestStoreComparisons's doc comment for the "last recorded
   // price per store, not lowest ever" rule this follows.
-  const storeRows = priceHistoryRows.map((row) => ({
-    inventoryItemId: row.inventoryItemId,
-    itemName: row.inventoryItem.name,
-    price: row.price,
-    store: row.store,
-    date: row.date,
-  }));
-  const storeComparisons = computeCheapestStoreComparisons(storeRows);
-  // GAP-34: the same rows, summed per store over what's on the list right
+  const storeComparisons = computeCheapestStoreComparisons(unitPrices);
+  // GAP-34: the same prices, summed per store over what's on the list right
   // now. null (→ empty state) under MIN_BASKET_ITEMS qualifying items.
   const basketComparison = computeBasketStoreComparison(
-    storeRows,
+    unitPrices,
     pendingListItems.flatMap((item) => (item.inventoryItemId ? [item.inventoryItemId] : [])),
   );
-
-  const itemTrends: ItemPriceTrend[] = [...pointsByItem.values()]
-    .filter((item) => item.points.length >= MIN_PRICE_POINTS_FOR_TREND)
-    .map((item) => {
-      const first = item.points[0].price;
-      const last = item.points[item.points.length - 1].price;
-      const changePercent = first === 0 ? 0 : ((last - first) / first) * 100;
-      return { ...item, changePercent };
-    })
-    .sort((a, b) => b.points.length - a.points.length);
 
   return (
     <CostAnalyzer
@@ -282,6 +261,7 @@ async function CostAnalyzerSection({
       expiredLastMonth={expiredLastMonth}
       stockValue={stockValue}
       dict={dict}
+      unitLabels={unitLabels}
       locale={locale}
       hideAmounts={hideAmounts}
       currencyCode={currencyCode}
@@ -897,6 +877,7 @@ async function BudgetTabsSection({
             <CostAnalyzerSection
               householdId={householdId}
               dict={dict.budget.costAnalyzer}
+              unitLabels={dict.units}
               locale={locale}
               hideAmounts={hideAmounts}
               currencyCode={currencyCode}

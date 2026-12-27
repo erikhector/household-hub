@@ -20,11 +20,12 @@
 //
 // "Your list, store by store" (GAP-34) sits right under it: the same
 // last-recorded-price data summed over the household's unchecked list items
-// per store (computeBasketStoreComparison). Every store row carries its
-// "N of M items priced" coverage next to the total, and the "Cheapest"
-// badge only goes to a fully priced store that beat at least one *other*
-// fully priced store — a partial total is never crowned, since it may only
-// look cheap because it's missing items.
+// per store, each item for the same amount everywhere
+// (computeBasketStoreComparison). Every store row carries its "N of M items
+// priced" coverage next to the total, and the "Cheapest" badge only goes to
+// a fully priced store that beat at least one *other* fully priced store —
+// a partial total is never crowned, since it may only look cheap because
+// it's missing items.
 //
 // "Went past its date" (GAP-17) is the last section: a quiet monthly recap
 // of food that expired unused, valued at what it cost last time. Same
@@ -45,6 +46,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import type { BasketComparison, StoreComparison } from "@/lib/cheapest-store-calc";
 import type { ExpiredWasteSummary } from "@/lib/inventory/expired-waste";
 import type { StockValueSummary } from "@/lib/inventory/stock-value";
+import type { ItemPriceTrend } from "@/lib/unit-price-calc";
+import { unitLabel } from "@/lib/units";
 import { format, plural } from "@/lib/i18n/format";
 import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
 import { createBudgetMoneyFormat, createMoneyFormat, type BudgetMoneyFormat } from "@/lib/currency";
@@ -52,13 +55,6 @@ import { BarChart } from "@/components/charts/bar-chart";
 import { Sparkline } from "@/components/charts/sparkline";
 
 export type MonthlySpendPoint = { month: string; total: number };
-type PricePoint = { date: Date; price: number };
-export type ItemPriceTrend = {
-  id: string;
-  name: string;
-  points: PricePoint[];
-  changePercent: number;
-};
 export type { StoreComparison };
 
 export function CostAnalyzer({
@@ -70,6 +66,7 @@ export function CostAnalyzer({
   expiredLastMonth,
   stockValue,
   dict,
+  unitLabels,
   locale,
   hideAmounts,
   currencyCode,
@@ -82,6 +79,7 @@ export function CostAnalyzer({
   expiredLastMonth: ExpiredWasteSummary;
   stockValue: StockValueSummary;
   dict: Dictionary["budget"]["costAnalyzer"];
+  unitLabels: Dictionary["units"];
   locale: Locale;
   /** GAP-97: the viewer's "Hide amounts" choice (getHideAmounts). */
   hideAmounts: boolean;
@@ -93,6 +91,9 @@ export function CostAnalyzer({
   // the price trends and "Cheapest store" keep their prices. Every total
   // (spending, the basket, stock and expired food) hides with the rest.
   const itemPriceFormat = createMoneyFormat(locale, currencyCode);
+  // GAP-106: those are prices for one unit, so they always say which.
+  const formatUnitPrice = (price: number, unit: string) =>
+    format(dict.pricePerUnit, { price: itemPriceFormat.format(price), unit: unitLabel(unit, unitLabels) });
   const monthFormat = new Intl.DateTimeFormat(locale, { month: "short", year: "2-digit" });
   const dateFormat = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
   // UX-15: "+12,5 %" in sv, "+12.5%" in en — the locale decides the decimal
@@ -162,7 +163,7 @@ export function CostAnalyzer({
                     key={item.id}
                     item={item}
                     dict={dict}
-                    itemPriceFormat={itemPriceFormat}
+                    formatUnitPrice={formatUnitPrice}
                     dateFormat={dateFormat}
                     percentFormat={percentFormat}
                   />
@@ -181,12 +182,17 @@ export function CostAnalyzer({
           <CardContent>
               <div className="flex flex-col divide-y divide-border">
                 {storeComparisons.map((c) => (
-                  <div key={c.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                    <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
-                    <span className="shrink-0 text-xs text-muted-foreground">
+                  // Wraps rather than truncates: with the unit after the price, a
+                  // long store name would leave a phone no room for the item's.
+                  <div
+                    key={c.id}
+                    className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2 text-sm"
+                  >
+                    <span className="min-w-0 font-medium break-words">{c.name}</span>
+                    <span className="min-w-0 text-xs break-words text-muted-foreground">
                       {format(dict.cheapestStoreLabel, { store: c.cheapestStore })}{" "}
                       <span className="tabular-nums text-success">
-                        {itemPriceFormat.format(c.cheapestPrice)}
+                        {formatUnitPrice(c.cheapestPrice, c.unit)}
                       </span>
                     </span>
                   </div>
@@ -434,13 +440,13 @@ function ExpiredWasteCard({
 function ItemTrendCard({
   item,
   dict,
-  itemPriceFormat,
+  formatUnitPrice,
   dateFormat,
   percentFormat,
 }: {
   item: ItemPriceTrend;
   dict: Dictionary["budget"]["costAnalyzer"];
-  itemPriceFormat: Intl.NumberFormat;
+  formatUnitPrice: (price: number, unit: string) => string;
   dateFormat: Intl.DateTimeFormat;
   percentFormat: Intl.NumberFormat;
 }) {
@@ -463,14 +469,16 @@ function ItemTrendCard({
       <Sparkline
         points={item.points.map((p) => p.price)}
         label={item.points
-          .map((p) => `${dateFormat.format(p.date)} ${itemPriceFormat.format(p.price)}`)
+          .map((p) => `${dateFormat.format(p.date)} ${formatUnitPrice(p.price, item.unit)}`)
           .join(", ")}
       />
-      <div className="flex items-center justify-between text-xs text-muted-foreground">
+      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
         <span>
           {dict.latestPrice} · {dateFormat.format(latest.date)}
         </span>
-        <span className="tabular-nums text-foreground">{itemPriceFormat.format(latest.price)}</span>
+        <span className="min-w-0 text-right break-words tabular-nums text-foreground">
+          {formatUnitPrice(latest.price, item.unit)}
+        </span>
       </div>
     </div>
   );
