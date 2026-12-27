@@ -365,6 +365,27 @@ for (const locale of LOCALES) {
       });
     });
 
+    /** How many px of `target` are cut off, by the edge of the panel it is in
+     * (which clips) or of the screen: 0 or less is all in view. Not
+     * `toBeInViewport({ ratio: 1 })` (MAINT-141): the panel sits on device
+     * pixels, 1/2.625 px on this phone, and where it opens at y = 243.81 the
+     * ✕'s bottom edge rounds a float32 step short, a ratio of 0.99999994. */
+    const cutOff = (target: Locator) =>
+      target.evaluate((el) => {
+        const panel = el.closest('[role="menu"]')!;
+        // Still sliding in: not yet where it ends up.
+        if (panel.getAnimations().length > 0) return Infinity;
+        const box = el.getBoundingClientRect();
+        const clip = panel.getBoundingClientRect();
+        const { clientWidth, clientHeight } = document.documentElement;
+        return Math.max(
+          Math.max(clip.left, 0) - box.left,
+          Math.max(clip.top, 0) - box.top,
+          box.right - Math.min(clip.right, clientWidth),
+          box.bottom - Math.min(clip.bottom, clientHeight),
+        );
+      });
+
     test("the bell's panel shows the whole message on the screen", async ({ page }) => {
       await gotoRevealed(page, "/dashboard/inventory");
       const more = page.getByRole("navigation").getByRole("button", { name: locale === "sv" ? /Mer$/ : /More$/ });
@@ -377,7 +398,7 @@ for (const locale of LOCALES) {
         await expect.poll(() => layout(message, "body"), `the bell's message ${at}`).toEqual(WHOLE);
         // The row's ✕ too: the panel itself ends on the screen.
         const dismiss = page.getByRole("menuitem", { name: locale === "sv" ? "Avfärda" : "Dismiss", exact: true });
-        await expect(dismiss, `the ✕ ${at}`).toBeInViewport({ ratio: 1 });
+        await expect.poll(() => cutOff(dismiss), { message: `px of the ✕ cut off ${at}`, timeout: 20_000 }).toBeLessThan(0.5);
         await page.keyboard.press("Escape");
         await page.keyboard.press("Escape");
         await expect(message).toBeHidden();
