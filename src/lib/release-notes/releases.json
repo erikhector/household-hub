@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.182.0",
+    "date": "2026-12-27",
+    "pr": 2520,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "Price trends, the cheapest store and the store comparison for your list in Insights now compare the price per unit, such as per litre or per kilo. Buying two packs no longer looks like a price rise.",
+      "sv": "Prisutveckling, billigaste butik och butiksjämförelsen för din lista i Insikter jämför nu priset per enhet, till exempel per liter eller kilo. Att köpa två paket ser inte längre ut som en prishöjning."
+    }
+  },
+  {
     "version": "0.181.4",
     "date": "2026-12-27",
     "pr": 2516,
