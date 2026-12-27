@@ -581,17 +581,24 @@ store, and show two gaps in ours:
       that 500 g for 30 and 1 kg for 60 are the same price, that a store
       with 2 for 30 beats one with 1 for 20, that rows without a quantity
       are ignored, and that a basket uses the same amount at every store. A
-      new e2e spec (`mobile` and `desktop`) seeds those rows for one item,
-      opens `/dashboard/budget?tab=insights`, and sees the cheaper store
-      with its price per unit and no rise in the trend.
+      new e2e spec (`mobile` and `desktop`) seeds three purchases of one item,
+      all in pcs, oldest first: 1 for 20 at store B, 1 for 15 at store A,
+      2 for 30 at store A. It opens `/dashboard/budget?tab=insights&prices=1`
+      (without `prices=1` the price cards sit in a closed disclosure), and
+      sees store A as the cheapest at 15 per pcs and a trend that falls 25%.
+      Today the same rows show store B as cheapest and a 50% rise.
 - [ ] **GAP-107. Let an assistant answer "where is this cheapest?"** (impact: med, effort: M) —
       after GAP-106, so both give the same figures. GroceryTrack's connector
       has a tool for the price per unit at each store. Ours covers the rest
-      of the budget page (MCP-6) but none of the Insights tab's price
-      figures: the only prices an assistant can read are one item's last 10
-      purchases (`get_inventory_item`), so "which store is cheapest for this
-      week's list?" or "what did we let expire this month?" can't be
-      answered without opening every item, if at all.
+      of the budget page (MCP-6) but not the Insights tab's price figures.
+      Purchase prices by store come one item at a time, the last 10 each
+      (`get_inventory_item`), and `get_shopping_list` only has each row's
+      estimated price. So "which store is cheapest for this week's list?"
+      means opening every item on it. For expired food, `list_inventory`
+      with `expiringWithinDays: 0` already lists what is past its date and
+      still in stock, but not what it was worth, nor the items emptied after
+      their date, which the card counts (`computeExpiredWaste`). The on-hand
+      value can't be read at all.
       Build a read-only `get_price_insights` in `src/lib/mcp/tools/budget.ts`.
       It returns each item's price trend, each item's last price per unit at
       every store (cheapest first, with date), the active lists' basket per
@@ -602,12 +609,17 @@ store, and show two gaps in ours:
       200 and return `total` and `truncated`, as `list_transactions` does.
       Move the reads out of `CostAnalyzerSection`
       (`src/app/dashboard/budget/page.tsx:144`) into a loader in `src/lib/`
-      that the page and the tool share, scoped by `requireHousehold()`. No
-      migration. It touches the budget page, so flag it under "Human-only
-      areas" (AUTOPILOT.md).
-      Acceptance: unit tests show that every query is scoped to the
-      household, that another household's `itemId` gets an error and no
-      data, and that 201 items give 200 with `truncated: true`.
+      that the page and the tool share. The loader takes `householdId` as an
+      argument, as `loadBudgetTabsData` does, and never calls
+      `requireHousehold()` itself: the page passes the household it resolved,
+      which in the read-only view (`?household=`) isn't the active one, and
+      the tool passes `household.id` from `requireHousehold()`. No migration.
+      It touches the budget page, so flag it under "Human-only areas"
+      (AUTOPILOT.md).
+      Acceptance: unit tests show that every query in the loader is scoped to
+      the `householdId` it was given, that the tool passes the session's
+      household, that another household's `itemId` gets an error and no data,
+      and that 201 items give 200 with `truncated: true`.
       `e2e/mcp-budget.spec.ts` seeds one item at two stores, calls the tool
       with its `itemId`, and gets both stores with the cheaper one first.
 
