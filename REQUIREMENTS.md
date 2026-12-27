@@ -10513,9 +10513,11 @@ logging out now revokes that one session:
   with the restored cookie, and a renewed copy that landed after a fast login
   used to replace the new session, so the next page load went to `/login`
   again. Following a prefetched link sends a request of its own, which does
-  get the proxy's redirects (`e2e/prefetch-redirects.spec.ts`). A
-  `<Link prefetch={true}>` doesn't send that header, so it would bring the
-  problem back; the app has none.
+  get the proxy's redirects (`e2e/prefetch-redirects.spec.ts`). The fix leans
+  on `partialPrefetching: true` in `next.config.ts`: with it every link
+  prefetch sends that header, `<Link prefetch={true}>` included. With it off,
+  such a link sends a full prefetch without the header and would bring the
+  problem back (the app has none today).
 - **Sessions from before this shipped** have no `sid`. The token's `jti`
   stands in on its first renewal: every request sent with that same cookie
   derives the same id, so racing requests agree. Nobody was logged out.

@@ -45,8 +45,9 @@ export const config = {
       // session (BUG-8). So link prefetches skip the proxy: a dashboard page's
       // own guard (requireHousehold) still covers them, and a click sends its
       // own request, which is still redirected here. It has to be the matcher,
-      // as Next strips this header before the function above runs. A
-      // `<Link prefetch={true}>` doesn't send it.
+      // as Next strips this header before the function above runs. Only a
+      // full prefetch (`<Link prefetch={true}>` with `partialPrefetching` off in
+      // next.config.ts) is sent without it.
       missing: [{ type: "header", key: "next-router-prefetch" }],
     },
   ],
