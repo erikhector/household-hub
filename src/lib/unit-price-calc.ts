@@ -77,7 +77,26 @@ const MIN_PRICE_POINTS_FOR_TREND = 3;
 export type ItemPriceTrend = ItemUnitPrices & {
   // First to latest unit price, to the one decimal it's shown with.
   changePercent: number;
+  // The points' prices as the sparkline should draw them: all equal when
+  // they differ by too little to show in the percentage.
+  chartPrices: number[];
 };
+
+// Half of the 0.1% that changePercent is rounded to.
+const MIN_VISIBLE_SPREAD = 0.0005;
+
+/**
+ * A sparkline stretches any spread to its full height, so prices that differ
+ * only by what dividing left behind would draw as a steep rise or fall beside
+ * "0.0%": 4.20 / 3 isn't exactly 1.40, and 437 g at 119 per kg costs a rounded
+ * 52.00, which reads back as 118.993. That second one is why this compares
+ * the spread instead of rounding each price to its decimals.
+ */
+function flattenInvisibleSpread(prices: number[]): number[] {
+  const min = Math.min(...prices);
+  const max = Math.max(...prices);
+  return (max - min) / min < MIN_VISIBLE_SPREAD ? prices.map(() => min) : prices;
+}
 
 /** The items with enough comparable purchases for a trend, most purchases first. */
 export function computeItemPriceTrends(items: ItemUnitPrices[]): ItemPriceTrend[] {
@@ -89,7 +108,8 @@ export function computeItemPriceTrends(items: ItemUnitPrices[]): ItemPriceTrend[
       // Rounded here, not only when formatted: dividing leaves differences in
       // the 15th decimal, and an unchanged price must not be coloured as a rise.
       const changePercent = Math.round(((last - first) / first) * 1000) / 10;
-      return { ...item, changePercent };
+      const chartPrices = flattenInvisibleSpread(item.points.map((p) => p.price));
+      return { ...item, changePercent, chartPrices };
     })
     .sort((a, b) => b.points.length - a.points.length);
 }

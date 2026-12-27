@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { uniqueId, uniqueTag, withDb } from "./db";
 import { E2E_HOUSEHOLD, STORAGE_STATE, STORAGE_STATE_SV } from "./seed";
-import { dismissCookieNotice, expectNoHorizontalOverflow, LOCALES, type Locale } from "./ui";
+import { dismissCookieNotice, expectNoHorizontalOverflow, gotoRevealed, LOCALES, type Locale } from "./ui";
 
 // GAP-106: Insights compares what one unit cost, not what the whole line
 // did. Purchases go straight to Postgres with the dates, stores and amounts
@@ -49,6 +49,25 @@ async function seedItem(name: string, purchases: Purchase[]) {
     }
   });
   return id;
+}
+
+/** An active shopping list with these [name, item id] rows still to buy. */
+async function seedList(tag: string, items: [string, string][]) {
+  const listId = uniqueId(prefix);
+  await withDb(async (client) => {
+    await client.query(`INSERT INTO "ShoppingList" (id, "householdId", name) VALUES ($1, $2, $3)`, [
+      listId,
+      E2E_HOUSEHOLD.id,
+      `Shop ${tag}`,
+    ]);
+    for (const [name, id] of items) {
+      await client.query(
+        `INSERT INTO "ShoppingListItem" (id, "shoppingListId", name, quantity, unit, purchased, "inventoryItemId")
+         VALUES ($1, $2, $3, 1, 'pcs', false, $4)`,
+        [`${id}-row`, listId, name, id],
+      );
+    }
+  });
 }
 
 test.beforeEach(async ({ context, baseURL }) => {
@@ -99,13 +118,56 @@ for (const locale of LOCALES as readonly Locale[]) {
       await expectNoHorizontalOverflow(page);
     });
 
+    test("long names show in full, and an unchanged price draws a flat line", async ({ page }) => {
+      const tag = uniqueTag();
+      const name = `Laktosfriblåbärsvaniljyoghurtfrånekologiskhelmjölk with extra wild blueberries ${tag}`;
+      const storeA = `The big supermarket at the shopping centre by the motorway ${tag}`;
+      const storeB = `Store B ${tag}`;
+      // 4.20 / 3 isn't exactly 1.40 in floating point.
+      const longId = await seedItem(name, [
+        { price: 1.4, quantity: 1, unit: "pcs", store: storeB },
+        { price: 1.4, quantity: 1, unit: "pcs", store: storeA },
+        { price: 4.2, quantity: 3, unit: "pcs", store: storeA },
+      ]);
+      // The store comparison needs a second item.
+      const juice = `Juice ${tag}`;
+      const juiceId = await seedItem(juice, [
+        { price: 20, quantity: 1, unit: "pcs", store: storeB },
+        { price: 15, quantity: 1, unit: "pcs", store: storeA },
+      ]);
+      await seedList(tag, [
+        [name, longId],
+        [juice, juiceId],
+      ]);
+
+      await gotoRevealed(page, "/dashboard/budget?tab=insights&prices=1");
+      const main = page.getByRole("main");
+      const card = main.locator("div").filter({ hasText: name }).filter({ has: page.getByRole("img") }).last();
+      for (const text of [card.getByText(name, { exact: true }), main.getByText(storeA, { exact: true })]) {
+        await expect(text).toBeVisible();
+        // An ellipsis leaves the text wider than its box.
+        expect(await text.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      }
+      // The section clips, so a card wider than the phone isn't page overflow.
+      const box = (await card.boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+      await expectNoHorizontalOverflow(page);
+
+      const heights = await card
+        .getByRole("img")
+        .locator("polyline")
+        .evaluate((line) => [...(line as SVGPolylineElement).points].map((p) => p.y));
+      expect(heights).toHaveLength(3);
+      expect(new Set(heights).size).toBe(1);
+    });
+
     test("the list costs the same amount at every store, and grams read as per kg", async ({ page }) => {
       const tag = uniqueTag();
       const storeA = `Store A ${tag}`;
       const storeB = `Store B ${tag}`;
       const cheese = `Cheese ${tag}`;
       const juice = `Juice ${tag}`;
-      const items = [
+      const items: [string, string][] = [
         // 80 per kg at B, 60 at A; bought 500 g last.
         [cheese, await seedItem(cheese, [
           { price: 80, quantity: 1, unit: "kg", store: storeB },
@@ -117,21 +179,7 @@ for (const locale of LOCALES as readonly Locale[]) {
           { price: 30, quantity: 2, unit: "pcs", store: storeA },
         ])],
       ];
-      const listId = uniqueId(prefix);
-      await withDb(async (client) => {
-        await client.query(`INSERT INTO "ShoppingList" (id, "householdId", name) VALUES ($1, $2, $3)`, [
-          listId,
-          E2E_HOUSEHOLD.id,
-          `Shop ${tag}`,
-        ]);
-        for (const [name, id] of items) {
-          await client.query(
-            `INSERT INTO "ShoppingListItem" (id, "shoppingListId", name, quantity, unit, purchased, "inventoryItemId")
-             VALUES ($1, $2, $3, 1, 'pcs', false, $4)`,
-            [`${id}-row`, listId, name, id],
-          );
-        }
-      });
+      await seedList(tag, items);
 
       await page.goto("/dashboard/budget?tab=insights&prices=1");
       const main = page.getByRole("main");

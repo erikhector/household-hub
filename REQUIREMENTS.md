@@ -2990,6 +2990,14 @@ totals. Nothing stored changed.
   its first to its latest unit price (`computeItemPriceTrends`; colored `text-success` when the
   price has gone down, `text-destructive` when it's gone up — the same
   green/red semantic the rest of the budget page uses for income/expense).
+  The sparkline stretches any spread to its full height, so it draws
+  `chartPrices`: prices less than 0.05% apart, too little to show in the
+  percentage, are drawn as equal and give a flat line. Otherwise the
+  rounding left by dividing (4.20 / 3, or 437 g for 52.00) would look like a
+  steep rise beside "0.0%".
+- Item and store names in the trend, "Cheapest store" and "Your list, store
+  by store" cards wrap instead of being cut, since the cards show the name
+  nowhere else.
 - Both charts use only the existing `--chart-1..5` tokens — the monthly bars
   via `bg-chart-1`, the sparkline via `stroke-chart-4`/`fill-chart-4` — using
   Tailwind v4's auto-generated utilities for those tokens (already mapped in

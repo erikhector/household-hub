@@ -111,6 +111,36 @@ describe("computeItemPriceTrends", () => {
     expect(trend.changePercent).toBe(0);
   });
 
+  // The sparkline stretches whatever spread it gets to its full height, so an
+  // unchanged price has to reach it as equal numbers, not as nearly equal ones.
+  it.each([
+    ["1.40, 1.40, then 3 for 4.20", [row({ price: 1.4 }), row({ price: 1.4 }), row({ price: 4.2, quantity: 3 })]],
+    ["19.90, 19.90, then 3 for 59.70", [row({ price: 19.9 }), row({ price: 19.9 }), row({ price: 59.7, quantity: 3 })]],
+    [
+      // 52.00 for 437 g reads back as 118.993 per kg.
+      "119 per kg, then 437 g of it rounded to 52.00",
+      [
+        row({ price: 119, unit: "kg" }),
+        row({ price: 119, unit: "kg" }),
+        row({ price: 52, quantity: 437, unit: "g" }),
+      ],
+    ],
+  ])("draws an unchanged price as a flat line: %s", (_, rows) => {
+    const [trend] = trends(rows);
+    expect(new Set(trend.points.map((p) => p.price)).size).toBeGreaterThan(1);
+    expect(trend.chartPrices).toHaveLength(3);
+    expect(new Set(trend.chartPrices).size).toBe(1);
+    // Can be -0, which the card's number format shows without a sign.
+    expect(trend.changePercent).toBeCloseTo(0);
+  });
+
+  it("draws a change the percentage shows, and one that came and went", () => {
+    const pricesOf = (values: number[]) =>
+      trends(values.map((price, i) => row({ price, date: day(i + 1) })))[0];
+    expect(pricesOf([100, 100, 100.1])).toMatchObject({ changePercent: 0.1, chartPrices: [100, 100, 100.1] });
+    expect(pricesOf([15, 20, 15])).toMatchObject({ changePercent: 0, chartPrices: [15, 20, 15] });
+  });
+
   it("compares the first unit price with the latest", () => {
     const [trend] = trends([
       row({ price: 20 }),

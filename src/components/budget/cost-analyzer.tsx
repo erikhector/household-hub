@@ -157,7 +157,9 @@ export function CostAnalyzer({
             <CardDescription>{dict.trendsSubtitle}</CardDescription>
           </CardHeader>
           <CardContent>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {/* grid-cols-1 rather than the default auto column, which a long
+                  word in a name stretches past the edge of a phone. */}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {itemTrends.map((item) => (
                   <ItemTrendCard
                     key={item.id}
@@ -297,16 +299,19 @@ function BasketComparisonCard({
           {stores.map((s, i) => {
             const complete = s.pricedCount === itemCount;
             return (
-              <div key={s.store} className="flex items-center justify-between gap-3 py-2 text-sm">
-                <span className="flex min-w-0 flex-1 items-center gap-2">
-                  <span className="truncate font-medium">{s.store}</span>
+              <div
+                key={s.store}
+                className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2 text-sm"
+              >
+                <span className="flex min-w-0 grow basis-28 flex-wrap items-baseline gap-x-2 gap-y-1">
+                  <span className="min-w-0 font-medium break-words">{s.store}</span>
                   {showCheapestBadge && i === 0 && (
                     <Badge variant="outline" className="shrink-0">
                       {dict.basketCheapestBadge}
                     </Badge>
                   )}
                 </span>
-                <span className="shrink-0 text-xs text-muted-foreground">
+                <span className="min-w-0 text-xs break-words text-muted-foreground">
                   {complete
                     ? format(dict.basketAllPriced, { total: itemCount })
                     : format(dict.basketCoverage, { count: s.pricedCount, total: itemCount })}
@@ -460,14 +465,14 @@ function ItemTrendCard({
 
   return (
     <div className="flex flex-col gap-2 rounded-lg border p-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate font-medium">{item.name}</span>
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="min-w-0 font-medium break-words">{item.name}</span>
         <span className={`shrink-0 text-xs font-medium tabular-nums ${changeColor}`}>
           {percentFormat.format(item.changePercent / 100)}
         </span>
       </div>
       <Sparkline
-        points={item.points.map((p) => p.price)}
+        points={item.chartPrices}
         label={item.points
           .map((p) => `${dateFormat.format(p.date)} ${formatUnitPrice(p.price, item.unit)}`)
           .join(", ")}
