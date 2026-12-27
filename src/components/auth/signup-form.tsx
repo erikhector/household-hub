@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { User, Home, Mail, Lock, Sparkles, MailCheck, AlertTriangle } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, wrappingButtonClass } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -319,7 +319,7 @@ export function SignupForm({
               <MailCheck className="size-10 text-muted-foreground" />
             )}
             {(sendFailed || !state.emailError) && (
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-muted-foreground wrap-anywhere">
                 {sendFailed
                   ? dict.verificationSendFailedDescription
                   : format(dict.verificationSentDescription, { email: state.email ?? "" })}
@@ -330,7 +330,7 @@ export function SignupForm({
             ) : (
               <form action={resendFormAction}>
                 <input type="hidden" name="email" value={state.email ?? ""} />
-                <Button type="submit" variant="outline" disabled={resendPending}>
+                <Button type="submit" variant="outline" disabled={resendPending} className={wrappingButtonClass}>
                   {resendPending ? dict.resending : dict.resend}
                 </Button>
                 {resendState.error && (
