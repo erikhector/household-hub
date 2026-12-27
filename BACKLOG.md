@@ -101,6 +101,29 @@ Parallel-safe except where noted.
 
 ### Maintainability
 
+- [ ] **MAINT-141. Flaky: the bell panel's ✕ is a rounding step short of fully in view** (high, S) —
+      `e2e/text-size.mobile.spec.ts:368`, "the bell's panel shows the whole
+      message on the screen", on `mobile`, `en` and `sv`. Failing assertion,
+      line 380, at 200% text: `expect(dismiss).toBeInViewport({ ratio: 1 })`
+      gets 0.9999999403953552. That is 1 − 2⁻²⁴, one float32 step below 1, so
+      it looks like rounding and not a ✕ that is really cut off. Seen on
+      2026-12-27: 11 of 60 on clean `next` at 23c73e1c; 4 of 20 at a2665d4e
+      (#2511) and in its full `ci:local`; in both full runs at c0f0312e
+      (#2513, before its rebase), whose next full run passed. It can turn
+      any builder's gate and the release PR red.
+      To reproduce, keep tracing on: with the config's `retain-on-failure`
+      it fails about one time in five, but with `--trace off` it passed 180
+      of 180 (8a452b8f, b30cdb77 and 23c73e1c), so a green run without traces
+      proves nothing. Why tracing matters isn't known.
+      Fix: find where the fraction comes from first (the panel's or the
+      row's sub-pixel position at 200%). Then either put the ✕ on whole
+      pixels in the app, or have the test compare the ✕'s box with the
+      screen's edges, which asks the same without the ratio's rounding.
+      Don't just lower the ratio: 0.99 would pass a ✕ that is cut off.
+      Acceptance: `npx playwright test e2e/text-size.mobile.spec.ts
+      --project=mobile -g "the bell's panel" --repeat-each=30`, without
+      `--trace off`, passes every run, and the test still fails when the ✕
+      is pushed 1 px off the screen.
 - [ ] **MAINT-140. Flaky: the Discover sheet isn't there after it is
       reopened** (medium, S) `[!]` — cause unknown; blocked until a failure
       leaves a trace. `e2e/recipe-discover.spec.ts:299`, "ask for ideas
