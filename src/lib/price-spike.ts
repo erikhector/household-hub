@@ -81,7 +81,9 @@ export type PriceSpike = {
 
 type ValidPoint = { price: number; quantity: number; unit: string; date: Date };
 
-function isValid(point: PricePoint): point is ValidPoint {
+// Also what Insights' unit prices go by (GAP-106, unit-price-calc.ts), so the
+// alert and the cards it links to count the same rows.
+export function isValid(point: PricePoint): point is ValidPoint {
   return (
     Number.isFinite(point.price) &&
     point.price > 0 &&
@@ -96,7 +98,7 @@ function isValid(point: PricePoint): point is ValidPoint {
 // `quantity` expressed in `targetUnit`, or null when the two units can't be
 // compared. Same-string units are compared directly (so "pcs"/"pack"/any
 // unit src/lib/units.ts doesn't know still matches itself).
-function quantityIn(point: ValidPoint, targetUnit: string): number | null {
+export function quantityIn(point: ValidPoint, targetUnit: string): number | null {
   if (normalizeUnit(point.unit) === normalizeUnit(targetUnit)) return point.quantity;
   return convertQuantity(point.quantity, point.unit, targetUnit);
 }
