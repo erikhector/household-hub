@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.181.4",
+    "date": "2026-12-27",
+    "pr": 2516,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "If your connection drops when you open the link in your verification email or unsubscribe from the weekly digest, the page now tells you and lets you try again, instead of showing an error page.",
+      "sv": "Om anslutningen bryts när du öppnar länken i ditt verifieringsmejl eller avslutar veckosammanfattningen säger sidan nu till och låter dig försöka igen, i stället för att visa en felsida."
+    }
+  },
+  {
     "version": "0.181.3",
     "date": "2026-12-27",
     "pr": 2510,
