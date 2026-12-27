@@ -563,46 +563,8 @@ access ("MCP server"), AnyList's queue, templates and planner search
 pantry, and price rises flagged per unit (GAP-9). Not filed: Plan to Eat's
 daily nutrition logger (a new area) and home screen widgets (need a native
 app, INFRA-3). The price trackers compare what you pay per unit at each
-store, and showed two gaps in ours. GAP-106 is built (see REQUIREMENTS.md,
-"Cost analyzer"); the other is open:
-
-- [ ] **GAP-107. Let an assistant answer "where is this cheapest?"** (impact: med, effort: M) —
-      from the same unit prices as Insights (GAP-106,
-      `src/lib/unit-price-calc.ts`), so both give the same figures.
-      GroceryTrack's connector
-      has a tool for the price per unit at each store. Ours covers the rest
-      of the budget page (MCP-6) but not the Insights tab's price figures.
-      Purchase prices by store come one item at a time, the last 10 each
-      (`get_inventory_item`), and `get_shopping_list` only has each row's
-      estimated price. So "which store is cheapest for this week's list?"
-      means opening every item on it. For expired food, `list_inventory`
-      with `expiringWithinDays: 0` already lists what is past its date and
-      still in stock, but not what it was worth, nor the items emptied after
-      their date, which the card counts (`computeExpiredWaste`). The on-hand
-      value can't be read at all.
-      Build a read-only `get_price_insights` in `src/lib/mcp/tools/budget.ts`.
-      It returns each item's price trend, each item's last price per unit at
-      every store (cheapest first, with date), the active lists' basket per
-      store with "N of M priced", what went past its date this month and
-      last (estimated dates kept apart, as on the card), and the on-hand
-      value with how many items have a known price. An optional `itemId`
-      narrows the trend and store prices to one item. Cap the item lists at
-      200 and return `total` and `truncated`, as `list_transactions` does.
-      Move the reads out of `CostAnalyzerSection`
-      (`src/app/dashboard/budget/page.tsx:137`) into a loader in `src/lib/`
-      that the page and the tool share. The loader takes `householdId` as an
-      argument, as `loadBudgetTabsData` does, and never calls
-      `requireHousehold()` itself: the page passes the household it resolved,
-      which in the read-only view (`?household=`) isn't the active one, and
-      the tool passes `household.id` from `requireHousehold()`. No migration.
-      It touches the budget page, so flag it under "Human-only areas"
-      (AUTOPILOT.md).
-      Acceptance: unit tests show that every query in the loader is scoped to
-      the `householdId` it was given, that the tool passes the session's
-      household, that another household's `itemId` gets an error and no data,
-      and that 201 items give 200 with `truncated: true`.
-      `e2e/mcp-budget.spec.ts` seeds one item at two stores, calls the tool
-      with its `itemId`, and gets both stores with the cheaper one first.
+store, and showed two gaps in ours, both built: GAP-106 (see
+REQUIREMENTS.md, "Cost analyzer") and GAP-107 ("MCP server").
 
 ## Needs a decision before building
 

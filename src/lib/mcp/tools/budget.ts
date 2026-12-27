@@ -35,7 +35,11 @@ import {
 } from "@/lib/budget-date-utils";
 import { categoryTotals } from "@/lib/budget/category-totals";
 import { loadUnsettledSplitBills } from "@/lib/budget/load-budget-tabs-data";
+import { loadPriceInsights } from "@/lib/budget/load-price-insights";
+import { lastStorePrices } from "@/lib/cheapest-store-calc";
 import { loadHouseholdSafeToSpend } from "@/lib/household-safe-to-spend";
+import type { ExpiredWasteSummary } from "@/lib/inventory/expired-waste";
+import { round2 } from "@/lib/math";
 import { ackPeriodKeyWindow, computeTemplateStatuses } from "@/lib/recurring-template-calc";
 import { getPlannedExpenseStatus, plannedItemType } from "@/lib/planned-expense-calc";
 import { computeNetBalances, remainingDue, simplifyDebts } from "@/lib/settle-up-calc";
@@ -79,6 +83,25 @@ import { deleteSettlementAction, recordSettlementAction } from "@/app/dashboard/
 const RECURRING_LOOKBACK_MONTHS = 12;
 // The Balances card lists this many recent repayments.
 const RECENT_REPAYMENTS = 10;
+// The most rows get_price_insights gives in each of its item lists.
+const MAX_INSIGHT_ITEMS = 200;
+
+/** The first MAX_INSIGHT_ITEMS of a list, and whether that left any out. */
+function capped<T, R>(rows: T[], toRow: (row: T) => R) {
+  return {
+    total: rows.length,
+    truncated: rows.length > MAX_INSIGHT_ITEMS,
+    items: rows.slice(0, MAX_INSIGHT_ITEMS).map(toRow),
+  };
+}
+
+/** One month of the "Went past its date" card. */
+function expiredOut({ items, ...sums }: ExpiredWasteSummary) {
+  return {
+    ...sums,
+    ...capped(items, ({ id, expiresAt, ...item }) => ({ itemId: id, ...item, expiresAt: dayKey(expiresAt) })),
+  };
+}
 
 /** The household's budget period that `date` (default today) falls in. */
 async function budgetPeriod(startDayValue: number | null | undefined, date?: string) {
@@ -436,6 +459,69 @@ export function registerBudgetTools(server: McpServer) {
             spent: spent.get(c.id) ?? 0,
           })),
           safeToSpend,
+        });
+      }),
+  );
+
+  server.registerTool(
+    "get_price_insights",
+    {
+      title: "Grocery prices and pantry value",
+      description:
+        "Where groceries are cheapest and how their prices move, from the last 12 months' purchases, as on the Budget page's Insights tab. Prices are for one unit; a purchase recorded without an amount, or in a unit that can't be compared, is left out. storePrices: each item's last price at every store it was bought at, cheapest first. priceTrends: first to latest price, for items with 3 or more comparable purchases. basket: what the unbought items on the active shopping lists cost at each store, each for the amount bought last time (not the list's quantity), counting only items priced at 2 or more stores; a store's total covers just its pricedCount of itemCount items, so compare totals only between stores with the same pricedCount (null when fewer than 2 items qualify). expired: what went past its date unused this calendar month and last; confirmedValue is from dates someone entered, estimatedValue from guessed ones, so don't add them up as money lost. onHand: roughly what is in stock is worth, from the pricedCount items with a known price. Pass itemId (from list_inventory) to narrow storePrices and priceTrends to one item, whose trend then also lists each purchase; the rest still covers the household. Each list holds at most 200 items; truncated is true when total is higher.",
+      inputSchema: { itemId: z.string().optional() },
+      annotations: { readOnlyHint: true },
+    },
+    ({ itemId }) =>
+      runTool(async () => {
+        const { household } = await requireHousehold();
+        if (itemId !== undefined) {
+          const item = await prisma.inventoryItem.findFirst({
+            where: { id: itemId, householdId: household.id },
+            select: { id: true },
+          });
+          if (!item) return toolError((await fail("itemNotFound")).error);
+        }
+        const insights = await loadPriceInsights(household.id, new Date());
+        const wanted = <T extends { id: string }>(rows: T[]) =>
+          itemId === undefined ? rows : rows.filter((row) => row.id === itemId);
+        const pricePoint = (p: { price: number; date: Date }) => ({ price: round2(p.price), date: dayKey(p.date) });
+
+        const storePrices = wanted(insights.unitPrices)
+          .map((item) => ({ item, stores: lastStorePrices(item) }))
+          .filter(({ stores }) => stores.length > 0)
+          .sort((a, b) => a.item.name.localeCompare(b.item.name));
+        const { basketComparison: basket, stockValue } = insights;
+        return toolOk({
+          currency: household.currencyCode,
+          storePrices: capped(storePrices, ({ item, stores }) => ({
+            itemId: item.id,
+            name: item.name,
+            unit: item.unit,
+            stores: stores.map((s) => ({ store: s.store, ...pricePoint(s) })),
+          })),
+          priceTrends: capped(wanted(insights.itemTrends), (item) => ({
+            itemId: item.id,
+            name: item.name,
+            unit: item.unit,
+            changePercent: item.changePercent,
+            purchaseCount: item.points.length,
+            first: pricePoint(item.points[0]),
+            latest: pricePoint(item.points[item.points.length - 1]),
+            // A year of every item's purchases would bury the rest.
+            ...(itemId === undefined
+              ? {}
+              : { purchases: item.points.map((p) => ({ store: p.store, ...pricePoint(p) })) }),
+          })),
+          basket: basket && {
+            itemCount: basket.itemCount,
+            stores: basket.stores.map((s) => ({ ...s, total: round2(s.total) })),
+          },
+          expired: {
+            thisMonth: expiredOut(insights.expiredThisMonth),
+            lastMonth: expiredOut(insights.expiredLastMonth),
+          },
+          onHand: stockValue,
         });
       }),
   );

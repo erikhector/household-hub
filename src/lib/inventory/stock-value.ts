@@ -1,14 +1,14 @@
 // GAP-33 — "what's on hand is worth roughly this", Grocy's headline pantry
 // stat, derived from what InventoryItem already stores (no migration). Pure
-// so it's unit-testable without Prisma; the Cost analyzer's Server Component
-// (src/app/dashboard/budget/page.tsx) fetches the household's items and only
+// so it's unit-testable without Prisma; the Cost analyzer's loader
+// (src/lib/budget/load-price-insights.ts) fetches the household's items and only
 // calls this — the same split as GAP-17's computeExpiredWaste
 // (./expired-waste.ts), whose valuation caveats this follows exactly.
 //
 // Which items count: only ones the household actually has, `quantity > 0`.
 // An item row with nothing left is a "we usually keep this" placeholder
 // (it's what the restock/low-stock flows key off), not stock, so it adds
-// neither value nor to either count. The page's query already filters these
+// neither value nor to either count. The loader's query already filters these
 // out; the check is repeated here so the calculator is honest on its own.
 // Items past their date but still on the shelf *are* counted — they're
 // still physically there, and whether they went to waste is GAP-17's

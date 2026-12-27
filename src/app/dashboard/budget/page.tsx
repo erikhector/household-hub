@@ -1,8 +1,8 @@
 import { Suspense } from "react";
 import { ChevronDown } from "lucide-react";
-import { prisma } from "@/lib/prisma";
 import { canSplitByCategory } from "@/lib/category-split-calc";
 import { loadBudgetTabsData } from "@/lib/budget/load-budget-tabs-data";
+import { loadPriceInsights } from "@/lib/budget/load-price-insights";
 import { categoryTotals, pausedTemplateRows } from "@/lib/budget/category-totals";
 import { requireHousehold } from "@/lib/session";
 import { getDictionary, getLocale, type Dictionary, type Locale } from "@/lib/i18n/get-dictionary";
@@ -16,14 +16,7 @@ import { BudgetTabs } from "@/components/budget/budget-tabs";
 import { LazyDialogErrorMessage } from "@/components/ui/lazy-dialog";
 import { BudgetOnboarding } from "@/components/budget/budget-onboarding";
 import { CategoryManager } from "@/components/budget/category-manager";
-import { CostAnalyzer, type MonthlySpendPoint } from "@/components/budget/cost-analyzer";
-import {
-  computeBasketStoreComparison,
-  computeCheapestStoreComparisons,
-} from "@/lib/cheapest-store-calc";
-import { computeItemPriceTrends, unitPricesByItem } from "@/lib/unit-price-calc";
-import { computeExpiredWaste } from "@/lib/inventory/expired-waste";
-import { computeStockValue } from "@/lib/inventory/stock-value";
+import { CostAnalyzer } from "@/components/budget/cost-analyzer";
 import { FixedBudgetSummary } from "@/components/budget/fixed-budget-summary";
 import {
   HouseholdBalances,
@@ -80,8 +73,6 @@ import {
 } from "@/lib/recurring-template-calc";
 import {
   addMonths,
-  getMonthEnd,
-  getMonthStart,
   isMonthKey,
   normalizeStartDay,
   parseMonthKey,
@@ -100,13 +91,8 @@ import {
 } from "./category-actions";
 import { PageTitle } from "@/components/dashboard/page-title";
 
-// Cap the monthly spending chart to the most recent N months so it stays
-// readable once a household has years of price history.
-const MAX_SPENDING_MONTHS = 12;
-// PERF-12: how far back the cost analyzer reads PriceHistory — the current
-// month plus the 11 before it, which is exactly the spending chart's span.
-const PRICE_HISTORY_WINDOW_MONTHS = MAX_SPENDING_MONTHS;
-// Same cap, for the "Fixed income & costs" trend chart.
+// Cap the "Fixed income & costs" trend chart to the most recent N months so
+// it stays readable once a household has years of history.
 const MAX_FIXED_TREND_MONTHS = 12;
 // How far back (in months) computeSafeToSpend and computeTemplateStatuses
 // need to see past the month currently being viewed: the former looks for a
@@ -149,117 +135,17 @@ async function CostAnalyzerSection({
   hideAmounts: boolean;
   currencyCode: string | null;
 }) {
-  // `store` (GAP-6) is optional and mostly null on older rows — it's only
-  // ever set when the household typed one in on a receipt scan/register
-  // (see applyReceiptScanAction/registerReceiptAction).
-  //
-  // GAP-17: alongside it, items whose expiry date fell in this or last
-  // month and has already passed — the only rows computeExpiredWaste can
-  // ever count. Same Suspense boundary and household scope rather than its
-  // own section, since it's one small read on InventoryItem.
-  //
-  // GAP-33: and every item currently in stock, for the "on hand now" value
-  // shown next to it — two columns per row, same scope again.
-  //
-  // GAP-34: and the inventory ids of every unchecked row on the household's
-  // ACTIVE lists — the "basket" the whole-list store comparison prices.
-  // Only the ids: the prices come from priceHistoryRows, already fetched.
-  const now = new Date();
-  const thisMonthStart = getMonthStart(now);
-  const lastMonthStart = addMonths(thisMonthStart, -1);
-  const priceHistoryWindowStart = addMonths(thisMonthStart, -(PRICE_HISTORY_WINDOW_MONTHS - 1));
-  const [priceHistoryRows, expiredCandidates, inStockItems, pendingListItems] = await Promise.all([
-    // PERF-12: only the trailing PRICE_HISTORY_WINDOW_MONTHS, not every
-    // purchase since the household started. Every figure below is "recent"
-    // by definition (the spending bars show 12 months, a trend is first →
-    // latest price, a store comparison the last price per store), so older
-    // rows only made this query, and the JS passes over it, grow forever.
-    prisma.priceHistory.findMany({
-      where: { inventoryItem: { householdId }, date: { gte: priceHistoryWindowStart } },
-      include: { inventoryItem: { select: { id: true, name: true } } },
-      // The id settles which of two lines on one receipt is the newer, so
-      // the unit and amount taken from it don't change between renders.
-      orderBy: [{ date: "asc" }, { id: "asc" }],
-    }),
-    prisma.inventoryItem.findMany({
-      where: { householdId, expiresAt: { gte: lastMonthStart, lt: now } },
-      select: {
-        id: true,
-        name: true,
-        quantity: true,
-        expiresAt: true,
-        expiresAtEstimated: true,
-        lastKnownPrice: true,
-        updatedAt: true,
-      },
-    }),
-    prisma.inventoryItem.findMany({
-      where: { householdId, quantity: { gt: 0 } },
-      select: { quantity: true, lastKnownPrice: true },
-    }),
-    prisma.shoppingListItem.findMany({
-      where: {
-        purchased: false,
-        inventoryItemId: { not: null },
-        shoppingList: { householdId, status: "ACTIVE" },
-      },
-      select: { inventoryItemId: true },
-    }),
-  ]);
-  // This month is the recap itself, last month one line of context — no
-  // further back, since the snapshot it's derived from decays (a restock
-  // re-estimates the date; see expired-waste.ts's doc comment).
-  const expiredThisMonth = computeExpiredWaste(expiredCandidates, thisMonthStart, getMonthEnd(now), now);
-  const expiredLastMonth = computeExpiredWaste(expiredCandidates, lastMonthStart, thisMonthStart, now);
-  const stockValue = computeStockValue(inStockItems);
-
-  // What was spent, so this one sums the line prices as they are; every
-  // figure after it compares prices and goes per unit (GAP-106).
-  const monthlyTotals = new Map<string, number>();
-  for (const row of priceHistoryRows) {
-    const key = toMonthKey(row.date);
-    monthlyTotals.set(key, (monthlyTotals.get(key) ?? 0) + row.price);
-  }
-  const monthlySpending: MonthlySpendPoint[] = [...monthlyTotals.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .slice(-MAX_SPENDING_MONTHS)
-    .map(([month, total]) => ({ month, total }));
-
-  const unitPrices = unitPricesByItem(
-    priceHistoryRows.map((row) => ({
-      inventoryItemId: row.inventoryItemId,
-      itemName: row.inventoryItem.name,
-      price: row.price,
-      quantity: row.quantity,
-      unit: row.unit,
-      store: row.store,
-      date: row.date,
-    })),
-  );
-  const itemTrends = computeItemPriceTrends(unitPrices);
-  // GAP-6: which store was cheapest "last time" for an item bought at ≥2
-  // distinct stores — independent of the trend's own minimum above, since
-  // two rows at two different stores is already a meaningful comparison
-  // even if it isn't (yet) enough purchase history for a trend line. See
-  // computeCheapestStoreComparisons's doc comment for the "last recorded
-  // price per store, not lowest ever" rule this follows.
-  const storeComparisons = computeCheapestStoreComparisons(unitPrices);
-  // GAP-34: the same prices, summed per store over what's on the list right
-  // now. null (→ empty state) under MIN_BASKET_ITEMS qualifying items.
-  const basketComparison = computeBasketStoreComparison(
-    unitPrices,
-    pendingListItems.flatMap((item) => (item.inventoryItemId ? [item.inventoryItemId] : [])),
-  );
+  const insights = await loadPriceInsights(householdId, new Date());
 
   return (
     <CostAnalyzer
-      monthlySpending={monthlySpending}
-      itemTrends={itemTrends}
-      storeComparisons={storeComparisons}
-      basketComparison={basketComparison}
-      expiredThisMonth={expiredThisMonth}
-      expiredLastMonth={expiredLastMonth}
-      stockValue={stockValue}
+      monthlySpending={insights.monthlySpending}
+      itemTrends={insights.itemTrends}
+      storeComparisons={insights.storeComparisons}
+      basketComparison={insights.basketComparison}
+      expiredThisMonth={insights.expiredThisMonth}
+      expiredLastMonth={insights.expiredLastMonth}
+      stockValue={insights.stockValue}
       dict={dict}
       unitLabels={unitLabels}
       locale={locale}

@@ -2938,10 +2938,12 @@ item is marked purchased with an estimated price
 (`togglePurchasedAction`, `src/app/dashboard/shopping-list/purchase-actions.ts`). Like
 `PeriodSummary`, it's a plain presentational component — all aggregation
 (grouping `PriceHistory` rows by month and by `inventoryItemId`) happens in
-`src/app/dashboard/budget/page.tsx`'s Server Component, scoped via
-`requireHousehold()` the same way every other query on the page is (through
-`inventoryItem: { householdId }`, since `PriceHistory` itself has no
-`householdId` column).
+`loadPriceInsights` (`src/lib/budget/load-price-insights.ts`), scoped to the
+household id it's given (through `inventoryItem: { householdId }`, since
+`PriceHistory` itself has no `householdId` column). The page passes the
+household it resolved, which in the read-only view isn't the active one, and
+the assistant's `get_price_insights` tool passes the session's (GAP-107), so
+both give the same figures.
 
 **Prices are compared per unit (GAP-106).** `PriceHistory.price` is what the
 whole purchased line cost, so one milk for 15 and later two for 30 used to
@@ -3019,7 +3021,7 @@ totals. Nothing stored changed.
   with no migration (no `wastedAt`/`wastedValue` columns, no per-write
   hook), computed by the pure `computeExpiredWaste`
   (`src/lib/inventory/expired-waste.ts`, unit-tested) from one extra
-  `InventoryItem` read in `CostAnalyzerSection` (items whose `expiresAt`
+  `InventoryItem` read in `loadPriceInsights` (items whose `expiresAt`
   fell in this or last month and has passed, same household scope as the
   `PriceHistory` read).
   - **Which items count.** There's no stock-movement log, so the amount
@@ -3059,9 +3061,9 @@ totals. Nothing stored changed.
   pantry stat, the counterpart to "what went to waste". Derived with no
   migration by the pure `computeStockValue`
   (`src/lib/inventory/stock-value.ts`, unit-tested) from one more
-  `InventoryItem` read in `CostAnalyzerSection` (items with
+  `InventoryItem` read in `loadPriceInsights` (items with
   `quantity > 0`, selecting only `quantity` and `lastKnownPrice`; same
-  household scope and Suspense boundary as the GAP-17 read).
+  household scope as the GAP-17 read).
   - **Which items count.** Only items the household actually has
     (`quantity > 0`); a zero-quantity row is a "we usually keep this"
     placeholder, not stock. Items past their date but still on the shelf
@@ -3270,7 +3272,7 @@ top of it. No migration was needed.
   pure, unit-tested function — same "extract the aggregation out of the
   page into a dependency-free calculator" convention as
   `safe-to-spend-calc.ts` — fed the same `priceHistoryRows` query
-  `src/app/dashboard/budget/page.tsx` already runs for the two charts
+  `loadPriceInsights` already runs for the two charts
   above it (as unit prices), so it costs no extra query. It's independent of
   `MIN_PRICE_POINTS_FOR_TREND`: an item only needs 2 comparable rows from 2
   different stores to appear here, even if that's not (yet) enough total history for
@@ -10004,6 +10006,19 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
     (`findTransactions` in `budget-shared.ts`), since Postgres can't ignore
     accents without an extension; only the returned rows are then loaded
     in full. Both reads are scoped to the household or user.
+  - **Prices by store (GAP-107).** The read-only `get_price_insights`
+    answers "where is this cheapest?" with the Insights tab's own figures,
+    from the loader the page uses (`loadPriceInsights`): `storePrices` (each
+    item's last unit price at every store, cheapest first, with its date;
+    items bought at one store are included, unlike on the card),
+    `priceTrends` (first and latest unit price and the change), `basket`
+    (the active lists per store, with `pricedCount` of `itemCount`),
+    `expired` (this calendar month and last, estimated dates summed apart)
+    and `onHand` (the value, and how many items have a known price). An
+    optional `itemId` narrows the first two to one item and lists each
+    purchase behind its trend; an item in another household is refused before any price is
+    read. Each item list holds at most 200 and carries `total` and
+    `truncated`. Prices are rounded to the cent.
   - **Retries are safe (GAP-103).** An assistant whose call times out may
     send it again, so `add_transaction`, `record_repayment` and
     `add_personal_transaction` first look for a row this user created in the

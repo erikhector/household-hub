@@ -1,9 +1,9 @@
 // Pure aggregation logic for Cost analyzer's "cheapest store" insight
 // (GAP-6) — see REQUIREMENTS.md's "Cost analyzer" subsection under
 // Budgeting. Kept dependency-free (no Prisma import) so it's unit-testable
-// with plain fixtures; src/app/dashboard/budget/page.tsx is the only
-// caller, feeding it the same `priceHistoryRows` query it already runs for
-// the rest of the analyzer, as unit prices (GAP-106, unit-price-calc.ts):
+// with plain fixtures; src/lib/budget/load-price-insights.ts feeds it the
+// same `priceHistoryRows` query it already runs for the rest of the analyzer,
+// as unit prices (GAP-106, unit-price-calc.ts):
 // two packs for 30 at one store is a better price than one for 20 at another.
 //
 // `PriceHistory.store` has existed in the schema since AUTO-9's groundwork,
@@ -48,6 +48,12 @@ function lastPricePerStore(item: ItemUnitPrices): Map<string, LastStorePrice> {
   return perStore;
 }
 
+/** An item's last recorded unit price at every store, cheapest first. Two
+ * stores at the same price keep the order they were first bought at. */
+export function lastStorePrices(item: ItemUnitPrices): LastStorePrice[] {
+  return [...lastPricePerStore(item).values()].sort((a, b) => a.price - b.price);
+}
+
 /**
  * For each item, finds the *last recorded* unit price at every distinct store
  * it's been bought at (not the lowest price ever seen — "last time" is the
@@ -64,25 +70,16 @@ function lastPricePerStore(item: ItemUnitPrices): Map<string, LastStorePrice> {
 export function computeCheapestStoreComparisons(items: ItemUnitPrices[]): StoreComparison[] {
   const comparisons: StoreComparison[] = [];
   for (const item of items) {
-    const perStore = lastPricePerStore(item);
-    if (perStore.size < 2) continue;
-
-    let cheapestStore = "";
-    let cheapestPrice = Infinity;
-    for (const { store, price } of perStore.values()) {
-      if (price < cheapestPrice) {
-        cheapestPrice = price;
-        cheapestStore = store;
-      }
-    }
+    const stores = lastStorePrices(item);
+    if (stores.length < 2) continue;
 
     comparisons.push({
       id: item.id,
       name: item.name,
-      cheapestStore,
-      cheapestPrice,
+      cheapestStore: stores[0].store,
+      cheapestPrice: stores[0].price,
       unit: item.unit,
-      storeCount: perStore.size,
+      storeCount: stores.length,
     });
   }
 

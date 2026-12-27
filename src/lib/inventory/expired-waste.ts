@@ -1,7 +1,7 @@
 // GAP-17 — "food that expired unused", derived from what InventoryItem
 // already stores, with no migration and no per-write hook. Pure so it's
-// unit-testable without Prisma; the Cost analyzer's Server Component
-// (src/app/dashboard/budget/page.tsx) fetches the candidate rows and only
+// unit-testable without Prisma; the Cost analyzer's loader
+// (src/lib/budget/load-price-insights.ts) fetches the candidate rows and only
 // calls this.
 //
 // What the data can honestly support. There's no stock-movement log, so
