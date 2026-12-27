@@ -169,26 +169,6 @@ Parallel-safe except where noted.
       restored, the same button verifies the account and lands on
       `/dashboard`. `/unsubscribe/<token>` shows the same message and button,
       and a restored retry shows its normal result.
-- [ ] **UX-229. Let toasts follow the phone's text size, starting at 14 px** (impact: high, effort: S) —
-      every toast in the app (saved, failed, Undo) is 13 px and stays 13 px
-      when text is set to 200%, because Sonner's stylesheet fixes it in px.
-      The one message that says what just happened is then the smallest text
-      on the screen. The icon does grow (`size-4` is in rem,
-      `src/components/ui/sonner.tsx:41`), so at 200% it covers the message's
-      first letter: measured on Pixel 7 with "Välkommen till Squirrel, Maria",
-      the icon spans 29–61 px and the text starts at 56 px. Breaks M9 (body
-      text at least 14 px, zoom to 200%). The sweeps miss it because no toast
-      is open in them. Fix in the `[data-sonner-toast]` rules in
-      `src/app/globals.css` (about line 800): the `text-body` size in rem for
-      the title, description and the Undo/action buttons, a rem-sized icon
-      slot and gap, and room for the text and a button to wrap onto two rows
-      when the toast is narrow.
-      Acceptance: in `mobile`, `en` and `sv`, a toast's title, description
-      and action button compute to at least 14 px at normal text and at least
-      28 px at 200% (`text-size.mobile.spec.ts` sets it); at 200% the icon's
-      box ends before the title's begins, and an Undo toast with a long item
-      name keeps its text and a 44 px Undo inside the toast and the screen.
-      `toasts.spec.ts` and `toasts-clear-controls.spec.ts` still pass.
 - [ ] **UX-230. Keep the sign-up, login and invite cards' text inside the card at 200% text** (impact: med, effort: S) —
       on Pixel 7 at 200% text, "Skicka verifieringslänk igen" is wider than
       its card on the page right after signing up: the card cuts off both of
