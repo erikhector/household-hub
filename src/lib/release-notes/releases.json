@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.181.2",
+    "date": "2026-12-27",
+    "pr": 2502,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Logging in again right after logging out no longer sometimes sends you back to the login page.",
+      "sv": "Om du loggar in igen direkt efter att ha loggat ut skickas du inte längre ibland tillbaka till inloggningssidan."
+    }
+  },
+  {
     "version": "0.181.1",
     "date": "2026-12-26",
     "pr": 2490,
