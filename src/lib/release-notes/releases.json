@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.181.3",
+    "date": "2026-12-27",
+    "pr": 2510,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Messages like \"Saved\" and \"Undo\" are now larger and follow your phone's text size, so they stay easy to read with large text.",
+      "sv": "Meddelanden som \"Sparat\" och \"Ångra\" är nu större och följer telefonens textstorlek, så de är lätta att läsa även med stor text."
+    }
+  },
+  {
     "version": "0.181.2",
     "date": "2026-12-27",
     "pr": 2502,
