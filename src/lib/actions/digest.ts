@@ -26,7 +26,12 @@ export async function setWeeklyDigestEnabledAction(enabled: boolean): Promise<Ac
   return {};
 }
 
-export type DigestUnsubscribeState = { status?: "unsubscribed" | "invalid" | "error" };
+export type DigestUnsubscribeState = {
+  status?: "unsubscribed" | "invalid" | "error";
+  // Never set here: guardFormAction puts its message in it when the request
+  // is dropped (UX-228).
+  error?: string;
+};
 
 // The /unsubscribe/[token] page's form action. Deliberately needs no
 // session: the signed token is the authorization (see

@@ -137,38 +137,6 @@ Parallel-safe except where noted.
 
 ### UX
 
-- [ ] **UX-228. Keep the verify and unsubscribe links on their page when the request is dropped** (impact: high, effort: S) —
-      opening the link in the verification mail on a bad connection replaces
-      the page with "Something went wrong / An unexpected error occurred" and
-      a "Back to dashboard" button, for someone who can't log in until this
-      very link works. `/unsubscribe/[token]` does the same. Both pages submit
-      themselves on load, so the user hasn't even tapped anything. Reproduced
-      on Pixel 7 and at 320 px, in English and Swedish, by aborting the POST;
-      "Try again" while still offline lands on the same crash page. UX-210
-      guarded the other signed-out forms but not these two: the actions go
-      straight into `useActionState` in
-      `src/components/auth/verify-email-client.tsx:25` and
-      `src/components/auth/digest-unsubscribe-client.tsx:26`. By reading, the
-      "generic" failure in `verify-email-client.tsx` also says "Please try
-      again" but only offers "Log in to request a new link". Breaks M8 and
-      M5. Fix: wrap both in `guardFormAction` (it re-throws the redirect that
-      signs a new user in) with `errors.requestFailed` passed from the pages,
-      and show that message with a button that submits the same token again;
-      give the "generic" failure the same button. `DigestUnsubscribeState`
-      (`src/lib/actions/digest.ts:29`) has only `status`, so it needs an
-      optional `error` before `guardFormAction` type-checks on it. Wrapped,
-      neither form posts without JavaScript any more. Accept that, as UX-210
-      did, but correct the comment in each component that promises it
-      ("still works with JS disabled", "covers JS-disabled readers") and note
-      it in REQUIREMENTS.md, "Dropped requests on the signed-out forms
-      (UX-210)".
-      Acceptance: in `mobile` and `desktop`, in a new `e2e/ux-228.spec.ts`
-      with the page's POST aborted, `/verify-email/<valid token>` shows
-      `errors.requestFailed` in an alert and a retry button, never the crash
-      heading; a retry that is dropped too stays there; with the route
-      restored, the same button verifies the account and lands on
-      `/dashboard`. `/unsubscribe/<token>` shows the same message and button,
-      and a restored retry shows its normal result.
 - [ ] **UX-230. Keep the sign-up, login and invite cards' text inside the card at 200% text** (impact: med, effort: S) —
       on Pixel 7 at 200% text, "Skicka verifieringslänk igen" is wider than
       its card on the page right after signing up: the card cuts off both of
