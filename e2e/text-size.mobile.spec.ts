@@ -1,10 +1,12 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import bcrypt from "bcryptjs";
 import type { Client } from "pg";
+import { en } from "@/lib/i18n/dictionaries/en";
+import { sv } from "@/lib/i18n/dictionaries/sv";
 import { DASHBOARD_ROUTES, PUBLIC_ROUTES, type UiRoute } from "./routes";
 import { E2E_HOUSEHOLD, E2E_USER, E2E_USER_SV, STORAGE_STATE, STORAGE_STATE_SV } from "./seed";
 import { budgetTag, insertHouseholdCategory, todayUtc } from "./budget-seed";
-import { mondayOf, uniqueId, withDb } from "./db";
+import { mondayOf, unique, uniqueId, withDb } from "./db";
 import { E2E_SHOPPING_LIST, E2E_WORKER } from "./seed-data";
 import {
   dismissCookieNotice,
@@ -845,6 +847,127 @@ for (const locale of LOCALES) {
       expect(box.height).toBeGreaterThanOrEqual(44);
       await expectNoHorizontalOverflow(page);
     });
+  });
+
+  // UX-229: Sonner sizes a toast in px, so the message stayed 13 px at any
+  // text size and the icon (in rem) grew over its first letter. The sweeps
+  // above never have a toast open.
+  test.describe(`toasts follow the text size (${locale})`, () => {
+    test.use({ storageState: locale === "sv" ? STORAGE_STATE_SV : STORAGE_STATE });
+    const words =
+      locale === "sv"
+        ? { task: "Fyll på maskinsalt och diskmaskinstabletter", item: "Diskmaskinstabletter med citrondoft" }
+        : { task: "Refill the dishwasher salt and the tablets", item: "Lemon-scented dishwasher tablets" };
+    const t = locale === "sv" ? sv : en;
+    let ids: { task: string; item: string };
+
+    test.beforeEach(async ({ context, baseURL }) => {
+      await dismissCookieNotice(context, baseURL!);
+      ids = { task: uniqueId("e2e-ux229-task"), item: uniqueId("e2e-ux229-item") };
+    });
+    test.afterEach(async () => {
+      await withDb(async (client) => {
+        await client.query(`DELETE FROM "HouseholdTask" WHERE id = $1 AND "householdId" = $2`, [ids.task, E2E_HOUSEHOLD.id]);
+        await client.query(`DELETE FROM "InventoryItem" WHERE id = $1 AND "householdId" = $2`, [ids.item, E2E_HOUSEHOLD.id]);
+      });
+    });
+
+    async function setTextSize(page: Page, percent: number) {
+      if (percent === 100) return;
+      await page.addStyleTag({ content: `html { font-size: ${percent}% !important; }` });
+      await expect(page.locator("html")).toHaveAttribute("data-large-text", "", { timeout: 20_000 });
+    }
+
+    /** Font size and box of each part of the toast, all read in one frame. */
+    const parts = (toast: Locator) =>
+      toast.evaluate((el) => {
+        const read = (part: Element | null) => {
+          if (!part) return null;
+          const { left, right, top, bottom, width, height } = part.getBoundingClientRect();
+          return { left, right, top, bottom, width, height, fontSize: parseFloat(getComputedStyle(part).fontSize) };
+        };
+        return {
+          toast: read(el)!,
+          icon: read(el.querySelector("[data-icon] svg")),
+          title: read(el.querySelector("[data-title]")),
+          description: read(el.querySelector("[data-description]")),
+          button: read(el.querySelector("[data-button]")),
+          overflows: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
+          viewport: { width: window.innerWidth, height: window.innerHeight },
+        };
+      });
+
+    /** Waits out Sonner's 400 ms slide-in, which moves and scales the boxes. */
+    const settled = (toast: Locator) =>
+      expect
+        .poll(() => toast.evaluate((el) => el.getAnimations().length === 0 && el.getBoundingClientRect().top >= 0))
+        .toBe(true);
+
+    for (const percent of [100, 200]) {
+      const atLeast = (14 * percent) / 100;
+
+      test(`an Undo toast with long names keeps its text and Undo inside at ${percent}%`, async ({ page }) => {
+        const [task, item] = [unique(words.task), unique(words.item)];
+        // A task that uses up a pantry item: its toast has a title, a
+        // description (what it used) and Undo, with a name in each.
+        await withDb(async (client) => {
+          await client.query(
+            `INSERT INTO "InventoryItem" (id, "householdId", name, category, quantity, unit, "lowStockThreshold", "everStocked", "updatedAt")
+             VALUES ($1, $2, $3, 'Cleaning', 3, 'pcs', 0.5, true, now())`,
+            [ids.item, E2E_HOUSEHOLD.id, item],
+          );
+          await client.query(
+            `INSERT INTO "HouseholdTask" (id, "householdId", title, "consumesItemId", "consumesQuantity") VALUES ($1, $2, $3, $4, 1)`,
+            [ids.task, E2E_HOUSEHOLD.id, task, ids.item],
+          );
+        });
+        await gotoRevealed(page, "/dashboard/tasks");
+        await setTextSize(page, percent);
+        const tick = page.getByRole("checkbox", { name: t.tasks.toggleCompleteAriaLabel.replace("{title}", task), exact: true });
+        await expectHydrated(tick);
+        await tick.click();
+
+        const toast = page.locator("[data-sonner-toast]").filter({ hasText: task });
+        await expect(toast.locator("[data-description]")).toContainText(item);
+        await expect(toast.getByRole("button", { name: t.tasks.swipe.undo, exact: true })).toBeVisible();
+        await settled(toast);
+        const m = await parts(toast);
+        for (const part of ["title", "description", "button"] as const) {
+          const box = m[part]!;
+          expect(box.fontSize, `the ${part}'s size`).toBeGreaterThanOrEqual(atLeast);
+          expect(box.left, `the ${part} starts inside the toast`).toBeGreaterThanOrEqual(m.toast.left);
+          expect(box.right, `the ${part} ends inside the toast`).toBeLessThanOrEqual(m.toast.right);
+          expect(box.top, `the ${part}'s top is inside the toast`).toBeGreaterThanOrEqual(m.toast.top);
+          expect(box.bottom, `the ${part}'s bottom is inside the toast`).toBeLessThanOrEqual(m.toast.bottom);
+        }
+        expect(m.overflows, "something runs out of the toast").toBe(false);
+        // 0.01: float rounding of Sonner's transform, not a short button.
+        expect(m.button!.width).toBeGreaterThanOrEqual(44 - 0.01);
+        expect(m.button!.height).toBeGreaterThanOrEqual(44 - 0.01);
+        expect(m.toast.left).toBeGreaterThanOrEqual(0);
+        expect(m.toast.top).toBeGreaterThanOrEqual(0);
+        expect(m.toast.right).toBeLessThanOrEqual(m.viewport.width);
+        expect(m.toast.bottom).toBeLessThanOrEqual(m.viewport.height);
+      });
+
+      test(`the icon ends before the message starts at ${percent}%`, async ({ page }) => {
+        await gotoRevealed(page, "/dashboard/profile");
+        await setTextSize(page, percent);
+        // Saved with whatever it already holds, as in toasts.spec.ts.
+        const form = page.locator("form").filter({ has: page.getByRole("heading", { name: t.profile.swishForm.title }) });
+        const save = form.getByRole("button", { name: t.profile.swishForm.save, exact: true });
+        await expectHydrated(save);
+        await save.click();
+        const toast = page.locator("[data-sonner-toast]").filter({ hasText: t.profile.swishForm.saved });
+        await expect(toast).toBeVisible();
+        await settled(toast);
+        const m = await parts(toast);
+        expect(m.title!.fontSize).toBeGreaterThanOrEqual(atLeast);
+        expect(m.icon!.width, "the icon follows the text size").toBeCloseTo((16 * percent) / 100, 0);
+        expect(m.icon!.left).toBeGreaterThanOrEqual(m.toast.left);
+        expect(m.icon!.right, "the icon covers the message").toBeLessThanOrEqual(m.title!.left);
+      });
+    }
   });
 
   test.describe(`public pages at 200% text (${locale})`, () => {
