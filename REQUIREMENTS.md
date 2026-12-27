@@ -10373,6 +10373,26 @@ dropped mobile connection), as the household notes do (UX-205, M8):
 `e2e/ux-210.spec.ts` submits `/login`, `/signup` and `/forgot-password`
 offline, then logs in and signs up once back online.
 
+The two mailed links that submit themselves on load, `/verify-email/<token>`
+and `/unsubscribe/<token>`, are guarded the same way (UX-228):
+
+- A dropped request keeps the card and shows `errors.requestFailed` as an
+  alert, with a primary "Try again" that sends the same token again. While
+  the retry is on its way the card reads "Verifying…" / "Unsubscribing…"
+  with the button disabled. A retry that is dropped too ends on the same
+  message.
+- A server-side failure that may pass (`verifyEmailAction`'s `generic`
+  code, the unsubscribe action's `error` status) offers the same button. On
+  the verify page it no longer links to login or the dashboard for a new
+  link, since the failed save leaves the old one unspent. "Link expired"
+  and "Too many attempts" are unchanged.
+- The redirect that signs a new user in (UX-135) is re-thrown by the guard.
+- Neither page's button works without JavaScript any more, as for the forms
+  above.
+
+`e2e/ux-228.spec.ts` drops the POST on both pages, then retries with it
+dropped again and with it restored.
+
 ### Public page titles and link previews (UX-64)
 
 - Every public route has a localised `<title>` and exactly one `<h1>`. The
