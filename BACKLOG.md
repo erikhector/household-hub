@@ -117,13 +117,17 @@ Parallel-safe except where noted.
       proves nothing. Why tracing matters isn't known.
       Fix: find where the fraction comes from first (the panel's or the
       row's sub-pixel position at 200%). Then either put the ✕ on whole
-      pixels in the app, or have the test compare the ✕'s box with the
-      screen's edges, which asks the same without the ratio's rounding.
+      pixels in the app, or have the test compare the ✕'s box with both the
+      panel's visible box and the screen's edges, which asks the same
+      without the ratio's rounding. The screen's edges alone ask less: the
+      panel clips what runs past it (`overflow-x-hidden overflow-y-auto` in
+      `src/components/ui/dropdown-menu.tsx`), so a ✕ can be cut off there
+      with its box still on the screen.
       Don't just lower the ratio: 0.99 would pass a ✕ that is cut off.
       Acceptance: `npx playwright test e2e/text-size.mobile.spec.ts
       --project=mobile -g "the bell's panel" --repeat-each=30`, without
       `--trace off`, passes every run, and the test still fails when the ✕
-      is pushed 1 px off the screen.
+      is pushed 1 px off the screen, or 1 px past the panel's edge.
 - [ ] **MAINT-140. Flaky: the Discover sheet isn't there after it is
       reopened** (medium, S) `[!]` — cause unknown; blocked until a failure
       leaves a trace. `e2e/recipe-discover.spec.ts:299`, "ask for ideas
