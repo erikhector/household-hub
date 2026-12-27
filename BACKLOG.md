@@ -200,7 +200,14 @@ Parallel-safe except where noted.
       M5. Fix: wrap both in `guardFormAction` (it re-throws the redirect that
       signs a new user in) with `errors.requestFailed` passed from the pages,
       and show that message with a button that submits the same token again;
-      give the "generic" failure the same button.
+      give the "generic" failure the same button. `DigestUnsubscribeState`
+      (`src/lib/actions/digest.ts:29`) has only `status`, so it needs an
+      optional `error` before `guardFormAction` type-checks on it. Wrapped,
+      neither form posts without JavaScript any more. Accept that, as UX-210
+      did, but correct the comment in each component that promises it
+      ("still works with JS disabled", "covers JS-disabled readers") and note
+      it in REQUIREMENTS.md, "Dropped requests on the signed-out forms
+      (UX-210)".
       Acceptance: in `mobile` and `desktop`, in a new `e2e/ux-228.spec.ts`
       with the page's POST aborted, `/verify-email/<valid token>` shows
       `errors.requestFailed` in an alert and a retry button, never the crash
@@ -244,9 +251,13 @@ Parallel-safe except where noted.
       `src/components/household/join-signup-form.tsx:142` and `:260`, and the
       `CardHeader` in `src/app/join/[token]/page.tsx:86`. Breaks M9. The
       `text-200` sweep misses it: it never submits a form, and it only opens
-      a dead invite. Fix as on the landing buttons (`ctaClass` in
-      `src/app/page.tsx`): `h-auto min-h-11 max-w-full whitespace-normal`; a
-      wrapping label row with a gap; and `min-w-0` with
+      a dead invite. Fix the buttons as the landing ones (`ctaClass` in
+      `src/app/page.tsx`) but keep their size at normal text:
+      `h-auto max-sm:h-auto pointer-coarse:h-auto min-h-8 max-sm:min-h-11
+      pointer-coarse:min-h-11 max-w-full py-1 whitespace-normal`. The
+      prefixed `h-auto`s are needed because `Button` sets `max-sm:h-11
+      pointer-coarse:h-11`, which a plain `h-auto` leaves in place. Also a
+      wrapping label row with a gap, and `min-w-0` with
       `[overflow-wrap:anywhere]` on the invite title.
       Acceptance: extend `e2e/text-size.mobile.spec.ts` (`mobile`, `en` and
       `sv`): at 200% text, on the "Account created" view, on `/login` after
