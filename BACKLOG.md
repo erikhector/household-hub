@@ -137,6 +137,90 @@ Parallel-safe except where noted.
 
 ### UX
 
+- [ ] **UX-228. Keep the verify and unsubscribe links on their page when the request is dropped** (impact: high, effort: S) —
+      opening the link in the verification mail on a bad connection replaces
+      the page with "Something went wrong / An unexpected error occurred" and
+      a "Back to dashboard" button, for someone who can't log in until this
+      very link works. `/unsubscribe/[token]` does the same. Both pages submit
+      themselves on load, so the user hasn't even tapped anything. Reproduced
+      on Pixel 7 and at 320 px, in English and Swedish, by aborting the POST;
+      "Try again" while still offline lands on the same crash page. UX-210
+      guarded the other signed-out forms but not these two: the actions go
+      straight into `useActionState` in
+      `src/components/auth/verify-email-client.tsx:25` and
+      `src/components/auth/digest-unsubscribe-client.tsx:26`. By reading, the
+      "generic" failure in `verify-email-client.tsx` also says "Please try
+      again" but only offers "Log in to request a new link". Breaks M8 and
+      M5. Fix: wrap both in `guardFormAction` (it re-throws the redirect that
+      signs a new user in) with `errors.requestFailed` passed from the pages,
+      and show that message with a button that submits the same token again;
+      give the "generic" failure the same button. `DigestUnsubscribeState`
+      (`src/lib/actions/digest.ts:29`) has only `status`, so it needs an
+      optional `error` before `guardFormAction` type-checks on it. Wrapped,
+      neither form posts without JavaScript any more. Accept that, as UX-210
+      did, but correct the comment in each component that promises it
+      ("still works with JS disabled", "covers JS-disabled readers") and note
+      it in REQUIREMENTS.md, "Dropped requests on the signed-out forms
+      (UX-210)".
+      Acceptance: in `mobile` and `desktop`, in a new `e2e/ux-228.spec.ts`
+      with the page's POST aborted, `/verify-email/<valid token>` shows
+      `errors.requestFailed` in an alert and a retry button, never the crash
+      heading; a retry that is dropped too stays there; with the route
+      restored, the same button verifies the account and lands on
+      `/dashboard`. `/unsubscribe/<token>` shows the same message and button,
+      and a restored retry shows its normal result.
+- [ ] **UX-229. Let toasts follow the phone's text size, starting at 14 px** (impact: high, effort: S) —
+      every toast in the app (saved, failed, Undo) is 13 px and stays 13 px
+      when text is set to 200%, because Sonner's stylesheet fixes it in px.
+      The one message that says what just happened is then the smallest text
+      on the screen. The icon does grow (`size-4` is in rem,
+      `src/components/ui/sonner.tsx:41`), so at 200% it covers the message's
+      first letter: measured on Pixel 7 with "Välkommen till Squirrel, Maria",
+      the icon spans 29–61 px and the text starts at 56 px. Breaks M9 (body
+      text at least 14 px, zoom to 200%). The sweeps miss it because no toast
+      is open in them. Fix in the `[data-sonner-toast]` rules in
+      `src/app/globals.css` (about line 800): the `text-body` size in rem for
+      the title, description and the Undo/action buttons, a rem-sized icon
+      slot and gap, and room for the text and a button to wrap onto two rows
+      when the toast is narrow.
+      Acceptance: in `mobile`, `en` and `sv`, a toast's title, description
+      and action button compute to at least 14 px at normal text and at least
+      28 px at 200% (`text-size.mobile.spec.ts` sets it); at 200% the icon's
+      box ends before the title's begins, and an Undo toast with a long item
+      name keeps its text and a 44 px Undo inside the toast and the screen.
+      `toasts.spec.ts` and `toasts-clear-controls.spec.ts` still pass.
+- [ ] **UX-230. Keep the sign-up, login and invite cards' text inside the card at 200% text** (impact: med, effort: S) —
+      on Pixel 7 at 200% text, "Skicka verifieringslänk igen" is wider than
+      its card on the page right after signing up: the card cuts off both of
+      its sides (box 12–400 px in a card at 32–380 px). On `/login` with an
+      unverified account the same label runs out through both sides of its
+      button. English "Resend verification email" does both too, by less.
+      The invite page's "Skapa konto och gå med" doesn't fit its button
+      either, and on `/login` "Lösenord" touches "Glömt lösenordet?" with no
+      gap. A long surname in the invite's title (tried: "Långtefternamnsson")
+      is cut by the card's edge and takes the line under it along, so "sysslor
+      och" loses its end. Buttons are `whitespace-nowrap` at a fixed height;
+      the places are `src/components/auth/signup-form.tsx:333`,
+      `src/components/auth/login-form.tsx:123` (label row) and `:167`,
+      `src/components/household/join-signup-form.tsx:142` and `:260`, and the
+      `CardHeader` in `src/app/join/[token]/page.tsx:86`. Breaks M9. The
+      `text-200` sweep misses it: it never submits a form, and it only opens
+      a dead invite. Fix the buttons as the landing ones (`ctaClass` in
+      `src/app/page.tsx`) but keep their size at normal text:
+      `h-auto max-sm:h-auto pointer-coarse:h-auto min-h-8 max-sm:min-h-11
+      pointer-coarse:min-h-11 max-w-full py-1 whitespace-normal`. The
+      prefixed `h-auto`s are needed because `Button` sets `max-sm:h-11
+      pointer-coarse:h-11`, which a plain `h-auto` leaves in place. Also a
+      wrapping label row with a gap, and `min-w-0` with
+      `[overflow-wrap:anywhere]` on the invite title.
+      Acceptance: extend `e2e/text-size.mobile.spec.ts` (`mobile`, `en` and
+      `sv`): at 200% text, on the "Account created" view, on `/login` after
+      an unverified login and on `/join/<valid token>` with an inviter named
+      "Maria Långtefternamnsson", every button's label ends inside its
+      button, every button, title and description ends inside the card, and
+      the password label and "Forgot password?" are at least 8 px apart or on
+      separate rows.
+
 ---
 
 ## Phase 2 — schema changes, one at a time
