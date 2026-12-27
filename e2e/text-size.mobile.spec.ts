@@ -9,6 +9,7 @@ import { budgetTag, insertHouseholdCategory, todayUtc } from "./budget-seed";
 import { mondayOf, unique, uniqueId, withDb } from "./db";
 import { E2E_SHOPPING_LIST, E2E_WORKER } from "./seed-data";
 import {
+  cutOff,
   dismissCookieNotice,
   expectHydrated,
   expectNoHorizontalOverflow,
@@ -364,27 +365,6 @@ for (const locale of LOCALES) {
         await expectNoHorizontalOverflow(page);
       });
     });
-
-    /** How many px of `target` are cut off, by the edge of the panel it is in
-     * (which clips) or of the screen: 0 or less is all in view. Not
-     * `toBeInViewport({ ratio: 1 })` (MAINT-141): the panel sits on device
-     * pixels, 1/2.625 px on this phone, and where it opens at y = 243.81 the
-     * ✕'s bottom edge rounds a float32 step short, a ratio of 0.99999994. */
-    const cutOff = (target: Locator) =>
-      target.evaluate((el) => {
-        const panel = el.closest('[role="menu"]')!;
-        // Still sliding in: not yet where it ends up.
-        if (panel.getAnimations().length > 0) return Infinity;
-        const box = el.getBoundingClientRect();
-        const clip = panel.getBoundingClientRect();
-        const { clientWidth, clientHeight } = document.documentElement;
-        return Math.max(
-          Math.max(clip.left, 0) - box.left,
-          Math.max(clip.top, 0) - box.top,
-          box.right - Math.min(clip.right, clientWidth),
-          box.bottom - Math.min(clip.bottom, clientHeight),
-        );
-      });
 
     test("the bell's panel shows the whole message on the screen", async ({ page }) => {
       await gotoRevealed(page, "/dashboard/inventory");

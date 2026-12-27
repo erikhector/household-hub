@@ -13160,9 +13160,10 @@ approximating them, so the email never disagrees with the app.
   edge. Covered in `e2e/text-size.mobile.spec.ts` with a seeded alert and
   dinner, at 200% text and at 320 px (en and sv), and in
   `e2e/ux-226.desktop.spec.ts` for the sidebar's bell (`desktop`, `tablet`
-  and `landscape`). The phone's test measures the ✕ against the panel's
-  edges and the screen's, not with `toBeInViewport({ ratio: 1 })`, which a
-  panel on fractional pixels can miss by a rounding step (MAINT-141).
+  and `landscape`). Both measure what has to be in view in the bell's
+  panel against the panel's edges and the screen's (`cutOff`, `e2e/ui.ts`),
+  not with `toBeInViewport({ ratio: 1 })`, which a panel on fractional
+  pixels can miss by a rounding step (MAINT-141).
   **Toasts (UX-229)**: Sonner's stylesheet sizes a toast in px, so the
   `[data-sonner-toast]` rules in `globals.css` set it again in rem: title,
   description and buttons are `text-body` (14 px at normal text, 28 px at
