@@ -794,11 +794,48 @@
   }
 }
 
+/* UX-229, M9 (DESIGN.md): Sonner's stylesheet sizes a toast in px (13 px
+   text, 12 px buttons, a 16 px icon slot), so the message stayed small when
+   the phone's text was set larger, while our rem-sized icon grew over its
+   first letter. Everything here is `body` size and in rem instead. Sonner
+   injects its stylesheet at runtime, so these win on specificity (the extra
+   [data-sonner-toaster]), not on order.
+   The toast wraps: the text keeps 8rem, and a button with less room than its
+   label beside that drops to a row of its own, at the end. The `100% - 2rem`
+   cap keeps the text beside the icon on a very narrow toast. */
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  --toast-button-margin-start: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem 0.375rem;
+  font-size: var(--text-body);
+}
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-icon] {
+  width: 1rem;
+  height: 1rem;
+}
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-content] {
+  flex: 1 1 min(8rem, 100% - 2rem);
+}
+/* Two buttons (Undo + "Plan leftovers") leave the text a sliver on any
+   toast, so both go below it: side by side, or stacked at large text. */
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-content]:has(~ [data-button] ~ [data-button]) {
+  flex-basis: calc(100% - 2rem);
+}
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-button] {
+  height: auto;
+  min-height: 1.5rem;
+  max-width: 100%;
+  padding-block: 0.125rem;
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+}
+
 /* M3 (DESIGN.md): Sonner's "Undo" / action buttons are ~24 px tall, a
    fat-finger target on a phone where the toast is also timed. Coarse
    pointers only, so desktop keeps Sonner's compact button. */
 @media (pointer: coarse) {
-  [data-sonner-toast] [data-button] {
+  [data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-button] {
     min-height: 44px;
     min-width: 44px;
     padding-inline: 0.75rem;

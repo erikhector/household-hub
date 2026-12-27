@@ -13141,6 +13141,15 @@ approximating them, so the email never disagrees with the app.
   dinner, at 200% text and at 320 px (en and sv), and in
   `e2e/ux-226.desktop.spec.ts` for the sidebar's bell (`desktop`, `tablet`
   and `landscape`).
+  **Toasts (UX-229)**: Sonner's stylesheet sizes a toast in px, so the
+  `[data-sonner-toast]` rules in `globals.css` set it again in rem: title,
+  description and buttons are `text-body` (14 px at normal text, 28 px at
+  200%), and the icon's slot and the gaps grow with them, so the icon never
+  covers the message. The text keeps at least 8rem beside the icon, and a
+  button with less room than its label next to that drops to its own row,
+  right-aligned. Two buttons (Undo + "Plan leftovers") always sit
+  below the text, side by side or, at large text, stacked. On touch a button is still at least 44 px. Covered in
+  `e2e/text-size.mobile.spec.ts` at normal and 200% text, en and sv.
 - Form fields never go below 16 px on touch screens (UX-10, UX-8): iOS zooms
   the page when a smaller field is focused, at any width (an iPad, a phone in
   landscape). `Input`, `Combobox`/`Autocomplete` input groups
