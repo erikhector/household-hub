@@ -92,8 +92,10 @@ Stop at the first real problem in a hunk, note it, move on.
 - [ ] UI change ⇒ DESIGN.md's **Mobile UX rules M1–M10** hold, for the new
       UI *and* for the existing component or page the diff touches (targets
       ≥ 44 × 44 px with 8 px gaps, primary action in the thumb zone, right
-      `type`/`inputMode`/`autoComplete` on fields, `enterKeyHint="done"`
-      on a form's last single-line field and `next` on those before it
+      `type`/`inputMode`/`autoComplete` on fields, `enterKeyHint`
+      on a form's last single-line field (`done` in dialogs and settings
+      forms, `go` in auth and password forms, `search`/`send`/`go` where
+      that is what Enter does) and `next` on those before it
       (#2412, #2450), feedback on every tap,
       no gesture-only action, loading/offline states). Two misses recur in
       review: a `p-*` in a className silently drops a base `safe-area-inset`
