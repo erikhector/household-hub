@@ -32,6 +32,11 @@ Stop at the first real problem in a hunk, note it, move on.
       or `updateMany` whose `where` holds the expected value), never from a
       value the client last saw: another member may have changed it. Stale
       client state cost a review round on #1509 and #1512.
+- [ ] A failed request may still have run: only its answer was lost. If the
+      diff catches one or offers a retry, repeating the write is harmless or
+      refused (#2412's retry could delete a second household), an error that
+      lands after its sheet closed still shows, as a toast (#2450), and every
+      way of opening the sheet starts without the old error (#2412).
 - [ ] `signIn`/`signOut` redirects aren't swallowed (catch `AuthError` only).
 - [ ] No secrets, tokens, emails or other PII logged or sent to Sentry.
 - [ ] `proxy.ts` doesn't import `src/lib/auth.ts`. No bare `new PrismaClient()`.
@@ -87,7 +92,9 @@ Stop at the first real problem in a hunk, note it, move on.
 - [ ] UI change ⇒ DESIGN.md's **Mobile UX rules M1–M10** hold, for the new
       UI *and* for the existing component or page the diff touches (targets
       ≥ 44 × 44 px with 8 px gaps, primary action in the thumb zone, right
-      `type`/`inputMode`/`autoComplete` on fields, feedback on every tap,
+      `type`/`inputMode`/`autoComplete` on fields, `enterKeyHint="done"`
+      on a form's last single-line field and `next` on those before it
+      (#2412, #2450), feedback on every tap,
       no gesture-only action, loading/offline states). Two misses recur in
       review: a `p-*` in a className silently drops a base `safe-area-inset`
       padding via tailwind-merge (re-add `pt-/pb-[max(…,env(safe-area-inset-…))]`
