@@ -36,5 +36,19 @@ export default auth((req) => {
 });
 
 export const config = {
-  matcher: ["/((?!api|_next/static|_next/image|favicon.ico).*)"],
+  matcher: [
+    {
+      source: "/((?!api|_next/static|_next/image|favicon.ico).*)",
+      // Auth.js answers whatever runs through here with a renewed session
+      // cookie. A prefetch the login page sent with a logged-out cookie could
+      // be answered after the login and put that cookie back over the new
+      // session (BUG-8). So link prefetches skip the proxy: a dashboard page's
+      // own guard (requireHousehold) still covers them, and a click sends its
+      // own request, which is still redirected here. It has to be the matcher,
+      // as Next strips this header before the function above runs. Only a
+      // full prefetch (`<Link prefetch={true}>` with `partialPrefetching` off in
+      // next.config.ts) is sent without it.
+      missing: [{ type: "header", key: "next-router-prefetch" }],
+    },
+  ],
 };

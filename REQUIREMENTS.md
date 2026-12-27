@@ -10318,8 +10318,8 @@ flat grayscale:
 
 ## Access control (landing / auth pages vs. the app)
 
-`src/proxy.ts` (Auth.js's edge middleware, run for every non-API request —
-see the matcher there) is the single source of truth for this and should
+`src/proxy.ts` (Auth.js's edge middleware, run for every non-API request
+except link prefetches — see the matcher there) is the single source of truth for this and should
 stay that way rather than re-adding per-page redirect checks:
 
 - **Logged out**: only `/`, `/login`, `/signup`, and `/join/[token]` are
@@ -10483,11 +10483,12 @@ intruder out. The fix is a password "version" stamped into the token:
 
 ### Logging out ends the session on the server (BUG-7)
 
-`proxy.ts` answers every request with a renewed session cookie, so a
-response to a request sent just before a logout (a prefetch, usually) could
-land after it and set the cookie the logout had just deleted. The person saw
-`/login`, but opening `/dashboard` showed the household again. The order of
-responses can't be controlled, so logging out now revokes that one session:
+`proxy.ts` answers every request it runs for with a renewed session cookie
+(until BUG-8 link prefetches too), so a response to a request sent just before
+a logout (a prefetch, usually) could land after it and set the cookie the
+logout had just deleted. The person saw `/login`, but opening `/dashboard`
+showed the household again. The order of responses can't be controlled, so
+logging out now revokes that one session:
 
 - Every sign-in stamps the token with its own `sid`
   (`src/lib/auth.config.ts`), and every renewal keeps it, so all the cookies
@@ -10507,11 +10508,16 @@ responses can't be controlled, so logging out now revokes that one session:
   catch the login form's own Server Action, so nobody could log in from the
   page a raced logout had landed on until they reloaded it
   (`src/proxy.test.ts`).
-- **Known gap**: `/login` prefetches its links with the restored cookie. A
-  login sent while those are unanswered can lose to one of them, which puts
-  the revoked cookie back over the new session, and the next page load goes
-  to `/login` again. It takes a raced logout and then a login within a
-  fraction of a second of `/login` opening, or longer on a slow connection.
+- **Link prefetches skip `proxy.ts`** (BUG-8): its `matcher` leaves out
+  requests with a `next-router-prefetch` header. `/login` prefetches its links
+  with the restored cookie, and a renewed copy that landed after a fast login
+  used to replace the new session, so the next page load went to `/login`
+  again. Following a prefetched link sends a request of its own, which does
+  get the proxy's redirects (`e2e/prefetch-redirects.spec.ts`). The fix leans
+  on `partialPrefetching: true` in `next.config.ts`: with it every link
+  prefetch sends that header, `<Link prefetch={true}>` included. With it off,
+  such a link sends a full prefetch without the header and would bring the
+  problem back (the app has none today).
 - **Sessions from before this shipped** have no `sid`. The token's `jti`
   stands in on its first renewal: every request sent with that same cookie
   derives the same id, so racing requests agree. Nobody was logged out.
@@ -10521,7 +10527,8 @@ responses can't be controlled, so logging out now revokes that one session:
 - Rows are kept until the account is deleted (cascade). `proxy.ts` can't see
   the table, so it goes on renewing a logged-out cookie for anyone who kept
   one, and deleting the row would make that cookie work again.
-- An active session is still renewed on every request, for 30 days.
+- An active session is still renewed for 30 days on every page load,
+  navigation and Server Action, but not by a link prefetch.
 - `e2e/logout-race.spec.ts` holds a response back until after the logout and
   checks all of this. Because a logout now ends the session for every
   browser holding its cookie, a spec that logs out as the shared seeded user
@@ -13030,7 +13037,8 @@ approximating them, so the email never disagrees with the app.
   owner makes the link, and the invitee opens it in a browser context of
   its own with no session. Clearing the owner's cookies instead isn't a
   logout: the household page's nav-link prefetches were still answering,
-  and every response re-sends the Auth.js session cookie, so one that
+  and every response re-sent the Auth.js session cookie (a prefetch's no
+  longer does, since BUG-8, but other requests' still do), so one that
   landed after the clear signed the owner back in and `/join` showed the
   signed-in "Join household" form, not the signup (MAINT-136, reproduced
   1 in 30 locally, the trace showing the prefetch's `Set-Cookie`).

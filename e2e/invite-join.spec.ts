@@ -61,7 +61,8 @@ test("an invite link made in the dialog is stored hashed and still lets someone 
   // Open the link as the invitee would: someone else, in a browser with no
   // session. Not `context.clearCookies()` on the owner's page (MAINT-136):
   // the household page's nav links were still prefetching, and Auth.js
-  // re-sends the session cookie on every response, so a prefetch that
+  // re-sent the session cookie on every response (a prefetch's no longer
+  // carries it since BUG-8, other requests' still do), so a prefetch that
   // answered just after the clear logged the owner back in. /join then
   // showed "Join household" for the signed-in owner, and the signup form's
   // button never appeared. A cookie jar of its own can't be refilled that way.

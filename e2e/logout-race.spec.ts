@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page, type Request } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import bcrypt from "bcryptjs";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { unique, uniqueId, withDb } from "./db";
@@ -6,9 +6,10 @@ import { E2E_PASSWORD } from "./seed-data";
 import { SESSION_COOKIE, startOwnSession } from "./session";
 import { dismissCookieNotice, expectHydrated, expectRouterPatched } from "./ui";
 
-// BUG-7: every response renews the session cookie, so one to a request sent
-// just before a logout can land after it and set the cookie again. Logging
-// out revokes the session on the server, so that cookie opens nothing.
+// BUG-7: every response but a prefetch's (BUG-8) renews the session cookie, so
+// one to a request sent just before a logout can land after it and set the
+// cookie again. Logging out revokes the session on the server, so that cookie
+// opens nothing.
 //
 // Each test has its own user and (empty) household, as the user another spec
 // is signed in as must stay signed in. The service worker is blocked so that
@@ -49,23 +50,23 @@ async function sessionCookie(context: BrowserContext) {
   return (await context.cookies()).find((cookie) => cookie.name === SESSION_COOKIE);
 }
 
-/** Watches from now on; the returned wait resolves once every
- * request is answered and none has started for a second. `networkidle` can't do this: a soft navigation doesn't reset it. */
-function trackRequests(page: Page) {
-  const open = new Set<Request>();
-  let last = Date.now();
-  const done = (request: Request) => {
-    open.delete(request);
-    last = Date.now();
-  };
-  page.on("request", (request) => {
-    open.add(request);
-    last = Date.now();
-  });
-  // The answer's headers are what sets a cookie, not the end of its body.
-  page.on("response", (response) => done(response.request()));
-  page.on("requestfailed", done);
-  return () => expect.poll(() => open.size === 0 && Date.now() - last > 1000, { timeout: 20_000 }).toBe(true);
+/** Logs in with the form on the /login page a logout landed on. */
+async function logIn(page: Page) {
+  const submit = page.getByRole("button", { name: en.auth.login.submit });
+  await expectHydrated(submit);
+  // The Profile stays mounted, hidden, after the soft navigation here, and it
+  // has fields with the same labels.
+  const form = page.locator("form").filter({ has: submit });
+  await form.getByLabel(en.auth.login.email).fill(`${userId}@squirrel.test`);
+  await form.getByLabel(en.auth.login.password, { exact: true }).fill(E2E_PASSWORD);
+  await submit.click();
+  await expect(page).toHaveURL(/\/dashboard$/, { timeout: 20_000 });
+}
+
+async function expectStillSignedIn(page: Page) {
+  await page.goto("/dashboard/profile");
+  await expect(page).toHaveURL(/\/dashboard\/profile$/);
+  await expect(page.getByRole("main").getByRole("button", { name: en.nav.logOut })).toBeVisible();
 }
 
 /** Logs out from the Profile while a `/dashboard/tasks` request sent before
@@ -142,26 +143,52 @@ test("the next person can log in from the page the logout landed on, without a r
   baseURL,
 }) => {
   await startOwnSession(context, baseURL!, userId);
-  const requestsSettled = trackRequests(page);
   await logOutWithLateResponse(page);
-  // The login page prefetches its links with the restored cookie. Logging in
-  // before those are answered can lose to them (REQUIREMENTS.md, BUG-7), and
-  // no person types a password that fast.
-  await requestsSettled();
+  await logIn(page);
+  await expectStillSignedIn(page);
+});
 
-  const submit = page.getByRole("button", { name: en.auth.login.submit });
-  await expectHydrated(submit);
-  // The Profile stays mounted, hidden, after the soft navigation here, and it
-  // has fields with the same labels.
-  const form = page.locator("form").filter({ has: submit });
-  await form.getByLabel(en.auth.login.email).fill(`${userId}@squirrel.test`);
-  await form.getByLabel(en.auth.login.password, { exact: true }).fill(E2E_PASSWORD);
-  await submit.click();
-  await expect(page).toHaveURL(/\/dashboard$/, { timeout: 20_000 });
+// BUG-8: the login page prefetches its links, and with the restored cookie the
+// proxy used to renew it on each answer. One that landed after the login's put
+// the logged-out cookie back over the new session.
+test("a prefetch from the login page that is answered after the login doesn't undo it", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await startOwnSession(context, baseURL!, userId);
 
-  await page.goto("/dashboard/profile");
-  await expect(page).toHaveURL(/\/dashboard\/profile$/);
-  await expect(page.getByRole("main").getByRole("button", { name: en.nav.logOut })).toBeVisible();
+  let restore!: (cookie: string) => void;
+  const restored = new Promise<string>((resolve) => (restore = resolve));
+  let answered!: () => void;
+  const serverAnswered = new Promise<void>((resolve) => (answered = resolve));
+  let release!: () => void;
+  const loggedIn = new Promise<void>((resolve) => (release = resolve));
+  // Only /login links to /signup, so these are its prefetches. They can leave
+  // before the late response has restored the cookie, so each is sent on with
+  // it, as one that left a moment later would be.
+  await page.route(
+    (url) => url.pathname === "/signup",
+    async (route) => {
+      const headers = await route.request().allHeaders();
+      if (!headers["next-router-prefetch"]) return route.fallback();
+      const cookie = `${SESSION_COOKIE}=${await restored}`;
+      const response = await route.fetch({ headers: { ...headers, cookie } });
+      answered();
+      await loggedIn;
+      await route.fulfill({ response });
+    },
+  );
+
+  await logOutWithLateResponse(page);
+  restore((await sessionCookie(context))!.value);
+  await serverAnswered;
+  await logIn(page);
+
+  const landed = page.waitForResponse((response) => new URL(response.url()).pathname === "/signup");
+  release();
+  await landed;
+  await expectStillSignedIn(page);
 });
 
 test("an active session is still renewed", async ({ page, context, baseURL }) => {
