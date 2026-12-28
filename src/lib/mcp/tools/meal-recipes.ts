@@ -4,7 +4,7 @@ import { requireHousehold } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { fromActionResult, runTool, toFormData, toolError, toolOk } from "@/lib/mcp/result";
 import { recipeFieldsInput, recipeFormData, type RecipeFields } from "@/lib/mcp/tools/meal-forms";
-import { RECIPE_TAGS } from "@/lib/recipe-tags";
+import { RECIPE_TAGS, parseRecipeTags, recipeMatchesTag } from "@/lib/recipe-tags";
 import type { ActionState } from "@/lib/actions/auth";
 import {
   createRecipeAction,
@@ -17,6 +17,9 @@ import {
 } from "@/app/dashboard/meal-planning/recipe-actions";
 import { getCatalogRecipeAction, searchRecipeCatalogAction } from "@/app/dashboard/meal-planning/discover-actions";
 import { getCookableRecipes } from "@/app/dashboard/meal-planning/cookable-recipes";
+import { getRecipeCookedStats } from "@/app/dashboard/meal-planning/recipe-cooked-stats";
+import { recipeMatchesQuery } from "@/app/dashboard/meal-planning/recipe-search";
+import { RECIPE_SORTS, sortRecipes } from "@/app/dashboard/meal-planning/recipe-sort";
 
 // MCP-1 shipped list_recipes and get_recipe; MCP-5 adds the rest of the
 // recipe book: create, edit, delete, duplicate, favourite, Cook soon, import
@@ -27,6 +30,8 @@ import { getCookableRecipes } from "@/app/dashboard/meal-planning/cookable-recip
 // is the AI; it can suggest ideas and save one with create_recipe).
 
 const NOT_FOUND = "No such recipe. Look recipe ids up with list_recipes.";
+
+const MAX_RECIPES = 200;
 
 /** createRecipeAction's result as a tool result, with the new recipe's id. */
 async function createRecipe(fields: RecipeFields) {
@@ -40,37 +45,84 @@ export function registerRecipeTools(server: McpServer) {
     {
       title: "List recipes",
       description:
-        "The household's recipes, optionally filtered by a name search: id, name, servings, tags, meal types, favourite and whether it's on the Cook soon shelf.",
+        "The household's recipes: id, name, servings, tags, meal types, favourite, whether it's on the Cook soon shelf, timesCooked and lastCookedAt (null when never cooked). Search to find what to make with an ingredient, or sort by lastCooked to find what hasn't been cooked in a while. Returns the first 200 in the chosen order; total counts every match, and truncated is true when some were left out.",
       inputSchema: {
-        search: z.string().optional(),
+        search: z
+          .string()
+          .optional()
+          .describe("Only recipes with this text in the name, an ingredient or a sub-recipe's name, ignoring case."),
+        tag: z
+          .enum(RECIPE_TAGS)
+          .optional()
+          .describe("Only recipes that fit this tag. A vegan recipe also counts as vegetarian and dairyFree."),
         favoritesOnly: z.boolean().optional(),
         cookSoonOnly: z.boolean().optional().describe("Only recipes on the Cook soon shelf."),
+        sort: z
+          .enum(RECIPE_SORTS)
+          .optional()
+          .describe(
+            "name (A to Z, the default), lastCooked (longest since cooked first, never cooked before all others), mostCooked or newest (most recently added first).",
+          ),
       },
       annotations: { readOnlyHint: true },
     },
-    ({ search, favoritesOnly, cookSoonOnly }) =>
+    ({ search, tag, favoritesOnly, cookSoonOnly, sort }) =>
       runTool(async () => {
         const { household } = await requireHousehold();
-        const recipes = await prisma.recipe.findMany({
-          where: {
-            householdId: household.id,
-            ...(search ? { name: { contains: search, mode: "insensitive" } } : {}),
-            ...(favoritesOnly ? { isFavorite: true } : {}),
-            ...(cookSoonOnly ? { cookSoonAt: { not: null } } : {}),
-          },
-          orderBy: { name: "asc" },
-          take: 200,
-          select: {
-            id: true,
-            name: true,
-            servings: true,
-            tags: true,
-            mealTypes: true,
-            isFavorite: true,
-            cookSoonAt: true,
-          },
+        // GAP-109: search, tag and sort run in code, on every recipe, with the
+        // Recipes tab's own helpers: the answer is the tab's, and the cap cuts
+        // the sorted matches rather than the first 200 names.
+        const [recipes, cooked] = await Promise.all([
+          prisma.recipe.findMany({
+            where: {
+              householdId: household.id,
+              ...(favoritesOnly ? { isFavorite: true } : {}),
+              ...(cookSoonOnly ? { cookSoonAt: { not: null } } : {}),
+            },
+            orderBy: { name: "asc" },
+            select: {
+              id: true,
+              name: true,
+              servings: true,
+              tags: true,
+              mealTypes: true,
+              isFavorite: true,
+              cookSoonAt: true,
+              createdAt: true,
+              ingredients: { select: { name: true } },
+              components: { select: { componentRecipe: { select: { name: true } } } },
+            },
+          }),
+          getRecipeCookedStats(household.id),
+        ]);
+        const matches = recipes
+          .map(({ createdAt, components, ...recipe }) => ({
+            ...recipe,
+            createdAt: createdAt.toISOString(),
+            components: components.map((row) => ({ componentRecipeName: row.componentRecipe.name })),
+          }))
+          .filter(
+            (recipe) =>
+              recipeMatchesQuery(recipe, search ?? "") &&
+              (!tag || recipeMatchesTag(parseRecipeTags(recipe.tags), tag)),
+          );
+        return toolOk({
+          recipes: sortRecipes(matches, sort ?? "name", cooked)
+            .slice(0, MAX_RECIPES)
+            .map(({ id, name, servings, tags, mealTypes, isFavorite, cookSoonAt }) => ({
+              id,
+              name,
+              servings,
+              tags,
+              mealTypes,
+              isFavorite,
+              cookSoon: cookSoonAt !== null,
+              timesCooked: cooked[id]?.count ?? 0,
+              lastCookedAt: cooked[id]?.lastCookedAt ?? null,
+            })),
+          total: matches.length,
+          truncated: matches.length > MAX_RECIPES,
         });
-        return toolOk(recipes.map(({ cookSoonAt, ...recipe }) => ({ ...recipe, cookSoon: cookSoonAt !== null })));
       }),
   );
 
