@@ -63,6 +63,7 @@ import { itemPageHref } from "@/lib/inventory/item-page-origin";
 import { MascotEmptyState } from "@/components/brand/mascot-empty-state";
 
 import { splitCookSoon } from "@/app/dashboard/meal-planning/cook-soon";
+import { recipeMatchesQuery } from "@/app/dashboard/meal-planning/recipe-search";
 import { RECIPE_SORTS, isRecipeSort, sortRecipes, type RecipeSort } from "@/app/dashboard/meal-planning/recipe-sort";
 import { COOK_PARAM } from "@/app/dashboard/meal-planning/meal-types";
 
@@ -88,16 +89,6 @@ const recipeSortDictKey = {
 
 function isMealType(value: string): value is MealType {
   return (MEAL_TYPES as readonly string[]).includes(value);
-}
-
-function matchesQuery(recipe: RecipeData, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  if (recipe.name.toLowerCase().includes(q)) return true;
-  if (recipe.ingredients.some((ingredient) => ingredient.name.toLowerCase().includes(q))) return true;
-  return recipe.components.some((component) =>
-    component.componentRecipeName.toLowerCase().includes(q),
-  );
 }
 
 export function RecipeManager({
@@ -188,7 +179,7 @@ export function RecipeManager({
       sortRecipes(
         recipes.filter(
           (recipe) =>
-            matchesQuery(recipe, query) && (!isRecipeTag(tagFilter) || recipeMatchesTag(recipe.tags, tagFilter)) &&
+            recipeMatchesQuery(recipe, query) && (!isRecipeTag(tagFilter) || recipeMatchesTag(recipe.tags, tagFilter)) &&
             (!isMealType(mealTypeFilter) || recipe.mealTypes.includes(mealTypeFilter)),
         ),
         sort,

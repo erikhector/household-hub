@@ -1,8 +1,9 @@
-// GAP-80: the Recipes tab's sort. A plain module so the client list and its
-// unit test share one comparator. The page query hands recipes over already
-// alphabetical; every other order is applied client-side from the GAP-46
-// cooked stats (recipe-cooked-stats.ts) and Recipe.createdAt, so changing
-// the sort costs no round trip and nothing is stored.
+// GAP-80: the Recipes tab's sort. A plain module so the client list, the MCP
+// list_recipes tool (GAP-109) and the unit test share one comparator. The
+// page query hands recipes over already alphabetical; every other order is
+// applied client-side from the GAP-46 cooked stats (recipe-cooked-stats.ts)
+// and Recipe.createdAt, so changing the sort costs no round trip and nothing
+// is stored.
 
 export const RECIPE_SORTS = ["name", "lastCooked", "mostCooked", "newest"] as const;
 export type RecipeSort = (typeof RECIPE_SORTS)[number];
