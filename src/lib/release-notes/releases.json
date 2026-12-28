@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.185.0",
+    "date": "2026-12-28",
+    "pr": 2547,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "When you check your stock on a phone, the \"Correct, next\" button is now big and easy to tap.\n\nYou can now edit a note on the household board. It keeps its pin, its date and the name of whoever posted it.\n\nChecking a pasted, imported or scanned list is easier on a phone: each name gets a full line, and the button that removes a row is big enough to hit. If the connection drops while you import a shopping list, your rows stay and you can try again.",
+      "sv": "När du kontrollerar lagret på mobilen är knappen \"Stämmer, nästa\" nu stor och lätt att trycka på.\n\nNu kan du redigera en anteckning på hushållets anslagstavla. Den förblir fäst och behåller datumet och namnet på den som skrev den.\n\nDet är lättare att kontrollera en inklistrad, importerad eller skannad lista på mobilen: varje namn får en hel rad, och knappen som tar bort en rad är stor nog att träffa. Om anslutningen bryts när du importerar en inköpslista finns raderna kvar och du kan försöka igen."
+    }
+  },
+  {
     "version": "0.184.0",
     "date": "2026-12-28",
     "pr": 2542,
