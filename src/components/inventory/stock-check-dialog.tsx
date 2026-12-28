@@ -11,6 +11,7 @@
 // camera, no AI, no schema, no history.
 
 import { useState, useTransition } from "react";
+import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DecimalInput } from "@/components/shared/decimal-input";
 import { Label } from "@/components/ui/label";
@@ -182,6 +183,7 @@ export function StockCheckDialog({
                   key={current.id}
                   id="stock-check-amount"
                   inputMode={inputModeForUnit(current.unit, current.quantity)}
+                  enterKeyHint="done"
                   value={typed}
                   onChange={(e) => {
                     setTyped(e.target.value);
@@ -202,7 +204,17 @@ export function StockCheckDialog({
               <Button type="button" variant="outline" className="h-11" disabled={pending} onClick={skip}>
                 {t.skip}
               </Button>
-              <Button type="button" className="h-12 flex-1 text-base sm:flex-none" disabled={pending} onClick={confirm}>
+              {/* UX-233: no flex-1, which zeroes the height in the phone
+                  footer's column. The prefixed heights beat Button's own
+                  max-sm:h-11 / pointer-coarse:h-11. */}
+              <Button
+                type="button"
+                className="h-12 max-sm:h-12 pointer-coarse:h-12 w-full text-base sm:w-auto"
+                disabled={pending}
+                aria-busy={pending || undefined}
+                onClick={confirm}
+              >
+                {pending && <Loader2 className="size-4 animate-spin" aria-hidden />}
                 {t.next}
               </Button>
             </DialogFooter>
