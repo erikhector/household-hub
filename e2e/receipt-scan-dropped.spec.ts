@@ -57,8 +57,8 @@ test.afterAll(async () => {
   });
 });
 
-/** A list with one unticked row. */
-async function seedList() {
+/** A list with one unticked row, or more; `itemName` is the first. */
+async function seedList(rows = 1) {
   const listId = uniqueId(LIST_PREFIX);
   const itemName = unique("Dropped milk");
   await withDb(async (client) => {
@@ -67,10 +67,12 @@ async function seedList() {
       E2E_HOUSEHOLD.id,
       unique("Dropped scan"),
     ]);
-    await client.query(
-      `INSERT INTO "ShoppingListItem" (id, "shoppingListId", name, quantity, unit) VALUES ($1, $2, $3, 1, 'pcs')`,
-      [uniqueId(`${LIST_PREFIX}-item`), listId, itemName],
-    );
+    for (let i = 0; i < rows; i++) {
+      await client.query(
+        `INSERT INTO "ShoppingListItem" (id, "shoppingListId", name, quantity, unit) VALUES ($1, $2, $3, 1, 'pcs')`,
+        [uniqueId(`${LIST_PREFIX}-item`), listId, i === 0 ? itemName : unique("Dropped filler")],
+      );
+    }
   });
   return { listId, itemName };
 }
@@ -193,7 +195,7 @@ for (const locale of LOCALES) {
       await createNew.click();
       await expect(createNew).toHaveAttribute("aria-pressed", "true");
       // Last, and left with Tab: an open suggestion list hides the rest.
-      const itemName = dialog.locator('input[name="name"]');
+      const itemName = dialog.getByRole("combobox", { name: t.itemNameLabel, exact: true });
       await itemName.fill(name);
       await page.keyboard.press("Tab");
 
@@ -237,7 +239,7 @@ for (const locale of LOCALES) {
 
       const dialog = page.getByRole("dialog", { name: t.dialogTitle });
       await dialog.getByTitle(format(t.addAsNewItem, { name: line })).click();
-      const draftName = dialog.locator('input[name="name"]');
+      const draftName = dialog.getByRole("combobox", { name: t.newItemNameLabel, exact: true });
       const edited = `${line} edited`;
       await draftName.fill(edited);
       await page.keyboard.press("Tab");
@@ -283,7 +285,43 @@ for (const locale of LOCALES) {
         await scans.answer(2, [{ name: second, quantity: 1, price: 20 }]);
         await expect(dialog.getByRole("textbox", { name: t.priceLabel, exact: true })).toHaveValue("20.00");
         if (receipt === "list") await expect(dialog.getByText(second)).toBeVisible();
-        else await expect(dialog.locator('input[name="name"]')).toHaveValue(second);
+        else {
+          await expect(
+            dialog.getByRole("combobox", { name: dict.registerReceipt.itemNameLabel, exact: true }),
+          ).toHaveValue(second);
+        }
+      });
+
+      test(`${receipt} receipt: a second Apply that fails for the same reason shows it again`, async ({ page }) => {
+        const t = receipt === "list" ? dict.receiptScan : dict.registerReceipt;
+        const button = receipt === "list" ? dict.receiptScan.scanButton : dict.registerReceipt.button;
+        const reason = receipt === "list" ? dict.receiptScan.noMatchesError : dict.registerReceipt.noItemsError;
+        const url = receipt === "list" ? `/dashboard/shopping-list/${(await seedList(12)).listId}` : "/dashboard/shopping-list";
+        await page.goto(url);
+        const connection = await dropServerActions(page);
+        await pickPhoto(page, button, t.choosePhoto);
+        const dialog = page.getByRole("dialog", { name: t.dialogTitle });
+        await dialog.getByRole("button", { name: t.enterByHand }).click();
+        await connection.restore();
+        // Enough blank lines that the top and the error never show together.
+        if (receipt === "register") {
+          const addLine = dialog.getByRole("button", { name: dict.registerReceipt.addLine, exact: true });
+          for (let i = 0; i < 7; i++) await addLine.click();
+        }
+
+        const apply = dialog.getByRole("button", { name: t.apply, exact: true });
+        const error = dialog.getByRole("alert");
+        const top = dialog.getByText(t.manualSubtitle);
+        await apply.click();
+        await expect(error).toHaveText(reason);
+        await expect(error).toBeInViewport();
+
+        await top.scrollIntoViewIfNeeded();
+        await expect(top).toBeInViewport();
+        await expect(error).not.toBeInViewport();
+        await apply.click();
+        await expect(error).toHaveText(reason);
+        await expect(error).toBeInViewport();
       });
     }
   });

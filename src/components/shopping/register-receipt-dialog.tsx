@@ -125,7 +125,7 @@ export function RegisterReceiptDialog({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const receiptScan = useReceiptScan(dict);
-  const { phase, errorMessage, setErrorMessage } = receiptScan;
+  const { phase, errorMessage, errorCount, reportError } = receiptScan;
   const [attemptedApply, setAttemptedApply] = useState(false);
   const [currency, setCurrency] = useState<string>(HOUSEHOLD_BASE_CURRENCY);
   // GAP-6: optional, one store for the whole receipt — see
@@ -249,7 +249,7 @@ export function RegisterReceiptDialog({
       // Never point at a row the user can't see: if the offending row sits
       // in the collapsed "matched" block, open it.
       if (unresolvedExisting.some((row) => row.autoAccepted)) setShowAccepted(true);
-      setErrorMessage(dict.existingSelectionRequired);
+      reportError(dict.existingSelectionRequired);
       return;
     }
 
@@ -261,7 +261,7 @@ export function RegisterReceiptDialog({
       (row) => row.price.trim() !== "" && !(parseMoney(row.price) > 0 && parseDecimal(row.quantity) > 0),
     );
     if (unreadable) {
-      setErrorMessage(format(dict.lineValueInvalid, { name: unreadable.name.trim() || unreadable.price.trim() }));
+      reportError(format(dict.lineValueInvalid, { name: unreadable.name.trim() || unreadable.price.trim() }));
       return;
     }
 
@@ -285,7 +285,7 @@ export function RegisterReceiptDialog({
       );
 
     if (items.length === 0) {
-      setErrorMessage(dict.noItemsError);
+      reportError(dict.noItemsError);
       return;
     }
 
@@ -324,7 +324,7 @@ export function RegisterReceiptDialog({
       <div key={row.key} className="flex flex-col gap-2 rounded-md border bg-background p-2">
         <div className="flex flex-col gap-1">
           <Label htmlFor={`${row.key}-name`} className="text-xs">
-            {dict.nameLabel}
+            {dict.itemNameLabel}
           </Label>
           <div className="flex items-center gap-2">
             <div className="min-w-0 flex-1">
@@ -335,7 +335,7 @@ export function RegisterReceiptDialog({
                 value={row.name}
                 onValueChange={(v) => updateRow(row.key, { name: v })}
                 maxLength={120}
-                label={dict.nameLabel}
+                label={dict.itemNameLabel}
                 dict={dict}
               />
             </div>
@@ -635,7 +635,7 @@ export function RegisterReceiptDialog({
                 {dict.addLine}
               </Button>
 
-              {errorMessage && <ReceiptReviewError message={errorMessage} />}
+              {errorMessage && <ReceiptReviewError key={errorCount} message={errorMessage} />}
             </div>
           )}
 

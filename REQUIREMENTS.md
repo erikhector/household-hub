@@ -5659,11 +5659,14 @@ below.
   tied to their scan by a counter, so a cancelled photo's late lines are
   dropped instead of opening as the next photo's review. A dropped Apply
   returns to the review with every row kept and says "We couldn't confirm
-  that was saved", because only the answer may have been lost: Register
-  receipt points to the shopping lists (its action has no repeat check, so
-  applying again after a lost answer registers the receipt twice), the list
-  dialog to the list. A dropped "add as new item" keeps its draft and says
-  the same inside it. Covered by `e2e/receipt-scan-dropped.spec.ts`.
+  that was saved", because only the answer may have been lost, and asks for
+  a reload before checking, since the page behind the dialog can't show what
+  was saved: Register receipt points to the shopping lists (its action has no
+  repeat check, so applying again after a lost answer registers the receipt
+  twice), the list dialog to the list. A dropped "add as new item" keeps its
+  draft and says the same inside it. Every failed Apply scrolls the review's
+  error line into view and announces it, also when the reason is the same as
+  last time. Covered by `e2e/receipt-scan-dropped.spec.ts`.
 - **Confident matches start accepted (AUTO-11)**: reviewing every line of
   a long receipt when most matches are obvious was the slow part, so both
   dialogs sort lines by confidence with `matchReceiptLines`

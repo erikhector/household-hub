@@ -134,7 +134,7 @@ export function ReceiptScanDialog({
 }) {
   const [open, setOpen] = useState(false);
   const receiptScan = useReceiptScan(dict);
-  const { phase, errorMessage, setErrorMessage } = receiptScan;
+  const { phase, errorMessage, errorCount, reportError } = receiptScan;
   const [currency, setCurrency] = useState<string>(HOUSEHOLD_BASE_CURRENCY);
   // GAP-6: optional, one store for the whole receipt — see
   // applyReceiptScanAction's doc comment for why this isn't per-line.
@@ -286,7 +286,7 @@ export function ReceiptScanDialog({
       (row) => row.matchId !== SKIP_VALUE && row.price.trim() !== "" && !(parseMoney(row.price) > 0),
     );
     if (unreadable) {
-      setErrorMessage(format(dict.lineValueInvalid, { name: unreadable.name }));
+      reportError(format(dict.lineValueInvalid, { name: unreadable.name }));
       return;
     }
 
@@ -299,7 +299,7 @@ export function ReceiptScanDialog({
       .filter((m) => Number.isFinite(m.price) && m.price > 0);
 
     if (matches.length === 0) {
-      setErrorMessage(dict.noMatchesError);
+      reportError(dict.noMatchesError);
       return;
     }
 
@@ -651,7 +651,7 @@ export function ReceiptScanDialog({
 
               {reviewRows.length > 0 && <div className="flex flex-col gap-2">{reviewRows.map(renderRow)}</div>}
 
-              {errorMessage && <ReceiptReviewError message={errorMessage} />}
+              {errorMessage && <ReceiptReviewError key={errorCount} message={errorMessage} />}
             </div>
           )}
 

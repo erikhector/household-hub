@@ -28,6 +28,9 @@ type ReceiptScanDict = {
 export function useReceiptScan(dict: ReceiptScanDict) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // One per reported error, so a repeat of the same text counts as a new one
+  // (see ReceiptReviewError).
+  const [errorCount, setErrorCount] = useState(0);
   const scanCount = useRef(0);
 
   /** Remembers the scan on screen now; the returned check says whether it
@@ -35,6 +38,11 @@ export function useReceiptScan(dict: ReceiptScanDict) {
   function trackScan(): () => boolean {
     const id = scanCount.current;
     return () => scanCount.current === id;
+  }
+
+  function reportError(message: string) {
+    setErrorMessage(message);
+    setErrorCount((count) => count + 1);
   }
 
   /** Back to nothing, letting go of any scan still running. */
@@ -57,7 +65,7 @@ export function useReceiptScan(dict: ReceiptScanDict) {
     const result = await readReceiptPhoto(file, { isCurrent, onOcrStart: () => setPhase("reading") });
     if (result.status === "superseded") return;
     if (result.status === "failed") {
-      setErrorMessage(
+      reportError(
         {
           analysis: dict.analysisFailedError,
           rateLimited: dict.rateLimitedError,
@@ -89,9 +97,9 @@ export function useReceiptScan(dict: ReceiptScanDict) {
       error = dict.unconfirmedError;
     }
     setPhase("review");
-    setErrorMessage(error);
+    reportError(error);
     return null;
   }
 
-  return { phase, errorMessage, setErrorMessage, trackScan, reset, reviewByHand, scan, apply };
+  return { phase, errorMessage, errorCount, reportError, trackScan, reset, reviewByHand, scan, apply };
 }
