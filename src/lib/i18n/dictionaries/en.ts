@@ -1702,6 +1702,7 @@ export const en = {
       },
       undo: "Undo",
       undoneToast: 'Removed from "{list}"',
+      undoFailedToast: "That didn't go through. Check your connection and try again.",
     },
     title: "Inventory",
     subtitle: "What's in the house right now.",
@@ -1924,6 +1925,7 @@ export const en = {
       },
       noItemsFoundError: "Couldn't identify anything in that photo. Try a clearer, closer shot.",
       analysisFailedError: "Something went wrong analyzing that photo. Try again.",
+      requestFailedError: "That didn't go through. Check your connection and try again.",
       rateLimitedError: "Too many scans in a short time — wait a bit and try again.",
       providerBusyError: "The AI service is busy right now — wait a moment and try again.",
       notConfiguredError: "AI shelf scanning isn't set up for this app yet.",
@@ -2023,6 +2025,10 @@ export const en = {
     undoMarkEmpty: "Undo",
     markEmptyUndoneToast: "{name} is back to its old amount",
     saveFailedToast: "Couldn't save that. Check your connection and try again.",
+    // UX-231: for a save that a retry would count twice (adding an item, a
+    // scan's +1). A lost request and a lost answer look the same from here,
+    // so it can't say the save failed.
+    saveUnconfirmed: "We couldn't confirm that was saved. Check your inventory before trying again.",
     // UX-35: swipe row actions (see SwipeRow). Visible on the row only
     // while it's being swiped; the row's own buttons stay the named path.
     swipe: {
@@ -2259,6 +2265,7 @@ export const en = {
         title: "Merge into {name}",
         description: "This moves everything below to {name} and deletes the merged items. It can't be undone.",
         loading: "Checking what will move…",
+        tryAgain: "Try again",
         adds: "{amount} → adds {converted}",
         needsFactor: "{from} can't be converted into {to}. How much is it?",
         factorLabel: "How many {other} is 1 {lead}?",

@@ -15,9 +15,12 @@ import type { Locale } from "@/lib/i18n/locales";
 import { format, plural } from "@/lib/i18n/format";
 import { createMoneyFormat } from "@/lib/currency";
 import { useUnitLabel } from "@/components/units-provider";
+import { guardRequest } from "@/components/shared/guard-request";
+import { useOpenSession } from "@/components/shared/use-dialog-form-action";
 import { PendingLabel } from "@/components/ui/pending-label";
 
 type CatalogDict = Dictionary["inventory"]["catalog"];
+type PreviewResult = Awaited<ReturnType<typeof previewMergeAction>>;
 type Counts = MergePreview["items"][number]["counts"];
 const COUNT_KEYS = ["recipes", "listRows", "templates", "prices", "aliases", "conversions"] as const satisfies readonly (keyof Counts)[];
 
@@ -26,12 +29,14 @@ const COUNT_KEYS = ["recipes", "listRows", "templates", "prices", "aliases", "co
  * loads previewMergeAction once, then shows exactly what moves from each
  * merged item and what the keeper ends up with, through the same
  * planMerge the merge runs. A unit that can't be converted asks for a
- * factor inline. Merge is the only button that writes.
+ * factor inline. Merge is the only button that writes. A preview that never
+ * arrives says so and offers Try again (UX-231).
  */
 export function MergePreviewBody({
   keeperId,
   mergeIds,
   dict,
+  requestFailed,
   locale,
   onCancel,
   onMerged,
@@ -39,6 +44,8 @@ export function MergePreviewBody({
   keeperId: string;
   mergeIds: string[];
   dict: CatalogDict;
+  /** `errors.requestFailed`, for a request that never arrives. */
+  requestFailed: string;
   locale: Locale;
   onCancel: () => void;
   onMerged: () => void;
@@ -46,27 +53,62 @@ export function MergePreviewBody({
   const unitLabel = useUnitLabel();
   const copy = dict.mergeDialog;
   const idPrefix = useId();
-  const [result, setResult] = useState<Awaited<ReturnType<typeof previewMergeAction>> | null>(null);
+  const [result, setResult] = useState<PreviewResult | "loading" | "dropped">("loading");
+  const [attempt, setAttempt] = useState(0);
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [mergeError, setMergeError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const mergeKey = mergeIds.join(",");
+  const session = useOpenSession(true);
 
   useEffect(() => {
     let cancelled = false;
-    previewMergeAction(keeperId, mergeKey.split(",")).then((next) => {
+    void guardRequest<PreviewResult | "dropped">(
+      () => previewMergeAction(keeperId, mergeKey.split(",")),
+      "dropped",
+    ).then((next) => {
       if (!cancelled) setResult(next);
     });
     return () => {
       cancelled = true;
     };
-  }, [keeperId, mergeKey]);
+  }, [keeperId, mergeKey, attempt]);
 
-  if (result === null) {
+  if (result === "loading") {
     return (
-      <p role="status" className="text-sm text-muted-foreground">
-        {copy.loading}
-      </p>
+      <>
+        <p role="status" className="text-sm text-muted-foreground">
+          {copy.loading}
+        </p>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onCancel}>
+            {copy.cancel}
+          </Button>
+        </DialogFooter>
+      </>
+    );
+  }
+  if (result === "dropped") {
+    return (
+      <>
+        <p role="alert" className="text-sm text-destructive">
+          {requestFailed}
+        </p>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onCancel}>
+            {copy.cancel}
+          </Button>
+          <Button
+            type="button"
+            onClick={() => {
+              setResult("loading");
+              setAttempt((count) => count + 1);
+            }}
+          >
+            {copy.tryAgain}
+          </Button>
+        </DialogFooter>
+      </>
     );
   }
   if ("error" in result) {
@@ -102,12 +144,19 @@ export function MergePreviewBody({
   const handleMerge = () =>
     startTransition(async () => {
       setMergeError(null);
-      const next = await mergeInventoryItemsAction({
-        keeperId: keeper.id,
-        merge: items.map((item) => ({ id: item.id, factor: factors.get(item.id) })),
-      });
+      const sentFrom = session.current;
+      const next = await guardRequest(
+        () =>
+          mergeInventoryItemsAction({
+            keeperId: keeper.id,
+            merge: items.map((item) => ({ id: item.id, factor: factors.get(item.id) })),
+          }),
+        { error: requestFailed },
+      );
       if (next.error) {
-        setMergeError(next.error);
+        // Closed while it was on its way: no line left to show it in.
+        if (session.current === sentFrom) setMergeError(next.error);
+        else toast.error(next.error);
         return;
       }
       toast.success(format(copy.merged, { name: keeper.name }));

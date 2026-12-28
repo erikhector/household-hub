@@ -45,6 +45,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ComboField } from "@/components/inventory/combo-field";
 import { bulkCreateInventoryItemsAction, bulkSetInventoryQuantitiesAction } from "@/app/dashboard/inventory/actions";
+import { saveShelfRestock } from "@/components/inventory/shelf-restock";
+import { guardRequest } from "@/components/shared/guard-request";
 import { showAutoAddedToast } from "@/components/shopping/auto-added-toast";
 import { scanShelfPhotoAction, type ScanShelfMode } from "@/lib/actions/inventory-scan";
 import { fileToResizedDataUrl } from "@/lib/image-resize";
@@ -105,6 +107,8 @@ export function AiShelfScanDialog({
         return t.rateLimitedError;
       case "provider_busy":
         return t.providerBusyError;
+      case "request_failed":
+        return t.requestFailedError;
       default:
         return t.analysisFailedError;
     }
@@ -152,7 +156,7 @@ export function AiShelfScanDialog({
     }
     setPhotoPreview(dataUrl);
 
-    const result = await scanShelfPhotoAction(dataUrl, mode);
+    const result = await guardRequest(() => scanShelfPhotoAction(dataUrl, mode), { error: "request_failed" });
     if (result.error) {
       setPhase("error");
       setErrorMessage(errorMessageFor(result.error));
@@ -210,9 +214,13 @@ export function AiShelfScanDialog({
     }
     setSubmitting(true);
     setErrorMessage(null);
-    const result = await bulkCreateInventoryItemsAction(
-      rows.map((row) => ({ name: row.name.trim(), quantity: parseDecimal(row.quantity) || 0, unit: "pcs" })),
-      { category: category.trim() || undefined, location: location.trim() || undefined },
+    const result = await guardRequest(
+      () =>
+        bulkCreateInventoryItemsAction(
+          rows.map((row) => ({ name: row.name.trim(), quantity: parseDecimal(row.quantity) || 0, unit: "pcs" })),
+          { category: category.trim() || undefined, location: location.trim() || undefined },
+        ),
+      { error: dict.saveFailedToast },
     );
     setSubmitting(false);
     if (result.error) {
@@ -236,33 +244,32 @@ export function AiShelfScanDialog({
     setSubmitting(true);
     setErrorMessage(null);
 
-    const matched = rows.filter((row): row is Row & { matchedItemId: string } => Boolean(row.matchedItemId));
-    const unmatched = rows.filter((row) => !row.matchedItemId);
-
-    const [updateResult, createResult] = await Promise.all([
-      matched.length > 0
-        ? bulkSetInventoryQuantitiesAction(
+    const { error, updated, added, autoAdded, pending } = await saveShelfRestock(
+      rows,
+      {
+        update: (matched) =>
+          bulkSetInventoryQuantitiesAction(
             matched.map((row) => ({ itemId: row.matchedItemId, quantity: parseDecimal(row.quantity) || 0 })),
-          )
-        : Promise.resolve<Awaited<ReturnType<typeof bulkSetInventoryQuantitiesAction>>>({ updated: 0 }),
-      unmatched.length > 0
-        ? bulkCreateInventoryItemsAction(
+          ),
+        create: (unmatched) =>
+          bulkCreateInventoryItemsAction(
             unmatched.map((row) => ({ name: row.name.trim(), quantity: parseDecimal(row.quantity) || 0, unit: "pcs" })),
             { category: category.trim() || undefined, location: location.trim() || undefined },
-          )
-        : Promise.resolve<Awaited<ReturnType<typeof bulkCreateInventoryItemsAction>>>({ added: 0 }),
-    ]);
+          ),
+      },
+      dict.saveFailedToast,
+    );
     setSubmitting(false);
 
-    if (updateResult.error || createResult.error) {
-      setErrorMessage(updateResult.error || createResult.error || t.analysisFailedError);
-      return;
-    }
-    const updated = updateResult.updated ?? 0;
-    const added = createResult.added ?? 0;
     if (updated > 0) toast.success(format(plural(updated, t.updatedToast), { count: updated }));
     if (added > 0) toast.success(format(plural(added, dict.bulkScan.addedToast), { count: added }));
-    showAutoAddedToast(updateResult.autoAdded, dict.autoAdd);
+    showAutoAddedToast(autoAdded, dict.autoAdd);
+    if (error) {
+      // What did get through leaves the list, so a retry doesn't add it twice.
+      setRows(pending);
+      setErrorMessage(error);
+      return;
+    }
     handleOpenChange(false);
   }
 

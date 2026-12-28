@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useMemo, useRef, useState, useTransition, type FormEvent } from "react";
+import { useMemo, useRef, useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -27,8 +27,9 @@ import { amountInExistingUnit, findDuplicateOfName } from "@/lib/inventory/dupli
 import { formatQuantity } from "@/lib/format-quantity";
 import { useUnitLabel } from "@/components/units-provider";
 import { showAutoAddedToast } from "@/components/shopping/auto-added-toast";
-import type { AutoAddedItem } from "@/lib/shopping/default-list";
 import { BarcodeScannerButton, ScannedBarcodeNote, type BarcodeScanResult } from "@/components/shared/barcode-scanner";
+import { guardRequest } from "@/components/shared/guard-request";
+import { DialogFormError, useDialogFormAction, useOpenSession } from "@/components/shared/use-dialog-form-action";
 import { useKeptFormValues } from "@/components/shared/use-kept-form-values";
 import type { HouseholdMemberOption, InventoryItemRow } from "@/components/inventory/inventory-table-utils";
 import type { ActionState } from "@/lib/actions/auth";
@@ -37,8 +38,6 @@ import { format, plural } from "@/lib/i18n/format";
 import { PendingLabel } from "@/components/ui/pending-label";
 import { defaultLowStockThreshold } from "@/lib/units";
 import { parseDecimal } from "@/lib/decimal-input";
-
-const initialState: ActionState = {};
 
 export function ItemFormDialog({
   mode,
@@ -133,46 +132,24 @@ export function ItemFormDialog({
   // the unit to the item page's "Change unit…".
   const unitLocked = mode === "edit" && !!item && item.quantity > 0;
 
-  const handleOpenChange = (next: boolean) => {
-    setOpen(next);
-    if (next) {
-      setName(item?.name ?? "");
-      setCategory(item?.category ?? "");
-      setLocation(item?.location ?? "");
-      setUnit(item?.unit ?? "pcs");
-      setNeverExpires(item?.shelfLifeDays === -1);
-      setScannedBarcode(null);
-      setSessionAddedCount(0);
-      setExistingError(null);
-      setClientErrors({});
-      kept.reset();
-    }
-  };
-
-  const handleScanResult = ({ barcode, name: scannedName, category: scannedCategory }: BarcodeScanResult) => {
-    setScannedBarcode(barcode);
-    if (scannedName) setName(scannedName);
-    // Only fills a blank field — a category the user already picked (or kept
-    // from the previous "add another") wins over the product database's.
-    if (scannedCategory) setCategory((current) => current || scannedCategory);
-  };
-
-  const action: (
-    prevState: ActionState,
-    formData: FormData,
-  ) => Promise<ActionState & { autoAdded?: AutoAddedItem[] }> =
-    mode === "create" ? createInventoryItemAction : updateInventoryItemAction;
-  const [state, formAction, pending] = useActionState(async (
-    prevState: ActionState,
-    formData: FormData,
-  ) => {
-    const result = await action(prevState, formData);
-    if (result.error) return result;
+  const save = async (prevState: ActionState, formData: FormData): Promise<ActionState> => {
+    if (mode === "create") return createInventoryItemAction(prevState, formData);
+    const result = await updateInventoryItemAction(prevState, formData);
     // Only the edit form can lower an existing item's quantity, so only it
     // ever comes back with an AUTO-8 auto-add to offer Undo for.
-    showAutoAddedToast(result.autoAdded, dict.autoAdd);
-
-    if (keepOpenRef.current) {
+    if (!result.error) showAutoAddedToast(result.autoAdded, dict.autoAdd);
+    return result;
+  };
+  const { state, formAction, pending, clearError } = useDialogFormAction(save, {
+    open,
+    // UX-231: a retried edit saves the same values again, a retried add could
+    // be a second item.
+    failedMessage: mode === "create" ? dict.saveUnconfirmed : dict.saveFailedToast,
+    onSaved: () => {
+      if (!keepOpenRef.current) {
+        setOpen(false);
+        return;
+      }
       // Category/location/unit/quantity/threshold stay exactly as they are —
       // most bulk sessions are one category/location at a time (a whole
       // pantry shelf, a drawer of tools), so re-picking them per item is the
@@ -186,11 +163,35 @@ export function ItemFormDialog({
       setScannedBarcode(null);
       setSessionAddedCount((count) => count + 1);
       nameInputRef.current?.focus();
-    } else {
-      handleOpenChange(false);
+    },
+  });
+  const session = useOpenSession(open);
+
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (next) {
+      setName(item?.name ?? "");
+      setCategory(item?.category ?? "");
+      setLocation(item?.location ?? "");
+      setUnit(item?.unit ?? "pcs");
+      setNeverExpires(item?.shelfLifeDays === -1);
+      setScannedBarcode(null);
+      setSessionAddedCount(0);
+      setExistingError(null);
+      setClientErrors({});
+      kept.reset();
+      clearError();
     }
-    return {};
-  }, initialState);
+  };
+
+  const handleScanResult = ({ barcode, name: scannedName, category: scannedCategory }: BarcodeScanResult) => {
+    setScannedBarcode(barcode);
+    if (scannedName) setName(scannedName);
+    // Only fills a blank field — a category the user already picked (or kept
+    // from the previous "add another") wins over the product database's.
+    if (scannedCategory) setCategory((current) => current || scannedCategory);
+  };
+
   const unitRefused = state.errorField === "unit";
 
   // UX-126: the same check as the catalog's duplicates filter, run on the
@@ -216,10 +217,15 @@ export function ItemFormDialog({
       return;
     }
     setExistingError(null);
+    const sentFrom = session.current;
     startAddToExisting(async () => {
-      const result = await adjustQuantityAction(duplicate.id, amount);
+      const result = await guardRequest(() => adjustQuantityAction(duplicate.id, amount), {
+        error: dict.saveUnconfirmed,
+      });
+      const stillOpen = session.current === sentFrom;
       if (result.error) {
-        setExistingError(result.error);
+        if (stillOpen) setExistingError(result.error);
+        else toast.error(result.error);
         return;
       }
       toast.success(
@@ -228,7 +234,7 @@ export function ItemFormDialog({
           name: duplicate.name,
         }),
       );
-      handleOpenChange(false);
+      if (stillOpen) setOpen(false);
     });
   };
 
@@ -257,7 +263,20 @@ export function ItemFormDialog({
             })()}
           </p>
         )}
-        <form ref={formRef} action={formAction} onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+        <form
+          ref={formRef}
+          action={formAction}
+          onSubmit={onSubmit}
+          // React resets the form after a failed save too, which would untick
+          // "Doesn't expire" while its state still says ticked, so a retry
+          // would save an expiry (UX-231). A saved one still resets, for "save
+          // & add another".
+          onReset={(event) => {
+            if (state.error) event.preventDefault();
+          }}
+          noValidate
+          className="flex flex-col gap-4"
+        >
           {mode === "edit" && item && <input type="hidden" name="itemId" value={item.id} />}
           {/* Remembered on the new item (AUTO-6) so the next scan of this
               product resolves straight to it — see createInventoryItemAction. */}
@@ -292,7 +311,11 @@ export function ItemFormDialog({
                     stock: `${formatQuantity(duplicate.quantity)} ${unitLabel(duplicate.unit)}`,
                   })}
                 </p>
-                {existingError && <p className="text-destructive">{existingError}</p>}
+                {existingError && (
+                  <p role="alert" className="text-destructive">
+                    {existingError}
+                  </p>
+                )}
                 {unitsDiffer ? (
                   <p className="text-muted-foreground">
                     {format(dict.duplicateUnitsDiffer, {
@@ -483,7 +506,7 @@ export function ItemFormDialog({
             />
             <p className="text-xs text-muted-foreground">{dict.useWithinDaysOpenedHint}</p>
           </div>
-          {state.error && !unitRefused && <p className="text-sm text-destructive">{state.error}</p>}
+          {!unitRefused && <DialogFormError state={state} />}
           {sessionAddedCount > 0 && (
             <p className="text-xs text-muted-foreground">
               {format(plural(sessionAddedCount, dict.sessionAddedCount), { count: sessionAddedCount })}

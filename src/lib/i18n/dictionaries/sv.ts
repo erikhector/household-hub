@@ -1581,6 +1581,7 @@ export const sv = {
       },
       undo: "Ångra",
       undoneToast: 'Borttagen från "{list}"',
+      undoFailedToast: "Det gick inte igenom. Kontrollera anslutningen och försök igen.",
     },
     title: "Lager",
     subtitle: "Vad som finns hemma just nu.",
@@ -1786,6 +1787,7 @@ export const sv = {
       },
       noItemsFoundError: "Kunde inte identifiera något på fotot. Prova ett tydligare, närmare foto.",
       analysisFailedError: "Något gick fel när fotot analyserades. Försök igen.",
+      requestFailedError: "Det gick inte igenom. Kontrollera anslutningen och försök igen.",
       rateLimitedError: "För många skanningar på kort tid — vänta lite och försök igen.",
       providerBusyError: "AI-tjänsten är upptagen just nu — vänta en stund och försök igen.",
       notConfiguredError: "AI-hyllskanning är inte konfigurerat för den här appen än.",
@@ -1885,6 +1887,10 @@ export const sv = {
     undoMarkEmpty: "Ångra",
     markEmptyUndoneToast: "{name} har sin gamla mängd igen",
     saveFailedToast: "Det gick inte att spara. Kontrollera anslutningen och försök igen.",
+    // UX-231: for a save that a retry would count twice (adding an item, a
+    // scan's +1). A lost request and a lost answer look the same from here,
+    // so it can't say the save failed.
+    saveUnconfirmed: "Vi kunde inte bekräfta att det sparades. Kolla lagret innan du försöker igen.",
     // UX-35: swipe row actions (see SwipeRow). Visible on the row only
     // while it's being swiped; the row's own buttons stay the named path.
     swipe: {
@@ -2117,6 +2123,7 @@ export const sv = {
         title: "Slå ihop med {name}",
         description: "Allt nedan flyttas till {name} och de ihopslagna varorna tas bort. Det går inte att ångra.",
         loading: "Kollar vad som flyttas…",
+        tryAgain: "Försök igen",
         adds: "{amount} → lägger till {converted}",
         needsFactor: "{from} går inte att räkna om till {to}. Hur mycket är det?",
         factorLabel: "Hur många {other} är 1 {lead}?",

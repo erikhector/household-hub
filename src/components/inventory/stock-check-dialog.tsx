@@ -12,6 +12,7 @@
 
 import { useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { DecimalInput } from "@/components/shared/decimal-input";
 import { Label } from "@/components/ui/label";
@@ -24,6 +25,8 @@ import {
   type DialogHandle,
 } from "@/components/ui/dialog";
 import { bulkSetInventoryQuantitiesAction } from "@/app/dashboard/inventory/actions";
+import { guardRequest } from "@/components/shared/guard-request";
+import { useOpenSession } from "@/components/shared/use-dialog-form-action";
 import { showAutoAddedToast } from "@/components/shopping/auto-added-toast";
 import { useUnitLabel } from "@/components/units-provider";
 import { formatQuantity } from "@/lib/format-quantity";
@@ -58,6 +61,7 @@ export function StockCheckDialog({
   const [counts, setCounts] = useState<Counts>(NO_COUNTS);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const session = useOpenSession(open);
 
   function handleOpenChange(next: boolean) {
     setOpen(next);
@@ -101,8 +105,19 @@ export function StockCheckDialog({
 
   function confirm() {
     const item = queue[index];
+    const sentFrom = session.current;
     startTransition(async () => {
-      const step = await confirmStockCheckStep(item, typed, bulkSetInventoryQuantitiesAction);
+      const step = await confirmStockCheckStep(item, typed, (updates) =>
+        guardRequest(() => bulkSetInventoryQuantitiesAction(updates), { error: dict.saveFailedToast }),
+      );
+      // UX-231: closed while the amount was on its way. A failure still has to
+      // be told, and a walk begun since keeps its own place.
+      if (session.current !== sentFrom) {
+        if (step.kind !== "corrected") return;
+        if (step.result.error) toast.error(step.result.error);
+        else showAutoAddedToast(step.result.autoAdded, dict.autoAdd);
+        return;
+      }
       if (step.kind === "invalid") {
         setError(t.invalidError);
         return;
