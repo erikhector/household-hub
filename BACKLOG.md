@@ -200,25 +200,6 @@ Parallel-safe except where noted.
       and the item is there after a reload. The calls that need a camera or
       a real AI answer (Add item's scanner, "Scan multiple", the shelf-scan
       saves) may be covered by unit tests of their failure handling instead.
-- [ ] **UX-232. Make the bulk-add review rows usable on a phone** (impact: high, effort: S) —
-      after "Paste a list", each row's ✕ is a 16 × 16 px target, 8 px from
-      the unit field, so a miss opens the keyboard instead (measured on
-      Pixel 7 and at 320 px; breaks M3). At 320 px the name field is 120 px
-      wide and shows "crushed toma" of "crushed tomatoes with basil", in
-      the step whose only job is checking names (M1). The rows also scroll
-      in a 256 px box inside the scrolling sheet. The popup sweep misses
-      it because it never gets past the first step. Places:
-      `src/components/inventory/bulk-paste-dialog.tsx:265-299`, and the same
-      markup in `bulk-scan-dialog.tsx:214` and `:291`,
-      `ai-shelf-scan-dialog.tsx:430` (plus its bare "Not a match" text
-      button) and `src/components/shopping/import-list-dialog.tsx:267`.
-      Fix: use the icon `Button` for ✕; below `sm` give the name its own
-      line with quantity, unit and ✕ under it, and drop the inner scroll box
-      so the sheet is the one scroller.
-      Acceptance: in `mobile`, and at a 320 px viewport, pasting eight items
-      and tapping "Parse list" passes `expectTouchTargets` and
-      `expectTargetsApart`; the name field spans the row; ✕ removes only its
-      own row; the shopping list's import review passes the same checks.
 - [ ] **UX-233. Give "Correct, next" in Check stock its full height on phones** (impact: high, effort: S) —
       the button you tap once per item is squashed to 26 px high on Pixel 7
       (380 × 26) and at 320 px (288 × 26), while Skip under it is 44 px. It

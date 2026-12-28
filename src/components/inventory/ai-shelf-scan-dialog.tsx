@@ -23,11 +23,10 @@
 
 import { useRef, useState, type ChangeEvent } from "react";
 import { toast } from "sonner";
-import { Camera, ImageUp, Loader2, Sparkles, X } from "lucide-react";
+import { Camera, ImageUp, Loader2, Sparkles } from "lucide-react";
 import { DiscardReviewDialog } from "@/components/ui/discard-review-dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { DecimalInput } from "@/components/shared/decimal-input";
+import { BulkReviewList, BulkReviewRow } from "@/components/shared/bulk-review-row";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -313,8 +312,10 @@ export function AiShelfScanDialog({
           </DialogHeader>
 
           {phase === "idle" && (
-            <div className="flex flex-col gap-4">
-              <div className="flex gap-1 rounded-md bg-muted p-1">
+            // The mode switch spans the sheet: keep it 8 px off the sheet's
+            // own close button (M3).
+            <div className="flex flex-col gap-4 max-sm:pt-2 pointer-coarse:pt-2">
+              <div className="flex gap-2 rounded-md bg-muted p-1">
                 <Button
                   type="button"
                   size="sm"
@@ -407,53 +408,37 @@ export function AiShelfScanDialog({
                 </div>
               </div>
 
-              <ul className="flex max-h-64 flex-col gap-2 overflow-y-auto">
+              <BulkReviewList>
                 {rows.map((row) => (
-                  <li key={row.key} className="flex flex-col gap-1">
-                    <div className="flex items-center gap-2">
-                      <Input
-                        autoComplete="off"
-                        value={row.name}
-                        onChange={(e) => updateRow(row.key, { name: e.target.value })}
-                        placeholder={dict.bulkScan.namePlaceholder}
-                        maxLength={120}
-                        className="flex-1"
-                        aria-invalid={!row.name.trim()}
-                        aria-label={dict.nameLabel}
-                      />
-                      <DecimalInput
-                        value={row.quantity}
-                        onChange={(e) => updateRow(row.key, { quantity: e.target.value })}
-                        className="w-16"
-                        aria-label={dict.quantityLabel}
-                      />
-                      <button
-                        type="button"
-                        aria-label={format(dict.bulkScan.removeRowAriaLabel, { name: row.name })}
-                        className="text-muted-foreground hover:text-destructive"
-                        onClick={() => removeRow(row.key)}
-                      >
-                        <X className="size-4" />
-                      </button>
-                    </div>
+                  <BulkReviewRow
+                    key={row.key}
+                    row={row}
+                    labels={{
+                      name: dict.nameLabel,
+                      quantity: dict.quantityLabel,
+                      remove: format(dict.bulkScan.removeRowAriaLabel, { name: row.name }),
+                    }}
+                    namePlaceholder={dict.bulkScan.namePlaceholder}
+                    onChange={(patch) => updateRow(row.key, patch)}
+                    onRemove={() => removeRow(row.key)}
+                  >
                     {mode === "restock" && (
-                      <div className="flex items-center gap-2 pl-0.5">
+                      <div className="flex flex-wrap items-center gap-2 pl-0.5">
                         {row.matchedItemId ? (
                           <>
-                            <Badge variant="secondary" className="font-normal">
+                            <Badge
+                              variant="secondary"
+                              className="h-auto min-h-5 max-w-full shrink font-normal whitespace-normal wrap-anywhere"
+                            >
                               {format(t.matchedItemLabel, {
                                 name: row.matchedItemName ?? row.name,
                                 quantity: row.previousQuantity ?? 0,
                                 unit: row.previousUnit ?? "",
                               })}
                             </Badge>
-                            <button
-                              type="button"
-                              className="text-xs text-muted-foreground underline-offset-2 hover:underline"
-                              onClick={() => unmatchRow(row.key)}
-                            >
+                            <Button type="button" variant="outline" size="sm" onClick={() => unmatchRow(row.key)}>
                               {t.unmatchButton}
-                            </button>
+                            </Button>
                           </>
                         ) : (
                           <Badge variant="outline" className="font-normal">
@@ -462,9 +447,9 @@ export function AiShelfScanDialog({
                         )}
                       </div>
                     )}
-                  </li>
+                  </BulkReviewRow>
                 ))}
-              </ul>
+              </BulkReviewList>
 
               <DialogFooter className="sm:justify-between">
                 <Button type="button" variant="outline" onClick={() => reset()}>

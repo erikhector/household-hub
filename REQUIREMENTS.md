@@ -3329,8 +3329,8 @@ top of it. No migration was needed.
   or the AI shelf scan while their review step is showing asks first
   ("Discard this review?", `DiscardReviewDialog`), whether by Cancel,
   backdrop, Esc or a back swipe, since re-reading means a new photo and
-  another AI call. Other phases close at once. Not covered by e2e: reaching
-  the review step needs a real AI/OCR read.
+  another AI call. Other phases close at once. The question itself isn't
+  covered by e2e.
 
 #### Finishing the trip in one gesture (AUTO-5)
 
@@ -13237,6 +13237,16 @@ approximating them, so the email never disagrees with the app.
   than run past the card, which clips. The buttons, the label row, the
   invite's title and a long household name after joining are covered in
   `e2e/text-size.mobile.spec.ts` at 200% text, en and sv.
+  **Bulk-add review rows (UX-232)**: the review step of Paste a list, Scan
+  multiple, Scan a shelf and the shopping list's Import list shares
+  `BulkReviewList`/`BulkReviewRow`
+  (`src/components/shared/bulk-review-row.tsx`). Below `sm` the name has a
+  line to itself, with quantity, unit (where the flow has one) and a 44 px
+  ✕ under it; from `sm` a row is one line. The rows, and Scan multiple's
+  queue, have no scroll box of their own: the dialog is the one scroller.
+  Scan a shelf's "Not a match" is a real button. `e2e/ux-232.spec.ts`
+  covers all four at the phone's own width and at 320 px, with the AI
+  answer and the camera faked.
 - Form fields never go below 16 px on touch screens (UX-10, UX-8): iOS zooms
   the page when a smaller field is focused, at any width (an iPad, a phone in
   landscape). `Input`, `Combobox`/`Autocomplete` input groups
