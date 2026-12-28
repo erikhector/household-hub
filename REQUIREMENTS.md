@@ -9786,6 +9786,25 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
   `list_budget_categories`, `list_transactions`, `add_transaction`,
   `delete_transaction`. Read-only tools carry `readOnlyHint`, deleting ones
   `destructiveHint`.
+- **Chores (GAP-110)**, in `src/lib/mcp/tools/tasks.ts`: `create_task` and
+  `update_task` take what the app's task form does: a title, notes, an
+  assignee, a repeat in days or a one-off's due date, who takes turns
+  (`turnMemberIds`, in order), the `weekday` of a whole-weeks repeat (by
+  name) and what a tick uses up (`usesUpItemId`, `usesUpQuantity`).
+  `list_tasks` returns them, the turn order as current members only.
+  Fields left out of an edit keep their value, with these rules:
+  - *Turns*: `[]` clears them. Left out, the stored order is saved without
+    anyone who has left the household, and cleared when fewer than two are
+    left. An assignee who isn't in the order makes way for its first
+    person, unless one was named. Ending the repeat clears turns, but turns
+    sent for a one-off are refused.
+  - *Weekday*: refused unless the resulting repeat is whole weeks. Going
+    from one whole-weeks repeat to another keeps the day.
+  - *Uses up*: `null` for the item clears it and its amount. An amount
+    alone applies to the item already linked, and is refused when there is
+    none.
+
+  Tested in `src/lib/mcp/tools/tasks.test.ts` and `e2e/mcp-tasks.spec.ts`.
 - **Shopping lists (MCP-3)**, all in `src/lib/mcp/tools/shopping.ts` over
   the list page's own actions. Lists: `create_shopping_list` also starts
   from a template (`templateId`) or copies a list (`copyFromListId`,
