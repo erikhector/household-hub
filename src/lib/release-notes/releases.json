@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.183.0",
+    "date": "2026-12-28",
+    "pr": 2527,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "With large text on your phone, the buttons and names on the sign-up, login and invite pages now stay inside their card instead of being cut off.\n\nYour AI assistant can now tell you which store was cheapest for an item, compare stores for your shopping list, and say how prices have changed.",
+      "sv": "Med stor text i mobilen ryms nu knappar och namn på sidorna för att skapa konto, logga in och gå med via inbjudan i sina rutor i stället för att klippas av.\n\nDin AI-assistent kan nu berätta vilken butik som var billigast för en vara, jämföra butiker för din inköpslista och säga hur priserna har ändrats."
+    }
+  },
+  {
     "version": "0.182.0",
     "date": "2026-12-27",
     "pr": 2520,
