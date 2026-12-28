@@ -137,6 +137,106 @@ Parallel-safe except where noted.
 
 ### UX
 
+- [ ] **UX-231. Keep Inventory on screen when a save doesn't get through** (impact: high, effort: L) —
+      a request that never arrives (weak signal in a cellar or a shop) still
+      replaces the whole Inventory page with "This page hit a problem", and
+      a half-typed Add item form goes with it. UX-220, UX-222 and UX-225
+      fixed this for tasks, budgets and profile. Reproduced with
+      `dropServerActions` on Pixel 7 and at 320 px. Breaks M5 and M8.
+      Error page: Mark as empty, Mark opened, Freeze and Add to shopping
+      list (`src/components/inventory/use-item-handlers.ts`), the bulk
+      bar's Apply (`inventory-table.tsx:278`), Add item
+      (`add-item-dialog.tsx`), "Correct, next" in Check stock
+      (`stock-check-dialog.tsx:104`), "Not duplicates"
+      (`catalog/item-catalog.tsx`) and, on Pixel 7, Save in the item page's
+      conversion dialog (`item-page/item-units-and-usage.tsx`).
+      Stuck: "Paste a list" leaves its Add button spinning and disabled for
+      good (`bulk-paste-dialog.tsx:141`), and the merge preview stays on
+      "Checking what will move…" with no Cancel
+      (`catalog/merge-preview.tsx:57`). Silent: a typed barcode in Scan is
+      cleared and nothing is said (`stock-scan-dialog.tsx:162`).
+      From the code, not driven, the same unguarded calls:
+      - Error page: add to existing and Edit item (`add-item-dialog.tsx`),
+        the quick row (`quick-add-bar.tsx:47`), the starter kits
+        (`starter-kit-picker.tsx:50`), Change unit
+        (`item-page/change-unit-dialog.tsx:61`), deleting a conversion
+        (`item-units-and-usage.tsx:87`), removing a learned name
+        (`item-page/item-alias-list.tsx:25`), the merge itself
+        (`merge-preview.tsx:105`), and in Scan (`stock-scan-dialog.tsx`)
+        "Add as new item" (`:203`), linking to an item (`:221`), a scan's
+        Undo (`:239`) and add to list (`:262`). Those last two mark the log
+        entry before the call, so a failure must take the mark off again.
+      - Stuck: the "Scan multiple" save (`bulk-scan-dialog.tsx:144`) and
+        both shelf-scan saves (`ai-shelf-scan-dialog.tsx:214`, `:243`) keep
+        their button disabled; the shelf photo's analysis (`:156`) stays on
+        "analyzing"; and Add item's own barcode scanner stays on its lookup
+        spinner (`src/components/shared/barcode-scanner.tsx:239`, shared
+        with the shopping list).
+      - Silent: the Undo buttons of the `use-item-handlers.ts` toasts and of
+        the "Added … to list" toast
+        (`src/components/shopping/auto-added-toast.ts`), the barcode lookup
+        in "Scan multiple" (`bulk-scan-dialog.tsx:94`, the "scanned" toast
+        never shows), and remembering the filters
+        (`inventory-client.tsx:121`).
+      Fix with the existing helpers: `settleOptimisticAction` for taps,
+      `guardFormAction` plus `useKeptFormValues` for forms, and a Try again
+      in the merge preview. The two barcode lookups carry on as if no
+      product was found, and the filters only need a quiet catch.
+      A lost request and a lost response both just reject, so no helper can
+      tell them apart, and both existing messages (`errors.requestFailed`,
+      `inventory.saveFailedToast`) say the save failed. Add item therefore
+      needs its own message in `en.ts` and `sv.ts` that is true either way,
+      e.g. "We couldn't confirm that was saved. Check your inventory before
+      trying again.", passed to `guardFormAction`. Use it too where a retry
+      would also count twice: the quick row, add to existing, and Scan's
+      barcode, "Add as new item", link and Undo. Everything else keeps the
+      connection message.
+      Acceptance: a new spec in `mobile` and `desktop` drops the request for
+      each action above that shows a message. Each time the page or dialog
+      stays, typed values are kept, no button is left disabled, and after
+      `restore()` the same action works. Add item and the others named with
+      it show the "couldn't confirm" message; the rest show the connection
+      message. With the `"response"` lost, Add item shows that same message
+      and the item is there after a reload. The calls that need a camera or
+      a real AI answer (Add item's scanner, "Scan multiple", the shelf-scan
+      saves) may be covered by unit tests of their failure handling instead.
+- [ ] **UX-232. Make the bulk-add review rows usable on a phone** (impact: high, effort: S) —
+      after "Paste a list", each row's ✕ is a 16 × 16 px target, 8 px from
+      the unit field, so a miss opens the keyboard instead (measured on
+      Pixel 7 and at 320 px; breaks M3). At 320 px the name field is 120 px
+      wide and shows "crushed toma" of "crushed tomatoes with basil", in
+      the step whose only job is checking names (M1). The rows also scroll
+      in a 256 px box inside the scrolling sheet. The popup sweep misses
+      it because it never gets past the first step. Places:
+      `src/components/inventory/bulk-paste-dialog.tsx:265-299`, and the same
+      markup in `bulk-scan-dialog.tsx:214` and `:291`,
+      `ai-shelf-scan-dialog.tsx:430` (plus its bare "Not a match" text
+      button) and `src/components/shopping/import-list-dialog.tsx:267`.
+      Fix: use the icon `Button` for ✕; below `sm` give the name its own
+      line with quantity, unit and ✕ under it, and drop the inner scroll box
+      so the sheet is the one scroller.
+      Acceptance: in `mobile`, and at a 320 px viewport, pasting eight items
+      and tapping "Parse list" passes `expectTouchTargets` and
+      `expectTargetsApart`; the name field spans the row; ✕ removes only its
+      own row; the shopping list's import review passes the same checks.
+- [ ] **UX-233. Give "Correct, next" in Check stock its full height on phones** (impact: high, effort: S) —
+      the button you tap once per item is squashed to 26 px high on Pixel 7
+      (380 × 26) and at 320 px (288 × 26), while Skip under it is 44 px. It
+      asks for `h-12 flex-1`, but the sheet's footer is a column on phones,
+      so `flex-1` sets the height's basis to zero and the 48 px is lost
+      (`src/components/inventory/stock-check-dialog.tsx:205`). Breaks M3 and
+      makes the main action the smaller of the two. The popup sweep misses
+      it because it never leaves the location step. Fix: drop
+      `flex-1 sm:flex-none` and size it with
+      `h-12 max-sm:h-12 pointer-coarse:h-12 w-full sm:w-auto`. The prefixed heights are needed because `Button`'s default
+      size carries `max-sm:h-11 pointer-coarse:h-11`
+      (`src/components/ui/button.tsx`), which a plain `h-12` doesn't
+      override: without them the button is 44 px, not 48.
+      Acceptance: in `mobile`, after picking "All locations", "Correct,
+      next" is at least 48 px high and not shorter than Skip, and
+      `expectTouchTargets` passes on the walk and summary steps, `en` and
+      `sv`. In `desktop` the footer stays one row.
+
 ---
 
 ## Phase 2 — schema changes, one at a time
