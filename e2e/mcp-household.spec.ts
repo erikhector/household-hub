@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { expect, test, type APIRequestContext } from "@playwright/test";
+import { en } from "@/lib/i18n/dictionaries/en";
 import { unique, uniqueId, withDb } from "./db";
 import { E2E_HOUSEHOLD, E2E_USER, STORAGE_STATE } from "./seed";
 import { dismissCookieNotice } from "./ui";
@@ -75,7 +76,22 @@ test("an assistant can use the notes board and the calendar", async ({ page }) =
     const row = page.getByRole("main").getByRole("listitem").filter({ hasText: body });
     await expect(row.getByText("Pinned")).toBeVisible({ timeout: 20_000 });
 
+    // GAP-108: a new text, with the pin and the author kept.
+    const edited = unique("Fix the back door light");
+    await callTool(request, token, "update_note", { noteId, body: edited });
+    const afterEdit = await callTool(request, token, "list_notes");
+    const before = notes.find((n: { id: string }) => n.id === noteId);
+    expect(afterEdit.find((n: { id: string }) => n.id === noteId)).toEqual({ ...before, body: edited });
+
     await callTool(request, token, "delete_note", { noteId });
+    const editGone = await rpc(request, token, "tools/call", {
+      name: "update_note",
+      arguments: { noteId, body: edited },
+    });
+    expect((await editGone.json()).result).toMatchObject({
+      isError: true,
+      content: [{ text: en.errors.householdNoteNotFound }],
+    });
     expect((await callTool(request, token, "list_notes")).some((n: { id: string }) => n.id === noteId)).toBe(false);
 
     // Calendar: a weekly event far ahead, so no other spec's agenda shows it.
