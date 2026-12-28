@@ -1,8 +1,21 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { uniqueTag, withDb } from "./db";
 import { E2E_HOUSEHOLD, STORAGE_STATE, STORAGE_STATE_SV } from "./seed";
 import { E2E_WORKER } from "./seed-data";
-import { dismissCookieNotice, expectHydrated, expectNoHorizontalOverflow, gotoRevealed, LOCALES } from "./ui";
+import {
+  dismissCookieNotice,
+  expectHydrated,
+  expectNoHorizontalOverflow,
+  expectTargetsApart,
+  expectTouchTargets,
+  gotoRevealed,
+  holdServerActions,
+  LOCALES,
+} from "./ui";
+
+// No service worker: holdServerActions below can't hold an action that slips
+// past page.route() (MAINT-138).
+test.use({ serviceWorkers: "block" });
 
 // GAP-69: "Check stock" walks one location, one item per step. A changed
 // amount is saved as a counted value, "Correct, next" on an untouched one
@@ -10,8 +23,8 @@ import { dismissCookieNotice, expectHydrated, expectNoHorizontalOverflow, gotoRe
 // location so the walk holds only its two items, whatever else the worker's
 // household has collected.
 const copy = {
-  en: { trigger: "Check stock", next: "Correct, next", summary: "2 checked, 1 corrected", done: "Done" },
-  sv: { trigger: "Kontrollera lager", next: "Stämmer, nästa", summary: "2 kontrollerade, 1 rättade", done: "Klar" },
+  en: { trigger: "Check stock", all: "All locations", next: "Correct, next", skip: "Skip", summary: "2 checked, 1 corrected", done: "Done" },
+  sv: { trigger: "Kontrollera lager", all: "Alla platser", next: "Stämmer, nästa", skip: "Hoppa över", summary: "2 kontrollerade, 1 rättade", done: "Klar" },
 } as const;
 
 for (const locale of LOCALES) {
@@ -66,6 +79,38 @@ for (const locale of LOCALES) {
       return dialog;
     }
 
+    async function footerBoxes(dialog: Locator) {
+      const next = await dialog.getByRole("button", { name: c.next }).boundingBox();
+      const skip = await dialog.getByRole("button", { name: c.skip }).boundingBox();
+      return { next: next!, skip: skip! };
+    }
+
+    // UX-233: the footer is a column on phones, where a `flex-1` on "Correct,
+    // next" made it 26 px high, under a 44 px Skip.
+    async function expectBigNext(dialog: Locator) {
+      // First: it also waits for the sheet to stop moving.
+      await expectTouchTargets(dialog.page());
+      await expectTargetsApart(dialog);
+      const { next, skip } = await footerBoxes(dialog);
+      expect(next.height).toBeGreaterThanOrEqual(47.5);
+      expect(next.height).toBeGreaterThanOrEqual(skip.height);
+    }
+
+    test("the walk's main button is the big one", async ({ page }) => {
+      const dialog = await openCheck(page);
+      await dialog.getByRole("button", { name: c.all }).click();
+      await expect(dialog.getByRole("textbox")).toBeVisible();
+      if (test.info().project.name === "mobile") {
+        await expectBigNext(dialog);
+        return;
+      }
+      // Desktop: one row, Skip on the left.
+      const { next, skip } = await footerBoxes(dialog);
+      expect(skip.x + skip.width).toBeLessThanOrEqual(next.x);
+      expect(skip.y).toBeLessThan(next.y + next.height);
+      expect(next.y).toBeLessThan(skip.y + skip.height);
+    });
+
     test("corrects one item, confirms another, and the new amount survives a reload", async ({ page }) => {
       const dialog = await openCheck(page);
       await dialog.getByRole("button", { name: new RegExp(location) }).click();
@@ -74,6 +119,7 @@ for (const locale of LOCALES) {
       await expect(dialog.getByText(alpha)).toBeVisible();
       const amount = dialog.getByRole("textbox");
       await expect(amount).toHaveValue("4");
+      await expect(amount).toHaveAttribute("enterkeyhint", "done");
       await amount.fill("1");
       await dialog.getByRole("button", { name: c.next }).click();
 
@@ -83,6 +129,7 @@ for (const locale of LOCALES) {
       await dialog.getByRole("button", { name: c.next }).click();
 
       await expect(dialog.getByText(c.summary)).toBeVisible();
+      if (test.info().project.name === "mobile") await expectTouchTargets(page);
       await expectNoHorizontalOverflow(page);
       await dialog.getByRole("button", { name: c.done }).click();
       await expect(dialog).toBeHidden();
@@ -107,13 +154,45 @@ for (const locale of LOCALES) {
       ).toBeVisible();
     });
 
+    // DESIGN.md M5: the save is held, so the pending state is seen, not raced.
+    test("the main button shows a correction is saving", async ({ page }) => {
+      const isMobile = test.info().project.name === "mobile";
+      if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
+      const dialog = await openCheck(page);
+      await dialog.getByRole("button", { name: new RegExp(location) }).click();
+      await expect(dialog.getByText(alpha)).toBeVisible();
+      if (isMobile) await expectBigNext(dialog);
+      const next = dialog.getByRole("button", { name: c.next });
+      await expect(next.locator("svg")).toHaveCount(0);
+      const before = (await footerBoxes(dialog)).next;
+
+      const held = await holdServerActions(page, "/dashboard/inventory");
+      await dialog.getByRole("textbox").fill("1");
+      await next.click();
+      await expect(next).toHaveAttribute("aria-busy", "true");
+      await expect(next).toBeDisabled();
+      await expect(next.locator("svg")).toBeVisible();
+      const during = await footerBoxes(dialog);
+      expect(during.next.height).toBeCloseTo(before.height, 0);
+      if (isMobile) expect(during.next.width).toBeCloseTo(before.width, 0);
+      else expect(during.skip.x + during.skip.width).toBeLessThanOrEqual(during.next.x);
+      await expectNoHorizontalOverflow(page);
+      expect(held.answered()).toBe(0);
+
+      held.release();
+      await expect(dialog.getByText(beta)).toBeVisible();
+      await expect(next).toBeEnabled();
+      await expect(next).not.toHaveAttribute("aria-busy");
+      await expect(next.locator("svg")).toHaveCount(0);
+    });
+
     test("fits a 320 px phone", async ({ page }) => {
       test.skip(test.info().project.name !== "mobile", "phone layout");
       await page.setViewportSize({ width: 320, height: 640 });
       const dialog = await openCheck(page);
       await dialog.getByRole("button", { name: new RegExp(location) }).click();
       await expect(dialog.getByText(alpha)).toBeVisible();
-      await expect(dialog.getByRole("button", { name: c.next })).toBeVisible();
+      await expectBigNext(dialog);
       await expectNoHorizontalOverflow(page);
     });
   });

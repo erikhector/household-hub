@@ -5814,9 +5814,11 @@ of the AI shelf scan's restock mode: no camera, no AI, no schema, no history.
   shows one item per step, sorted by name, every item in the place
   (including those at 0), with "Item 3 of 12", the amount the list says and
   an amount field pre-filled with it (`inputMode` numeric for whole piece
-  counts, decimal otherwise, `inputModeForUnit`). A big "Correct, next"
-  keeps or takes the typed amount and moves on; "Skip" moves on without
-  counting. The last step leads to a summary, "12 checked, 3 corrected"
+  counts, decimal otherwise, `inputModeForUnit`; `enterKeyHint` "done").
+  A big "Correct, next" keeps or takes the typed amount and moves on;
+  "Skip" moves on without counting. On phones "Correct, next" is full width
+  and 48 px high, the larger of the two (UX-233); on wider screens both sit
+  in one row. The last step leads to a summary, "12 checked, 3 corrected"
   (plus "N skipped" when any were).
 - **Saving.** A changed amount is saved at once as a counted value through
   `bulkSetInventoryQuantitiesAction` (household from the session, the
@@ -5824,12 +5826,14 @@ of the AI shelf scan's restock mode: no camera, no AI, no schema, no history.
   a delta; an unchanged amount sends nothing (`confirmStockCheckStep`,
   `src/lib/stock-check.ts`). Because each step saves, closing early
   (Escape, the back gesture, the X) keeps what was already checked and asks
-  nothing. A blank or negative amount shows an inline error and stays on the
-  item.
+  nothing. While a correction saves, "Correct, next" keeps its label and
+  shows a spinner (`aria-busy`), and both buttons are disabled. A blank or
+  negative amount shows an inline error and stays on the item.
 - Not included: a history of corrections, scheduled reminders, a barcode
   step.
 - Tests: `src/lib/stock-check.test.ts`, `e2e/inventory-stock-check.spec.ts`
-  (desktop and mobile, `en` and `sv`, plus the 320 px layout).
+  (desktop and mobile, `en` and `sv`, plus the 320 px layout, the walk's
+  button sizes and the pending state).
 
 ## AI shelf scan (beta)
 
@@ -9786,6 +9790,25 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
   `list_budget_categories`, `list_transactions`, `add_transaction`,
   `delete_transaction`. Read-only tools carry `readOnlyHint`, deleting ones
   `destructiveHint`.
+- **Chores (GAP-110)**, in `src/lib/mcp/tools/tasks.ts`: `create_task` and
+  `update_task` take what the app's task form does: a title, notes, an
+  assignee, a repeat in days or a one-off's due date, who takes turns
+  (`turnMemberIds`, in order), the `weekday` of a whole-weeks repeat (by
+  name) and what a tick uses up (`usesUpItemId`, `usesUpQuantity`).
+  `list_tasks` returns them, the turn order as current members only.
+  Fields left out of an edit keep their value, with these rules:
+  - *Turns*: `[]` clears them. Left out, the stored order is saved without
+    anyone who has left the household, and cleared when fewer than two are
+    left. An assignee who isn't in the order makes way for its first
+    person, unless one was named. Ending the repeat clears turns, but turns
+    sent for a one-off are refused.
+  - *Weekday*: refused unless the resulting repeat is whole weeks. Going
+    from one whole-weeks repeat to another keeps the day.
+  - *Uses up*: `null` for the item clears it and its amount. An amount
+    alone applies to the item already linked, and is refused when there is
+    none.
+
+  Tested in `src/lib/mcp/tools/tasks.test.ts` and `e2e/mcp-tasks.spec.ts`.
 - **Shopping lists (MCP-3)**, all in `src/lib/mcp/tools/shopping.ts` over
   the list page's own actions. Lists: `create_shopping_list` also starts
   from a template (`templateId`) or copies a list (`copyFromListId`,
@@ -9889,6 +9912,19 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
   (link the ingredient with `update_recipe`) and the toasts' Undos (put
   things back with the other tools). Tested in
   `src/lib/mcp/tools/meals.test.ts` and `e2e/mcp-meals.spec.ts`.
+  - **Finding recipes (GAP-109).** `list_recipes` answers "what can we make
+    with chicken?" and "what haven't we cooked in a while?" as the Recipes
+    tab does, with the tab's own helpers. `search` matches the name, an
+    ingredient or a sub-recipe (`recipeMatchesQuery` in `recipe-search.ts`,
+    shared with `RecipeManager`), `tag` filters through `recipeMatchesTag`
+    (vegan counts as vegetarian and dairy-free), and `sort` takes the tab's
+    four orders (`sortRecipes`: `name` by default, `lastCooked` with never
+    cooked first, `mostCooked`, `newest`). They combine with
+    `favoritesOnly` and `cookSoonOnly`. Each recipe also has `timesCooked`
+    and `lastCookedAt` (null when never cooked), from
+    `getRecipeCookedStats`. The answer is an object, `recipes` with `total`
+    and `truncated`: the first 200 after sorting, and `total` counts every
+    match.
 - **Pantry tools (MCP-4)**, in `src/lib/mcp/tools/inventory.ts`, cover the
   inventory page, the item page and the item catalog. Reads:
   `list_inventory` (from MCP-1; GAP-104 added `expiringWithinDays`, 0 to

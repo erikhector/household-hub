@@ -101,6 +101,101 @@ Parallel-safe except where noted.
 
 ### Maintainability
 
+- [ ] **MAINT-142. One receipt-scan hook for both receipt dialogs, safe on a dropped or cancelled scan** (impact: high, effort: M) —
+      `src/components/shopping/receipt-scan-dialog.tsx:232-307` and
+      `register-receipt-dialog.tsx` (from `errorMessageFor`) carry the same
+      photo → AI → Tesseract fallback → rows code twice, so both carry the
+      same bugs (read from the code, not driven):
+      (a) `scanReceiptPhotoAction` is awaited with no catch, so a request
+      that never arrives (weak signal in the shop) leaves "analyzing"
+      spinning for good, without "Enter by hand"; (b) the Apply calls are
+      unguarded too: the button stays on "applying", Cancel is disabled, and
+      closing with Escape throws the reviewed rows away (the scan dialog's
+      "add as new item", `:330`, sticks the same way); (c) nothing ties a
+      result to its scan, so after Cancel and a second photo the first
+      photo's late lines open as the review, then the second's replace them
+      and any edits. Breaks M5 and M8. UX-231 covers Inventory only.
+      Fix: a `useReceiptScan` hook in `src/components/shopping/` owning the
+      phase, the error, the two calls and a scan counter (a result from an
+      older or cancelled scan is ignored); each dialog passes its own row
+      builder and keeps its own review rows. The dropped scan goes to the
+      existing error state. A dropped Apply returns to the review with every
+      row kept and a message that is true if only the answer was lost, each
+      dialog with its own text in `en.ts` and `sv.ts`:
+      - Register receipt: "We couldn't confirm that was saved. Check your
+        shopping lists before trying again." This is the one a retry counts
+        twice: `registerReceiptAction` has no repeat check, so a second Apply
+        makes a second completed list, adds the stock again and can log a
+        second Groceries expense.
+      - Scan dialog: "We couldn't confirm that was saved. Check the list
+        before trying again." A second Apply can't count twice here
+        (`applyReceiptScanAction` only takes rows still waiting for a price,
+        so it answers `nothingToApply`), but "couldn't save" could be untrue.
+      A dropped "add as new item" (scan dialog only) keeps the draft,
+      re-enables its button and shows that same scan dialog text, not
+      `addItemError` ("Couldn't add that item — try again."): the action
+      always creates a row, so a retry after a lost answer adds a duplicate.
+      Acceptance: a spec in `mobile` and `desktop`, for both dialogs, drops
+      the scan request and sees the error with the by-hand button; drops
+      Apply and sees that dialog's own message with the typed prices still
+      there and Cancel enabled; cancels a delayed scan and sees no review
+      from it after a second photo. In the scan dialog it drops "add as new
+      item", sees the "couldn't confirm" text with the draft kept, and can
+      press the button again. For Register receipt it also loses only the
+      answer (`dropServerActions(page, "response")`), sees the message, and
+      finds the new list after a reload.
+      `manual-receipt-prices.spec.ts` still passes and the scan code exists
+      once.
+- [ ] **MAINT-143. Unit-test the assistant's task tools, and make "done" work on a skipped chore** (impact: med, effort: S) —
+      `src/lib/mcp/tools/tasks.ts` is the one tool group registered in
+      `server.ts` with no unit test beside it (only a create/tick/reopen
+      pass in `e2e/mcp.spec.ts:152`), and it hides a wrong answer: a
+      repeating chore closed by a skip is neither open nor upcoming, so
+      `set_task_done` with `done: true` takes the "already done" shortcut
+      (`tasks.ts:171-172`), says `{ ok: true, done: true }` and records
+      nothing: no completion, no next turn, no "uses up", no acorn.
+      `list_tasks` doesn't say a chore is skipped either, so the assistant
+      can't tell. Fix: when `isClosedBySkipOnly` (`tasks/recurrence.ts`) and
+      `done` is true, lift the skip and then complete it, through
+      `toggleTaskCompletedAction` both times, stopping on the first error;
+      add `skippedUntil` to the `list_tasks` rows.
+      Acceptance: a new `tasks.test.ts` in the style of `household.test.ts`
+      covers every tool: reads scoped by the session's household, an unknown
+      id refused, `update_task` keeping the fields left out (rotation
+      included), `set_task_done` not toggling a task already in that state,
+      and a skipped chore marked done ending up completed (fails today).
+- [ ] **MAINT-144. One loader for the household's Safe to spend** (impact: med, effort: S) —
+      `src/lib/weekly-digest.ts:113-239` has a private
+      `loadHouseholdSafeToSpend`, a copy of the exported one in
+      `src/lib/household-safe-to-spend.ts` (same five queries, same mapping
+      into `computeSafeToSpend`) that Home and the MCP budget tool use.
+      They already disagree when the budget month doesn't start on the 1st:
+      the digest's lookback starts at `addMonths(monthStart, -12)`, always
+      the 1st of a month, while Home and the Budget page start at the
+      period's own first day (`periodBounds`). With start day 25 on 10 Oct
+      2026 that is 1 Sep against 25 Sep 2025, so a category whose latest
+      `isRecurring` expense is dated 1–24 Sep 2025, with no recurring item
+      and nothing logged this period, is held back in the email and not on
+      Home (reproduced on mocked rows: 8,500 against 10,000). Every other
+      change has to be made in both by hand too, as UX-138, BUDGET-8 and
+      PERF-37 were. `RECURRING_LOOKBACK_MONTHS = 12` is also
+      declared four times (`budget/page.tsx:110`, both files above,
+      `mcp/tools/budget.ts:83`). Fix: keep the shared file's `periodBounds`
+      start, which is the right one, and have that file export a loader that
+      returns the full `computeSafeToSpend` result, with today's
+      `{ amount, status }` function as a thin wrapper so Home's cached shape
+      doesn't change; the digest calls it, its copy goes, and the constant
+      is exported once. The budget page keeps its own inline computation: it
+      already has the rows loaded. Money code: flag for careful review.
+      Acceptance: `weekly-digest.ts` no longer queries transactions,
+      templates, acks, planned bills or limits itself; a test runs the
+      digest and `loadHouseholdSafeToSpend` on the same mocked rows (a due
+      bill, a limited category, a month starting on the 25th) and gets the
+      same amount and status. Its transaction mock filters by `where.date`
+      as the database would, and the rows include such an expense from the
+      gap (10 Sep 2025, in a category without a limit), which both amounts
+      must leave out (the digest's fails today). The existing digest tests
+      pass unchanged.
 - [ ] **MAINT-140. Flaky: the Discover sheet isn't there after it is
       reopened** (medium, S) `[!]` — cause unknown; blocked until a failure
       leaves a trace. `e2e/recipe-discover.spec.ts:299`, "ask for ideas
@@ -200,23 +295,51 @@ Parallel-safe except where noted.
       and the item is there after a reload. The calls that need a camera or
       a real AI answer (Add item's scanner, "Scan multiple", the shelf-scan
       saves) may be covered by unit tests of their failure handling instead.
-- [ ] **UX-233. Give "Correct, next" in Check stock its full height on phones** (impact: high, effort: S) —
-      the button you tap once per item is squashed to 26 px high on Pixel 7
-      (380 × 26) and at 320 px (288 × 26), while Skip under it is 44 px. It
-      asks for `h-12 flex-1`, but the sheet's footer is a column on phones,
-      so `flex-1` sets the height's basis to zero and the 48 px is lost
-      (`src/components/inventory/stock-check-dialog.tsx:205`). Breaks M3 and
-      makes the main action the smaller of the two. The popup sweep misses
-      it because it never leaves the location step. Fix: drop
-      `flex-1 sm:flex-none` and size it with
-      `h-12 max-sm:h-12 pointer-coarse:h-12 w-full sm:w-auto`. The prefixed heights are needed because `Button`'s default
-      size carries `max-sm:h-11 pointer-coarse:h-11`
-      (`src/components/ui/button.tsx`), which a plain `h-12` doesn't
-      override: without them the button is 44 px, not 48.
-      Acceptance: in `mobile`, after picking "All locations", "Correct,
-      next" is at least 48 px high and not shorter than Skip, and
-      `expectTouchTargets` passes on the walk and summary steps, `en` and
-      `sv`. In `desktop` the footer stays one row.
+
+### Budget
+
+- [ ] **GAP-90. Record a refund against an expense category** (impact: high, effort: M) —
+      return a 400 kr jacket and Squirrel has nowhere to put the money:
+      every expense must be above zero (`transactionSchema` in
+      `budget/transaction-actions.ts` and its twin in
+      `personal-budget/actions.ts`), and logged as income it inflates income
+      and Safe to spend while Clothes stays over its limit.
+      Add a "This is a refund" switch to Add/Edit expense on both budgets.
+      The amount is still typed as a positive number; the action stores it
+      negative on the `EXPENSE` row, so sums net it out. No migration. A
+      split refund stores the original shares negated (owed and paid), so
+      settle-up reverses who owes what. Refunds are for expense categories
+      only, and not for a row that pays a recurring item or a planned bill.
+      Most sums need no change, but some share code keeps only values above
+      zero and would silently drop a split refund: the split parser's last
+      filter (`transaction-actions.ts:169`), `mySplit.amountOwed <= 0` and
+      `amountPaid > 0` in `src/lib/personal-budget-position.ts:308` and
+      `:324`. There, zero means "not part of it" and a negative counts.
+      Rollover also ignores a refund that takes a month below zero:
+      `carryForward` (`src/lib/budget-rollover-calc.ts:120`) subtracts
+      `Math.max(month.spent, 0)`. Rule: the refund nets out there too, so
+      subtract `month.spent` as it is, and change the test that pins the old
+      rule ("ignores a negative spent figure" in
+      `budget-rollover-calc.test.ts`: limit 100, spent -50 then carries 150).
+      The outer clamp stays: an overspent month still carries 0, never a debt.
+      Check every other sign test, and charts, CSV export, "Split by
+      category", and the assistant tools that list or edit transactions, for
+      a negative expense. Letting an assistant add a refund is a later item.
+      Money code: flag for careful review.
+      Acceptance: unit tests show a refund lowers category spend and raises
+      Safe to spend by the same amount in a category without a limit; with a
+      500 limit and rollover on, 400 spent in one month and refunded the
+      next, with nothing else bought, carries 1,000 into the third month
+      (600 today); for a 50/50 split bill one member paid, refunding all of
+      it clears the other member's debt from it, refunding half of it halves
+      that debt, and each member's personal budget spending goes down by
+      their share of the refund; editing a refund keeps it a refund; a typed
+      negative amount is still refused. An e2e test on `mobile` and
+      `desktop` adds a refund, sees the category's spent amount drop and the
+      row shown as a "+" amount labelled "Refund", and still does after a
+      reload.
+      Decided 2026-12-28 by owner: option 1, a refund switch storing a
+      negative amount. See #1895.
 
 ---
 
@@ -234,43 +357,43 @@ The owner wants the UI itself to be what sets Squirrel apart (benchmarks:
 Bring!, AnyList, Todoist, Things, Copilot Money). Motion, swipe actions,
 drag-to-dismiss sheets and offline ticks and adds have shipped.
 
-- [ ] **UX-43. Visual regression screenshots in CI** (M) `[!]` needs a decision on
-      how baselines are made — Keep the polish
-      from rotting. Add Playwright `toHaveScreenshot` baselines for the ten
-      most-used screens:
-      - dashboard, inventory, shopping list and detail, meal planner,
-        tasks, budget overview, and the add-item, add-transaction and
-        recipe sheets;
-      - in light and dark, en and sv, on mobile and desktop;
-      - with masked timestamps and a tolerance threshold.
-
-      A diff fails the PR until a human approves the new baseline.
-
-      **Blocked (autopilot-build, 2026-10-28): baselines can't be made
-      deterministic from an agent session.** `toHaveScreenshot` compares
-      pixels, so the PNGs must come from the same Chromium build and font
-      set as the GitHub `ubuntu-latest` runner. The agent sandbox has a
-      different prebuilt Chromium (`/opt/pw-browsers`, `playwright.config.ts`
-      falls back to it) and a different font set, and `playwright install`
-      isn't allowed there, so baselines committed from it would fail on
-      the first CI run (or force a loose tolerance that hides real
-      regressions). Also open: seeded data is date-relative (greetings,
-      weekday headers, due dates), so more than timestamps need masking
-      or a frozen clock.
-      **Question for the owner:** OK to generate baselines on the runner
-      itself? Proposed: a `workflow_dispatch` "Update screenshots"
-      workflow (a human-only edit to `.github/workflows/`) that runs
-      `playwright test --update-snapshots` on the e2e job's image and
-      commits the PNGs to the PR branch; a normal e2e run then compares,
-      only on PRs into `master`, in a separate `visual` project with
-      `maxDiffPixelRatio` ~0.01, `page.clock` frozen, `animations:
-      "disabled"` and masks. Keeping the set small (10 screens x
-      light/dark x en/sv x mobile/desktop is 80 PNGs; suggest desktop+mobile
-      en light plus sv/dark on mobile only, about 30) keeps runtime and
-      repo size reasonable. Once decided, this is a buildable M.
-      Recommendation (2026-11-23): yes to the runner-made baselines and the
-      ~30-screen set; the owner adds the `workflow_dispatch` workflow
-      (`.github/workflows/` is human-only). See #1703.
+- [ ] **UX-43a. A workflow that makes the screenshot baselines on the CI runner** (impact: med, effort: S) —
+      the first half of UX-43 (visual regression screenshots, so the polish
+      doesn't rot). `toHaveScreenshot` compares pixels, so the PNGs must
+      come from the same Chromium and fonts as the release PR's e2e job; an
+      agent session has different ones.
+      Add `.github/workflows/update-screenshots.yml`: `workflow_dispatch`
+      only, the e2e job's runner, Postgres and build steps, then
+      `playwright test --project=<visual projects> --update-snapshots`, and
+      a commit of the PNGs to the branch it was started on. It refuses
+      `next`, `master` and `release/*`, and only this workflow's job gets
+      `contents: write`. Ship it with the `visual` project and one baseline
+      spec (Home, `mobile`, light, `en`), left out of the normal e2e runs
+      until UX-43b, so the workflow has something to run. A workflow must be
+      on `next` before it can be started by hand.
+      The builder opens the PR and labels it `needs-human`;
+      `.github/workflows/` is in `never_merge_paths`, so the owner merges.
+      Acceptance: the PR shows the workflow's steps match the e2e job's
+      browser and font setup, `npm run test:e2e:quick` doesn't run the
+      visual spec, and once merged a run on a test branch commits one PNG.
+      Decided 2026-12-28 by owner: option 1, baselines made on the runner,
+      about 30 screens ("1, fix this", read as the loop writing the workflow
+      and the owner merging it). See #1703.
+- [ ] **UX-43b. Compare about 30 screens on release PRs** (impact: med, effort: M) `[!]` —
+      waits for UX-43a to be merged; then it's buildable as written. The ten
+      most-used screens: dashboard, inventory, shopping list and detail,
+      meal planner, tasks, budget overview, and the add-item,
+      add-transaction and recipe sheets. Desktop and mobile in light `en`,
+      plus `sv` and dark on mobile only. Compared only on PRs into `master`,
+      in the `visual` project: `maxDiffPixelRatio` about 0.01, `page.clock`
+      frozen (greetings, weekday headers and due dates move with the date),
+      `animations: "disabled"`, timestamps masked. A bot's commit doesn't
+      start CI, so make the baselines before the branch's last real commit.
+      Running it in `ci.yml` is another workflow edit the owner merges.
+      Acceptance: an unchanged build passes twice in a row on the runner, a
+      deliberate colour change on one screen fails it, and AGENTS.md
+      ("UI tests") says how to update a baseline.
+      Decided 2026-12-28 by owner: option 1. See #1703.
 
 ---
 
@@ -367,6 +490,8 @@ Rules every follow-up keeps (from the original item):
       saving is under ~50 ms: unset the flag and close PERF-33 to PERF-36.
       Otherwise keep it on and proceed to PERF-33..36. Owner-only: a build
       session has no production access or Upstash credentials (#1704).
+      The owner confirmed this plan on 2026-12-23 (#1704); the measurement
+      itself is still to do.
 - [ ] **PERF-33. Cache inventory and closed shopping lists** (M) — cached
       reads for the inventory list and item pages (tags
       `householdTag(id, "inventory")`) and for completed shopping lists. The
@@ -455,22 +580,6 @@ out to be a product-scope question rather than a scoped task should move to
       one-shot OS notifications). Worth deciding the mechanism before
       committing, rather than treating it as a routine feature slice.
 
-### 2026-10-31 scan
-
-- [ ] **GAP-68. Store loyalty-card numbers on a shopping store** `[!]` —
-      Bring! lets members save loyalty cards in the app and show the
-      barcode at the till, one of its most-used extras, and Squirrel
-      already knows each household's stores (price history, trip
-      receipts). A card number is new personal data stored per member
-      (and a barcode render), so it needs the owner's call on whether
-      it is in scope, who can see a card (own only vs household), and
-      the privacy page wording. Recommended: keep not doing it; a
-      wallet app does this better and the data is sensitive.
-      Acceptance (if approved): a per-user card on a store, shown as a
-      Code 128/EAN barcode at full brightness on `mobile`, never
-      visible to other members and never in logs.
-      Recommendation (2026-12-07): keep not doing it (option 1). See #2037.
-
 ### 2026-11-25 scan
 
 Checked Bring!, Listonic and OurHome, plus Copilot Money and Monarch for
@@ -479,11 +588,8 @@ who added an item (GAP-65), urgent items (GAP-86), aisle order, smart
 suggestions, task rotation, loyalty cards (GAP-68), and chore points
 (REQUIREMENTS.md "Household tasks" rules them out). Two gaps were left:
 GAP-89 (tell the household you're going shopping), since built (see
-REQUIREMENTS.md, "Tell the household you're going shopping"), and one
-money question filed under "Needs a decision before building":
-
-- GAP-90 (refunds against an expense category) needs a product call, so
-  it is under "Needs a decision before building".
+REQUIREMENTS.md, "Tell the household you're going shopping"), and
+refunds against an expense category: GAP-90, now under "Phase 1".
 
 ### 2026-11-27 scan
 
@@ -588,6 +694,52 @@ app, INFRA-3). The price trackers compare what you pay per unit at each
 store, and showed two gaps in ours, both built: GAP-106 (see
 REQUIREMENTS.md, "Cost analyzer") and GAP-107 ("MCP server").
 
+### 2026-12-28 scan
+
+Checked Cozi, FamilyWall, Tody, Todoist's 2026 changelog, NoWaste,
+Paprika 4 and the community MCP servers for Mealie, from search summaries,
+since the sites themselves weren't opened. Most of it is already here:
+pantry, fridge and freezer lists with scanning, a meal plan, chores by who
+and when last done, recipes from a photo (GAP-54) and Paprika files
+(GAP-67). Not filed: Tody's fair-share targets ("Household tasks" rules out
+scoring outside the opt-in Acorn stash), and a Mealime import: it closed in
+October, reportedly without an export file. Three gaps were left, all found
+by reading our own code:
+
+- [ ] **GAP-108. Edit a note on the household board** (impact: med, effort: S) —
+      the Notes card only adds, pins and deletes
+      (`src/app/dashboard/household/notes-actions.ts`,
+      `src/components/household/household-notes.tsx`). Notes were first
+      meant as passing messages, but since pinning (GAP-61) they also hold
+      lasting facts like the wifi code. Changing one word means retyping up
+      to 1000 characters, deleting the old note and pinning the new one
+      again, and an assistant has to do the same.
+      Add `updateNoteAction` with the add form's validation, scoped to the
+      session household, open to any member like delete and pin. It changes
+      only the text: author, date and pin stay, also when someone else edits,
+      since the board is shared scratch space and the name says who posted
+      the note, not who last changed it.
+      When no row matched (someone deleted the note meanwhile, or the id is
+      another household's) the action returns an error, as
+      `updateEventAction` does, not the silent no-op of delete and pin. An
+      Edit button on the row opens the text for editing and follows
+      DESIGN.md's M3 (targets) and M8. On any error or dropped request the
+      editor stays open with the typed text, also when a refresh drops the
+      deleted note from the list. Add an `update_note` tool that reports a
+      missing note as a tool error, as `set_note_pinned` does. Update the
+      lines that say notes can't be edited: REQUIREMENTS.md ("Household
+      notes board", "MCP server"), the `add_note` description and the
+      comment above the notes tools (`src/lib/mcp/tools/household.ts`), and
+      the header comments of the two files above. No migration.
+      Acceptance: unit tests cover an empty and a too long text, and a
+      deleted note's and another household's id, which both change nothing
+      and return the error. An e2e test on `mobile` and `desktop` edits a
+      pinned note, reloads, and sees the new text still pinned with the same
+      author; a second deletes the note while its editor is open, saves, and
+      sees the error with the typed text still there. Over HTTP,
+      `update_note` changes a pinned note the same way and answers with an
+      error for a deleted one.
+
 ## Needs a decision before building
 
 - [ ] **AUTO-13. Receipts that arrive by themselves** `[!]` needs a product
@@ -608,52 +760,6 @@ REQUIREMENTS.md, "Cost analyzer") and GAP-107 ("MCP server").
       review only). See #399. Stays `[!]` until the owner enables Resend
       inbound and accepts temporary storage of receipt content; once they
       say that's done, it becomes a buildable Phase 3 item.
-
-- [ ] **GAP-88b. Hour-scale reminders for calendar events** `[!]` —
-      the rest of GAP-88 (split 2026-11-25): "the dentist, an hour
-      before". `/api/cron/sync-notifications` runs once a day (`0 6 * * *`
-      in `vercel.json`), because Vercel Hobby caps Cron Jobs at once a
-      day and fails the deployment on a tighter schedule (DEPLOYMENT.md,
-      "Scheduled jobs"). A reminder an hour or two before a timed event
-      can't arrive on time from a daily run, so this needs a scheduler
-      that runs every 15 minutes or so. Options:
-      - **Recommended:** a Vercel Pro plan (or Railway/Render's own
-        cron), with the existing sync route on `*/15 * * * *`; GAP-88a's
-        sender then only gains offsets of minutes and hours.
-      - An outside pinger (a scheduled GitHub Actions workflow or a free
-        cron service) calling the route with `CRON_SECRET`. Free, but
-        GitHub's schedules run late under load and it puts the secret
-        in another place.
-      - Keep reminders day-scale only (GAP-88a) and don't build this.
-      Hosting plan and secrets are the owner's call (AUTOPILOT.md,
-      `never_decide`). GAP-88a has shipped (`src/lib/event-reminders.ts`).
-      Recommendation (2026-11-30): keep reminders day-scale for now (option 3); no new paid infrastructure yet. See #1896.
-
-- [ ] **GAP-90. Record a refund against an expense category** `[!]` —
-      Found in the 2026-11-25 competitors scan.
-      Copilot Money and Monarch both treat a return as negative spending
-      in the original category: return a 400 kr jacket and Clothes goes
-      down by 400. Squirrel has nowhere to put it.
-      `transaction-actions.ts:22` (and the personal budget's
-      `actions.ts`) require `amount > 0`, and an expense category only
-      takes expenses. Logged as income, the refund inflates income and
-      Safe to spend, and the category stays over its limit, so the
-      budget lies after every return. This needs a call on the
-      representation, because every sum touches it (category
-      limits, rollover, Safe to spend, Insights, CSV export, splits and
-      settle-up). Recommended: a "This is a refund" switch on Add/Edit
-      expense that stores a negative `amount` on an `EXPENSE` row, so
-      every existing sum nets it out without new filters. This is the
-      same reason planned bills avoided a status column. Shares on a
-      split refund are the original split negated, so settle-up
-      reverses who owes what. No migration is needed. Money code is
-      human-only (AUTOPILOT.md). Acceptance (if approved): unit tests
-      show a refund lowers category spend, rollover and Safe to spend,
-      and that a 50/50 split refund reduces the other member's debt by
-      half. An e2e test on `mobile` adds a refund and sees the
-      category's spent amount drop and the row shown as a refund (a "+"
-      amount, labelled "Refund").
-      Recommendation (2026-11-30): yes, the refund switch storing a negative amount (option 1). See #1895.
 
 ### Infrastructure (moved from REQUIREMENTS.md's "Deferred" list)
 

@@ -11,44 +11,38 @@ no until new evidence reopens it.
 
 ## Direction
 
-The week since the last round finished the 2026-12-14 code scan (hashed
-invitation tokens, SEC-16; MCP clients on the newer protocol, BUG-6),
-made shopping rows readable on phones with sane price estimates, cleared
-dependency advisories (DEPS-16 to DEPS-19) and fixed three flaky specs
-(MAINT-134 to MAINT-136). The next month hardens the MCP surface (correct,
-scoped, rate-limited tools that fail in the user's language) and stays on
-the everyday loop (shopping list → receipt → pantry → meal plan → budget):
-less typing, mobile polish, correct money (refunds, GAP-90, are the open
-gap) and a stable e2e suite. Scouts should look for friction in that loop
-and in the assistant tools, not new areas. Not now: new areas, a second
-budgeting philosophy or Splitwise-style money features (outside-household
-splits, multi-currency, itemized splits), location features, new paid
-infrastructure, native apps, or notifications without something actually
-being wrong.
+The week since the last round went to the budget (hidden amounts, income
+against expenses by month, an expense split across categories, prices per
+unit), to pages that survive a failed save and 200% text, and to assistant
+tools that search, tick off and look up prices. The next month finishes that
+work: correct money first (refunds, GAP-90, are approved), then no lost
+typing when a save or a receipt scan drops, on every page in the everyday
+loop (shopping list → receipt → pantry → meal plan → budget). Assistant
+tools should match what the app's own forms can do and fail in the user's
+language. Scouts should look for friction in that loop, not new areas. Not
+now: new areas, a second budgeting philosophy or Splitwise-style money
+features (outside-household splits, multi-currency, itemized splits),
+location features, loyalty cards, new paid infrastructure (hour-scale
+reminders wait for it), native apps, or notifications without something
+actually being wrong.
 
 ## Focus
 
 Builder picks these, in order, right after `UX-` items.
 
-None open: nothing buildable is waiting. PERF-33 to PERF-36 wait on the
-owner's PERF-32b measurement; the next scout items come next.
+1. `GAP-90`: refunds against an expense category (owner approved, #1895).
+
+PERF-33 to PERF-36 wait on the owner's PERF-32b measurement.
 
 ## Owner inbox
 
 Decisions only the owner can make, each with a recommended answer.
 
-- `GAP-90`: how a refund counts against a category? Recommended a refund
-  switch storing a negative amount, no migration (#1895).
-- `GAP-88b`: hour-scale event reminders need a 15-minute scheduler.
-  Recommended keep day-scale for now (#1896).
-- `PERF-32b`: turn on `HOME_CACHE` and measure Home (#1704); PERF-33 to
-  PERF-36 wait on it.
+- `PERF-32b`: turn on `HOME_CACHE` in Vercel and measure Home (plan
+  confirmed, #1704; steps in DEPLOYMENT.md, "Home cache"). PERF-33 to
+  PERF-36 wait on the result.
 - `AUTO-13`: owner chose the inbound address (#399); waiting on the owner to
   enable Resend inbound and accept temporary storage of receipt content.
-- `GAP-68`: store loyalty cards? Recommended no (sensitive per-member card
-  data; a wallet app does it better) (#2037).
-- `UX-43`: make screenshot baselines on the CI runner? Recommended yes,
-  ~30 screens, owner adds the workflow (#1703).
 - `UX-66`: owner wants the "who we are" sentence; reply on #736 with the accurate wording.
 - `GAP-20`/`GAP-26` wait for real usage.
 
@@ -56,6 +50,10 @@ Decisions only the owner can make, each with a recommended answer.
 
 | Date | ID | Decision | Why | Reversible? |
 |---|---|---|---|---|
+| 2026-12-28 | GAP-90 | Build refunds as a "This is a refund" switch on Add/Edit expense that stores a negative amount on the expense row; a split refund negates the original shares | owner (#1895) | Yes |
+| 2026-12-28 | UX-43 | Make screenshot baselines on the CI runner, about 30 screens, compared on release PRs only. Split: UX-43a (the workflow, written by the builder, merged by the owner), then UX-43b (the baselines) | owner (#1703) | Yes |
+| 2026-12-28 | GAP-88b | Keep not doing hour-scale event reminders; they stay day-scale. Revisit if the app moves to a host with a frequent scheduler for another reason | owner (#1896) | Yes |
+| 2026-12-28 | GAP-68 | Keep not storing loyalty-card numbers | owner (#2037) | Yes |
 | 2026-12-21 | PRICE-1 | Keep not doing a price prompt when checking an item off | AUTO-4 shipped: rows prefill from `lastKnownPrice` and take an inline price edit (⋯ → Add price), and receipts price a whole trip; a field on the fastest, most repeated tap costs every shop for data those paths already collect | Yes |
 | 2026-12-14 | GAP-41 | Keep not doing itemized (per-line) expense splitting | A schema and money-math change on the human-only split surface for a Splitwise trip feature; household splits are mostly shared groceries, where the flat split fits. No sign of demand | Yes |
 | 2026-12-14 | GAP-38 | Keep not doing per-transaction currencies | Turns the one-currency money model (settle-up, Safe to spend, every total) into FX math for occasional trips abroad; logging the converted amount in a note covers it. No sign of demand | Yes |

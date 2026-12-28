@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   recipeFindMany: vi.fn(),
   entryFindFirst: vi.fn(),
   entryFindMany: vi.fn(),
+  entryGroupBy: vi.fn(),
   createRecipe: vi.fn(),
   updateRecipe: vi.fn(),
   toggleFavorite: vi.fn(),
@@ -35,7 +36,7 @@ vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn() } }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     recipe: { findFirst: m.recipeFindFirst, findMany: m.recipeFindMany },
-    mealPlanEntry: { findFirst: m.entryFindFirst, findMany: m.entryFindMany },
+    mealPlanEntry: { findFirst: m.entryFindFirst, findMany: m.entryFindMany, groupBy: m.entryGroupBy },
     preparedBatch: { findMany: m.batchFindMany },
   },
 }));
@@ -138,6 +139,100 @@ describe("registration", () => {
     }
     expect(tools.get("delete_recipe")!.config.annotations).toMatchObject({ destructiveHint: true });
     expect(tools.get("list_prepared_batches")!.config.annotations).toMatchObject({ readOnlyHint: true });
+  });
+});
+
+describe("list_recipes", () => {
+  const recipe = (id: string, name: string, extra: object = {}) => ({
+    id,
+    name,
+    servings: 4,
+    tags: [] as string[],
+    mealTypes: ["DINNER"],
+    isFavorite: false,
+    cookSoonAt: null,
+    createdAt: new Date("2026-01-01"),
+    ingredients: [] as { name: string }[],
+    components: [] as { componentRecipe: { name: string } }[],
+    ...extra,
+  });
+  const names = (data: { recipes: { name: string }[] }) => data.recipes.map((r) => r.name);
+
+  beforeEach(() => {
+    m.entryGroupBy.mockResolvedValue([
+      { recipeId: "curry", _count: { _all: 3 }, _max: { consumedAt: new Date("2026-12-01T18:00:00Z") } },
+      { recipeId: "dal", _count: { _all: 1 }, _max: { consumedAt: new Date("2026-06-01T18:00:00Z") } },
+    ]);
+    m.recipeFindMany.mockResolvedValue([
+      recipe("curry", "Curry", { ingredients: [{ name: "Chicken thighs" }], createdAt: new Date("2026-02-01") }),
+      recipe("dal", "Dal", { tags: ["vegan"], cookSoonAt: new Date("2026-12-02") }),
+      recipe("omelette", "Omelette", { tags: ["vegetarian"] }),
+      recipe("pie", "Pie", { components: [{ componentRecipe: { name: "Shortcrust pastry" } }] }),
+    ]);
+  });
+
+  it("returns every recipe by name with its cooked history, only from the caller's household", async () => {
+    const { data } = await callParsed("list_recipes", {});
+    expect(names(data)).toEqual(["Curry", "Dal", "Omelette", "Pie"]);
+    expect(data).toMatchObject({ total: 4, truncated: false });
+    expect(data.recipes[1]).toEqual({
+      id: "dal",
+      name: "Dal",
+      servings: 4,
+      tags: ["vegan"],
+      mealTypes: ["DINNER"],
+      isFavorite: false,
+      cookSoon: true,
+      timesCooked: 1,
+      lastCookedAt: "2026-06-01T18:00:00.000Z",
+    });
+    expect(data.recipes[2]).toMatchObject({ cookSoon: false, timesCooked: 0, lastCookedAt: null });
+    expect(m.recipeFindMany.mock.calls[0][0].where).toEqual({ householdId: "h1" });
+    expect(m.entryGroupBy.mock.calls[0][0].where).toMatchObject({ mealPlan: { householdId: "h1" } });
+  });
+
+  it("finds a recipe by an ingredient or a sub-recipe", async () => {
+    expect(names((await callParsed("list_recipes", { search: "chicken" })).data)).toEqual(["Curry"]);
+    const { data } = await callParsed("list_recipes", { search: "PASTRY" });
+    expect(names(data)).toEqual(["Pie"]);
+    expect(data).toMatchObject({ total: 1, truncated: false });
+  });
+
+  it("finds a vegan recipe under vegetarian, but not the other way round", async () => {
+    expect(names((await callParsed("list_recipes", { tag: "vegetarian" })).data)).toEqual(["Dal", "Omelette"]);
+    expect(names((await callParsed("list_recipes", { tag: "vegan" })).data)).toEqual(["Dal"]);
+  });
+
+  it("offers the Recipes tab's sorts, never cooked first under lastCooked", async () => {
+    expect(names((await callParsed("list_recipes", { sort: "lastCooked" })).data)).toEqual(["Omelette", "Pie", "Dal", "Curry"]);
+    expect(names((await callParsed("list_recipes", { sort: "mostCooked" })).data)).toEqual(["Curry", "Dal", "Omelette", "Pie"]);
+    expect(names((await callParsed("list_recipes", { sort: "newest" })).data)[0]).toBe("Curry");
+  });
+
+  it("keeps the favourite and Cook soon filters in the query", async () => {
+    await callParsed("list_recipes", { favoritesOnly: true, cookSoonOnly: true });
+    expect(m.recipeFindMany.mock.calls[0][0].where).toEqual({
+      householdId: "h1",
+      isFavorite: true,
+      cookSoonAt: { not: null },
+    });
+  });
+
+  it("caps at 200 after sorting, and says how many matched", async () => {
+    const many = Array.from({ length: 201 }, (_, i) => recipe(`r${i}`, `Soup ${String(i).padStart(3, "0")}`));
+    m.recipeFindMany.mockResolvedValue([...many, recipe("other", "Toast")]);
+    // Cooked once: last under lastCooked, so it's the one the cap drops.
+    m.entryGroupBy.mockResolvedValue([
+      { recipeId: "r0", _count: { _all: 1 }, _max: { consumedAt: new Date("2026-12-01T18:00:00Z") } },
+    ]);
+    const { data } = await callParsed("list_recipes", { search: "soup", sort: "lastCooked" });
+    expect(data).toMatchObject({ total: 201, truncated: true });
+    expect(data.recipes).toHaveLength(200);
+    expect(names(data)).not.toContain("Soup 000");
+    expect(names(data)).toContain("Soup 200");
+
+    m.recipeFindMany.mockResolvedValue(many.slice(0, 200));
+    expect((await callParsed("list_recipes", {})).data).toMatchObject({ total: 200, truncated: false });
   });
 });
 

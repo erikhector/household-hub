@@ -87,11 +87,19 @@ test("an assistant can plan, cook and prep meals over MCP", async ({ page }) => 
     await callTool(request, token, "set_recipe_favorite", { recipeId: created.recipeId, favorite: true });
     await callTool(request, token, "set_recipe_favorite", { recipeId: created.recipeId, favorite: true });
     const favorites = await callTool(request, token, "list_recipes", { search: renamed, favoritesOnly: true });
-    expect(favorites.map((r: { id: string }) => r.id)).toContain(created.recipeId);
+    expect(favorites.recipes.map((r: { id: string }) => r.id)).toContain(created.recipeId);
     const copy = await callTool(request, token, "duplicate_recipe", { recipeId: created.recipeId });
     recipeIds.push(copy.recipeId);
     await callTool(request, token, "delete_recipe", { recipeId: copy.recipeId });
-    expect(await callTool(request, token, "list_recipes", { search: renamed })).toHaveLength(1);
+    expect(await callTool(request, token, "list_recipes", { search: renamed })).toMatchObject({ total: 1, truncated: false });
+
+    // Found by its ingredient, which isn't in its name, and as vegetarian
+    // though it's only tagged vegan (GAP-109).
+    const byIngredient = { search: itemName, tag: "vegetarian", sort: "lastCooked" };
+    expect(await callTool(request, token, "list_recipes", byIngredient)).toMatchObject({
+      recipes: [{ id: created.recipeId, name: renamed, timesCooked: 0, lastCookedAt: null }],
+      total: 1,
+    });
 
     // Plan it, then cook it: 2 of the 10 come out of the pantry.
     await callTool(request, token, "add_meal_to_plan", { date: key(weeks[0]), mealType: "DINNER", recipeId: created.recipeId });
@@ -103,6 +111,9 @@ test("an assistant can plan, cook and prep meals over MCP", async ({ page }) => 
     expect(cooked.deducted).toEqual([{ itemId: item.id, quantity: 2 }]);
     expect((await callTool(request, token, "list_inventory", { search: itemName })).items[0].quantity).toBe(8);
     expect((await plan(weeks[0]))[0].cooked).toBe(true);
+    expect((await callTool(request, token, "list_recipes", byIngredient)).recipes).toEqual([
+      expect.objectContaining({ timesCooked: 1, lastCookedAt: expect.any(String) }),
+    ]);
     // A retry (say, after a lost response) takes nothing more off.
     expect((await callTool(request, token, "cook_meal", { entryId: planned.id })).deducted).toEqual([]);
     expect((await callTool(request, token, "list_inventory", { search: itemName })).items[0].quantity).toBe(8);
