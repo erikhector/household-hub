@@ -202,7 +202,15 @@ export function StockCheckDialog({
               <Button type="button" variant="outline" className="h-11" disabled={pending} onClick={skip}>
                 {t.skip}
               </Button>
-              <Button type="button" className="h-12 flex-1 text-base sm:flex-none" disabled={pending} onClick={confirm}>
+              {/* UX-233: no flex-1, which zeroes the height in the phone
+                  footer's column. The prefixed heights beat Button's own
+                  max-sm:h-11 / pointer-coarse:h-11. */}
+              <Button
+                type="button"
+                className="h-12 max-sm:h-12 pointer-coarse:h-12 w-full text-base sm:w-auto"
+                disabled={pending}
+                onClick={confirm}
+              >
                 {t.next}
               </Button>
             </DialogFooter>

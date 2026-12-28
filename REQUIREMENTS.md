@@ -5816,8 +5816,10 @@ of the AI shelf scan's restock mode: no camera, no AI, no schema, no history.
   an amount field pre-filled with it (`inputMode` numeric for whole piece
   counts, decimal otherwise, `inputModeForUnit`). A big "Correct, next"
   keeps or takes the typed amount and moves on; "Skip" moves on without
-  counting. The last step leads to a summary, "12 checked, 3 corrected"
-  (plus "N skipped" when any were).
+  counting. On phones "Correct, next" is full width and 48 px high, the
+  larger of the two (UX-233); on wider screens both sit in one row. The
+  last step leads to a summary, "12 checked, 3 corrected" (plus "N
+  skipped" when any were).
 - **Saving.** A changed amount is saved at once as a counted value through
   `bulkSetInventoryQuantitiesAction` (household from the session, the
   batched out-of-stock and low-stock side effects, auto-add toast), never as
@@ -5829,7 +5831,8 @@ of the AI shelf scan's restock mode: no camera, no AI, no schema, no history.
 - Not included: a history of corrections, scheduled reminders, a barcode
   step.
 - Tests: `src/lib/stock-check.test.ts`, `e2e/inventory-stock-check.spec.ts`
-  (desktop and mobile, `en` and `sv`, plus the 320 px layout).
+  (desktop and mobile, `en` and `sv`, plus the 320 px layout and the walk's
+  button sizes).
 
 ## AI shelf scan (beta)
 

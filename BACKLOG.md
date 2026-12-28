@@ -219,23 +219,6 @@ Parallel-safe except where noted.
       and tapping "Parse list" passes `expectTouchTargets` and
       `expectTargetsApart`; the name field spans the row; ✕ removes only its
       own row; the shopping list's import review passes the same checks.
-- [ ] **UX-233. Give "Correct, next" in Check stock its full height on phones** (impact: high, effort: S) —
-      the button you tap once per item is squashed to 26 px high on Pixel 7
-      (380 × 26) and at 320 px (288 × 26), while Skip under it is 44 px. It
-      asks for `h-12 flex-1`, but the sheet's footer is a column on phones,
-      so `flex-1` sets the height's basis to zero and the 48 px is lost
-      (`src/components/inventory/stock-check-dialog.tsx:205`). Breaks M3 and
-      makes the main action the smaller of the two. The popup sweep misses
-      it because it never leaves the location step. Fix: drop
-      `flex-1 sm:flex-none` and size it with
-      `h-12 max-sm:h-12 pointer-coarse:h-12 w-full sm:w-auto`. The prefixed heights are needed because `Button`'s default
-      size carries `max-sm:h-11 pointer-coarse:h-11`
-      (`src/components/ui/button.tsx`), which a plain `h-12` doesn't
-      override: without them the button is 44 px, not 48.
-      Acceptance: in `mobile`, after picking "All locations", "Correct,
-      next" is at least 48 px high and not shorter than Skip, and
-      `expectTouchTargets` passes on the walk and summary steps, `en` and
-      `sv`. In `desktop` the footer stays one row.
 
 ---
 
