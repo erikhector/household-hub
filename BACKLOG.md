@@ -796,50 +796,6 @@ by reading our own code:
       under "longest since cooked", and `truncated` with the right `total`
       past the cap. An e2e test over HTTP finds a recipe by an ingredient
       that isn't in its name.
-- [ ] **GAP-110. Let an assistant set turns, weekday and "Uses up" on a chore** (impact: med, effort: S) —
-      "take turns on the bins every Tuesday" can't be done by an assistant:
-      `create_task` and `update_task` (`src/lib/mcp/tools/tasks.ts`) offer
-      a repeat interval but not who takes turns, the weekday or the pantry
-      item a tick uses up. All three are in the app's task form, and
-      `createTaskAction` and `updateTaskAction` already take them
-      (`rotationMemberIds`, `recurrenceWeekday`, `consumesItemId` with
-      `consumesQuantity`). `list_tasks` says only `takesTurns: true`, not
-      who or in what order, and never mentions the linked item.
-      Offer the fields on both tools and return them from `list_tasks`, the
-      turn order as current members only. Passing them straight through
-      isn't enough, since the actions ignore or refuse some combinations:
-      - *Turns.* An empty list clears them. Left out, `update_task` sends the
-        stored order through `activeRotationMembers`, as the edit sheet does,
-        and none when fewer than two are left; today a former member's id
-        makes even a rename fail. When turns are sent without an assignee,
-        keep the current one if they're in the new order, else start with
-        the first. Ending the repeat clears turns only when none were sent;
-        turns sent for a task without a repeat go to the action, which
-        refuses them.
-      - *Weekday.* Both tools refuse one unless the resulting repeat is whole
-        weeks (`keepsWeekday`); the actions ignore it silently. When only the
-        interval changes, from whole weeks to whole weeks, `update_task`
-        sends the current weekday
-        (`localWeekday(recurrenceAnchorAt ?? createdAt)`), or the action
-        would move the chore to today's.
-      - *Uses up.* `null` for the item clears it and its amount. An amount
-        sent alone applies to the item already linked. Both tools refuse an
-        amount when there is no item, which the actions ignore silently.
-      Otherwise fields left out of an edit keep their value. Say in the tool
-      descriptions how to clear turns and the item, and describe both tools
-      in REQUIREMENTS.md's "MCP server". No migration.
-      Acceptance: unit tests show each field reaching the action and a rename
-      leaving all three alone, and one each for: a rename with a former
-      member in the turns, with two others left and with one; 7 to 14 days
-      keeping the weekday; a weekday refused without a repeat and with 10
-      days, on both tools; a new amount alone keeping the item; an amount
-      without an item refused, on both tools; turns sent without a repeat
-      refused; ending the repeat clearing turns; an empty list and a `null`
-      item clearing theirs; and a member or item from another household
-      refused. An e2e test over HTTP creates a weekly chore with two people
-      taking turns, reads the order back, ticks it and sees the other person
-      assigned.
-
 ## Needs a decision before building
 
 - [ ] **AUTO-13. Receipts that arrive by themselves** `[!]` needs a product
