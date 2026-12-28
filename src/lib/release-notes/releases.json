@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.184.0",
+    "date": "2026-12-28",
+    "pr": 2542,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "Your AI assistant can now set up who takes turns on a chore, which weekday it falls on and which pantry item it uses up. Try \"take turns on the bins every Tuesday\".\n\nAn assistant connected to Squirrel can now find your recipes by ingredient or tag, and tell you which ones you haven't cooked in a while.",
+      "sv": "Din AI-assistent kan nu ställa in vilka som turas om med en syssla, vilken veckodag den infaller och vilken vara i skafferiet den förbrukar. Prova \"turas om med soporna varje tisdag\".\n\nEn assistent som är kopplad till Squirrel kan nu hitta era recept efter ingrediens eller tagg, och berätta vilka ni inte har lagat på länge."
+    }
+  },
+  {
     "version": "0.183.0",
     "date": "2026-12-28",
     "pr": 2527,
