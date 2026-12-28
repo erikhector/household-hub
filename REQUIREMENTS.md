@@ -13280,9 +13280,14 @@ approximating them, so the email never disagrees with the app.
   line to itself, with quantity, unit (where the flow has one) and a 44 px
   ✕ under it; from `sm` a row is one line. The rows, and Scan multiple's
   queue, have no scroll box of their own: the dialog is the one scroller.
-  Scan a shelf's "Not a match" is a real button. `e2e/ux-232.spec.ts`
-  covers all four at the phone's own width and at 320 px, with the AI
-  answer and the camera faked.
+  Scan a shelf's "Not a match" is a real button. The two-way switches
+  (Paste text / Upload CSV, and the shelf scan's mode) say which side is on
+  with `aria-pressed`. An Import list request that gets lost keeps the rows
+  and frees the button. The toast says the import couldn't be confirmed and
+  to reload the list before trying again, since a lost answer looks the same
+  and a second import would add every row twice. `e2e/ux-232.spec.ts` covers
+  all four at the phone's own width and at 320 px, with the AI answer and
+  the camera faked, and both kinds of lost import.
 - Form fields never go below 16 px on touch screens (UX-10, UX-8): iOS zooms
   the page when a smaller field is focused, at any width (an iPad, a phone in
   landscape). `Input`, `Combobox`/`Autocomplete` input groups

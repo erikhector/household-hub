@@ -165,6 +165,7 @@ export function BulkPasteDialog({
                 type="button"
                 size="sm"
                 variant={pasteTab === "text" ? "default" : "outline"}
+                aria-pressed={pasteTab === "text"}
                 onClick={() => setPasteTab("text")}
               >
                 {t.pasteTabLabel}
@@ -173,6 +174,7 @@ export function BulkPasteDialog({
                 type="button"
                 size="sm"
                 variant={pasteTab === "csv" ? "default" : "outline"}
+                aria-pressed={pasteTab === "csv"}
                 onClick={() => setPasteTab("csv")}
               >
                 {t.uploadTabLabel}

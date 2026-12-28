@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { BulkReviewList, BulkReviewRow } from "@/components/shared/bulk-review-row";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
@@ -143,15 +144,20 @@ export function ImportListDialog({
       return;
     }
     setSubmitting(true);
-    const result = await importShoppingListItemsAction(
-      listId,
-      rows.map((row) => ({ name: row.name.trim(), quantity: parseDecimal(row.quantity) || 1, unit: row.unit })),
+    // UX-232: a dropped request keeps the rows and frees the button (M5, M8).
+    // It rejects the same way when only the answer was lost, and a second
+    // import would then add every row twice, so the message sends the user to
+    // a reloaded list: the one behind the dialog can't show what was saved.
+    const result = await settleOptimisticAction(
+      () =>
+        importShoppingListItemsAction(
+          listId,
+          rows.map((row) => ({ name: row.name.trim(), quantity: parseDecimal(row.quantity) || 1, unit: row.unit })),
+        ),
+      dict.importUnconfirmedError,
     );
     setSubmitting(false);
-    if (result.error) {
-      toast.error(result.error);
-      return;
-    }
+    if (!result) return;
     const added = result.added ?? 0;
     if (added > 0) toast.success(format(plural(added, dict.addedToast), { count: added }));
     handleOpenChange(false);
@@ -172,6 +178,7 @@ export function ImportListDialog({
                 type="button"
                 size="sm"
                 variant={pasteTab === "text" ? "default" : "outline"}
+                aria-pressed={pasteTab === "text"}
                 onClick={() => setPasteTab("text")}
               >
                 {dict.pasteTabLabel}
@@ -180,6 +187,7 @@ export function ImportListDialog({
                 type="button"
                 size="sm"
                 variant={pasteTab === "csv" ? "default" : "outline"}
+                aria-pressed={pasteTab === "csv"}
                 onClick={() => setPasteTab("csv")}
               >
                 {dict.uploadTabLabel}

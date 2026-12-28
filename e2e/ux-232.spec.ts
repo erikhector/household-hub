@@ -4,22 +4,25 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { sv } from "@/lib/i18n/dictionaries/sv";
 import { format, plural } from "@/lib/i18n/format";
-import { STORAGE_STATE, STORAGE_STATE_SV } from "./seed";
+import { unique, uniqueId, withDb } from "./db";
+import { E2E_HOUSEHOLD, STORAGE_STATE, STORAGE_STATE_SV } from "./seed";
 import { E2E_SHOPPING_LIST } from "./seed-data";
 import {
   clickListSetting,
   dismissCookieNotice,
+  dropServerActions,
   expectHydrated,
   expectNoHorizontalOverflow,
   expectRouterPatched,
   expectTargetsApart,
   expectTouchTargets,
+  waitForDialogHistory,
 } from "./ui";
 
 // UX-232 (DESIGN.md M1, M3): the review step of every bulk add is where the
 // names get checked. Its ✕ was 16 px, 8 px from the unit field, the name had
 // 120 px at 320 px, and the rows scrolled in a box inside the scrolling
-// sheet. Nothing here is saved, so there is nothing to clean up.
+// sheet. Only the dropped-import tests save anything, in a list of their own.
 
 // No service worker: a fresh page's Server Action can slip past page.route()
 // while the app's worker is around (MAINT-138, budget-hide-amounts.spec.ts).
@@ -50,6 +53,22 @@ async function openFromInventory(page: Page, isMobile: boolean, dict: Dict, labe
   await expectRouterPatched(page);
   await opener.click();
   if (isMobile) await page.getByRole("menuitem", { name: label, exact: true }).click();
+}
+
+/** Opens "Import list" from a shopping list's ⋯ menu. */
+async function openImportList(page: Page, dict: Dict, listId: string) {
+  await page.goto(`/dashboard/shopping-list/${listId}`);
+  const more = page.getByRole("button", { name: dict.shoppingList.moreActions, exact: true });
+  await expectHydrated(more);
+  await expectRouterPatched(page);
+  await more.click();
+  await clickListSetting(page, dict.shoppingList.importList.triggerLabel, dict.shoppingList.menuListSettings);
+}
+
+/** A two-way switch tells a screen reader which side is on (M10). */
+async function expectPressed(on: Locator, off: Locator) {
+  await expect(on).toHaveAttribute("aria-pressed", "true");
+  await expect(off).toHaveAttribute("aria-pressed", "false");
 }
 
 const settle = (dialog: Locator) =>
@@ -121,14 +140,16 @@ for (const { code, dict, state } of locales) {
         if (flow === "paste a list") {
           await openFromInventory(page, isMobile, dict, t.triggerLabel);
         } else {
-          await page.goto(`/dashboard/shopping-list/${E2E_SHOPPING_LIST.id}`);
-          const more = page.getByRole("button", { name: dict.shoppingList.moreActions, exact: true });
-          await expectHydrated(more);
-          await expectRouterPatched(page);
-          await more.click();
-          await clickListSetting(page, t.triggerLabel, dict.shoppingList.menuListSettings);
+          await openImportList(page, dict, E2E_SHOPPING_LIST.id);
         }
         const paste = page.getByRole("dialog", { name: t.dialogTitle });
+        const textTab = paste.getByRole("button", { name: t.pasteTabLabel, exact: true });
+        const csvTab = paste.getByRole("button", { name: t.uploadTabLabel, exact: true });
+        await expectPressed(textTab, csvTab);
+        await csvTab.click();
+        await expectPressed(csvTab, textTab);
+        await textTab.click();
+        await expectPressed(textTab, csvTab);
         await paste.getByRole("textbox").fill(NAMES.join("\n"));
         if (isMobile) {
           await settle(paste);
@@ -170,6 +191,69 @@ for (const { code, dict, state } of locales) {
       });
     }
 
+    // M5, M8: the button used to spin for good. A lost answer rejects just
+    // like a lost request, so both show the same message.
+    for (const lose of ["request", "response"] as const) {
+      test(`import list: a lost ${lose} keeps the rows and says to check the list`, async ({ page }) => {
+        const t = dict.shoppingList.importList;
+        const listId = uniqueId("e2e-ux232");
+        const names = [unique("Milk"), unique("Bread")];
+        const saved = () =>
+          withDb(async (client) => {
+            const { rows } = await client.query<{ name: string }>(
+              `SELECT name FROM "ShoppingListItem" WHERE "shoppingListId" = $1`,
+              [listId],
+            );
+            return rows.map((row) => row.name).sort();
+          });
+        await withDb((client) =>
+          client.query(`INSERT INTO "ShoppingList" (id, "householdId", name) VALUES ($1, $2, $3)`, [
+            listId,
+            E2E_HOUSEHOLD.id,
+            unique("Import"),
+          ]),
+        );
+        try {
+          await openImportList(page, dict, listId);
+          const paste = page.getByRole("dialog", { name: t.dialogTitle });
+          await paste.getByRole("textbox").fill(["typo", names[1]].join("\n"));
+          await paste.getByRole("button", { name: t.parseButton, exact: true }).click();
+          const review = page.getByRole("dialog", { name: t.reviewTitle });
+          // An edit made in the review step has to survive too.
+          await review.getByRole("textbox", { name: t.nameLabel, exact: true }).first().fill(names[0]);
+
+          const connection = await dropServerActions(page, lose);
+          const importAll = review.getByRole("button", { name: format(plural(2, t.importAllButton), { count: 2 }), exact: true });
+          await importAll.click();
+          await expect(page.locator("[data-sonner-toast]").getByText(t.importUnconfirmedError)).toBeVisible();
+          expect(connection.dropped()).toBe(1);
+          await expect(importAll).toBeEnabled();
+          expect(await values(review, t.nameLabel)).toEqual(names);
+          await connection.restore();
+
+          if (lose === "request") {
+            expect(await saved()).toEqual([]);
+            await importAll.click();
+            await expect(review).toHaveCount(0);
+          } else {
+            await page.keyboard.press("Escape");
+            await expect(review).toHaveCount(0);
+          }
+          // Either way the reloaded list holds each row once.
+          await waitForDialogHistory(page);
+          await page.reload();
+          for (const name of names) {
+            await expect(page.getByRole("checkbox", { name: new RegExp(`^${name}`) })).toHaveCount(1);
+          }
+          expect(await saved()).toEqual([...names].sort());
+        } finally {
+          await withDb((client) =>
+            client.query(`DELETE FROM "ShoppingList" WHERE id = $1 AND "householdId" = $2`, [listId, E2E_HOUSEHOLD.id]),
+          );
+        }
+      });
+    }
+
     // The AI call is mocked at the Server Action POST, as in
     // recipe-photo-import.spec.ts, so no provider is contacted.
     test("shelf scan: the review rows and Not a match fit a phone", async ({ page, isMobile }, testInfo) => {
@@ -194,7 +278,10 @@ for (const { code, dict, state } of locales) {
       await openFromInventory(page, isMobile, dict, t.triggerLabel);
       const dialog = page.getByRole("dialog", { name: t.dialogTitle });
       const restock = dialog.getByRole("button", { name: t.modeRestockLabel, exact: true });
+      const add = dialog.getByRole("button", { name: t.modeAddLabel, exact: true });
+      await expectPressed(add, restock);
       await restock.click();
+      await expectPressed(restock, add);
       if (isMobile) {
         await settle(dialog);
         await expectTargetsApart(dialog);

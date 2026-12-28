@@ -320,6 +320,7 @@ export function AiShelfScanDialog({
                   type="button"
                   size="sm"
                   variant={mode === "add" ? "default" : "ghost"}
+                  aria-pressed={mode === "add"}
                   className="flex-1"
                   onClick={() => setMode("add")}
                 >
@@ -329,6 +330,7 @@ export function AiShelfScanDialog({
                   type="button"
                   size="sm"
                   variant={mode === "restock" ? "default" : "ghost"}
+                  aria-pressed={mode === "restock"}
                   className="flex-1"
                   onClick={() => setMode("restock")}
                 >
