@@ -4,8 +4,7 @@ import { useId, useRef, useState } from "react";
 import { Camera, CameraOff, Loader2, ScanLine, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { DecimalInput } from "@/components/shared/decimal-input";
+import { BulkReviewList, BulkReviewRow } from "@/components/shared/bulk-review-row";
 import { Label } from "@/components/ui/label";
 import {
   Dialog,
@@ -206,19 +205,21 @@ export function BulkScanDialog({
                 </span>
               </div>
               {queue.length > 0 && (
-                <ul className="flex max-h-40 flex-col gap-1 overflow-y-auto">
+                <ul className="flex flex-col gap-1">
                   {queue.map((row) => (
-                    <li key={row.key} className="flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm">
+                    <li key={row.key} className="flex items-center gap-2 rounded-md border py-1 pr-1 pl-2.5 text-sm">
                       <span className="flex-1 line-clamp-2 break-words sm:line-clamp-1">{row.name || t.namePlaceholder}</span>
                       <span className="text-xs tabular-nums text-muted-foreground">×{row.quantity}</span>
-                      <button
+                      <Button
                         type="button"
+                        variant="ghost"
+                        size="icon-sm"
                         aria-label={format(t.removeRowAriaLabel, { name: row.name || row.barcode })}
                         className="text-muted-foreground hover:text-destructive"
                         onClick={() => removeRow(row.key)}
                       >
                         <X className="size-3.5" />
-                      </button>
+                      </Button>
                     </li>
                   ))}
                 </ul>
@@ -269,36 +270,22 @@ export function BulkScanDialog({
               </div>
             </div>
 
-            <ul className="flex max-h-64 flex-col gap-2 overflow-y-auto">
+            <BulkReviewList>
               {queue.map((row) => (
-                <li key={row.key} className="flex items-center gap-2">
-                  <Input
-                    autoComplete="off"
-                    value={row.name}
-                    onChange={(e) => updateRow(row.key, { name: e.target.value })}
-                    placeholder={t.namePlaceholder}
-                    maxLength={120}
-                    className="flex-1"
-                    aria-invalid={!row.name.trim()}
-                    aria-label={dict.nameLabel}
-                  />
-                  <DecimalInput
-                    value={row.quantity}
-                    onChange={(e) => updateRow(row.key, { quantity: e.target.value })}
-                    className="w-16"
-                    aria-label={dict.quantityLabel}
-                  />
-                  <button
-                    type="button"
-                    aria-label={format(t.removeRowAriaLabel, { name: row.name || row.barcode })}
-                    className="text-muted-foreground hover:text-destructive"
-                    onClick={() => removeRow(row.key)}
-                  >
-                    <X className="size-4" />
-                  </button>
-                </li>
+                <BulkReviewRow
+                  key={row.key}
+                  row={row}
+                  labels={{
+                    name: dict.nameLabel,
+                    quantity: dict.quantityLabel,
+                    remove: format(t.removeRowAriaLabel, { name: row.name || row.barcode }),
+                  }}
+                  namePlaceholder={t.namePlaceholder}
+                  onChange={(patch) => updateRow(row.key, patch)}
+                  onRemove={() => removeRow(row.key)}
+                />
               ))}
-            </ul>
+            </BulkReviewList>
 
             <DialogFooter className="sm:justify-between">
               <Button type="button" variant="outline" onClick={handleBackToScanning}>

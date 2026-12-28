@@ -1,11 +1,10 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
-import { Loader2, X } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { DecimalInput } from "@/components/shared/decimal-input";
+import { BulkReviewList, BulkReviewRow } from "@/components/shared/bulk-review-row";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -161,11 +160,12 @@ export function BulkPasteDialog({
 
         {step === "paste" && (
           <div className="flex flex-col gap-3">
-            <div className="flex gap-1.5">
+            <div className="flex gap-2">
               <Button
                 type="button"
                 size="sm"
                 variant={pasteTab === "text" ? "default" : "outline"}
+                aria-pressed={pasteTab === "text"}
                 onClick={() => setPasteTab("text")}
               >
                 {t.pasteTabLabel}
@@ -174,6 +174,7 @@ export function BulkPasteDialog({
                 type="button"
                 size="sm"
                 variant={pasteTab === "csv" ? "default" : "outline"}
+                aria-pressed={pasteTab === "csv"}
                 onClick={() => setPasteTab("csv")}
               >
                 {t.uploadTabLabel}
@@ -262,46 +263,25 @@ export function BulkPasteDialog({
               </div>
             </div>
 
-            <ul className="flex max-h-64 flex-col gap-2 overflow-y-auto">
+            <BulkReviewList>
               {rows.map((row) => (
-                <li key={row.key} className="flex items-center gap-2">
-                  <Input
-                    autoComplete="off"
-                    value={row.name}
-                    onChange={(e) => updateRow(row.key, { name: e.target.value })}
-                    maxLength={120}
-                    className="flex-1"
-                    aria-invalid={!row.name.trim()}
-                    aria-label={dict.nameLabel}
-                  />
-                  <DecimalInput
-                    value={row.quantity}
-                    onChange={(e) => updateRow(row.key, { quantity: e.target.value })}
-                    className="w-16"
-                    aria-label={dict.quantityLabel}
-                  />
-                  <Input
-                    autoComplete="off"
-                    value={row.unit}
-                    onChange={(e) => updateRow(row.key, { unit: e.target.value })}
-                    maxLength={20}
-                    className="w-16"
-                    aria-label={dict.unitLabel}
-                  />
-                  <button
-                    type="button"
-                    aria-label={format(t.removeRowAriaLabel, { name: row.name })}
-                    className="text-muted-foreground hover:text-destructive"
-                    onClick={() => removeRow(row.key)}
-                  >
-                    <X className="size-4" />
-                  </button>
-                </li>
+                <BulkReviewRow
+                  key={row.key}
+                  row={row}
+                  labels={{
+                    name: dict.nameLabel,
+                    quantity: dict.quantityLabel,
+                    unit: dict.unitLabel,
+                    remove: format(t.removeRowAriaLabel, { name: row.name }),
+                  }}
+                  onChange={(patch) => updateRow(row.key, patch)}
+                  onRemove={() => removeRow(row.key)}
+                />
               ))}
               {rows.length === 0 && (
                 <p className="text-sm text-muted-foreground">{t.emptyAfterParse}</p>
               )}
-            </ul>
+            </BulkReviewList>
 
             <DialogFooter className="sm:justify-between">
               <Button type="button" variant="outline" onClick={() => setStep("paste")}>

@@ -1687,6 +1687,7 @@ export const en = {
         other: "Imported {count} items",
       },
       nameRequiredError: "Give every item a name before importing.",
+      importUnconfirmedError: "We couldn't confirm that was saved. Reload the list and check it before trying again.",
     },
   },
   inventory: {

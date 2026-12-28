@@ -1566,6 +1566,7 @@ export const sv = {
         other: "Importerade {count} varor",
       },
       nameRequiredError: "Ge varje vara ett namn innan du importerar.",
+      importUnconfirmedError: "Vi kunde inte bekräfta att det sparades. Ladda om listan och kontrollera den innan du försöker igen.",
     },
   },
   inventory: {

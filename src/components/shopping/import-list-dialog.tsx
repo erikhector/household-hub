@@ -1,11 +1,11 @@
 "use client";
 
 import { useRef, useState, type ReactElement } from "react";
-import { Loader2, X } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { DecimalInput } from "@/components/shared/decimal-input";
+import { BulkReviewList, BulkReviewRow } from "@/components/shared/bulk-review-row";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
@@ -144,15 +144,20 @@ export function ImportListDialog({
       return;
     }
     setSubmitting(true);
-    const result = await importShoppingListItemsAction(
-      listId,
-      rows.map((row) => ({ name: row.name.trim(), quantity: parseDecimal(row.quantity) || 1, unit: row.unit })),
+    // UX-232: a dropped request keeps the rows and frees the button (M5, M8).
+    // It rejects the same way when only the answer was lost, and a second
+    // import would then add every row twice, so the message sends the user to
+    // a reloaded list: the one behind the dialog can't show what was saved.
+    const result = await settleOptimisticAction(
+      () =>
+        importShoppingListItemsAction(
+          listId,
+          rows.map((row) => ({ name: row.name.trim(), quantity: parseDecimal(row.quantity) || 1, unit: row.unit })),
+        ),
+      dict.importUnconfirmedError,
     );
     setSubmitting(false);
-    if (result.error) {
-      toast.error(result.error);
-      return;
-    }
+    if (!result) return;
     const added = result.added ?? 0;
     if (added > 0) toast.success(format(plural(added, dict.addedToast), { count: added }));
     handleOpenChange(false);
@@ -168,11 +173,12 @@ export function ImportListDialog({
 
         {step === "paste" && (
           <div className="flex flex-col gap-3">
-            <div className="flex gap-1.5">
+            <div className="flex gap-2">
               <Button
                 type="button"
                 size="sm"
                 variant={pasteTab === "text" ? "default" : "outline"}
+                aria-pressed={pasteTab === "text"}
                 onClick={() => setPasteTab("text")}
               >
                 {dict.pasteTabLabel}
@@ -181,6 +187,7 @@ export function ImportListDialog({
                 type="button"
                 size="sm"
                 variant={pasteTab === "csv" ? "default" : "outline"}
+                aria-pressed={pasteTab === "csv"}
                 onClick={() => setPasteTab("csv")}
               >
                 {dict.uploadTabLabel}
@@ -237,45 +244,26 @@ export function ImportListDialog({
         )}
 
         {step === "review" && (
-          <div className="flex flex-col gap-3">
-            <ul className="flex max-h-64 flex-col gap-2 overflow-y-auto">
+          // The first name spans the sheet, so it needs room to clear the
+          // sheet's own 44 px close button (M3).
+          <div className="flex flex-col gap-3 max-sm:pt-4 pointer-coarse:pt-4">
+            <BulkReviewList>
               {rows.map((row) => (
-                <li key={row.key} className="flex items-center gap-2">
-                  <Input
-                    autoComplete="off"
-                    value={row.name}
-                    onChange={(e) => updateRow(row.key, { name: e.target.value })}
-                    maxLength={120}
-                    className="flex-1"
-                    aria-invalid={!row.name.trim()}
-                    aria-label={dict.nameLabel}
-                  />
-                  <DecimalInput
-                    value={row.quantity}
-                    onChange={(e) => updateRow(row.key, { quantity: e.target.value })}
-                    className="w-16"
-                    aria-label={dict.quantityLabel}
-                  />
-                  <Input
-                    autoComplete="off"
-                    value={row.unit}
-                    onChange={(e) => updateRow(row.key, { unit: e.target.value })}
-                    maxLength={20}
-                    className="w-16"
-                    aria-label={dict.unitLabel}
-                  />
-                  <button
-                    type="button"
-                    aria-label={format(dict.removeRowAriaLabel, { name: row.name })}
-                    className="text-muted-foreground hover:text-destructive"
-                    onClick={() => removeRow(row.key)}
-                  >
-                    <X className="size-4" />
-                  </button>
-                </li>
+                <BulkReviewRow
+                  key={row.key}
+                  row={row}
+                  labels={{
+                    name: dict.nameLabel,
+                    quantity: dict.quantityLabel,
+                    unit: dict.unitLabel,
+                    remove: format(dict.removeRowAriaLabel, { name: row.name }),
+                  }}
+                  onChange={(patch) => updateRow(row.key, patch)}
+                  onRemove={() => removeRow(row.key)}
+                />
               ))}
               {rows.length === 0 && <p className="text-sm text-muted-foreground">{dict.emptyAfterParse}</p>}
-            </ul>
+            </BulkReviewList>
 
             <DialogFooter className="sm:justify-between">
               <Button type="button" variant="outline" onClick={() => setStep("paste")}>
