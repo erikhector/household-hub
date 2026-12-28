@@ -704,41 +704,8 @@ and when last done, recipes from a photo (GAP-54) and Paprika files
 (GAP-67). Not filed: Tody's fair-share targets ("Household tasks" rules out
 scoring outside the opt-in Acorn stash), and a Mealime import: it closed in
 October, reportedly without an export file. Three gaps were left, all found
-by reading our own code:
-
-- [ ] **GAP-108. Edit a note on the household board** (impact: med, effort: S) —
-      the Notes card only adds, pins and deletes
-      (`src/app/dashboard/household/notes-actions.ts`,
-      `src/components/household/household-notes.tsx`). Notes were first
-      meant as passing messages, but since pinning (GAP-61) they also hold
-      lasting facts like the wifi code. Changing one word means retyping up
-      to 1000 characters, deleting the old note and pinning the new one
-      again, and an assistant has to do the same.
-      Add `updateNoteAction` with the add form's validation, scoped to the
-      session household, open to any member like delete and pin. It changes
-      only the text: author, date and pin stay, also when someone else edits,
-      since the board is shared scratch space and the name says who posted
-      the note, not who last changed it.
-      When no row matched (someone deleted the note meanwhile, or the id is
-      another household's) the action returns an error, as
-      `updateEventAction` does, not the silent no-op of delete and pin. An
-      Edit button on the row opens the text for editing and follows
-      DESIGN.md's M3 (targets) and M8. On any error or dropped request the
-      editor stays open with the typed text, also when a refresh drops the
-      deleted note from the list. Add an `update_note` tool that reports a
-      missing note as a tool error, as `set_note_pinned` does. Update the
-      lines that say notes can't be edited: REQUIREMENTS.md ("Household
-      notes board", "MCP server"), the `add_note` description and the
-      comment above the notes tools (`src/lib/mcp/tools/household.ts`), and
-      the header comments of the two files above. No migration.
-      Acceptance: unit tests cover an empty and a too long text, and a
-      deleted note's and another household's id, which both change nothing
-      and return the error. An e2e test on `mobile` and `desktop` edits a
-      pinned note, reloads, and sees the new text still pinned with the same
-      author; a second deletes the note while its editor is open, saves, and
-      sees the error with the typed text still there. Over HTTP,
-      `update_note` changes a pinned note the same way and answers with an
-      error for a deleted one.
+by reading our own code and all built: GAP-108 (see REQUIREMENTS.md,
+"Household notes board"), GAP-109 and GAP-110 ("MCP server").
 
 ## Needs a decision before building
 

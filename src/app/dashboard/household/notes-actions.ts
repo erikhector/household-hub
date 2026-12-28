@@ -1,7 +1,7 @@
 "use server";
 
 // GAP-16: the shared household notes board on the Household page. Add,
-// delete and pin (GAP-61); no edit or rich text. Same household-scoping
+// edit (GAP-108), delete and pin (GAP-61); no rich text. Same household-scoping
 // convention as src/app/dashboard/tasks/actions.ts: requireHousehold() first,
 // every query/mutation filtered by householdId from the session, never a
 // household id from the client. Deliberately not a notification trigger — a
@@ -14,14 +14,14 @@ import { prisma } from "@/lib/prisma";
 import { requireHousehold } from "@/lib/session";
 import type { ActionState } from "@/lib/actions/auth";
 import { fail, toFriendlyError, v, zodFail } from "@/lib/actions/errors";
-import { NOTE_BODY_MAX_LENGTH, NOTE_PIN_MAX } from "@/lib/household-notes";
+import { NOTE_BODY_MAX_LENGTH, NOTE_PIN_MAX, normalizeNoteBody } from "@/lib/household-notes";
 
-const createNoteSchema = z.object({
+// Shared by add and edit. Normalized before the length check, not after.
+const noteSchema = z.object({
   body: z
     .string()
-    .trim()
-    .min(1, v("noteEmpty"))
-    .max(NOTE_BODY_MAX_LENGTH, v("householdNoteTooLong")),
+    .transform(normalizeNoteBody)
+    .pipe(z.string().min(1, v("noteEmpty")).max(NOTE_BODY_MAX_LENGTH, v("householdNoteTooLong"))),
 });
 
 export async function createNoteAction(
@@ -30,7 +30,7 @@ export async function createNoteAction(
 ): Promise<ActionState> {
   const { household, userId } = await requireHousehold();
 
-  const parsed = createNoteSchema.safeParse({ body: formData.get("body") ?? "" });
+  const parsed = noteSchema.safeParse({ body: formData.get("body") ?? "" });
   if (!parsed.success) {
     return zodFail(parsed.error);
   }
@@ -58,6 +58,39 @@ export async function createNoteAction(
 
   revalidatePath("/dashboard/household");
   return {};
+}
+
+// GAP-108: change a note's text, and only that: the author, date and pin stay
+// whoever edits, since the name says who posted the note, not who last changed
+// it. Same permission as delete and pin: any member. Bound to the note's id by
+// the editor. Unlike those two, a note that isn't there (deleted meanwhile, or
+// another household's id) is an error, not a silent no-op: the caller is
+// holding text that was not saved. The page is refreshed then too, so the
+// deleted note leaves the list behind the editor.
+export async function updateNoteAction(
+  noteId: string,
+  _prevState: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const { household } = await requireHousehold();
+
+  const parsed = noteSchema.safeParse({ body: formData.get("body") ?? "" });
+  if (!parsed.success) {
+    return zodFail(parsed.error);
+  }
+
+  let count: number;
+  try {
+    ({ count } = await prisma.householdNote.updateMany({
+      where: { id: noteId, householdId: household.id },
+      data: { body: parsed.data.body },
+    }));
+  } catch (error) {
+    return toFriendlyError(error);
+  }
+
+  revalidatePath("/dashboard/household");
+  return count === 0 ? await fail("householdNoteNotFound") : {};
 }
 
 // Any member may delete any note, not just its author or the owner — same

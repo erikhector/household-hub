@@ -1,19 +1,20 @@
 "use client";
 
 // GAP-16: the shared household notes board on the Household page — a flat,
-// reverse-chronological list with an add form above it. Add + delete only:
-// pin to the top (GAP-61), no edit or rich text (see notes-actions.ts). Same simple
-// shape as TasksClient's list rows, and delete goes through the shared
+// reverse-chronological list with an add form above it. Each note can be
+// edited (GAP-108, in NoteEditDialog), pinned to the top (GAP-61) and deleted;
+// no rich text (see notes-actions.ts). Delete goes through the shared
 // ConfirmDialog like every other removal in the app.
 
 import { useActionState, useState, useTransition } from "react";
 import { unstable_rethrow } from "next/navigation";
 import { toast } from "sonner";
-import { Pin, PinOff, Trash2 } from "lucide-react";
+import { Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { NoteEditDialog } from "@/components/household/note-edit-dialog";
 import { createNoteAction, deleteNoteAction, setNotePinnedAction } from "@/app/dashboard/household/notes-actions";
 import type { ActionState } from "@/lib/actions/auth";
 import { NOTE_BODY_MAX_LENGTH } from "@/lib/household-notes";
@@ -49,6 +50,9 @@ export function HouseholdNotes({
   // throw away what the user typed. Clearing it only on success keeps it.
   const [body, setBody] = useState("");
   const [pinPending, startPin] = useTransition();
+  // The note being edited, as it was when Edit was tapped. Kept after closing
+  // so the sheet can animate out; `session` gives each open a fresh editor.
+  const [editing, setEditing] = useState<{ id: string; body: string; session: number; open: boolean } | null>(null);
   // UX-205: a dropped request (offline, a flaky mobile connection) rejects
   // the action's promise. Uncaught, that throws to the dashboard error
   // boundary and takes the board, and the note being typed, with it (M8).
@@ -109,6 +113,7 @@ export function HouseholdNotes({
         </Label>
         <Textarea
           autoComplete="off"
+          enterKeyHint="enter"
           id="household-note-body"
           name="body"
           value={body}
@@ -134,13 +139,16 @@ export function HouseholdNotes({
           {notes.map((note) => {
             const authorName = note.authorName ?? dict.formerMember;
             return (
-              <li key={note.id} className="flex items-start gap-2 rounded-md border px-3 py-2">
-                <div className="flex min-w-0 flex-1 flex-col gap-1">
-                  {/* whitespace-pre-wrap keeps the line breaks people type
-                      (a short list, an address); break-words stops a long
-                      URL from overflowing the card on a phone. */}
-                  <p className="whitespace-pre-wrap break-words text-sm">{note.body}</p>
-                  <p className="text-xs text-muted-foreground">
+              <li key={note.id} className="flex flex-col gap-1 rounded-md border px-3 py-2">
+                {/* whitespace-pre-wrap keeps the line breaks people type
+                    (a short list, an address); break-words stops a long
+                    URL from overflowing the card on a phone. */}
+                <p className="whitespace-pre-wrap break-words text-sm">{note.body}</p>
+                {/* The buttons share the byline's row, not the text's: three
+                    44 px targets beside the text would leave it half a
+                    phone's width. */}
+                <div className="flex items-center gap-2">
+                  <p className="min-w-0 flex-1 break-words text-xs text-muted-foreground">
                     {note.pinned ? (
                       <span className="mr-1 inline-flex items-center gap-1 font-medium text-foreground">
                         <Pin className="size-3" aria-hidden="true" />
@@ -150,49 +158,70 @@ export function HouseholdNotes({
                     ) : null}
                     {format(dict.byline, { name: authorName, date: formatDate(note.createdAt) })}
                   </p>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-7 shrink-0 text-muted-foreground"
-                  disabled={pinPending}
-                  aria-pressed={note.pinned}
-                  aria-label={format(note.pinned ? dict.unpinAriaLabel : dict.pinAriaLabel, { name: authorName })}
-                  onClick={() => togglePin(note)}
-                >
-                  {note.pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
-                </Button>
-                <ConfirmDialog
-                  trigger={
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
-                      aria-label={format(dict.deleteAriaLabel, { name: authorName })}
-                    >
-                      <Trash2 className="size-3.5" />
-                    </Button>
-                  }
-                  title={dict.confirmDelete.title}
-                  description={dict.confirmDelete.description}
-                  cancelLabel={dict.confirmDelete.cancel}
-                  confirmLabel={dict.confirmDelete.confirm}
-                  pendingLabel={dict.confirmDelete.confirming}
-                  onConfirm={async () => {
-                    // Returned as an error so ConfirmDialog toasts it once
-                    // and stays open for a retry.
-                    try {
-                      return await deleteNoteAction(note.id);
-                    } catch (error) {
-                      unstable_rethrow(error);
-                      return { error: dict.saveFailed };
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-7 shrink-0 text-muted-foreground"
+                    aria-label={format(dict.editAriaLabel, { name: authorName })}
+                    onClick={() =>
+                      setEditing((last) => ({ id: note.id, body: note.body, session: (last?.session ?? 0) + 1, open: true }))
                     }
-                  }}
-                />
+                  >
+                    <Pencil className="size-3.5" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-7 shrink-0 text-muted-foreground"
+                    disabled={pinPending}
+                    aria-pressed={note.pinned}
+                    aria-label={format(note.pinned ? dict.unpinAriaLabel : dict.pinAriaLabel, { name: authorName })}
+                    onClick={() => togglePin(note)}
+                  >
+                    {note.pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+                  </Button>
+                  <ConfirmDialog
+                    trigger={
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+                        aria-label={format(dict.deleteAriaLabel, { name: authorName })}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    }
+                    title={dict.confirmDelete.title}
+                    description={dict.confirmDelete.description}
+                    cancelLabel={dict.confirmDelete.cancel}
+                    confirmLabel={dict.confirmDelete.confirm}
+                    pendingLabel={dict.confirmDelete.confirming}
+                    onConfirm={async () => {
+                      // Returned as an error so ConfirmDialog toasts it once
+                      // and stays open for a retry.
+                      try {
+                        return await deleteNoteAction(note.id);
+                      } catch (error) {
+                        unstable_rethrow(error);
+                        return { error: dict.saveFailed };
+                      }
+                    }}
+                  />
+                </div>
               </li>
             );
           })}
         </ul>
+      )}
+
+      {editing && (
+        <NoteEditDialog
+          key={editing.session}
+          note={editing}
+          open={editing.open}
+          onClose={() => setEditing((current) => current && { ...current, open: false })}
+          dict={dict}
+        />
       )}
     </div>
   );
