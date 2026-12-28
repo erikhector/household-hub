@@ -607,6 +607,116 @@ app, INFRA-3). The price trackers compare what you pay per unit at each
 store, and showed two gaps in ours, both built: GAP-106 (see
 REQUIREMENTS.md, "Cost analyzer") and GAP-107 ("MCP server").
 
+### 2026-12-28 scan
+
+Checked Cozi, FamilyWall, Tody, Todoist's 2026 changelog, NoWaste,
+Paprika 4 and the community MCP servers for Mealie, from search summaries,
+since the sites themselves weren't opened. Most of it is already here:
+pantry, fridge and freezer lists with scanning, a meal plan, chores by who
+and when last done, recipes from a photo (GAP-54) and Paprika files
+(GAP-67). Not filed: Tody's fair-share targets ("Household tasks" rules out
+scoring outside the opt-in Acorn stash), and a Mealime import: it closed in
+October, reportedly without an export file. Three gaps were left, all found
+by reading our own code:
+
+- [ ] **GAP-108. Edit a note on the household board** (impact: med, effort: S) —
+      the Notes card only adds, pins and deletes
+      (`src/app/dashboard/household/notes-actions.ts`,
+      `src/components/household/household-notes.tsx`). Notes were first
+      meant as passing messages, but since pinning (GAP-61) they also hold
+      lasting facts like the wifi code. Changing one word means retyping up
+      to 1000 characters, deleting the old note and pinning the new one
+      again, and an assistant has to do the same.
+      Add `updateNoteAction` with the add form's validation, scoped to the
+      session household, open to any member like delete and pin. It changes
+      only the text: author, date and pin stay, also when someone else edits,
+      since the board is shared scratch space and the name says who posted
+      the note, not who last changed it.
+      When no row matched (someone deleted the note meanwhile, or the id is
+      another household's) the action returns an error, as
+      `updateEventAction` does, not the silent no-op of delete and pin. An
+      Edit button on the row opens the text for editing and follows
+      DESIGN.md's M3 (targets) and M8. On any error or dropped request the
+      editor stays open with the typed text, also when a refresh drops the
+      deleted note from the list. Add an `update_note` tool that reports a
+      missing note as a tool error, as `set_note_pinned` does. Update the
+      lines that say notes can't be edited: REQUIREMENTS.md ("Household
+      notes board", "MCP server"), the `add_note` description and the
+      comment above the notes tools (`src/lib/mcp/tools/household.ts`), and
+      the header comments of the two files above. No migration.
+      Acceptance: unit tests cover an empty and a too long text, and a
+      deleted note's and another household's id, which both change nothing
+      and return the error. An e2e test on `mobile` and `desktop` edits a
+      pinned note, reloads, and sees the new text still pinned with the same
+      author; a second deletes the note while its editor is open, saves, and
+      sees the error with the typed text still there. Over HTTP,
+      `update_note` changes a pinned note the same way and answers with an
+      error for a deleted one.
+- [ ] **GAP-109. Let an assistant find recipes by ingredient, tag and last cooked** (impact: med, effort: S) —
+      "what can we make with chicken?" and "what haven't we cooked in a
+      while?" are planning questions the Recipes tab answers and
+      `list_recipes` can't (`src/lib/mcp/tools/meal-recipes.ts:39`). Its
+      `search` matches only the recipe's name, while the tab's also matches
+      ingredients and sub-recipes (`matchesQuery` in
+      `src/components/meal-planning/recipe-manager.tsx:93`). It returns
+      nothing about when a recipe was cooked, has no tag filter, and stops
+      at 200 recipes without saying so.
+      Match `search` as the tab does. Add a tag filter through
+      `recipeMatchesTag`, so vegan counts as vegetarian. Return
+      `timesCooked` and `lastCookedAt` from `getRecipeCookedStats`, and
+      offer the tab's sorts through `sortRecipes`, applied before the cap.
+      Answer with `total` and `truncated`, as `list_transactions` does
+      (GAP-105); this turns the plain array into an object, so update the
+      tool's callers in `e2e/mcp-meals.spec.ts`. No migration.
+      Acceptance: unit tests show an ingredient match, a sub-recipe match,
+      a vegan recipe found under vegetarian, never-cooked recipes first
+      under "longest since cooked", and `truncated` with the right `total`
+      past the cap. An e2e test over HTTP finds a recipe by an ingredient
+      that isn't in its name.
+- [ ] **GAP-110. Let an assistant set turns, weekday and "Uses up" on a chore** (impact: med, effort: S) —
+      "take turns on the bins every Tuesday" can't be done by an assistant:
+      `create_task` and `update_task` (`src/lib/mcp/tools/tasks.ts`) offer
+      a repeat interval but not who takes turns, the weekday or the pantry
+      item a tick uses up. All three are in the app's task form, and
+      `createTaskAction` and `updateTaskAction` already take them
+      (`rotationMemberIds`, `recurrenceWeekday`, `consumesItemId` with
+      `consumesQuantity`). `list_tasks` says only `takesTurns: true`, not
+      who or in what order, and never mentions the linked item.
+      Offer the fields on both tools and return them from `list_tasks`, the
+      turn order as current members only. Passing them straight through
+      isn't enough, since the actions ignore or refuse some combinations:
+      - *Turns.* An empty list clears them. Left out, `update_task` sends the
+        stored order through `activeRotationMembers`, as the edit sheet does,
+        and none when fewer than two are left; today a former member's id
+        makes even a rename fail. When turns are sent without an assignee,
+        keep the current one if they're in the new order, else start with
+        the first. Ending the repeat clears turns only when none were sent;
+        turns sent for a task without a repeat go to the action, which
+        refuses them.
+      - *Weekday.* Both tools refuse one unless the resulting repeat is whole
+        weeks (`keepsWeekday`); the actions ignore it silently. When only the
+        interval changes, from whole weeks to whole weeks, `update_task`
+        sends the current weekday
+        (`localWeekday(recurrenceAnchorAt ?? createdAt)`), or the action
+        would move the chore to today's.
+      - *Uses up.* `null` for the item clears it and its amount. An amount
+        sent alone applies to the item already linked. Both tools refuse an
+        amount when there is no item, which the actions ignore silently.
+      Otherwise fields left out of an edit keep their value. Say in the tool
+      descriptions how to clear turns and the item, and describe both tools
+      in REQUIREMENTS.md's "MCP server". No migration.
+      Acceptance: unit tests show each field reaching the action and a rename
+      leaving all three alone, and one each for: a rename with a former
+      member in the turns, with two others left and with one; 7 to 14 days
+      keeping the weekday; a weekday refused without a repeat and with 10
+      days, on both tools; a new amount alone keeping the item; an amount
+      without an item refused, on both tools; turns sent without a repeat
+      refused; ending the repeat clearing turns; an empty list and a `null`
+      item clearing theirs; and a member or item from another household
+      refused. An e2e test over HTTP creates a weekly chore with two people
+      taking turns, reads the order back, ticks it and sees the other person
+      assigned.
+
 ## Needs a decision before building
 
 - [ ] **AUTO-13. Receipts that arrive by themselves** `[!]` needs a product
