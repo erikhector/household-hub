@@ -137,38 +137,6 @@ Parallel-safe except where noted.
 
 ### UX
 
-- [ ] **UX-230. Keep the sign-up, login and invite cards' text inside the card at 200% text** (impact: med, effort: S) —
-      on Pixel 7 at 200% text, "Skicka verifieringslänk igen" is wider than
-      its card on the page right after signing up: the card cuts off both of
-      its sides (box 12–400 px in a card at 32–380 px). On `/login` with an
-      unverified account the same label runs out through both sides of its
-      button. English "Resend verification email" does both too, by less.
-      The invite page's "Skapa konto och gå med" doesn't fit its button
-      either, and on `/login` "Lösenord" touches "Glömt lösenordet?" with no
-      gap. A long surname in the invite's title (tried: "Långtefternamnsson")
-      is cut by the card's edge and takes the line under it along, so "sysslor
-      och" loses its end. Buttons are `whitespace-nowrap` at a fixed height;
-      the places are `src/components/auth/signup-form.tsx:333`,
-      `src/components/auth/login-form.tsx:123` (label row) and `:167`,
-      `src/components/household/join-signup-form.tsx:142` and `:260`, and the
-      `CardHeader` in `src/app/join/[token]/page.tsx:86`. Breaks M9. The
-      `text-200` sweep misses it: it never submits a form, and it only opens
-      a dead invite. Fix the buttons as the landing ones (`ctaClass` in
-      `src/app/page.tsx`) but keep their size at normal text:
-      `h-auto max-sm:h-auto pointer-coarse:h-auto min-h-8 max-sm:min-h-11
-      pointer-coarse:min-h-11 max-w-full py-1 whitespace-normal`. The
-      prefixed `h-auto`s are needed because `Button` sets `max-sm:h-11
-      pointer-coarse:h-11`, which a plain `h-auto` leaves in place. Also a
-      wrapping label row with a gap, and `min-w-0` with
-      `[overflow-wrap:anywhere]` on the invite title.
-      Acceptance: extend `e2e/text-size.mobile.spec.ts` (`mobile`, `en` and
-      `sv`): at 200% text, on the "Account created" view, on `/login` after
-      an unverified login and on `/join/<valid token>` with an inviter named
-      "Maria Långtefternamnsson", every button's label ends inside its
-      button, every button, title and description ends inside the card, and
-      the password label and "Forgot password?" are at least 8 px apart or on
-      separate rows.
-
 ---
 
 ## Phase 2 — schema changes, one at a time

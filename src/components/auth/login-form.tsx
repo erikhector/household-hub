@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import Link from "next/link";
 import { Mail, Lock, LogIn } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, wrappingButtonClass } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/auth/password-input";
@@ -18,6 +18,7 @@ import {
 } from "@/lib/actions/auth";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import { PendingLabel } from "@/components/ui/pending-label";
+import { cn } from "@/lib/utils";
 
 const initialState: GuardedState<LoginState> = {};
 const initialResendState: ResendVerificationForLoginState = {};
@@ -120,7 +121,7 @@ export function LoginForm({
           <FieldError fieldId="email">{emailError}</FieldError>
         </div>
         <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-x-3">
             <Label htmlFor="password">{dict.password}</Label>
             <Link
               href="/forgot-password"
@@ -164,7 +165,7 @@ export function LoginForm({
         ) : (
           <form action={resendFormAction}>
             <input type="hidden" name="email" value={state.unverifiedEmail} />
-            <Button type="submit" variant="outline" disabled={resendPending} className="w-full">
+            <Button type="submit" variant="outline" disabled={resendPending} className={cn("w-full", wrappingButtonClass)}>
               {resendPending ? dict.resendingVerification : dict.resendVerification}
             </Button>
             {resendState.error && (
