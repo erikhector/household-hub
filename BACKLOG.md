@@ -652,27 +652,6 @@ by reading our own code:
       sees the error with the typed text still there. Over HTTP,
       `update_note` changes a pinned note the same way and answers with an
       error for a deleted one.
-- [ ] **GAP-109. Let an assistant find recipes by ingredient, tag and last cooked** (impact: med, effort: S) —
-      "what can we make with chicken?" and "what haven't we cooked in a
-      while?" are planning questions the Recipes tab answers and
-      `list_recipes` can't (`src/lib/mcp/tools/meal-recipes.ts:39`). Its
-      `search` matches only the recipe's name, while the tab's also matches
-      ingredients and sub-recipes (`matchesQuery` in
-      `src/components/meal-planning/recipe-manager.tsx:93`). It returns
-      nothing about when a recipe was cooked, has no tag filter, and stops
-      at 200 recipes without saying so.
-      Match `search` as the tab does. Add a tag filter through
-      `recipeMatchesTag`, so vegan counts as vegetarian. Return
-      `timesCooked` and `lastCookedAt` from `getRecipeCookedStats`, and
-      offer the tab's sorts through `sortRecipes`, applied before the cap.
-      Answer with `total` and `truncated`, as `list_transactions` does
-      (GAP-105); this turns the plain array into an object, so update the
-      tool's callers in `e2e/mcp-meals.spec.ts`. No migration.
-      Acceptance: unit tests show an ingredient match, a sub-recipe match,
-      a vegan recipe found under vegetarian, never-cooked recipes first
-      under "longest since cooked", and `truncated` with the right `total`
-      past the cap. An e2e test over HTTP finds a recipe by an ingredient
-      that isn't in its name.
 - [ ] **GAP-110. Let an assistant set turns, weekday and "Uses up" on a chore** (impact: med, effort: S) —
       "take turns on the bins every Tuesday" can't be done by an assistant:
       `create_task` and `update_task` (`src/lib/mcp/tools/tasks.ts`) offer
