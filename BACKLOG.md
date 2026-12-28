@@ -119,16 +119,33 @@ Parallel-safe except where noted.
       phase, the error, the two calls and a scan counter (a result from an
       older or cancelled scan is ignored); each dialog passes its own row
       builder and keeps its own review rows. The dropped scan goes to the
-      existing error state. A failed Apply returns to the review with every
-      row kept and a message in `en.ts` and `sv.ts` that is true if only the
-      answer was lost ("We couldn't confirm that was saved. Check the list
-      before trying again."), since a second Apply could count twice.
+      existing error state. A dropped Apply returns to the review with every
+      row kept and a message that is true if only the answer was lost, each
+      dialog with its own text in `en.ts` and `sv.ts`:
+      - Register receipt: "We couldn't confirm that was saved. Check your
+        shopping lists before trying again." This is the one a retry counts
+        twice: `registerReceiptAction` has no repeat check, so a second Apply
+        makes a second completed list, adds the stock again and can log a
+        second Groceries expense.
+      - Scan dialog: "We couldn't confirm that was saved. Check the list
+        before trying again." A second Apply can't count twice here
+        (`applyReceiptScanAction` only takes rows still waiting for a price,
+        so it answers `nothingToApply`), but "couldn't save" could be untrue.
+      A dropped "add as new item" (scan dialog only) keeps the draft,
+      re-enables its button and shows that same scan dialog text, not
+      `addItemError` ("Couldn't add that item — try again."): the action
+      always creates a row, so a retry after a lost answer adds a duplicate.
       Acceptance: a spec in `mobile` and `desktop`, for both dialogs, drops
       the scan request and sees the error with the by-hand button; drops
-      Apply and sees the message with the typed prices still there and
-      Cancel enabled; drops "add as new item" and can press it again; cancels a delayed scan and sees no review from it
-      after a second photo. `manual-receipt-prices.spec.ts` still passes and
-      the scan code exists once.
+      Apply and sees that dialog's own message with the typed prices still
+      there and Cancel enabled; cancels a delayed scan and sees no review
+      from it after a second photo. In the scan dialog it drops "add as new
+      item", sees the "couldn't confirm" text with the draft kept, and can
+      press the button again. For Register receipt it also loses only the
+      answer (`dropServerActions(page, "response")`), sees the message, and
+      finds the new list after a reload.
+      `manual-receipt-prices.spec.ts` still passes and the scan code exists
+      once.
 - [ ] **MAINT-143. Unit-test the assistant's task tools, and make "done" work on a skipped chore** (impact: med, effort: S) —
       `src/lib/mcp/tools/tasks.ts` is the one tool group registered in
       `server.ts` with no unit test beside it (only a create/tick/reopen
@@ -151,13 +168,21 @@ Parallel-safe except where noted.
       `src/lib/weekly-digest.ts:113-239` has a private
       `loadHouseholdSafeToSpend`, a copy of the exported one in
       `src/lib/household-safe-to-spend.ts` (same five queries, same mapping
-      into `computeSafeToSpend`) that Home and the MCP budget tool use. They
-      agree today, but only by hand: UX-138, BUDGET-8 and PERF-37 each had
-      to be made in both, and a missed one emails a household a different
-      number than Home shows. `RECURRING_LOOKBACK_MONTHS = 12` is also
+      into `computeSafeToSpend`) that Home and the MCP budget tool use.
+      They already disagree when the budget month doesn't start on the 1st:
+      the digest's lookback starts at `addMonths(monthStart, -12)`, always
+      the 1st of a month, while Home and the Budget page start at the
+      period's own first day (`periodBounds`). With start day 25 on 10 Oct
+      2026 that is 1 Sep against 25 Sep 2025, so a category whose latest
+      `isRecurring` expense is dated 1–24 Sep 2025, with no recurring item
+      and nothing logged this period, is held back in the email and not on
+      Home (reproduced on mocked rows: 8,500 against 10,000). Every other
+      change has to be made in both by hand too, as UX-138, BUDGET-8 and
+      PERF-37 were. `RECURRING_LOOKBACK_MONTHS = 12` is also
       declared four times (`budget/page.tsx:110`, both files above,
-      `mcp/tools/budget.ts:83`). Fix: have the shared file export a loader
-      that returns the full `computeSafeToSpend` result, with today's
+      `mcp/tools/budget.ts:83`). Fix: keep the shared file's `periodBounds`
+      start, which is the right one, and have that file export a loader that
+      returns the full `computeSafeToSpend` result, with today's
       `{ amount, status }` function as a thin wrapper so Home's cached shape
       doesn't change; the digest calls it, its copy goes, and the constant
       is exported once. The budget page keeps its own inline computation: it
@@ -166,7 +191,11 @@ Parallel-safe except where noted.
       templates, acks, planned bills or limits itself; a test runs the
       digest and `loadHouseholdSafeToSpend` on the same mocked rows (a due
       bill, a limited category, a month starting on the 25th) and gets the
-      same amount and status; the existing digest tests pass unchanged.
+      same amount and status. Its transaction mock filters by `where.date`
+      as the database would, and the rows include such an expense from the
+      gap (10 Sep 2025, in a category without a limit), which both amounts
+      must leave out (the digest's fails today). The existing digest tests
+      pass unchanged.
 - [ ] **MAINT-140. Flaky: the Discover sheet isn't there after it is
       reopened** (medium, S) `[!]` — cause unknown; blocked until a failure
       leaves a trace. `e2e/recipe-discover.spec.ts:299`, "ask for ideas
