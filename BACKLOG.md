@@ -137,7 +137,7 @@ Parallel-safe except where noted.
 
 ### UX
 
-- [ ] **UX-231. Keep Inventory on screen when a save doesn't get through** (impact: high, effort: M) —
+- [ ] **UX-231. Keep Inventory on screen when a save doesn't get through** (impact: high, effort: L) —
       a request that never arrives (weak signal in a cellar or a shop) still
       replaces the whole Inventory page with "This page hit a problem", and
       a half-typed Add item form goes with it. UX-220, UX-222 and UX-225
@@ -155,18 +155,51 @@ Parallel-safe except where noted.
       "Checking what will move…" with no Cancel
       (`catalog/merge-preview.tsx:57`). Silent: a typed barcode in Scan is
       cleared and nothing is said (`stock-scan-dialog.tsx:162`).
-      From the code, not driven, the same unguarded calls are in the Undo
-      buttons of those toasts, add to existing, the quick row, the starter
-      kits, Change unit, deleting a conversion, removing a learned name, the
-      merge itself, and the "Scan multiple" and shelf-scan saves.
+      From the code, not driven, the same unguarded calls:
+      - Error page: add to existing and Edit item (`add-item-dialog.tsx`),
+        the quick row (`quick-add-bar.tsx:47`), the starter kits
+        (`starter-kit-picker.tsx:50`), Change unit
+        (`item-page/change-unit-dialog.tsx:61`), deleting a conversion
+        (`item-units-and-usage.tsx:87`), removing a learned name
+        (`item-page/item-alias-list.tsx:25`), the merge itself
+        (`merge-preview.tsx:105`), and in Scan (`stock-scan-dialog.tsx`)
+        "Add as new item" (`:203`), linking to an item (`:221`), a scan's
+        Undo (`:239`) and add to list (`:262`). Those last two mark the log
+        entry before the call, so a failure must take the mark off again.
+      - Stuck: the "Scan multiple" save (`bulk-scan-dialog.tsx:144`) and
+        both shelf-scan saves (`ai-shelf-scan-dialog.tsx:214`, `:243`) keep
+        their button disabled; the shelf photo's analysis (`:156`) stays on
+        "analyzing"; and Add item's own barcode scanner stays on its lookup
+        spinner (`src/components/shared/barcode-scanner.tsx:239`, shared
+        with the shopping list).
+      - Silent: the Undo buttons of the `use-item-handlers.ts` toasts and of
+        the "Added … to list" toast
+        (`src/components/shopping/auto-added-toast.ts`), the barcode lookup
+        in "Scan multiple" (`bulk-scan-dialog.tsx:94`, the "scanned" toast
+        never shows), and remembering the filters
+        (`inventory-client.tsx:121`).
       Fix with the existing helpers: `settleOptimisticAction` for taps,
       `guardFormAction` plus `useKeptFormValues` for forms, and a Try again
-      in the merge preview.
+      in the merge preview. The two barcode lookups carry on as if no
+      product was found, and the filters only need a quiet catch.
+      A lost request and a lost response both just reject, so no helper can
+      tell them apart, and both existing messages (`errors.requestFailed`,
+      `inventory.saveFailedToast`) say the save failed. Add item therefore
+      needs its own message in `en.ts` and `sv.ts` that is true either way,
+      e.g. "We couldn't confirm that was saved. Check your inventory before
+      trying again.", passed to `guardFormAction`. Use it too where a retry
+      would also count twice: the quick row, add to existing, and Scan's
+      barcode, "Add as new item", link and Undo. Everything else keeps the
+      connection message.
       Acceptance: a new spec in `mobile` and `desktop` drops the request for
-      each action above. Each time the page or dialog stays, the
-      connection message shows, typed values are kept, no button is left
-      disabled, and after `restore()` the same action works. A lost
-      `"response"` on Add item doesn't claim the item wasn't saved.
+      each action above that shows a message. Each time the page or dialog
+      stays, typed values are kept, no button is left disabled, and after
+      `restore()` the same action works. Add item and the others named with
+      it show the "couldn't confirm" message; the rest show the connection
+      message. With the `"response"` lost, Add item shows that same message
+      and the item is there after a reload. The calls that need a camera or
+      a real AI answer (Add item's scanner, "Scan multiple", the shelf-scan
+      saves) may be covered by unit tests of their failure handling instead.
 - [ ] **UX-232. Make the bulk-add review rows usable on a phone** (impact: high, effort: S) —
       after "Paste a list", each row's ✕ is a 16 × 16 px target, 8 px from
       the unit field, so a miss opens the keyboard instead (measured on
@@ -193,8 +226,12 @@ Parallel-safe except where noted.
       so `flex-1` sets the height's basis to zero and the 48 px is lost
       (`src/components/inventory/stock-check-dialog.tsx:205`). Breaks M3 and
       makes the main action the smaller of the two. The popup sweep misses
-      it because it never leaves the location step. Fix: `w-full` on phones,
-      with no `flex-1` there.
+      it because it never leaves the location step. Fix: drop
+      `flex-1 sm:flex-none` and size it with
+      `h-12 max-sm:h-12 pointer-coarse:h-12 w-full sm:w-auto`. The prefixed heights are needed because `Button`'s default
+      size carries `max-sm:h-11 pointer-coarse:h-11`
+      (`src/components/ui/button.tsx`), which a plain `h-12` doesn't
+      override: without them the button is 44 px, not 48.
       Acceptance: in `mobile`, after picking "All locations", "Correct,
       next" is at least 48 px high and not shorter than Skip, and
       `expectTouchTargets` passes on the walk and summary steps, `en` and
