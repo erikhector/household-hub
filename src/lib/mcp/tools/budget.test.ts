@@ -22,6 +22,10 @@ const mocks = vi.hoisted(() => ({
   memberFindMany: vi.fn(async () => []),
   settlementFindMany: vi.fn(async (): Promise<unknown> => []),
   settlementGroupBy: vi.fn(async () => []),
+  itemFindFirst: vi.fn(),
+  itemFindMany: vi.fn(async (): Promise<unknown> => []),
+  priceFindMany: vi.fn(async (): Promise<unknown> => []),
+  listItemFindMany: vi.fn(async (): Promise<unknown> => []),
   loadUnsettledSplitBills: vi.fn(async () => []),
   loadHouseholdSafeToSpend: vi.fn(async () => ({ amount: 1234, status: "healthy" })),
   createCategoryAction: vi.fn(async () => ({})),
@@ -53,6 +57,9 @@ vi.mock("@/lib/prisma", () => ({
     plannedExpense: { findFirst: mocks.plannedFindFirst, findMany: mocks.plannedFindMany },
     householdMember: { findMany: mocks.memberFindMany },
     memberSettlement: { findMany: mocks.settlementFindMany, groupBy: mocks.settlementGroupBy },
+    inventoryItem: { findFirst: mocks.itemFindFirst, findMany: mocks.itemFindMany },
+    priceHistory: { findMany: mocks.priceFindMany },
+    shoppingListItem: { findMany: mocks.listItemFindMany },
   },
 }));
 vi.mock("@/lib/session", () => ({
@@ -670,5 +677,184 @@ describe("a repeated record_repayment", () => {
     expect(data).toEqual({ ok: true });
     expect(mocks.recordSettlementAction).toHaveBeenCalledOnce();
     expect(postedForm(mocks.recordSettlementAction)).not.toHaveProperty("allowDuplicate");
+  });
+});
+
+// Through the real loader (load-price-insights.ts), which the page shares.
+describe("price insights", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const daysAgo = (days: number) => new Date(Date.now() - days * DAY);
+  const key = (date: Date) => date.toISOString().slice(0, 10);
+
+  function purchase(itemId: string, price: number, quantity: number, store: string | null, date: Date) {
+    return { inventoryItemId: itemId, price, quantity, unit: "pcs", store, date, inventoryItem: { id: itemId, name: itemId } };
+  }
+
+  const milkDates = [daysAgo(9), daysAgo(6), daysAgo(3)];
+  const purchases = [
+    purchase("milk", 20, 1, "Coop", milkDates[0]),
+    purchase("bread", 30, 1, "Coop", daysAgo(8)),
+    purchase("milk", 18, 1, "ICA", milkDates[1]),
+    purchase("milk", 50, 3, "ICA", milkDates[2]),
+    purchase("salt", 10, 1, null, daysAgo(2)),
+  ];
+
+  it("reads only the session's household", async () => {
+    await call("get_price_insights");
+    expect(mocks.priceFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ inventoryItem: { householdId: "h1" } }) }),
+    );
+    expect(mocks.itemFindMany).toHaveBeenCalledTimes(2);
+    for (const [arg] of mocks.itemFindMany.mock.calls as unknown as [{ where: object }][]) {
+      expect(arg.where).toMatchObject({ householdId: "h1" });
+    }
+    expect(mocks.listItemFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ shoppingList: { householdId: "h1", status: "ACTIVE" } }) }),
+    );
+  });
+
+  it("gives every store's last unit price, cheapest first, and the trend", async () => {
+    mocks.priceFindMany.mockResolvedValueOnce(purchases);
+    const { data } = await call("get_price_insights");
+    expect(data.currency).toBe("SEK");
+    // Salt has no store on record, so there is no store price to give.
+    expect(data.storePrices).toEqual({
+      total: 2,
+      truncated: false,
+      items: [
+        { itemId: "bread", name: "bread", unit: "pcs", stores: [{ store: "Coop", price: 30, date: key(daysAgo(8)) }] },
+        {
+          itemId: "milk",
+          name: "milk",
+          unit: "pcs",
+          stores: [
+            { store: "ICA", price: 16.67, date: key(milkDates[2]) },
+            { store: "Coop", price: 20, date: key(milkDates[0]) },
+          ],
+        },
+      ],
+    });
+    expect(data.priceTrends).toEqual({
+      total: 1,
+      truncated: false,
+      items: [
+        {
+          itemId: "milk",
+          name: "milk",
+          unit: "pcs",
+          changePercent: -16.7,
+          purchaseCount: 3,
+          first: { price: 20, date: key(milkDates[0]) },
+          latest: { price: 16.67, date: key(milkDates[2]) },
+        },
+      ],
+    });
+    // Nothing on a list to compare.
+    expect(data.basket).toBeNull();
+  });
+
+  it("totals the active lists' basket per store with how many items each prices", async () => {
+    mocks.priceFindMany.mockResolvedValueOnce([
+      ...purchases,
+      purchase("bread", 35, 1, "ICA", daysAgo(1)),
+      purchase("bread", 28, 1, "Willys", daysAgo(1)),
+    ]);
+    mocks.listItemFindMany.mockResolvedValueOnce([{ inventoryItemId: "milk" }, { inventoryItemId: "bread" }]);
+    const { data } = await call("get_price_insights");
+    expect(data.basket).toEqual({
+      itemCount: 2,
+      stores: [
+        { store: "ICA", total: 85, pricedCount: 2 },
+        { store: "Coop", total: 90, pricedCount: 2 },
+        { store: "Willys", total: 28, pricedCount: 1 },
+      ],
+    });
+  });
+
+  it("keeps estimated dates apart in what expired, and says how many on-hand items are priced", async () => {
+    // A fixed mid-month day: "this month" must have a past date in it.
+    vi.useFakeTimers({ now: new Date("2026-12-15T12:00:00Z"), toFake: ["Date"] });
+    try {
+      const base = { quantity: 1, updatedAt: new Date("2026-11-01T12:00:00Z") };
+      mocks.itemFindMany
+        .mockResolvedValueOnce([
+          { ...base, id: "ham", name: "Ham", expiresAt: new Date("2026-12-10T12:00:00Z"), expiresAtEstimated: false, lastKnownPrice: 25 },
+          { ...base, id: "yog", name: "Yoghurt", expiresAt: new Date("2026-12-11T12:00:00Z"), expiresAtEstimated: true, lastKnownPrice: 18 },
+          { ...base, id: "egg", name: "Eggs", expiresAt: new Date("2026-11-20T12:00:00Z"), expiresAtEstimated: false, lastKnownPrice: null },
+        ])
+        .mockResolvedValueOnce([
+          { quantity: 1, lastKnownPrice: 25 },
+          { quantity: 2, lastKnownPrice: null },
+        ]);
+      const { data } = await call("get_price_insights");
+      expect(data.expired.thisMonth).toEqual({
+        confirmedValue: 25,
+        estimatedValue: 18,
+        unpricedCount: 0,
+        total: 2,
+        truncated: false,
+        items: [
+          { itemId: "ham", name: "Ham", estimated: false, value: 25, expiresAt: "2026-12-10" },
+          { itemId: "yog", name: "Yoghurt", estimated: true, value: 18, expiresAt: "2026-12-11" },
+        ],
+      });
+      expect(data.expired.lastMonth).toMatchObject({ confirmedValue: 0, unpricedCount: 1, total: 1 });
+      expect(data.onHand).toEqual({ value: 25, pricedCount: 1, unpricedCount: 1, inStockCount: 2 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("narrows prices and trends to one item, with its purchases", async () => {
+    mocks.itemFindFirst.mockResolvedValueOnce({ id: "milk" });
+    mocks.priceFindMany.mockResolvedValueOnce(purchases);
+    const { data } = await call("get_price_insights", { itemId: "milk" });
+    expect(mocks.itemFindFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "milk", householdId: "h1" } }));
+    expect(data.storePrices).toMatchObject({ total: 1, items: [{ itemId: "milk" }] });
+    expect(data.priceTrends.items).toHaveLength(1);
+    expect(data.priceTrends.items[0].purchases).toEqual([
+      { store: "Coop", price: 20, date: key(milkDates[0]) },
+      { store: "ICA", price: 18, date: key(milkDates[1]) },
+      { store: "ICA", price: 16.67, date: key(milkDates[2]) },
+    ]);
+  });
+
+  it("refuses another household's item without reading any prices", async () => {
+    mocks.itemFindFirst.mockResolvedValueOnce(null);
+    const result = await call("get_price_insights", { itemId: "theirs" });
+    expect(result).toEqual({ isError: true, text: "error:itemNotFound", data: null });
+    expect(mocks.priceFindMany).not.toHaveBeenCalled();
+    expect(mocks.itemFindMany).not.toHaveBeenCalled();
+    expect(mocks.listItemFindMany).not.toHaveBeenCalled();
+  });
+
+  it("caps each item list at 200 and says so", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-15T12:00:00Z"), toFake: ["Date"] });
+    try {
+      const ids = Array.from({ length: 201 }, (_, i) => `item-${i}`);
+      mocks.priceFindMany.mockResolvedValueOnce(
+        ids.flatMap((id) => [3, 2, 1].map((days) => purchase(id, 10, 1, "ICA", daysAgo(days)))),
+      );
+      mocks.itemFindMany.mockResolvedValueOnce(
+        ids.map((id) => ({
+          id,
+          name: id,
+          quantity: 1,
+          expiresAt: new Date("2026-12-10T12:00:00Z"),
+          expiresAtEstimated: false,
+          lastKnownPrice: 1,
+          updatedAt: new Date("2026-12-01T12:00:00Z"),
+        })),
+      );
+      const { data } = await call("get_price_insights");
+      for (const list of [data.storePrices, data.priceTrends, data.expired.thisMonth]) {
+        expect(list).toMatchObject({ total: 201, truncated: true });
+        expect(list.items).toHaveLength(200);
+      }
+      // The sums still cover every item.
+      expect(data.expired.thisMonth.confirmedValue).toBe(201);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
