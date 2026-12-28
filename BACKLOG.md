@@ -237,6 +237,40 @@ Parallel-safe except where noted.
       `expectTouchTargets` passes on the walk and summary steps, `en` and
       `sv`. In `desktop` the footer stays one row.
 
+### Budget
+
+- [ ] **GAP-90. Record a refund against an expense category** (impact: high, effort: M) —
+      return a 400 kr jacket and Squirrel has nowhere to put the money:
+      every expense must be above zero (`transactionSchema` in
+      `budget/transaction-actions.ts` and its twin in
+      `personal-budget/actions.ts`), and logged as income it inflates income
+      and Safe to spend while Clothes stays over its limit.
+      Add a "This is a refund" switch to Add/Edit expense on both budgets.
+      The amount is still typed as a positive number; the action stores it
+      negative on the `EXPENSE` row, so sums net it out. No migration. A
+      split refund stores the original shares negated (owed and paid), so
+      settle-up reverses who owes what. Refunds are for expense categories
+      only, and not for a row that pays a recurring item or a planned bill.
+      Most sums need no change, but some share code keeps only values above
+      zero and would silently drop a split refund: the split parser's last
+      filter (`transaction-actions.ts:169`), `mySplit.amountOwed <= 0` and
+      `amountPaid > 0` in `src/lib/personal-budget-position.ts:308` and
+      `:324`. There, zero means "not part of it" and a negative counts.
+      Check every other sign test, and charts, CSV export, "Split by
+      category", and the assistant tools that list or edit transactions, for
+      a negative expense. Letting an assistant add a refund is a later item.
+      Money code: flag for careful review.
+      Acceptance: unit tests show a refund lowers category spend, feeds
+      rollover, and raises Safe to spend by the same amount in a category
+      without a limit; a 50/50 split refund halves the other member's debt
+      on that bill and lowers both members' personal budgets; editing a
+      refund keeps it a refund; a typed negative amount is still refused. An
+      e2e test on `mobile` and `desktop` adds a refund, sees the category's
+      spent amount drop and the row shown as a "+" amount labelled "Refund",
+      and still does after a reload.
+      Decided 2026-12-28 by owner: option 1, a refund switch storing a
+      negative amount. See #1895.
+
 ---
 
 ## Phase 2 — schema changes, one at a time
@@ -253,43 +287,43 @@ The owner wants the UI itself to be what sets Squirrel apart (benchmarks:
 Bring!, AnyList, Todoist, Things, Copilot Money). Motion, swipe actions,
 drag-to-dismiss sheets and offline ticks and adds have shipped.
 
-- [ ] **UX-43. Visual regression screenshots in CI** (M) `[!]` needs a decision on
-      how baselines are made — Keep the polish
-      from rotting. Add Playwright `toHaveScreenshot` baselines for the ten
-      most-used screens:
-      - dashboard, inventory, shopping list and detail, meal planner,
-        tasks, budget overview, and the add-item, add-transaction and
-        recipe sheets;
-      - in light and dark, en and sv, on mobile and desktop;
-      - with masked timestamps and a tolerance threshold.
-
-      A diff fails the PR until a human approves the new baseline.
-
-      **Blocked (autopilot-build, 2026-10-28): baselines can't be made
-      deterministic from an agent session.** `toHaveScreenshot` compares
-      pixels, so the PNGs must come from the same Chromium build and font
-      set as the GitHub `ubuntu-latest` runner. The agent sandbox has a
-      different prebuilt Chromium (`/opt/pw-browsers`, `playwright.config.ts`
-      falls back to it) and a different font set, and `playwright install`
-      isn't allowed there, so baselines committed from it would fail on
-      the first CI run (or force a loose tolerance that hides real
-      regressions). Also open: seeded data is date-relative (greetings,
-      weekday headers, due dates), so more than timestamps need masking
-      or a frozen clock.
-      **Question for the owner:** OK to generate baselines on the runner
-      itself? Proposed: a `workflow_dispatch` "Update screenshots"
-      workflow (a human-only edit to `.github/workflows/`) that runs
-      `playwright test --update-snapshots` on the e2e job's image and
-      commits the PNGs to the PR branch; a normal e2e run then compares,
-      only on PRs into `master`, in a separate `visual` project with
-      `maxDiffPixelRatio` ~0.01, `page.clock` frozen, `animations:
-      "disabled"` and masks. Keeping the set small (10 screens x
-      light/dark x en/sv x mobile/desktop is 80 PNGs; suggest desktop+mobile
-      en light plus sv/dark on mobile only, about 30) keeps runtime and
-      repo size reasonable. Once decided, this is a buildable M.
-      Recommendation (2026-11-23): yes to the runner-made baselines and the
-      ~30-screen set; the owner adds the `workflow_dispatch` workflow
-      (`.github/workflows/` is human-only). See #1703.
+- [ ] **UX-43a. A workflow that makes the screenshot baselines on the CI runner** (impact: med, effort: S) —
+      the first half of UX-43 (visual regression screenshots, so the polish
+      doesn't rot). `toHaveScreenshot` compares pixels, so the PNGs must
+      come from the same Chromium and fonts as the release PR's e2e job; an
+      agent session has different ones.
+      Add `.github/workflows/update-screenshots.yml`: `workflow_dispatch`
+      only, the e2e job's runner, Postgres and build steps, then
+      `playwright test --project=<visual projects> --update-snapshots`, and
+      a commit of the PNGs to the branch it was started on. It refuses
+      `next`, `master` and `release/*`, and only this workflow's job gets
+      `contents: write`. Ship it with the `visual` project and one baseline
+      spec (Home, `mobile`, light, `en`), left out of the normal e2e runs
+      until UX-43b, so the workflow has something to run. A workflow must be
+      on `next` before it can be started by hand.
+      The builder opens the PR and labels it `needs-human`;
+      `.github/workflows/` is in `never_merge_paths`, so the owner merges.
+      Acceptance: the PR shows the workflow's steps match the e2e job's
+      browser and font setup, `npm run test:e2e:quick` doesn't run the
+      visual spec, and once merged a run on a test branch commits one PNG.
+      Decided 2026-12-28 by owner: option 1, baselines made on the runner,
+      about 30 screens ("1, fix this", read as the loop writing the workflow
+      and the owner merging it). See #1703.
+- [ ] **UX-43b. Compare about 30 screens on release PRs** (impact: med, effort: M) `[!]` —
+      waits for UX-43a to be merged; then it's buildable as written. The ten
+      most-used screens: dashboard, inventory, shopping list and detail,
+      meal planner, tasks, budget overview, and the add-item,
+      add-transaction and recipe sheets. Desktop and mobile in light `en`,
+      plus `sv` and dark on mobile only. Compared only on PRs into `master`,
+      in the `visual` project: `maxDiffPixelRatio` about 0.01, `page.clock`
+      frozen (greetings, weekday headers and due dates move with the date),
+      `animations: "disabled"`, timestamps masked. A bot's commit doesn't
+      start CI, so make the baselines before the branch's last real commit.
+      Running it in `ci.yml` is another workflow edit the owner merges.
+      Acceptance: an unchanged build passes twice in a row on the runner, a
+      deliberate colour change on one screen fails it, and AGENTS.md
+      ("UI tests") says how to update a baseline.
+      Decided 2026-12-28 by owner: option 1. See #1703.
 
 ---
 
@@ -386,6 +420,8 @@ Rules every follow-up keeps (from the original item):
       saving is under ~50 ms: unset the flag and close PERF-33 to PERF-36.
       Otherwise keep it on and proceed to PERF-33..36. Owner-only: a build
       session has no production access or Upstash credentials (#1704).
+      The owner confirmed this plan on 2026-12-23 (#1704); the measurement
+      itself is still to do.
 - [ ] **PERF-33. Cache inventory and closed shopping lists** (M) — cached
       reads for the inventory list and item pages (tags
       `householdTag(id, "inventory")`) and for completed shopping lists. The
@@ -474,22 +510,6 @@ out to be a product-scope question rather than a scoped task should move to
       one-shot OS notifications). Worth deciding the mechanism before
       committing, rather than treating it as a routine feature slice.
 
-### 2026-10-31 scan
-
-- [ ] **GAP-68. Store loyalty-card numbers on a shopping store** `[!]` —
-      Bring! lets members save loyalty cards in the app and show the
-      barcode at the till, one of its most-used extras, and Squirrel
-      already knows each household's stores (price history, trip
-      receipts). A card number is new personal data stored per member
-      (and a barcode render), so it needs the owner's call on whether
-      it is in scope, who can see a card (own only vs household), and
-      the privacy page wording. Recommended: keep not doing it; a
-      wallet app does this better and the data is sensitive.
-      Acceptance (if approved): a per-user card on a store, shown as a
-      Code 128/EAN barcode at full brightness on `mobile`, never
-      visible to other members and never in logs.
-      Recommendation (2026-12-07): keep not doing it (option 1). See #2037.
-
 ### 2026-11-25 scan
 
 Checked Bring!, Listonic and OurHome, plus Copilot Money and Monarch for
@@ -498,11 +518,8 @@ who added an item (GAP-65), urgent items (GAP-86), aisle order, smart
 suggestions, task rotation, loyalty cards (GAP-68), and chore points
 (REQUIREMENTS.md "Household tasks" rules them out). Two gaps were left:
 GAP-89 (tell the household you're going shopping), since built (see
-REQUIREMENTS.md, "Tell the household you're going shopping"), and one
-money question filed under "Needs a decision before building":
-
-- GAP-90 (refunds against an expense category) needs a product call, so
-  it is under "Needs a decision before building".
+REQUIREMENTS.md, "Tell the household you're going shopping"), and
+refunds against an expense category: GAP-90, now under "Phase 1".
 
 ### 2026-11-27 scan
 
@@ -627,52 +644,6 @@ REQUIREMENTS.md, "Cost analyzer") and GAP-107 ("MCP server").
       review only). See #399. Stays `[!]` until the owner enables Resend
       inbound and accepts temporary storage of receipt content; once they
       say that's done, it becomes a buildable Phase 3 item.
-
-- [ ] **GAP-88b. Hour-scale reminders for calendar events** `[!]` —
-      the rest of GAP-88 (split 2026-11-25): "the dentist, an hour
-      before". `/api/cron/sync-notifications` runs once a day (`0 6 * * *`
-      in `vercel.json`), because Vercel Hobby caps Cron Jobs at once a
-      day and fails the deployment on a tighter schedule (DEPLOYMENT.md,
-      "Scheduled jobs"). A reminder an hour or two before a timed event
-      can't arrive on time from a daily run, so this needs a scheduler
-      that runs every 15 minutes or so. Options:
-      - **Recommended:** a Vercel Pro plan (or Railway/Render's own
-        cron), with the existing sync route on `*/15 * * * *`; GAP-88a's
-        sender then only gains offsets of minutes and hours.
-      - An outside pinger (a scheduled GitHub Actions workflow or a free
-        cron service) calling the route with `CRON_SECRET`. Free, but
-        GitHub's schedules run late under load and it puts the secret
-        in another place.
-      - Keep reminders day-scale only (GAP-88a) and don't build this.
-      Hosting plan and secrets are the owner's call (AUTOPILOT.md,
-      `never_decide`). GAP-88a has shipped (`src/lib/event-reminders.ts`).
-      Recommendation (2026-11-30): keep reminders day-scale for now (option 3); no new paid infrastructure yet. See #1896.
-
-- [ ] **GAP-90. Record a refund against an expense category** `[!]` —
-      Found in the 2026-11-25 competitors scan.
-      Copilot Money and Monarch both treat a return as negative spending
-      in the original category: return a 400 kr jacket and Clothes goes
-      down by 400. Squirrel has nowhere to put it.
-      `transaction-actions.ts:22` (and the personal budget's
-      `actions.ts`) require `amount > 0`, and an expense category only
-      takes expenses. Logged as income, the refund inflates income and
-      Safe to spend, and the category stays over its limit, so the
-      budget lies after every return. This needs a call on the
-      representation, because every sum touches it (category
-      limits, rollover, Safe to spend, Insights, CSV export, splits and
-      settle-up). Recommended: a "This is a refund" switch on Add/Edit
-      expense that stores a negative `amount` on an `EXPENSE` row, so
-      every existing sum nets it out without new filters. This is the
-      same reason planned bills avoided a status column. Shares on a
-      split refund are the original split negated, so settle-up
-      reverses who owes what. No migration is needed. Money code is
-      human-only (AUTOPILOT.md). Acceptance (if approved): unit tests
-      show a refund lowers category spend, rollover and Safe to spend,
-      and that a 50/50 split refund reduces the other member's debt by
-      half. An e2e test on `mobile` adds a refund and sees the
-      category's spent amount drop and the row shown as a refund (a "+"
-      amount, labelled "Refund").
-      Recommendation (2026-11-30): yes, the refund switch storing a negative amount (option 1). See #1895.
 
 ### Infrastructure (moved from REQUIREMENTS.md's "Deferred" list)
 
