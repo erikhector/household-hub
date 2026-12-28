@@ -140,6 +140,10 @@ describe("changeOf", () => {
     expect(changeOf(200, 0)).toEqual({ direction: "new", percent: 0 });
   });
 
+  it("never says more than 100% less when refunds take the month below zero (GAP-90)", () => {
+    expect(changeOf(-300, 1000)).toEqual({ direction: "less", percent: 100 });
+  });
+
   it("measures a negative previous value by its size", () => {
     // Left over went from −200 to 100: up by 150% of 200.
     expect(changeOf(100, -200)).toEqual({ direction: "more", percent: 150 });

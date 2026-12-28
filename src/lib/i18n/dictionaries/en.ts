@@ -139,6 +139,8 @@ export const en = {
     invalidDueDate: "Invalid due date",
     billNameTooLong: "Name must be 100 characters or fewer",
     amountPositive: "Amount must be greater than zero",
+    refundNeedsExpenseCategory: "Only an expense category can take a refund",
+    refundPaysBill: "A payment that repeats or pays a planned bill can't be a refund. Add the refund on its own.",
     amountFormat: "Write the amount with at most two decimals and no thousands separator, like 1200 or 1200.50",
     categoryRequired: "Category is required",
     splitInvalid: "Invalid split",
@@ -236,7 +238,7 @@ export const en = {
     dateRequired: "Date is required",
     chooseRepeatFrequency: "Choose how often this repeats",
     transactionNotFound: "Transaction not found",
-    expenseNotSplittable: "Only an ordinary expense can be split by category, not one that is shared, repeats or pays a planned bill",
+    expenseNotSplittable: "Only an ordinary expense can be split by category, not a refund or one that is shared, repeats or pays a planned bill",
     expenseSplitCategory: "Pick a different expense category than the one it's in",
     expenseSplitTooMuch: "Move less than the whole expense",
     expenseChanged: "This expense was just changed. Try again.",
@@ -3497,6 +3499,11 @@ export const en = {
     recurringLabel: "This repeats",
     repeatsLabel: "Repeats",
     repeatsHint: "Also adds it as a monthly item under Repeating, already logged for this month.",
+    // GAP-90: a refund lowers its expense category's spending.
+    refundLabel: "This is a refund",
+    refundHint: "Lowers what you've spent in the category.",
+    refundBadge: "Refund",
+    refundAddedToast: "Added a refund of {amount} to {category}",
     frequencyLabel: "Frequency",
     frequencyWeekly: "Weekly",
     frequencyMonthly: "Monthly",
@@ -3836,6 +3843,14 @@ export const en = {
       overpaidWarning: "Payments add up to {paid}, more than the {amount} total.",
       leftDueHint: "{amount} still left to pay.",
       leftDue: "{amount} left due",
+      receivedByBadge: "Received by {name}",
+      // GAP-90: the same editor while "This is a refund" is on.
+      refund: {
+        paidColumn: "Received",
+        paidAriaLabel: "Received by {name}",
+        overpaidWarning: "The amounts received add up to {paid}, more than the {amount} refund.",
+        leftDueHint: "{amount} still to come back.",
+      },
     },
     balances: {
       title: "Who owes whom",
@@ -4106,6 +4121,11 @@ export const en = {
     recurringLabel: "This repeats",
     repeatsLabel: "Repeats",
     repeatsHint: "Also adds it as a monthly item under Repeating, already logged for this month.",
+    // GAP-90: a refund lowers its expense category's spending.
+    refundLabel: "This is a refund",
+    refundHint: "Lowers what you've spent in the category.",
+    refundBadge: "Refund",
+    refundAddedToast: "Added a refund of {amount} to {category}",
     frequencyLabel: "Frequency",
     frequencyWeekly: "Weekly",
     frequencyMonthly: "Monthly",
@@ -4336,6 +4356,7 @@ export const en = {
       sharedBadge: "Shared",
       yourShare: "Your share",
       paidBy: "Paid by {name}",
+      receivedBy: "Received by {name}",
       viewInHouseholdBudget: "View in {household} Budget →",
       leftDue: "{amount} left due",
       // UX-112: the card a member sees before they've set up a budget.
@@ -4380,6 +4401,14 @@ export const en = {
       paidAriaLabel: "Paid by {name}",
       overpaidWarning: "Payments add up to {paid}, more than the {amount} total.",
       leftDueHint: "{amount} still left to pay.",
+      // GAP-90: the same editor while "This is a refund" is on.
+      refund: {
+        paidColumn: "Received",
+        paidAriaLabel: "Received by {name}",
+        overpaidWarning: "The amounts received add up to {paid}, more than the {amount} refund.",
+        leftDueHint: "{amount} still to come back.",
+        splitSummary: "Refunded to you, shared with {members}.",
+      },
     },
     // Budget redesign (Oct 2026): the Overview's "{month} at a glance".
     glance: {

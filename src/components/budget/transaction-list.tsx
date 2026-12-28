@@ -3,7 +3,7 @@
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { ExternalLink, Pencil, Repeat, Trash2, Users, X } from "lucide-react";
+import { ExternalLink, Pencil, Repeat, Trash2, Undo2, Users, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,6 +23,7 @@ import type {
 } from "@/components/budget/transaction-dialog";
 import { LazyTransactionDialog } from "@/components/budget/lazy-budget-dialogs";
 import { format } from "@/lib/i18n/format";
+import { isRefund } from "@/lib/refund-calc";
 import { remainingDue } from "@/lib/settle-up-calc";
 import type { ActionState } from "@/lib/actions/auth";
 import type { BudgetDict } from "@/components/budget/budget-dict";
@@ -89,14 +90,17 @@ type Row = ({ kind: "own"; row: TransactionListRow } | { kind: "shared"; row: Sh
 // used to be red and every saving chart-2. Money in is `success` with a
 // plus; money out is plain `foreground` with a minus (a real U+2212, which
 // screen readers say as "minus"); a saving keeps its arrow, money moved
-// rather than spent.
-function amountColor(type: Kind) {
-  return type === "INCOME" ? "text-success" : "text-foreground";
+// rather than spent. A refund (GAP-90) is money in too, and says so in words
+// with its "Refund" badge.
+type Money = { type: Kind; amount: number };
+
+function amountColor(row: Money) {
+  return row.type === "INCOME" || isRefund(row) ? "text-success" : "text-foreground";
 }
 
-function amountSign(type: Kind) {
-  if (type === "INCOME") return "+";
-  if (type === "SAVINGS") return "→";
+function amountSign(row: Money) {
+  if (row.type === "INCOME" || isRefund(row)) return "+";
+  if (row.type === "SAVINGS") return "→";
   return "\u2212";
 }
 
@@ -220,11 +224,11 @@ export function TransactionList({
   // Who paid a split bill, for the "Split" badge's tooltip — several members
   // can each have paid part of it (TransactionSplit.amountPaid).
   function splitBadgeTitle(row: TransactionListRow) {
-    const payers = row.splits.filter((s) => (s.amountPaid ?? 0) > 0);
+    const payers = row.splits.filter((s) => (s.amountPaid ?? 0) !== 0);
     if (payers.length === 0) return undefined;
-    return format(dict.split?.paidByBadge ?? "", {
+    return format((isRefund(row) ? dict.split?.receivedByBadge : dict.split?.paidByBadge) ?? "", {
       name: payers
-        .map((s) => `${memberName(s.householdMemberId)} (${numberFormat.format(s.amountPaid ?? 0)})`)
+        .map((s) => `${memberName(s.householdMemberId)} (${numberFormat.format(Math.abs(s.amountPaid ?? 0))})`)
         .join(", "),
     });
   }
@@ -240,7 +244,7 @@ export function TransactionList({
   function sharedRowDetail(row: SharedPostedRow) {
     const parts = [
       row.paidByNames.length > 0
-        ? format(dict.shared?.paidBy ?? "", { name: row.paidByNames.join(", ") })
+        ? format((isRefund(row) ? dict.shared?.receivedBy : dict.shared?.paidBy) ?? "", { name: row.paidByNames.join(", ") })
         : "—",
     ];
     if (row.leftDue > 0) {
@@ -249,12 +253,23 @@ export function TransactionList({
     return parts.join(" · ");
   }
 
-  // The recurring/split/left-due badges, shared by the table and the compact
-  // rows.
+  function refundBadge(row: Money) {
+    if (!isRefund(row)) return null;
+    return (
+      <Badge variant="secondary" className="gap-1">
+        <Undo2 className="size-3" />
+        {dict.refundBadge}
+      </Badge>
+    );
+  }
+
+  // The refund/recurring/split/left-due badges, shared by the table and the
+  // compact rows.
   function ownBadges(row: TransactionListRow) {
     const leftDue = splitLeftDue(row);
     return (
       <>
+        {refundBadge(row)}
         {row.isRecurring && row.recurrenceFrequency && (
           <Badge variant="secondary" className="gap-1">
             <Repeat className="size-3" />
@@ -276,11 +291,11 @@ export function TransactionList({
     );
   }
 
-  function amount(type: Kind, value: number) {
+  function amount(row: Money) {
     return (
       <>
-        {amountSign(type)}
-        {numberFormat.format(value)}
+        {amountSign(row)}
+        {numberFormat.format(isRefund(row) ? Math.abs(row.amount) : row.amount)}
       </>
     );
   }
@@ -447,6 +462,7 @@ export function TransactionList({
                       {item.row.categoryName}
                     </span>
                   </Badge>
+                  {refundBadge(item.row)}
                   <Badge variant="secondary" className="gap-1">
                     <Users className="size-3" />
                     {dict.shared?.sharedBadge}
@@ -457,9 +473,9 @@ export function TransactionList({
                 {sharedRowDetail(item.row)}
                 {showHouseholdName ? ` · ${item.row.householdName}` : ""}
               </TableCell>
-              <TableCell className={"text-right " + amountColor(item.row.type)}>
+              <TableCell className={"text-right " + amountColor(item.row)}>
                 <span className="block text-xs font-normal text-muted-foreground">{dict.shared?.yourShare}</span>
-                <span className="font-medium tabular-nums">{amount(item.row.type, item.row.amount)}</span>
+                <span className="font-medium tabular-nums">{amount(item.row)}</span>
               </TableCell>
               <TableCell>
                 <div className="flex items-center justify-end">
@@ -488,8 +504,8 @@ export function TransactionList({
             <TableCell className="max-w-64 truncate text-muted-foreground">
               {item.row.description || "—"}
             </TableCell>
-            <TableCell className={"text-right font-medium tabular-nums " + amountColor(item.row.type)}>
-              {amount(item.row.type, item.row.amount)}
+            <TableCell className={"text-right font-medium tabular-nums " + amountColor(item.row)}>
+              {amount(item.row)}
             </TableCell>
             <TableCell>
               <div className="flex items-center justify-end gap-1 pointer-coarse:gap-2">
@@ -562,6 +578,7 @@ export function TransactionList({
                         {item.row.categoryName}
                       </span>
                       <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                        {refundBadge(item.row)}
                         <Badge variant="secondary" className="gap-1">
                           <Users className="size-3" />
                           {dict.shared?.sharedBadge}
@@ -572,9 +589,9 @@ export function TransactionList({
                         </span>
                       </span>
                     </span>
-                    <span className={"shrink-0 text-right " + amountColor(item.row.type)}>
+                    <span className={"shrink-0 text-right " + amountColor(item.row)}>
                       <span className="block text-xs text-muted-foreground">{dict.shared?.yourShare}</span>
-                      <span className="font-semibold tabular-nums">{amount(item.row.type, item.row.amount)}</span>
+                      <span className="font-semibold tabular-nums">{amount(item.row)}</span>
                     </span>
                     {householdLink(
                       item.row,
@@ -586,7 +603,7 @@ export function TransactionList({
                     key={item.row.id}
                     row={item.row}
                     badges={ownBadges(item.row)}
-                    amount={amount(item.row.type, item.row.amount)}
+                    amount={amount(item.row)}
                     numberFormat={numberFormat}
                     dict={dict}
                     categories={categories}
@@ -674,7 +691,7 @@ function TransactionPhoneRow({
                   {badges}
                 </span>
               </span>
-              <span className={"shrink-0 font-semibold tabular-nums " + amountColor(row.type)}>{amount}</span>
+              <span className={"shrink-0 font-semibold tabular-nums " + amountColor(row)}>{amount}</span>
             </button>
           }
         />

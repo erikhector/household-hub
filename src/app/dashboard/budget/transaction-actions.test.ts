@@ -944,6 +944,126 @@ describe("typed transaction amounts (UX-30)", () => {
   });
 });
 
+describe("refunds (GAP-90)", () => {
+  const base = { categoryId: "cat-1", amount: "50", date: "2026-01-15", isRecurring: "", refund: "on" };
+
+  function withSplit(fields: Record<string, string>, shares: string[], paid: string[]) {
+    const fd = formData({ ...fields, splitEnabled: "on" });
+    shares.forEach((share, i) => {
+      fd.append("splitMemberId", `member-${i + 1}`);
+      fd.append("splitAmount", share);
+      fd.append("splitPaid", paid[i]);
+    });
+    return fd;
+  }
+
+  beforeEach(() => {
+    categoryFindFirstMock.mockResolvedValue({ id: "cat-1", name: "Clothes", type: "EXPENSE" });
+    transactionCreateMock.mockResolvedValue({ id: "new-tx" });
+    transactionFindFirstMock.mockResolvedValue({
+      id: "tx-1",
+      recurringTemplateId: null,
+      plannedExpenseId: null,
+      plannedExpense: null,
+    });
+    // Everyone the split names is in the household.
+    householdMemberFindManyMock.mockImplementation(async ({ where }: { where: { id: { in: string[] } } }) =>
+      where.id.in.map((id) => ({ id })),
+    );
+  });
+
+  it("stores the typed amount negative on an expense row", async () => {
+    expect(await createTransactionAction({}, formData(base))).toEqual({ createdId: "new-tx" });
+    expect(transactionCreateMock.mock.calls[0][0].data).toMatchObject({ amount: -50, type: "EXPENSE" });
+  });
+
+  it("still refuses a typed negative amount, as a refund or not", async () => {
+    for (const refund of ["on", ""]) {
+      const result = await createTransactionAction({}, formData({ ...base, amount: "-50", refund }));
+      expect(result.error).toBe("Amount must be greater than zero");
+    }
+    expect(transactionCreateMock).not.toHaveBeenCalled();
+  });
+
+  it("negates the shares and payments, and still drops a member with neither", async () => {
+    await createTransactionAction({}, withSplit(base, ["25", "25", "0"], ["50", "0", "0"]));
+    expect(transactionCreateMock.mock.calls[0][0].data.splits).toEqual({
+      create: [
+        { householdMemberId: "member-1", amountOwed: -25, amountPaid: -50 },
+        { householdMemberId: "member-2", amountOwed: -25, amountPaid: 0 },
+      ],
+    });
+  });
+
+  it("checks a refund's split like any other", async () => {
+    const short = await createTransactionAction({}, withSplit(base, ["25", "20", "0"], ["50", "0", "0"]));
+    expect(short.error).toBe("The split amounts must add up to the transaction total");
+    const tooMuch = await createTransactionAction({}, withSplit(base, ["25", "25", "0"], ["60", "0", "0"]));
+    expect(tooMuch.error).toBe("The paid amounts can't add up to more than the transaction total");
+    expect(transactionCreateMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a refund on an income category", async () => {
+    categoryFindFirstMock.mockResolvedValue({ id: "cat-1", name: "Salary", type: "INCOME" });
+    const result = await createTransactionAction({}, formData(base));
+    expect(result.error).toBe("Only an expense category can take a refund");
+    expect(transactionCreateMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["repeats", { repeatsMonthly: "on" }],
+    ["is flagged as repeating", { isRecurring: "on", recurrenceFrequency: "MONTHLY" }],
+    ["pays a recurring item", { recurringTemplateId: "tpl-1" }],
+    ["pays a planned bill", { plannedExpenseId: "bill-1" }],
+  ])("refuses a refund that %s", async (_name, extra: Record<string, string>) => {
+    const result = await createTransactionAction({}, formData({ ...base, ...extra }));
+    expect(result.error).toMatch(/can't be a refund/);
+    expect(transactionCreateMock).not.toHaveBeenCalled();
+    expect(transactionMock).not.toHaveBeenCalled();
+  });
+
+  it("logs a shared refund from the personal budget the same way", async () => {
+    householdMemberFindFirstMock.mockResolvedValue({ id: "member-1", household: { budgetMonthStartDay: 1 } });
+    const fd = withSplit({ ...base, householdId: "household-1" }, ["25", "25"], ["50", "0"]);
+    expect(await createSharedExpenseFromPersonalBudgetAction({}, fd)).toEqual({});
+    expect(transactionCreateMock.mock.calls[0][0].data).toMatchObject({
+      amount: -50,
+      splits: { create: [{ amountOwed: -25, amountPaid: -50 }, { amountOwed: -25, amountPaid: 0 }] },
+    });
+  });
+
+  it("keeps an edited refund a refund, split included", async () => {
+    const { prisma } = await import("@/lib/prisma");
+    const fd = withSplit({ ...base, id: "tx-1", amount: "40" }, ["20", "20"], ["40", "0"]);
+    expect(await updateTransactionAction({}, fd)).toEqual({});
+    expect(prisma.transaction.update).toHaveBeenCalledWith({
+      where: { id: "tx-1" },
+      data: expect.objectContaining({
+        amount: -40,
+        splits: {
+          create: [
+            { householdMemberId: "member-1", amountOwed: -20, amountPaid: -40 },
+            { householdMemberId: "member-2", amountOwed: -20, amountPaid: 0 },
+          ],
+        },
+      }),
+    });
+  });
+
+  it.each([
+    ["a recurring item", { recurringTemplateId: "tpl-1", plannedExpenseId: null, plannedExpense: null }],
+    [
+      "a planned bill",
+      { recurringTemplateId: null, plannedExpenseId: "bill-1", plannedExpense: { category: { type: "EXPENSE" } } },
+    ],
+  ])("won't turn a payment for %s into a refund", async (_name, link) => {
+    transactionFindFirstMock.mockResolvedValue({ id: "tx-1", ...link });
+    const result = await updateTransactionAction({}, formData({ ...base, id: "tx-1" }));
+    expect(result.error).toMatch(/can't be a refund/);
+    expect(transactionMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("splitTransactionAction (GAP-101)", () => {
   const date = new Date("2026-12-20T00:00:00.000Z");
   const expense = {

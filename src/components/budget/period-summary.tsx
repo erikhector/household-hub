@@ -57,14 +57,17 @@ export function PeriodSummary({
 }) {
   const hrefFor = categoryHref ? (item: CategoryTotal) => categoryHref(item.id) : undefined;
   const numberFormat = createBudgetMoneyFormat(locale, currencyCode, hideAmounts);
+  // What went out, for every share below. Not `expense`: a category refunds
+  // took below zero (GAP-90) lowers that, and shares of it could pass 100%.
+  const wentOut = expenseByCategory.reduce((sum, item) => sum + Math.max(0, item.total), 0);
   // The card's point in one line: what most of the money went on.
   const top = expenseByCategory.reduce<CategoryTotal | null>(
     (max, item) => (item.total > (max?.total ?? 0) ? item : max),
     null,
   );
   const topNote =
-    top && expense > 0
-      ? format(dict.topShare, { name: top.name, percent: Math.round((top.total / expense) * 100) })
+    top && wentOut > 0
+      ? format(dict.topShare, { name: top.name, percent: Math.round((top.total / wentOut) * 100) })
       : undefined;
 
   // The donut's slices: the five largest categories and the rest as
@@ -147,7 +150,7 @@ export function PeriodSummary({
               <CategoryBreakdown
                 title={`${dict.expensesByCategory} · ${numberFormat.format(expense)}`}
                 items={expenseByCategory}
-                total={expense}
+                total={wentOut}
                 emptyMessage={dict.noExpenses}
                 numberFormat={numberFormat}
                 // GAP-12: expense rows carrying a `limit` (attached by the page
@@ -165,6 +168,7 @@ export function PeriodSummary({
                     slices={slices}
                     otherKey="other"
                     totalLabel={dict.donutTotal}
+                    totalValue={expense}
                     dict={{
                       share: dict.donutShare,
                       seeTransactions: dict.donutSee,

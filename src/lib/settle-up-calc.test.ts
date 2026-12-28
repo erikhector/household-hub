@@ -423,3 +423,49 @@ describe("PERF-12 bounded inputs match the full history", () => {
     expect(sumTransfersByPair([])).toEqual([]);
   });
 });
+
+describe("refunds (GAP-90)", () => {
+  // Alice paid a 100 bill shared 50/50, so Bob owes her 50. She gets the
+  // refund too.
+  const bill: SplitTransaction = {
+    amount: 100,
+    splits: [
+      { householdMemberId: "alice", amountOwed: 50, amountPaid: 100 },
+      { householdMemberId: "bob", amountOwed: 50, amountPaid: 0 },
+    ],
+  };
+  const refundOf = (part: number, received: [number, number]): SplitTransaction => ({
+    amount: -100 * part,
+    splits: [
+      { householdMemberId: "alice", amountOwed: -50 * part, amountPaid: -received[0] },
+      { householdMemberId: "bob", amountOwed: -50 * part, amountPaid: 0 - received[1] },
+    ],
+  });
+
+  it("clears the debt when the whole bill is refunded", () => {
+    expect(computeNetBalances([bill, refundOf(1, [100, 0])])).toEqual([]);
+  });
+
+  it("halves the debt when half of it is", () => {
+    expect(simplifyDebts(computeNetBalances([bill, refundOf(0.5, [50, 0])]))).toEqual([
+      { fromMemberId: "bob", toMemberId: "alice", amount: 25 },
+    ]);
+  });
+
+  it("adds to the debt when the member who owed gets the money", () => {
+    expect(simplifyDebts(computeNetBalances([bill, refundOf(1, [0, 100])]))).toEqual([
+      { fromMemberId: "bob", toMemberId: "alice", amount: 100 },
+    ]);
+  });
+
+  it("leaves nothing due on the refund and nothing owed while the shop still has the money", () => {
+    const pending = refundOf(1, [0, 0]);
+    expect(remainingDue(pending)).toBe(0);
+    expect(computeNetBalances([pending])).toEqual([]);
+  });
+
+  it("is settled once each member has their own share back", () => {
+    expect(isSettledBill(refundOf(1, [50, 50]))).toBe(true);
+    expect(isSettledBill(refundOf(1, [100, 0]))).toBe(false);
+  });
+});

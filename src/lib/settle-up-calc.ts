@@ -12,6 +12,12 @@
 // share). Whatever nobody has paid yet is still owed *to the bill* (the
 // landlord, the shop …), not to another member. On top of that,
 // MemberSettlement rows record members paying each other back.
+//
+// A split refund (GAP-90) is the same bill with every number negated: the
+// amount, the shares and what each member got back. The formulas below then
+// reverse who owes whom without a case of their own: whoever received more
+// than their share owes the rest to the others. Money the shop hasn't given
+// back yet is nobody's debt, so `remainingDue` stays 0 for it.
 
 type SplitShare = {
   householdMemberId: string;

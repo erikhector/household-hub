@@ -120,6 +120,24 @@ describe("GET /dashboard/budget/export", () => {
     );
   });
 
+  it("exports a refund as a plain negative expense, so the column still sums (GAP-90)", async () => {
+    transactionFindManyMock.mockResolvedValue([
+      {
+        id: "txn-2",
+        date: new Date("2026-03-11T00:00:00.000Z"),
+        category: { name: "Clothes" },
+        type: "EXPENSE",
+        amount: -400,
+        description: "Jacket",
+        isRecurring: false,
+      },
+    ]);
+
+    const csv = await (await GET()).text();
+
+    expect(csv).toContain("2026-03-11,Clothes,Expense,-400,Jacket,No\r\n");
+  });
+
   it("rejects an unauthenticated request the same way requireHousehold does elsewhere (redirect)", async () => {
     requireHouseholdMock.mockRejectedValue(new Error("REDIRECT:/login"));
 

@@ -257,6 +257,25 @@ describe("transactions", () => {
     expect(form.description).toBeUndefined();
   });
 
+  it("keeps a refund a refund, given and sent as positive numbers (GAP-90)", async () => {
+    mocks.transactionFindFirst.mockResolvedValue({
+      ...stored,
+      type: "EXPENSE",
+      amount: -300,
+      splits: [
+        { householdMemberId: "m1", amountOwed: -150, amountPaid: -300 },
+        { householdMemberId: "m2", amountOwed: -150, amountPaid: 0 },
+      ],
+    });
+    await call("update_transaction", { transactionId: "t1", description: "Returned" });
+    expect(postedForm(mocks.updateTransactionAction)).toMatchObject({
+      amount: "300",
+      refund: "on",
+      splitAmount: ["150", "150"],
+      splitPaid: ["300", "0"],
+    });
+  });
+
   it("answers not found for a transaction outside the household", async () => {
     mocks.transactionFindFirst.mockResolvedValue(null);
     const result = await call("update_transaction", { transactionId: "t-other", amount: 5 });

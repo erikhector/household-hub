@@ -1068,6 +1068,44 @@ describe("typed personal amounts (UX-30)", () => {
   });
 });
 
+describe("personal refunds (GAP-90)", () => {
+  const base = { categoryId: "cat-1", amount: "400", date: "2026-01-15", isRecurring: "", refund: "on" };
+  const unlinked = { id: "t1", recurringTemplateId: null, plannedExpenseId: null, plannedExpense: null };
+
+  it("stores the typed amount negative on the user's expense row", async () => {
+    categoryFindFirstMock.mockResolvedValue({ id: "cat-1", name: "Clothes", type: "EXPENSE" });
+    transactionCreateMock.mockResolvedValue({ id: "new-tx" });
+    expect(await createPersonalTransactionAction({}, formData(base))).toEqual({ createdId: "new-tx" });
+    expect(transactionCreateMock.mock.calls[0][0].data).toMatchObject({ amount: -400, type: "EXPENSE", userId: "user-1" });
+  });
+
+  it("refuses a typed negative amount, an income category and a repeating refund", async () => {
+    categoryFindFirstMock.mockResolvedValue({ id: "cat-1", name: "Clothes", type: "EXPENSE" });
+    const negative = await createPersonalTransactionAction({}, formData({ ...base, amount: "-400" }));
+    expect(negative.error).toBe("Amount must be greater than zero");
+    const repeating = await createPersonalTransactionAction({}, formData({ ...base, repeatsMonthly: "on" }));
+    expect(repeating.error).toMatch(/can't be a refund/);
+    categoryFindFirstMock.mockResolvedValue({ id: "cat-1", name: "Salary", type: "INCOME" });
+    const income = await createPersonalTransactionAction({}, formData(base));
+    expect(income.error).toBe("Only an expense category can take a refund");
+    expect(transactionCreateMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps an edited refund a refund, but won't make a bill's payment one", async () => {
+    categoryFindFirstMock.mockResolvedValue({ id: "cat-1", type: "EXPENSE" });
+    transactionFindFirstMock.mockResolvedValue(unlinked);
+    transactionUpdateMock.mockResolvedValue({});
+    expect(await updatePersonalTransactionAction({}, formData({ ...base, id: "t1", amount: "350" }))).toEqual({});
+    expect(transactionUpdateMock.mock.calls[0][0].data.amount).toBe(-350);
+
+    transactionUpdateMock.mockClear();
+    transactionFindFirstMock.mockResolvedValue({ ...unlinked, recurringTemplateId: "tpl-1" });
+    const linked = await updatePersonalTransactionAction({}, formData({ ...base, id: "t1" }));
+    expect(linked.error).toMatch(/can't be a refund/);
+    expect(transactionUpdateMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("splitPersonalTransactionAction (GAP-101)", () => {
   const date = new Date("2026-12-20T00:00:00.000Z");
   const expense = {

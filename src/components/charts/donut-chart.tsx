@@ -81,6 +81,7 @@ export function DonutChart({
   slices,
   otherKey,
   totalLabel,
+  totalValue,
   dict,
   locale,
   currencyCode,
@@ -91,6 +92,9 @@ export function DonutChart({
   otherKey?: string;
   /** What the hole says with nothing picked ("Spent this month"). */
   totalLabel: string;
+  /** The amount beside it. The slices can add up to more: a category that
+   * refunds took below zero (GAP-90) has no slice but does lower the total. */
+  totalValue: number;
   dict: DonutDict;
   locale: string;
   currencyCode?: string | null;
@@ -103,7 +107,7 @@ export function DonutChart({
   const toggle = (key: string) => setSelectedKey((current) => (current === key ? null : key));
   const percentOf = (value: number) => Math.round((value / total) * 100);
 
-  const centreAmount = numberFormat.format(selected ? selected.value : total);
+  const centreAmount = numberFormat.format(selected ? selected.value : totalValue);
 
   // The slice in the accent: the picked one, else the largest named one.
   const emphasisedKey = selected?.key ?? slices.find((s) => s.key !== otherKey)?.key ?? null;

@@ -625,6 +625,45 @@ describe("loadPersonalBudgetPosition", () => {
     expect(position.safeToSpendBreakdown).toMatchObject({ duePayments: 0 });
   });
 
+  it("takes the user's share of a refund off their spending, whoever got the money (GAP-90)", async () => {
+    setPersonalTransactions([personalTx("Salary", "INCOME", 1000, 5)]);
+    personalTemplateFindManyMock.mockResolvedValue([]);
+    personalAckFindManyMock.mockResolvedValue([]);
+    templateSplitFindManyMock.mockResolvedValue([]);
+    templateAckFindManyMock.mockResolvedValue([]);
+    setSettlements([]);
+    // My partner paid a 600 bill shared 50/50 and got half of it back.
+    const row = (id: string, amount: number, day: number) => ({
+      id,
+      amount,
+      type: "EXPENSE",
+      date: new Date(2026, 8, day),
+      category: { name: "Clothes" },
+      splits: [split("m-me", "Me", amount / 2, 0), split("m-p", "Partner", amount / 2, amount)],
+    });
+    const load = async (memberId: string, bills: AnyRow[]) => {
+      householdMemberFindManyMock.mockResolvedValue([{ id: memberId, household: { id: "h1", name: "Home" } }]);
+      setBills(bills);
+      return loadPersonalBudgetPosition({ userId: "user-1", monthStart, monthEnd, sharedLabel: "Shared" });
+    };
+    const bill = row("bill", 600, 3);
+    const refund = row("refund", -300, 10);
+
+    const mine = await load("m-me", [bill, refund]);
+    expect((await load("m-me", [bill])).expense).toBe(300);
+    expect(mine.expense).toBe(150);
+    expect(mine.safeToSpend).toBe(850);
+    expect(mine.householdDebts[0].owedToMembers).toBe(150);
+    expect(mine.sharedPostedRows.find((r) => r.amount < 0)).toMatchObject({
+      amount: -150,
+      paidByNames: ["Partner"],
+      leftDue: 0,
+    });
+
+    expect((await load("m-p", [bill])).expense).toBe(300);
+    expect((await load("m-p", [bill, refund])).expense).toBe(150);
+  });
+
   it("works with no household at all", async () => {
     setPersonalTransactions([personalTx("Salary", "INCOME", 1000, 5)]);
     personalTemplateFindManyMock.mockResolvedValue([]);
