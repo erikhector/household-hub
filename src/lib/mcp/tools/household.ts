@@ -8,8 +8,9 @@ import { fromActionResult, runTool, toFormData, toolError, toolOk } from "@/lib/
 import { AGENDA_MAX_DAYS, dayNumberToDate, eventDayNumber, parseEventDate } from "@/lib/household-events";
 import { RECIPE_TAGS, WEEKDAY_COUNT, parseRecipeTags, parseWeekdayTags } from "@/lib/recipe-tags";
 import { getNotificationHistory } from "@/lib/notifications";
+import { normalizeNoteBody } from "@/lib/household-notes";
 import { loadUpcomingEvents } from "@/app/dashboard/calendar/upcoming";
-import { createNoteAction, deleteNoteAction, setNotePinnedAction } from "@/app/dashboard/household/notes-actions";
+import { createNoteAction, deleteNoteAction, setNotePinnedAction, updateNoteAction } from "@/app/dashboard/household/notes-actions";
 import { createEventAction, deleteEventAction, updateEventAction } from "@/app/dashboard/calendar/actions";
 import { dismissAllNotificationsAction, dismissNotificationAction } from "@/lib/actions/notifications";
 import {
@@ -129,7 +130,7 @@ export function registerHouseholdTools(server: McpServer) {
       }),
   );
 
-  // --- Notes board (GAP-16/61): add, pin, delete; the app has no edit. ---
+  // --- Notes board (GAP-16/61): add, edit (GAP-108), pin, delete. ---
 
   server.registerTool(
     "list_notes",
@@ -172,7 +173,7 @@ export function registerHouseholdTools(server: McpServer) {
     "add_note",
     {
       title: "Add a note to the board",
-      description: "Posts a note on the household's notes board, as you. Notes can't be edited afterwards, only deleted.",
+      description: "Posts a note on the household's notes board, as you. Use update_note to change its text later.",
       inputSchema: { body: z.string().min(1) },
     },
     ({ body }) =>
@@ -180,15 +181,27 @@ export function registerHouseholdTools(server: McpServer) {
         const result = await createNoteAction({}, toFormData({ body }));
         if (result.error) return toolError(result.error);
         // The action doesn't return the new row; it's this household's
-        // newest note with the same (trimmed) text.
+        // newest note with the same text, as the action stored it.
         const { household } = await requireHousehold();
         const note = await prisma.householdNote.findFirst({
-          where: { householdId: household.id, body: body.trim() },
+          where: { householdId: household.id, body: normalizeNoteBody(body) },
           orderBy: { createdAt: "desc" },
           select: { id: true },
         });
         return toolOk({ ok: true, id: note?.id ?? null });
       }),
+  );
+
+  server.registerTool(
+    "update_note",
+    {
+      title: "Edit a note",
+      description:
+        "Replaces a note's text with body; send the whole text, not just the change. Any member may edit any note, and its author, date and pin stay as they are.",
+      inputSchema: { noteId: z.string(), body: z.string().min(1) },
+    },
+    // The action itself answers with an error when there's no such note.
+    ({ noteId, body }) => runTool(async () => fromActionResult(await updateNoteAction(noteId, {}, toFormData({ body })))),
   );
 
   server.registerTool(

@@ -617,7 +617,7 @@ locale-specific URLs) — it's a considered tradeoff, not an oversight.
     the "Shopping" auto-add setting (`setAutoAddLowStockToListAction`,
     AUTO-8) — day-to-day shopping behaviour, not administration — and the
     shared notes board (GAP-16, see "Household notes board" below), where
-    any member can add or delete any note.
+    any member can add, edit or delete any note.
   - `src/app/dashboard/household/page.tsx` renders remove-member controls
     (`MemberList`) and the delete-household danger zone
     (`DeleteHouseholdDialog`, which requires typing the household's name to
@@ -9247,19 +9247,34 @@ from a pure list/calendar app; this is the minimal version of it.
   `src/lib/household-notes.ts`, shared with the textarea's `maxLength`)
   characters. The author is always the caller's own household-member id,
   resolved from the session, never a client-supplied one.
+  Line breaks are stored as `\n` (`normalizeNoteBody`): a form sends them as
+  `\r\n`, which would count double against the limit.
   `deleteNoteAction` is a click action behind the shared `ConfirmDialog`.
-  Both scope every query by the session household from
+  Every query is scoped by the session household from
   `requireHousehold()`; delete is a `deleteMany` on `{ id, householdId }`,
   so another household's note id is a silent no-op.
-- **Permissions**: any member may delete any note, not just its author or
-  the owner — same as `deleteShoppingListAction`. The board is shared
+- **Editing** (GAP-108): a note's Edit button ("Edit note by {name}") opens
+  its text in a sheet (`note-edit-dialog.tsx`). `updateNoteAction(noteId, …)`
+  validates like the add form and is an `updateMany` on
+  `{ id, householdId }` that writes only `body`: the author, date and pin
+  stay whoever edits, since the name says who posted the note, not who last
+  changed it. When no row matched (the note was deleted meanwhile, or the id
+  is another household's) it returns `householdNoteNotFound`, unlike delete
+  and pin, because the caller holds text that wasn't saved. The sheet is
+  mounted by the board, not the row, so on any error or dropped request it
+  stays open with the typed text even when the refresh drops the deleted
+  note from the list; it can't be closed while a save is on its way.
+  `e2e/note-edit.spec.ts`.
+- **Permissions**: any member may edit or delete any note, not just its
+  author or the owner — same as `deleteShoppingListAction`. The board is shared
   scratch space, a note is usually cleared by whoever dealt with it, and
   gating it would strand notes from members who've left.
 - **UI** (`src/components/household/household-notes.tsx`): an add form
   above a flat, newest-first list. Each note shows its body (line breaks
   kept), the author's display name (or "Former member") and the date, with
-  the year only when it isn't the current one. Add, pin and delete — no
-  edit or rich text.
+  the year only when it isn't the current one. Add, edit, pin and delete;
+  no rich text. The row's buttons sit beside the byline, under the text, so
+  the text keeps a phone's full width.
 - **Dropped requests** (UX-205, M8): a request that never arrives (offline,
   a flaky mobile connection) is caught on Add note, Pin and Delete and
   shown as the `notes.saveFailed` toast instead of reaching the dashboard
@@ -9928,9 +9943,9 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
   page).
 - **Household tools (MCP-7)**, in `src/lib/mcp/tools/household.ts`, each
   write through the app's own action and its role check:
-  - notes board: `list_notes`, `add_note`, `set_note_pinned`, `delete_note`
-    (the board has no edit, so neither do the tools; the pin cap is the
-    action's);
+  - notes board: `list_notes`, `add_note`, `update_note` (the text only; a
+    missing note is a tool error), `set_note_pinned`, `delete_note` (the pin
+    cap is the action's);
   - calendar: `list_events` (a date and up to 730 days, one row per
     occurrence with repeats expanded, via `loadUpcomingEvents`),
     `create_event`, `update_event` (fields left out keep their value;
