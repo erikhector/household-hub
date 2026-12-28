@@ -3,12 +3,15 @@ import bcrypt from "bcryptjs";
 import type { Client } from "pg";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { sv } from "@/lib/i18n/dictionaries/sv";
+import { format } from "@/lib/i18n/format";
+import { hashToken } from "@/lib/token-hash";
 import { DASHBOARD_ROUTES, PUBLIC_ROUTES, type UiRoute } from "./routes";
 import { E2E_HOUSEHOLD, E2E_USER, E2E_USER_SV, STORAGE_STATE, STORAGE_STATE_SV } from "./seed";
 import { budgetTag, insertHouseholdCategory, todayUtc } from "./budget-seed";
 import { mondayOf, unique, uniqueId, withDb } from "./db";
-import { E2E_SHOPPING_LIST, E2E_WORKER } from "./seed-data";
+import { E2E_PASSWORD, E2E_SHOPPING_LIST, E2E_WORKER } from "./seed-data";
 import {
+  cutOff,
   dismissCookieNotice,
   expectHydrated,
   expectNoHorizontalOverflow,
@@ -377,7 +380,7 @@ for (const locale of LOCALES) {
         await expect.poll(() => layout(message, "body"), `the bell's message ${at}`).toEqual(WHOLE);
         // The row's ✕ too: the panel itself ends on the screen.
         const dismiss = page.getByRole("menuitem", { name: locale === "sv" ? "Avfärda" : "Dismiss", exact: true });
-        await expect(dismiss, `the ✕ ${at}`).toBeInViewport({ ratio: 1 });
+        await expect.poll(() => cutOff(dismiss), { message: `px of the ✕ cut off ${at}`, timeout: 20_000 }).toBeLessThan(0.5);
         await page.keyboard.press("Escape");
         await page.keyboard.press("Escape");
         await expect(message).toBeHidden();
@@ -981,5 +984,174 @@ for (const locale of LOCALES) {
         await expectSurvivesDoubleText(page, route);
       });
     }
+  });
+
+  // UX-230: the sweep above never submits a form and only opens a dead
+  // invite, so it missed what these cards hold after that: a resend button
+  // wider than its card (which clips it), and a surname cut at its edge.
+  test.describe(`sign-up, login and invite cards at 200% text (${locale})`, () => {
+    test.use({ storageState: { cookies: [], origins: [] } });
+    const t = (locale === "sv" ? sv : en).auth;
+    // Submitting is a server round trip (a bcrypt hash and, for signup, a
+    // failed email send), which can outlast the 5 s default.
+    const ROUND_TRIP = { timeout: 20_000 };
+    let email: string;
+    let token: string;
+    let householdName: string;
+    let inviterId: string;
+
+    test.beforeEach(async ({ context, baseURL }) => {
+      await setLocaleCookie(context, baseURL!, locale);
+      await dismissCookieNotice(context, baseURL!);
+      email = `${uniqueId("ux230")}@squirrel.test`;
+      token = uniqueId("ux230-invite");
+      householdName = unique("Text size house");
+      inviterId = uniqueId("e2e-ux230-inviter");
+    });
+    test.afterEach(async () => {
+      await withDb(async (client) => {
+        await client.query(`DELETE FROM "Invitation" WHERE token = $1`, [hashToken(token)]);
+        await client.query(`DELETE FROM "Household" WHERE name = $1`, [householdName]);
+        await client.query(`DELETE FROM "User" WHERE email = $1 OR id = $2`, [email, inviterId]);
+      });
+    });
+
+    /** At 200% text every label is inside its button, and every button and
+     * every line of text is inside the card, which clips what isn't. */
+    async function expectCardHoldsItsText(page: Page) {
+      await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+      await expect(async () => {
+        const { buttons, outside } = await page.evaluate(() => {
+          const card = document.querySelector<HTMLElement>('main [data-slot="card"]')!;
+          const outside: string[] = [];
+          const check = (what: string, inner: DOMRect, outer: DOMRect) => {
+            if (
+              inner.left < outer.left - 0.5 ||
+              inner.right > outer.right + 0.5 ||
+              inner.top < outer.top - 0.5 ||
+              inner.bottom > outer.bottom + 0.5
+            )
+              outside.push(
+                `${what}: ${Math.round(inner.left)}-${Math.round(inner.right)} px in ${Math.round(outer.left)}-${Math.round(outer.right)} px`,
+              );
+          };
+          const edge = card.getBoundingClientRect();
+          const buttons = [...card.querySelectorAll<HTMLElement>('[data-slot="button"]')];
+          for (const button of buttons) check(`button "${button.textContent}"`, button.getBoundingClientRect(), edge);
+          const texts = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+          for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const button = node.parentElement!.closest<HTMLElement>('[data-slot="button"]');
+            for (const rect of range.getClientRects()) {
+              check(`"${node.nodeValue}" in the card`, rect, edge);
+              if (button) check(`"${node.nodeValue}" in its button`, rect, button.getBoundingClientRect());
+            }
+          }
+          return { buttons: buttons.length, outside };
+        });
+        expect(buttons).toBeGreaterThan(0);
+        expect(outside).toEqual([]);
+      }).toPass(ROUND_TRIP);
+    }
+
+    test("the sign-up form, then the Account created view", async ({ page }) => {
+      await page.goto("/signup");
+      const submit = page.getByRole("button", { name: t.signup.submit, exact: true });
+      await expectHydrated(submit);
+      await expectCardHoldsItsText(page);
+      await page.getByLabel(t.signup.yourName).fill("Text Size");
+      await page.getByLabel(t.signup.householdName).fill(householdName);
+      await page.getByLabel(t.signup.email).fill(email);
+      await page.getByLabel(t.signup.password, { exact: true }).fill(E2E_PASSWORD);
+      await page.getByLabel(t.signup.confirmPassword).fill(E2E_PASSWORD);
+      await submit.click();
+      // No email goes out from the e2e server, so this is the title it gets.
+      await expect(page.getByRole("heading", { name: t.signup.accountCreatedTitle })).toBeVisible(ROUND_TRIP);
+      await expect(page.getByRole("button", { name: t.signup.resend })).toBeVisible();
+      await expectCardHoldsItsText(page);
+    });
+
+    test("login with an unverified account", async ({ page }) => {
+      const passwordHash = await bcrypt.hash(E2E_PASSWORD, 4);
+      await withDb((client) =>
+        client.query(`INSERT INTO "User" (id, email, "passwordHash", "displayName") VALUES ($1, $2, $3, 'Text size')`, [
+          uniqueId("e2e-ux230-user"),
+          email,
+          passwordHash,
+        ]),
+      );
+      await page.goto("/login");
+      const submit = page.getByRole("button", { name: t.login.submit, exact: true });
+      await expectHydrated(submit);
+      await page.getByLabel(t.login.email).fill(email);
+      await page.getByLabel(t.login.password, { exact: true }).fill(E2E_PASSWORD);
+      await submit.click();
+      await expect(page.getByRole("button", { name: t.login.resendVerification })).toBeVisible(ROUND_TRIP);
+      await expectCardHoldsItsText(page);
+
+      const main = page.getByRole("main");
+      const label = (await main.getByText(t.login.password, { exact: true }).boundingBox())!;
+      const forgot = (await main.getByRole("link", { name: t.login.forgotPassword }).boundingBox())!;
+      const apart = forgot.x - (label.x + label.width) >= 8 || forgot.y >= label.y + label.height;
+      expect(apart, "the password label and the forgot-password link touch").toBe(true);
+    });
+
+    async function openInvite(page: Page, householdId: string = E2E_HOUSEHOLD.id) {
+      await withDb(async (client) => {
+        await client.query(
+          `INSERT INTO "User" (id, email, "passwordHash", "displayName") VALUES ($1, $2, 'unused', 'Maria Långtefternamnsson')`,
+          [inviterId, `${inviterId}@squirrel.test`],
+        );
+        await client.query(
+          `INSERT INTO "Invitation" (id, "householdId", token, "expiresAt", "invitedById")
+           VALUES ($1, $2, $3, now() + interval '1 day', $4)`,
+          [uniqueId("e2e-ux230-invitation"), householdId, hashToken(token), inviterId],
+        );
+      });
+      await page.goto(`/join/${token}`);
+      await expect(page.getByRole("heading", { level: 1 })).toContainText("Långtefternamnsson");
+    }
+
+    test("an invite from someone with a long surname", async ({ page }) => {
+      await openInvite(page);
+      await expect(page.getByRole("button", { name: t.join.submit })).toBeVisible();
+      await expectCardHoldsItsText(page);
+    });
+
+    test("the account created view after joining a household with a long name", async ({ page }) => {
+      // Its own household, so its name can be one long word: the message
+      // repeats it. afterEach deletes it, and the user who joins, by email.
+      householdName = unique("Textstorlekshushållsgemenskapen");
+      const householdId = uniqueId("e2e-ux230-household");
+      await withDb((client) =>
+        client.query(`INSERT INTO "Household" (id, name, "currencyCode") VALUES ($1, $2, 'SEK')`, [
+          householdId,
+          householdName,
+        ]),
+      );
+      await openInvite(page, householdId);
+      const submit = page.getByRole("button", { name: t.join.submit, exact: true });
+      await expectHydrated(submit);
+      await page.getByLabel(t.join.yourName).fill("Text Size");
+      await page.getByLabel(t.join.email).fill(email);
+      await page.getByLabel(t.join.password, { exact: true }).fill(E2E_PASSWORD);
+      await page.getByLabel(t.join.confirmPassword).fill(E2E_PASSWORD);
+      await submit.click();
+      await expect(page.getByRole("button", { name: t.join.resend })).toBeVisible(ROUND_TRIP);
+      await expect(
+        page.getByRole("main").getByText(format(t.join.verificationSendFailedDescription, { household: householdName })),
+      ).toBeVisible();
+      await expectCardHoldsItsText(page);
+    });
+
+    test.describe("signed in", () => {
+      test.use({ storageState: locale === "sv" ? STORAGE_STATE_SV : STORAGE_STATE });
+      test("an invite from someone with a long surname", async ({ page }) => {
+        await openInvite(page);
+        await expect(page.getByRole("button", { name: t.join.accept })).toBeVisible();
+        await expectCardHoldsItsText(page);
+      });
+    });
   });
 }

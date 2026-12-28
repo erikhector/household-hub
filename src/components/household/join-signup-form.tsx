@@ -3,7 +3,7 @@
 import { useActionState, useEffect, type FormEvent } from "react";
 import Link from "next/link";
 import { MailCheck, AlertTriangle, Lock, Mail, Sparkles, User } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, wrappingButtonClass } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
@@ -23,6 +23,7 @@ import type { SignupState } from "@/lib/actions/auth";
 import { format } from "@/lib/i18n/format";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import { PendingLabel } from "@/components/ui/pending-label";
+import { cn } from "@/lib/utils";
 
 const initialState: SignupState = {};
 const initialResendState: ResendVerificationForLoginState = {};
@@ -125,7 +126,7 @@ export function JoinSignupForm({
           <MailCheck className="size-10 text-muted-foreground" />
         )}
         {(sendFailed || !state.emailError) && (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-muted-foreground wrap-anywhere">
             {sendFailed
               ? format(dict.verificationSendFailedDescription, { household: state.householdName ?? "" })
               : format(dict.verificationSentDescription, {
@@ -139,7 +140,7 @@ export function JoinSignupForm({
         ) : (
           <form action={resendFormAction}>
             <input type="hidden" name="email" value={state.email ?? ""} />
-            <Button type="submit" variant="outline" disabled={resendPending}>
+            <Button type="submit" variant="outline" disabled={resendPending} className={wrappingButtonClass}>
               {resendPending ? dict.resending : dict.resend}
             </Button>
             {resendState.error && (
@@ -257,7 +258,7 @@ export function JoinSignupForm({
         </Link>
         {legalDict.consentSuffix}
       </p>
-      <Button type="submit" disabled={pending} className="w-full">
+      <Button type="submit" disabled={pending} className={cn("w-full", wrappingButtonClass)}>
         <Sparkles className="size-4" />
         <PendingLabel pending={pending} busy={dict.creating} idle={dict.submit} />
       </Button>

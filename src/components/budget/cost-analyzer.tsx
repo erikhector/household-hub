@@ -1,6 +1,7 @@
 // Pure presentational — no client interactivity needed, so this renders
-// straight from the Server Component that fetches/aggregates the data
-// (src/app/dashboard/budget/page.tsx), same convention as PeriodSummary.
+// straight from the Server Component that loads the data
+// (src/app/dashboard/budget/page.tsx, through src/lib/budget/load-price-insights.ts),
+// same convention as PeriodSummary.
 //
 // Charting approach: no charting library is installed in this app. UX-39
 // moved both charts here onto the shared kit in src/components/charts/
@@ -54,7 +55,7 @@ import { createBudgetMoneyFormat, createMoneyFormat, type BudgetMoneyFormat } fr
 import { BarChart } from "@/components/charts/bar-chart";
 import { Sparkline } from "@/components/charts/sparkline";
 
-export type MonthlySpendPoint = { month: string; total: number };
+type MonthlySpendPoint = { month: string; total: number };
 export type { StoreComparison };
 
 export function CostAnalyzer({

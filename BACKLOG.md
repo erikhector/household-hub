@@ -101,33 +101,6 @@ Parallel-safe except where noted.
 
 ### Maintainability
 
-- [ ] **MAINT-141. Flaky: the bell panel's ✕ is a rounding step short of fully in view** (high, S) —
-      `e2e/text-size.mobile.spec.ts:368`, "the bell's panel shows the whole
-      message on the screen", on `mobile`, `en` and `sv`. Failing assertion,
-      line 380, at 200% text: `expect(dismiss).toBeInViewport({ ratio: 1 })`
-      gets 0.9999999403953552. That is 1 − 2⁻²⁴, one float32 step below 1, so
-      it looks like rounding and not a ✕ that is really cut off. Seen on
-      2026-12-27: 11 of 60 on clean `next` at 23c73e1c; 4 of 20 at a2665d4e
-      (#2511) and in its full `ci:local`; in both full runs at c0f0312e
-      (#2513, before its rebase), whose next full run passed. It can turn
-      any builder's gate and the release PR red.
-      To reproduce, keep tracing on: with the config's `retain-on-failure`
-      it fails about one time in five, but with `--trace off` it passed 180
-      of 180 (8a452b8f, b30cdb77 and 23c73e1c), so a green run without traces
-      proves nothing. Why tracing matters isn't known.
-      Fix: find where the fraction comes from first (the panel's or the
-      row's sub-pixel position at 200%). Then either put the ✕ on whole
-      pixels in the app, or have the test compare the ✕'s box with both the
-      panel's visible box and the screen's edges, which asks the same
-      without the ratio's rounding. The screen's edges alone ask less: the
-      panel clips what runs past it (`overflow-x-hidden overflow-y-auto` in
-      `src/components/ui/dropdown-menu.tsx`), so a ✕ can be cut off there
-      with its box still on the screen.
-      Don't just lower the ratio: 0.99 would pass a ✕ that is cut off.
-      Acceptance: `npx playwright test e2e/text-size.mobile.spec.ts
-      --project=mobile -g "the bell's panel" --repeat-each=30`, without
-      `--trace off`, passes every run, and the test still fails when the ✕
-      is pushed 1 px off the screen, or 1 px past the panel's edge.
 - [ ] **MAINT-140. Flaky: the Discover sheet isn't there after it is
       reopened** (medium, S) `[!]` — cause unknown; blocked until a failure
       leaves a trace. `e2e/recipe-discover.spec.ts:299`, "ask for ideas
@@ -163,38 +136,6 @@ Parallel-safe except where noted.
       and drop the `eslint` ignore in `.github/dependabot.yml`.
 
 ### UX
-
-- [ ] **UX-230. Keep the sign-up, login and invite cards' text inside the card at 200% text** (impact: med, effort: S) —
-      on Pixel 7 at 200% text, "Skicka verifieringslänk igen" is wider than
-      its card on the page right after signing up: the card cuts off both of
-      its sides (box 12–400 px in a card at 32–380 px). On `/login` with an
-      unverified account the same label runs out through both sides of its
-      button. English "Resend verification email" does both too, by less.
-      The invite page's "Skapa konto och gå med" doesn't fit its button
-      either, and on `/login` "Lösenord" touches "Glömt lösenordet?" with no
-      gap. A long surname in the invite's title (tried: "Långtefternamnsson")
-      is cut by the card's edge and takes the line under it along, so "sysslor
-      och" loses its end. Buttons are `whitespace-nowrap` at a fixed height;
-      the places are `src/components/auth/signup-form.tsx:333`,
-      `src/components/auth/login-form.tsx:123` (label row) and `:167`,
-      `src/components/household/join-signup-form.tsx:142` and `:260`, and the
-      `CardHeader` in `src/app/join/[token]/page.tsx:86`. Breaks M9. The
-      `text-200` sweep misses it: it never submits a form, and it only opens
-      a dead invite. Fix the buttons as the landing ones (`ctaClass` in
-      `src/app/page.tsx`) but keep their size at normal text:
-      `h-auto max-sm:h-auto pointer-coarse:h-auto min-h-8 max-sm:min-h-11
-      pointer-coarse:min-h-11 max-w-full py-1 whitespace-normal`. The
-      prefixed `h-auto`s are needed because `Button` sets `max-sm:h-11
-      pointer-coarse:h-11`, which a plain `h-auto` leaves in place. Also a
-      wrapping label row with a gap, and `min-w-0` with
-      `[overflow-wrap:anywhere]` on the invite title.
-      Acceptance: extend `e2e/text-size.mobile.spec.ts` (`mobile`, `en` and
-      `sv`): at 200% text, on the "Account created" view, on `/login` after
-      an unverified login and on `/join/<valid token>` with an inviter named
-      "Maria Långtefternamnsson", every button's label ends inside its
-      button, every button, title and description ends inside the card, and
-      the password label and "Forgot password?" are at least 8 px apart or on
-      separate rows.
 
 ---
 
@@ -563,46 +504,8 @@ access ("MCP server"), AnyList's queue, templates and planner search
 pantry, and price rises flagged per unit (GAP-9). Not filed: Plan to Eat's
 daily nutrition logger (a new area) and home screen widgets (need a native
 app, INFRA-3). The price trackers compare what you pay per unit at each
-store, and showed two gaps in ours. GAP-106 is built (see REQUIREMENTS.md,
-"Cost analyzer"); the other is open:
-
-- [ ] **GAP-107. Let an assistant answer "where is this cheapest?"** (impact: med, effort: M) —
-      from the same unit prices as Insights (GAP-106,
-      `src/lib/unit-price-calc.ts`), so both give the same figures.
-      GroceryTrack's connector
-      has a tool for the price per unit at each store. Ours covers the rest
-      of the budget page (MCP-6) but not the Insights tab's price figures.
-      Purchase prices by store come one item at a time, the last 10 each
-      (`get_inventory_item`), and `get_shopping_list` only has each row's
-      estimated price. So "which store is cheapest for this week's list?"
-      means opening every item on it. For expired food, `list_inventory`
-      with `expiringWithinDays: 0` already lists what is past its date and
-      still in stock, but not what it was worth, nor the items emptied after
-      their date, which the card counts (`computeExpiredWaste`). The on-hand
-      value can't be read at all.
-      Build a read-only `get_price_insights` in `src/lib/mcp/tools/budget.ts`.
-      It returns each item's price trend, each item's last price per unit at
-      every store (cheapest first, with date), the active lists' basket per
-      store with "N of M priced", what went past its date this month and
-      last (estimated dates kept apart, as on the card), and the on-hand
-      value with how many items have a known price. An optional `itemId`
-      narrows the trend and store prices to one item. Cap the item lists at
-      200 and return `total` and `truncated`, as `list_transactions` does.
-      Move the reads out of `CostAnalyzerSection`
-      (`src/app/dashboard/budget/page.tsx:137`) into a loader in `src/lib/`
-      that the page and the tool share. The loader takes `householdId` as an
-      argument, as `loadBudgetTabsData` does, and never calls
-      `requireHousehold()` itself: the page passes the household it resolved,
-      which in the read-only view (`?household=`) isn't the active one, and
-      the tool passes `household.id` from `requireHousehold()`. No migration.
-      It touches the budget page, so flag it under "Human-only areas"
-      (AUTOPILOT.md).
-      Acceptance: unit tests show that every query in the loader is scoped to
-      the `householdId` it was given, that the tool passes the session's
-      household, that another household's `itemId` gets an error and no data,
-      and that 201 items give 200 with `truncated: true`.
-      `e2e/mcp-budget.spec.ts` seeds one item at two stores, calls the tool
-      with its `itemId`, and gets both stores with the cheaper one first.
+store, and showed two gaps in ours, both built: GAP-106 (see
+REQUIREMENTS.md, "Cost analyzer") and GAP-107 ("MCP server").
 
 ## Needs a decision before building
 

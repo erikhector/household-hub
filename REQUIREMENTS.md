@@ -2938,10 +2938,12 @@ item is marked purchased with an estimated price
 (`togglePurchasedAction`, `src/app/dashboard/shopping-list/purchase-actions.ts`). Like
 `PeriodSummary`, it's a plain presentational component — all aggregation
 (grouping `PriceHistory` rows by month and by `inventoryItemId`) happens in
-`src/app/dashboard/budget/page.tsx`'s Server Component, scoped via
-`requireHousehold()` the same way every other query on the page is (through
-`inventoryItem: { householdId }`, since `PriceHistory` itself has no
-`householdId` column).
+`loadPriceInsights` (`src/lib/budget/load-price-insights.ts`), scoped to the
+household id it's given (through `inventoryItem: { householdId }`, since
+`PriceHistory` itself has no `householdId` column). The page passes the
+household it resolved, which in the read-only view isn't the active one, and
+the assistant's `get_price_insights` tool passes the session's (GAP-107), so
+both give the same figures.
 
 **Prices are compared per unit (GAP-106).** `PriceHistory.price` is what the
 whole purchased line cost, so one milk for 15 and later two for 30 used to
@@ -3019,7 +3021,7 @@ totals. Nothing stored changed.
   with no migration (no `wastedAt`/`wastedValue` columns, no per-write
   hook), computed by the pure `computeExpiredWaste`
   (`src/lib/inventory/expired-waste.ts`, unit-tested) from one extra
-  `InventoryItem` read in `CostAnalyzerSection` (items whose `expiresAt`
+  `InventoryItem` read in `loadPriceInsights` (items whose `expiresAt`
   fell in this or last month and has passed, same household scope as the
   `PriceHistory` read).
   - **Which items count.** There's no stock-movement log, so the amount
@@ -3059,9 +3061,9 @@ totals. Nothing stored changed.
   pantry stat, the counterpart to "what went to waste". Derived with no
   migration by the pure `computeStockValue`
   (`src/lib/inventory/stock-value.ts`, unit-tested) from one more
-  `InventoryItem` read in `CostAnalyzerSection` (items with
+  `InventoryItem` read in `loadPriceInsights` (items with
   `quantity > 0`, selecting only `quantity` and `lastKnownPrice`; same
-  household scope and Suspense boundary as the GAP-17 read).
+  household scope as the GAP-17 read).
   - **Which items count.** Only items the household actually has
     (`quantity > 0`); a zero-quantity row is a "we usually keep this"
     placeholder, not stock. Items past their date but still on the shelf
@@ -3270,7 +3272,7 @@ top of it. No migration was needed.
   pure, unit-tested function — same "extract the aggregation out of the
   page into a dependency-free calculator" convention as
   `safe-to-spend-calc.ts` — fed the same `priceHistoryRows` query
-  `src/app/dashboard/budget/page.tsx` already runs for the two charts
+  `loadPriceInsights` already runs for the two charts
   above it (as unit prices), so it costs no extra query. It's independent of
   `MIN_PRICE_POINTS_FOR_TREND`: an item only needs 2 comparable rows from 2
   different stores to appear here, even if that's not (yet) enough total history for
@@ -10004,6 +10006,21 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
     (`findTransactions` in `budget-shared.ts`), since Postgres can't ignore
     accents without an extension; only the returned rows are then loaded
     in full. Both reads are scoped to the household or user.
+  - **Prices by store (GAP-107).** The read-only `get_price_insights`
+    answers "where is this cheapest?" with the Insights tab's own figures,
+    from the loader the page uses (`loadPriceInsights`): `storePrices` (each
+    item's last unit price at every store, cheapest first, with its date;
+    items bought at one store are included, unlike on the card),
+    `priceTrends` (first and latest unit price and the change), `basket`
+    (the active lists per store, with `pricedCount` of `itemCount`; the
+    tool's description gives the card's rule, that a store is cheapest only
+    among two or more that price the whole basket),
+    `expired` (this calendar month and last, estimated dates summed apart)
+    and `onHand` (the value, and how many items have a known price). An
+    optional `itemId` narrows the first two to one item and lists each
+    purchase behind its trend; an item in another household is refused before any price is
+    read. Each item list holds at most 200 and carries `total` and
+    `truncated`. Prices are rounded to the cent.
   - **Retries are safe (GAP-103).** An assistant whose call times out may
     send it again, so `add_transaction`, `record_repayment` and
     `add_personal_transaction` first look for a row this user created in the
@@ -13195,7 +13212,10 @@ approximating them, so the email never disagrees with the app.
   edge. Covered in `e2e/text-size.mobile.spec.ts` with a seeded alert and
   dinner, at 200% text and at 320 px (en and sv), and in
   `e2e/ux-226.desktop.spec.ts` for the sidebar's bell (`desktop`, `tablet`
-  and `landscape`).
+  and `landscape`). Both measure what has to be in view in the bell's
+  panel against the panel's edges and the screen's (`cutOff`, `e2e/ui.ts`),
+  not with `toBeInViewport({ ratio: 1 })`, which a panel on fractional
+  pixels can miss by a rounding step (MAINT-141).
   **Toasts (UX-229)**: Sonner's stylesheet sizes a toast in px, so the
   `[data-sonner-toast]` rules in `globals.css` set it again in rem: title,
   description and buttons are `text-body` (14 px at normal text, 28 px at
@@ -13205,6 +13225,18 @@ approximating them, so the email never disagrees with the app.
   right-aligned. Two buttons (Undo + "Plan leftovers") always sit
   below the text, side by side or, at large text, stacked. On touch a button is still at least 44 px. Covered in
   `e2e/text-size.mobile.spec.ts` at normal and 200% text, en and sv.
+  **Sign-up, login and invite cards (UX-230)**: the long-labelled buttons
+  ("Create your household", "Resend verification email" after signing up,
+  joining or an unverified login, "Create account & join", "Join household")
+  take
+  `wrappingButtonClass` (`src/components/ui/button.tsx`), so the label wraps
+  and the button grows, with the usual height as its floor. The login form's
+  password label and "Forgot password?" go on separate rows when they don't
+  fit side by side. A long name in the invite's title, and a long address or
+  household name in the "account created" text, breaks inside the word rather
+  than run past the card, which clips. The buttons, the label row, the
+  invite's title and a long household name after joining are covered in
+  `e2e/text-size.mobile.spec.ts` at 200% text, en and sv.
 - Form fields never go below 16 px on touch screens (UX-10, UX-8): iOS zooms
   the page when a smaller field is focused, at any width (an iPad, a phone in
   landscape). `Input`, `Combobox`/`Autocomplete` input groups

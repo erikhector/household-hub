@@ -371,3 +371,63 @@ test("an assistant runs the user's personal budget, which another member's assis
     }
   }
 });
+
+test("an assistant finds the cheapest store for an item", async ({ page }) => {
+  const token = await makeToken(E2E_USER.id);
+  const request = page.request;
+  const itemId = uniqueId("e2e-gap107");
+  const otherHousehold = uniqueId("e2e-gap107-home");
+  const otherItem = uniqueId("e2e-gap107-other");
+  const name = unique("Oat milk");
+  const [dear, cheap] = [unique("Corner shop"), unique("Market")];
+
+  try {
+    await withDb(async (db) => {
+      await db.query(`INSERT INTO "Household" (id, name) VALUES ($1, 'Next door')`, [otherHousehold]);
+      for (const [id, household] of [[itemId, E2E_HOUSEHOLD.id], [otherItem, otherHousehold]]) {
+        await db.query(
+          `INSERT INTO "InventoryItem" (id, "householdId", name, category, quantity, unit, "updatedAt")
+           VALUES ($1, $2, $3, 'Dairy', 0, 'pcs', now())`,
+          [id, household, name],
+        );
+        // The dearer line, two for 30, is the cheaper one per piece.
+        for (const [i, [store, price, quantity]] of ([[dear, 20, 1], [cheap, 30, 2]] as const).entries()) {
+          await db.query(
+            `INSERT INTO "PriceHistory" (id, "inventoryItemId", price, quantity, unit, store, date)
+             VALUES ($1, $2, $3, $4, 'pcs', $5, now() - make_interval(days => $6))`,
+            [`${id}-${i}`, id, price, quantity, store, 2 - i],
+          );
+        }
+      }
+    });
+
+    const insights = await callTool(request, token, "get_price_insights", { itemId });
+    const date = expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/);
+    expect(insights.storePrices).toEqual({
+      total: 1,
+      truncated: false,
+      items: [
+        {
+          itemId,
+          name,
+          unit: "pcs",
+          stores: [
+            { store: cheap, price: 15, date },
+            { store: dear, price: 20, date },
+          ],
+        },
+      ],
+    });
+
+    // Another household's item is refused, with none of its prices.
+    const refused = await rawCall(request, token, "get_price_insights", { itemId: otherItem });
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0].text).not.toContain(cheap);
+  } finally {
+    await withDb(async (db) => {
+      // PriceHistory goes with its item, the other item with its household.
+      await db.query(`DELETE FROM "InventoryItem" WHERE id = $1 AND "householdId" = $2`, [itemId, E2E_HOUSEHOLD.id]);
+      await db.query(`DELETE FROM "Household" WHERE id = $1`, [otherHousehold]);
+    });
+  }
+});

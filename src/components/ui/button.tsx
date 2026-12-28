@@ -51,6 +51,13 @@ const buttonVariants = cva(
   }
 )
 
+// UX-230: for a label too long for one line at 200% text. It wraps and the
+// button grows with it, while the usual height (44 px on touch) stays the
+// floor. The prefixed `h-auto`s undo the size variants' `max-sm:h-11` and
+// `pointer-coarse:h-11`, which a plain `h-auto` leaves in place.
+const wrappingButtonClass =
+  "h-auto max-sm:h-auto pointer-coarse:h-auto min-h-8 max-sm:min-h-11 pointer-coarse:min-h-11 max-w-full py-1 whitespace-normal"
+
 // UX-68: Base UI stamps role="button" on any non-native render target, so a
 // Button rendered as a Link announced "button" for something that navigates.
 // A render element carrying an href is a link; say so (a `role` passed at the
@@ -104,4 +111,4 @@ function Button({
   )
 }
 
-export { Button, buttonVariants }
+export { Button, buttonVariants, wrappingButtonClass }

@@ -84,7 +84,7 @@ export default async function JoinPage(props: PageProps<"/join/[token]">) {
             </Link>
             <Card className="w-full max-w-sm">
               <CardHeader>
-                <CardTitle as="h1" className="text-xl break-words">
+                <CardTitle as="h1" className="min-w-0 text-xl wrap-anywhere">
                   {invitation.inviterName
                     ? format(dict.auth.join.invitedBy, {
                         inviter: invitation.inviterName,
