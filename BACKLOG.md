@@ -256,18 +256,29 @@ Parallel-safe except where noted.
       filter (`transaction-actions.ts:169`), `mySplit.amountOwed <= 0` and
       `amountPaid > 0` in `src/lib/personal-budget-position.ts:308` and
       `:324`. There, zero means "not part of it" and a negative counts.
+      Rollover also ignores a refund that takes a month below zero:
+      `carryForward` (`src/lib/budget-rollover-calc.ts:120`) subtracts
+      `Math.max(month.spent, 0)`. Rule: the refund nets out there too, so
+      subtract `month.spent` as it is, and change the test that pins the old
+      rule ("ignores a negative spent figure" in
+      `budget-rollover-calc.test.ts`: limit 100, spent -50 then carries 150).
+      The outer clamp stays: an overspent month still carries 0, never a debt.
       Check every other sign test, and charts, CSV export, "Split by
       category", and the assistant tools that list or edit transactions, for
       a negative expense. Letting an assistant add a refund is a later item.
       Money code: flag for careful review.
-      Acceptance: unit tests show a refund lowers category spend, feeds
-      rollover, and raises Safe to spend by the same amount in a category
-      without a limit; a 50/50 split refund halves the other member's debt
-      on that bill and lowers both members' personal budgets; editing a
-      refund keeps it a refund; a typed negative amount is still refused. An
-      e2e test on `mobile` and `desktop` adds a refund, sees the category's
-      spent amount drop and the row shown as a "+" amount labelled "Refund",
-      and still does after a reload.
+      Acceptance: unit tests show a refund lowers category spend and raises
+      Safe to spend by the same amount in a category without a limit; with a
+      500 limit and rollover on, 400 spent in one month and refunded the
+      next, with nothing else bought, carries 1,000 into the third month
+      (600 today); for a 50/50 split bill one member paid, refunding all of
+      it clears the other member's debt from it, refunding half of it halves
+      that debt, and each member's personal budget spending goes down by
+      their share of the refund; editing a refund keeps it a refund; a typed
+      negative amount is still refused. An e2e test on `mobile` and
+      `desktop` adds a refund, sees the category's spent amount drop and the
+      row shown as a "+" amount labelled "Refund", and still does after a
+      reload.
       Decided 2026-12-28 by owner: option 1, a refund switch storing a
       negative amount. See #1895.
 
