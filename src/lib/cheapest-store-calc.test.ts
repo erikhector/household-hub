@@ -281,4 +281,15 @@ describe("lastStorePrices", () => {
       { store: "Coop", price: 20, date: new Date(2026, 0, 1) },
     ]);
   });
+
+  it("puts the store bought at first ahead when two cost the same, as the comparison does", () => {
+    const rows = [
+      row({ store: "Coop", price: 20, date: new Date(2026, 0, 1) }),
+      row({ store: "ICA", price: 20, date: new Date(2026, 0, 2) }),
+      row({ store: "Coop", price: 20, date: new Date(2026, 0, 3) }),
+    ];
+    const [item] = unitPricesByItem(rows);
+    expect(calc.lastStorePrices(item).map((s) => s.store)).toEqual(["Coop", "ICA"]);
+    expect(computeCheapestStoreComparisons(rows)).toMatchObject([{ cheapestStore: "Coop", cheapestPrice: 20 }]);
+  });
 });

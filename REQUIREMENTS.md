@@ -10012,7 +10012,9 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
     item's last unit price at every store, cheapest first, with its date;
     items bought at one store are included, unlike on the card),
     `priceTrends` (first and latest unit price and the change), `basket`
-    (the active lists per store, with `pricedCount` of `itemCount`),
+    (the active lists per store, with `pricedCount` of `itemCount`; the
+    tool's description gives the card's rule, that a store is cheapest only
+    among two or more that price the whole basket),
     `expired` (this calendar month and last, estimated dates summed apart)
     and `onHand` (the value, and how many items have a known price). An
     optional `itemId` narrows the first two to one item and lists each
