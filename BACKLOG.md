@@ -101,24 +101,6 @@ Parallel-safe except where noted.
 
 ### Maintainability
 
-- [ ] **MAINT-143. Unit-test the assistant's task tools, and make "done" work on a skipped chore** (impact: med, effort: S) —
-      `src/lib/mcp/tools/tasks.ts` is the one tool group registered in
-      `server.ts` with no unit test beside it (only a create/tick/reopen
-      pass in `e2e/mcp.spec.ts:152`), and it hides a wrong answer: a
-      repeating chore closed by a skip is neither open nor upcoming, so
-      `set_task_done` with `done: true` takes the "already done" shortcut
-      (`tasks.ts:171-172`), says `{ ok: true, done: true }` and records
-      nothing: no completion, no next turn, no "uses up", no acorn.
-      `list_tasks` doesn't say a chore is skipped either, so the assistant
-      can't tell. Fix: when `isClosedBySkipOnly` (`tasks/recurrence.ts`) and
-      `done` is true, lift the skip and then complete it, through
-      `toggleTaskCompletedAction` both times, stopping on the first error;
-      add `skippedUntil` to the `list_tasks` rows.
-      Acceptance: a new `tasks.test.ts` in the style of `household.test.ts`
-      covers every tool: reads scoped by the session's household, an unknown
-      id refused, `update_task` keeping the fields left out (rotation
-      included), `set_task_done` not toggling a task already in that state,
-      and a skipped chore marked done ending up completed (fails today).
 - [ ] **MAINT-144. One loader for the household's Safe to spend** (impact: med, effort: S) —
       `src/lib/weekly-digest.ts:113-239` has a private
       `loadHouseholdSafeToSpend`, a copy of the exported one in

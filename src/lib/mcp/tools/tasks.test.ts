@@ -1,7 +1,8 @@
-// GAP-110: turns, weekday and "Uses up" on the task tools. The real Server
-// Actions run behind spies, over a mocked Prisma, because what matters here
-// is both what each tool sends and that the action then accepts or refuses
-// it (another household's member, turns on a one-off). No database.
+// The task tools: turns, weekday and "Uses up" (GAP-110), and done, skip and
+// delete (MAINT-143). The real Server Actions run behind spies, over a mocked
+// Prisma, because what matters here is both what each tool sends and that the
+// action then accepts or refuses it (another household's member, turns on a
+// one-off) or leaves the chore as asked (done after a skip). No database.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
@@ -10,6 +11,10 @@ const mocks = vi.hoisted(() => ({
   taskFindFirst: vi.fn(),
   taskCreate: vi.fn(),
   taskUpdate: vi.fn(),
+  taskUpdateMany: vi.fn(),
+  taskDeleteMany: vi.fn(),
+  completionCreate: vi.fn(),
+  consumeTaskItem: vi.fn(),
 }));
 
 // Who and what is in which household; the lookups below filter on it as the
@@ -35,49 +40,63 @@ const matching = <T extends { id: string; householdId: string }>(rows: T[], wher
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), updateTag: vi.fn() }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
+vi.mock("@/lib/prisma", () => {
+  const prisma = {
+    $transaction: async (run: (tx: unknown) => Promise<unknown>) => run(prisma),
     householdTask: {
       findMany: mocks.taskFindMany,
       findFirst: mocks.taskFindFirst,
       create: mocks.taskCreate,
       update: mocks.taskUpdate,
+      updateMany: mocks.taskUpdateMany,
+      deleteMany: mocks.taskDeleteMany,
     },
+    household: { findUnique: async () => ({ acornStashEnabled: true }) },
+    taskCompletion: { findFirst: async () => null, create: mocks.completionCreate, deleteMany: vi.fn() },
     householdMember: {
       findMany: async ({ where }: { where: Where }) => matching(members, where),
       findFirst: async ({ where }: { where: Where }) => matching(members, where)[0] ?? null,
     },
     inventoryItem: { findFirst: async ({ where }: { where: Where }) => matching(items, where)[0] ?? null },
-  },
-}));
+  };
+  return { prisma };
+});
 vi.mock("@/lib/session", () => ({
   requireHousehold: vi.fn(async () => ({ household: { id: "h1" }, userId: "u1", role: "CONTRIBUTOR" })),
 }));
 vi.mock("@/lib/get-time-zone", () => ({ getTimeZone: vi.fn(async () => "Europe/Stockholm") }));
 vi.mock("@/lib/household-cache", () => ({ invalidateHome: vi.fn() }));
 vi.mock("@/lib/shopping/default-list", () => ({ revalidateAutoAdded: vi.fn() }));
-vi.mock("@/app/dashboard/tasks/task-item-use", () => ({ consumeTaskItem: vi.fn(), restoreTaskItem: vi.fn() }));
+vi.mock("@/app/dashboard/tasks/task-item-use", () => ({
+  consumeTaskItem: mocks.consumeTaskItem,
+  restoreTaskItem: vi.fn(),
+}));
 vi.mock("@/app/dashboard/tasks/actions", async (importActual) => {
   const actual = await importActual<typeof import("@/app/dashboard/tasks/actions")>();
   return {
     ...actual,
     createTaskAction: vi.fn(actual.createTaskAction),
     updateTaskAction: vi.fn(actual.updateTaskAction),
+    toggleTaskCompletedAction: vi.fn(actual.toggleTaskCompletedAction),
   };
 });
 
-const { createTaskAction, updateTaskAction } = await import("@/app/dashboard/tasks/actions");
+const { createTaskAction, toggleTaskCompletedAction, updateTaskAction } = await import("@/app/dashboard/tasks/actions");
 const { registerTaskTools } = await import("@/lib/mcp/tools/tasks");
 
-const tools = new Map<string, (input: Record<string, unknown>) => Promise<CallToolResult>>();
+type Registered = {
+  config: { annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } };
+  handler: (input: Record<string, unknown>) => Promise<CallToolResult>;
+};
+const tools = new Map<string, Registered>();
 registerTaskTools({
-  registerTool: (name: string, _config: unknown, handler: (input: Record<string, unknown>) => Promise<CallToolResult>) => {
-    tools.set(name, handler);
+  registerTool: (name: string, config: Registered["config"], handler: Registered["handler"]) => {
+    tools.set(name, { config, handler });
   },
 } as never);
 
 async function call(name: string, input: Record<string, unknown> = {}) {
-  const result = await tools.get(name)!(input);
+  const result = await tools.get(name)!.handler(input);
   const text = (result.content[0] as { text: string }).text;
   return { isError: result.isError ?? false, text, data: result.isError ? null : JSON.parse(text) };
 }
@@ -88,10 +107,10 @@ const bins = {
   id: "t1",
   title: "Bins",
   notes: null,
-  completedAt: null,
+  completedAt: null as Date | null,
   recurrenceIntervalDays: 7 as number | null,
   recurrenceAnchorAt: new Date("2026-11-30T23:00:00Z"),
-  skippedUntil: null,
+  skippedUntil: null as Date | null,
   createdAt: new Date("2026-11-26T10:00:00Z"),
   dueDate: null,
   assignedToMemberId: "bo" as string | null,
@@ -118,12 +137,38 @@ beforeEach(() => {
   vi.useFakeTimers({ now: new Date("2026-12-04T12:00:00Z"), toFake: ["Date"] });
   mocks.taskCreate.mockResolvedValue({ id: "new" });
   mocks.taskUpdate.mockResolvedValue({});
+  mocks.consumeTaskItem.mockResolvedValue({ used: null, autoAdded: null });
   stored({});
 });
 
 afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
+});
+
+/**
+ * Keeps one task as the database would, for the tools that read it back
+ * after a write: found by its id in its own household only, and changed by
+ * an updateMany whose compare-and-set still matches. Returns its row now.
+ */
+function keep(task: Partial<typeof bins> = {}) {
+  let row: Record<string, unknown> = { ...bins, householdId: "h1", previousCompletedAt: null, ...task };
+  const same = (a: unknown, b: unknown) => (a instanceof Date && b instanceof Date ? a.getTime() === b.getTime() : a === b);
+  const matches = (where: object) => Object.entries(where).every(([key, value]) => same(row[key], value));
+  mocks.taskFindFirst.mockImplementation(async ({ where }: { where: object }) => (matches(where) ? { ...row } : null));
+  mocks.taskUpdateMany.mockImplementation(async ({ where, data }: { where: object; data: object }) => {
+    if (!matches(where)) return { count: 0 };
+    row = { ...row, ...data };
+    return { count: 1 };
+  });
+  return () => row;
+}
+
+describe("annotations", () => {
+  it("marks the read read-only and the delete destructive", () => {
+    expect(tools.get("list_tasks")!.config.annotations?.readOnlyHint).toBe(true);
+    expect(tools.get("delete_task")!.config.annotations?.destructiveHint).toBe(true);
+  });
 });
 
 describe("list_tasks", () => {
@@ -155,6 +200,27 @@ describe("list_tasks", () => {
       usesUpItemName: null,
       usesUpQuantity: null,
     });
+  });
+
+  it("says until when a chore is skipped, and nothing once the skip has run out", async () => {
+    expect(await list({ skippedUntil: new Date("2026-12-11T12:00:00Z") })).toMatchObject({
+      open: false,
+      upcoming: false,
+      skippedUntil: "2026-12-11T12:00:00.000Z",
+      lastDoneAt: null,
+    });
+    expect(await list({ skippedUntil: new Date("2026-12-04T11:00:00Z") })).toMatchObject({ open: true, skippedUntil: null });
+    expect(await list({})).toMatchObject({ open: true, skippedUntil: null });
+  });
+
+  it("leaves out a done one-off unless asked for it", async () => {
+    mocks.taskFindMany.mockResolvedValue([
+      { ...oneOff, completedAt: new Date("2026-12-03T09:00:00Z"), consumesItem: null },
+    ]);
+    expect((await call("list_tasks")).data).toEqual([]);
+    expect((await call("list_tasks", { includeDone: true })).data).toMatchObject([
+      { id: "t1", open: false, lastDoneAt: "2026-12-03T09:00:00.000Z" },
+    ]);
   });
 });
 
@@ -211,6 +277,12 @@ describe("create_task", () => {
 });
 
 describe("update_task", () => {
+  it("refuses a task that isn't this household's", async () => {
+    keep({ householdId: "h2" } as never);
+    expect(await call("update_task", { taskId: "t1", title: "Mine" })).toMatchObject({ isError: true, text: "No such task." });
+    expect(updateTaskAction).not.toHaveBeenCalled();
+  });
+
   it("leaves turns, weekday and the linked item alone on a rename", async () => {
     expect((await call("update_task", { taskId: "t1", title: "Take out the bins" })).isError).toBe(false);
     expect(mocks.taskFindFirst.mock.calls[0][0].where).toEqual({ id: "t1", householdId: "h1" });
@@ -369,5 +441,114 @@ describe("update_task", () => {
       });
       expect(mocks.taskUpdate).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("set_task_done", () => {
+  const now = new Date("2026-12-04T12:00:00Z");
+  const skippedUntil = new Date("2026-12-11T12:00:00Z");
+
+  it("completes an open chore, passing the turn on", async () => {
+    const row = keep();
+    expect((await call("set_task_done", { taskId: "t1", done: true })).data).toMatchObject({ ok: true, done: true });
+    expect(row()).toMatchObject({ completedAt: now, assignedToMemberId: "anna" });
+  });
+
+  it("completes a chore whose first day is still ahead", async () => {
+    const row = keep({ recurrenceAnchorAt: new Date("2026-12-07T23:00:00Z") });
+    await call("set_task_done", { taskId: "t1", done: true });
+    expect(row().completedAt).toEqual(now);
+  });
+
+  it("reopens a done one", async () => {
+    const row = keep({ completedAt: new Date("2026-12-04T11:00:00Z") });
+    expect((await call("set_task_done", { taskId: "t1", done: false })).data).toMatchObject({ ok: true, done: false });
+    expect(row().completedAt).toBeNull();
+  });
+
+  it.each([
+    ["done", { completedAt: new Date("2026-12-04T11:00:00Z") }, true],
+    ["open", {}, false],
+  ])("leaves a task that is already %s alone", async (_label, task, done) => {
+    keep(task);
+    expect((await call("set_task_done", { taskId: "t1", done })).data).toEqual({ ok: true, done });
+    expect(toggleTaskCompletedAction).not.toHaveBeenCalled();
+  });
+
+  it("refuses a task that isn't this household's", async () => {
+    keep({ householdId: "h2" } as never);
+    expect(await call("set_task_done", { taskId: "t1", done: true })).toMatchObject({ isError: true, text: "No such task." });
+    expect(toggleTaskCompletedAction).not.toHaveBeenCalled();
+  });
+
+  describe("on a skipped chore", () => {
+    it("completes it: the turn moves on, the item is used and the acorn earned, once", async () => {
+      const used = { name: "Dishwasher tablets", quantity: 1, unit: "pcs" };
+      mocks.consumeTaskItem.mockResolvedValueOnce({ used, autoAdded: null });
+      const row = keep({ skippedUntil });
+      expect((await call("set_task_done", { taskId: "t1", done: true })).data).toEqual({
+        ok: true,
+        done: true,
+        usedFromPantry: used,
+      });
+      expect(row()).toMatchObject({ completedAt: now, skippedUntil: null, assignedToMemberId: "anna" });
+      expect(mocks.consumeTaskItem).toHaveBeenCalledTimes(1);
+      expect(mocks.completionCreate).toHaveBeenCalledTimes(1);
+
+      // Asked again, it is done already.
+      await call("set_task_done", { taskId: "t1", done: true });
+      expect(row().completedAt).toEqual(now);
+    });
+
+    it("only lifts the skip when reopened, keeping the last completion", async () => {
+      const completedAt = new Date("2026-11-24T12:00:00Z");
+      const row = keep({ completedAt, skippedUntil });
+      await call("set_task_done", { taskId: "t1", done: false });
+      expect(row()).toMatchObject({ completedAt, skippedUntil: null, assignedToMemberId: "bo" });
+    });
+
+    it("stops when lifting the skip fails", async () => {
+      const row = keep({ skippedUntil });
+      vi.mocked(toggleTaskCompletedAction).mockResolvedValueOnce({ error: "Try again" });
+      expect(await call("set_task_done", { taskId: "t1", done: true })).toMatchObject({ isError: true, text: "Try again" });
+      expect(toggleTaskCompletedAction).toHaveBeenCalledTimes(1);
+      expect(row()).toMatchObject({ completedAt: null, skippedUntil });
+    });
+
+    it("doesn't undo a tick someone else made while the skip was being lifted", async () => {
+      const row = keep({ skippedUntil });
+      vi.mocked(toggleTaskCompletedAction).mockImplementationOnce(async () => {
+        await mocks.taskUpdateMany({ where: { id: "t1" }, data: { completedAt: now, skippedUntil: null } });
+        return {};
+      });
+      expect((await call("set_task_done", { taskId: "t1", done: true })).data).toEqual({ ok: true, done: true });
+      expect(toggleTaskCompletedAction).toHaveBeenCalledTimes(1);
+      expect(row().completedAt).toEqual(now);
+    });
+  });
+});
+
+describe("skip_task", () => {
+  it("skips an open chore for one interval without completing it", async () => {
+    const row = keep();
+    expect((await call("skip_task", { taskId: "t1" })).data).toEqual({ ok: true });
+    expect(row()).toMatchObject({ skippedUntil: new Date("2026-12-11T12:00:00Z"), completedAt: null, assignedToMemberId: "bo" });
+  });
+
+  it.each([
+    ["a task that isn't this household's", { householdId: "h2" }, "Task not found"],
+    ["a one-off", { recurrenceIntervalDays: null }, "Only repeating tasks can be skipped"],
+  ])("refuses %s", async (_label, task, message) => {
+    keep(task as never);
+    expect(await call("skip_task", { taskId: "t1" })).toMatchObject({ isError: true, text: message });
+    expect(mocks.taskUpdateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("delete_task", () => {
+  it("deletes only within the session's household", async () => {
+    mocks.taskDeleteMany.mockResolvedValue({ count: 1 });
+    expect((await call("delete_task", { taskId: "t1" })).data).toEqual({ ok: true });
+    expect(mocks.taskDeleteMany).toHaveBeenCalledWith({ where: { id: "t1", householdId: "h1" } });
   });
 });

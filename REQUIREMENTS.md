@@ -9841,8 +9841,15 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
   - *Uses up*: `null` for the item clears it and its amount. An amount
     alone applies to the item already linked, and is refused when there is
     none.
+  - *Skipped (MAINT-143)*: `list_tasks` gives `skippedUntil` while a skip
+    (GAP-60) is running, else null. `set_task_done` with `done: true` on a
+    skipped chore lifts the skip and then completes it, so the completion,
+    next turn, "Uses up" and acorn all count (a single toggle would only
+    lift the skip, as a tick in the app does); an error on the first step
+    stops it there. `done: false` only lifts the skip.
 
-  Tested in `src/lib/mcp/tools/tasks.test.ts` and `e2e/mcp-tasks.spec.ts`.
+  Every task tool is tested in `src/lib/mcp/tools/tasks.test.ts`, the
+  chore flows also in `e2e/mcp-tasks.spec.ts` and `e2e/mcp.spec.ts`.
 - **Shopping lists (MCP-3)**, all in `src/lib/mcp/tools/shopping.ts` over
   the list page's own actions. Lists: `create_shopping_list` also starts
   from a template (`templateId`) or copies a list (`copyFromListId`,
