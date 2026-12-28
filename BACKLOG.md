@@ -101,6 +101,72 @@ Parallel-safe except where noted.
 
 ### Maintainability
 
+- [ ] **MAINT-142. One receipt-scan hook for both receipt dialogs, safe on a dropped or cancelled scan** (impact: high, effort: M) —
+      `src/components/shopping/receipt-scan-dialog.tsx:232-307` and
+      `register-receipt-dialog.tsx` (from `errorMessageFor`) carry the same
+      photo → AI → Tesseract fallback → rows code twice, so both carry the
+      same bugs (read from the code, not driven):
+      (a) `scanReceiptPhotoAction` is awaited with no catch, so a request
+      that never arrives (weak signal in the shop) leaves "analyzing"
+      spinning for good, without "Enter by hand"; (b) the Apply calls are
+      unguarded too: the button stays on "applying", Cancel is disabled, and
+      closing with Escape throws the reviewed rows away (the scan dialog's
+      "add as new item", `:330`, sticks the same way); (c) nothing ties a
+      result to its scan, so after Cancel and a second photo the first
+      photo's late lines open as the review, then the second's replace them
+      and any edits. Breaks M5 and M8. UX-231 covers Inventory only.
+      Fix: a `useReceiptScan` hook in `src/components/shopping/` owning the
+      phase, the error, the two calls and a scan counter (a result from an
+      older or cancelled scan is ignored); each dialog passes its own row
+      builder and keeps its own review rows. The dropped scan goes to the
+      existing error state. A failed Apply returns to the review with every
+      row kept and a message in `en.ts` and `sv.ts` that is true if only the
+      answer was lost ("We couldn't confirm that was saved. Check the list
+      before trying again."), since a second Apply could count twice.
+      Acceptance: a spec in `mobile` and `desktop`, for both dialogs, drops
+      the scan request and sees the error with the by-hand button; drops
+      Apply and sees the message with the typed prices still there and
+      Cancel enabled; drops "add as new item" and can press it again; cancels a delayed scan and sees no review from it
+      after a second photo. `manual-receipt-prices.spec.ts` still passes and
+      the scan code exists once.
+- [ ] **MAINT-143. Unit-test the assistant's task tools, and make "done" work on a skipped chore** (impact: med, effort: S) —
+      `src/lib/mcp/tools/tasks.ts` is the one tool group registered in
+      `server.ts` with no unit test beside it (only a create/tick/reopen
+      pass in `e2e/mcp.spec.ts:152`), and it hides a wrong answer: a
+      repeating chore closed by a skip is neither open nor upcoming, so
+      `set_task_done` with `done: true` takes the "already done" shortcut
+      (`tasks.ts:171-172`), says `{ ok: true, done: true }` and records
+      nothing: no completion, no next turn, no "uses up", no acorn.
+      `list_tasks` doesn't say a chore is skipped either, so the assistant
+      can't tell. Fix: when `isClosedBySkipOnly` (`tasks/recurrence.ts`) and
+      `done` is true, lift the skip and then complete it, through
+      `toggleTaskCompletedAction` both times, stopping on the first error;
+      add `skippedUntil` to the `list_tasks` rows.
+      Acceptance: a new `tasks.test.ts` in the style of `household.test.ts`
+      covers every tool: reads scoped by the session's household, an unknown
+      id refused, `update_task` keeping the fields left out (rotation
+      included), `set_task_done` not toggling a task already in that state,
+      and a skipped chore marked done ending up completed (fails today).
+- [ ] **MAINT-144. One loader for the household's Safe to spend** (impact: med, effort: S) —
+      `src/lib/weekly-digest.ts:113-239` has a private
+      `loadHouseholdSafeToSpend`, a copy of the exported one in
+      `src/lib/household-safe-to-spend.ts` (same five queries, same mapping
+      into `computeSafeToSpend`) that Home and the MCP budget tool use. They
+      agree today, but only by hand: UX-138, BUDGET-8 and PERF-37 each had
+      to be made in both, and a missed one emails a household a different
+      number than Home shows. `RECURRING_LOOKBACK_MONTHS = 12` is also
+      declared four times (`budget/page.tsx:110`, both files above,
+      `mcp/tools/budget.ts:83`). Fix: have the shared file export a loader
+      that returns the full `computeSafeToSpend` result, with today's
+      `{ amount, status }` function as a thin wrapper so Home's cached shape
+      doesn't change; the digest calls it, its copy goes, and the constant
+      is exported once. The budget page keeps its own inline computation: it
+      already has the rows loaded. Money code: flag for careful review.
+      Acceptance: `weekly-digest.ts` no longer queries transactions,
+      templates, acks, planned bills or limits itself; a test runs the
+      digest and `loadHouseholdSafeToSpend` on the same mocked rows (a due
+      bill, a limited category, a month starting on the 25th) and gets the
+      same amount and status; the existing digest tests pass unchanged.
 - [ ] **MAINT-140. Flaky: the Discover sheet isn't there after it is
       reopened** (medium, S) `[!]` — cause unknown; blocked until a failure
       leaves a trace. `e2e/recipe-discover.spec.ts:299`, "ask for ideas
