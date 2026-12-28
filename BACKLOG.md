@@ -137,6 +137,69 @@ Parallel-safe except where noted.
 
 ### UX
 
+- [ ] **UX-231. Keep Inventory on screen when a save doesn't get through** (impact: high, effort: M) —
+      a request that never arrives (weak signal in a cellar or a shop) still
+      replaces the whole Inventory page with "This page hit a problem", and
+      a half-typed Add item form goes with it. UX-220, UX-222 and UX-225
+      fixed this for tasks, budgets and profile. Reproduced with
+      `dropServerActions` on Pixel 7 and at 320 px. Breaks M5 and M8.
+      Error page: Mark as empty, Mark opened, Freeze and Add to shopping
+      list (`src/components/inventory/use-item-handlers.ts`), the bulk
+      bar's Apply (`inventory-table.tsx:278`), Add item
+      (`add-item-dialog.tsx`), "Correct, next" in Check stock
+      (`stock-check-dialog.tsx:104`), "Not duplicates"
+      (`catalog/item-catalog.tsx`) and, on Pixel 7, Save in the item page's
+      conversion dialog (`item-page/item-units-and-usage.tsx`).
+      Stuck: "Paste a list" leaves its Add button spinning and disabled for
+      good (`bulk-paste-dialog.tsx:141`), and the merge preview stays on
+      "Checking what will move…" with no Cancel
+      (`catalog/merge-preview.tsx:57`). Silent: a typed barcode in Scan is
+      cleared and nothing is said (`stock-scan-dialog.tsx:162`).
+      From the code, not driven, the same unguarded calls are in the Undo
+      buttons of those toasts, add to existing, the quick row, the starter
+      kits, Change unit, deleting a conversion, removing a learned name, the
+      merge itself, and the "Scan multiple" and shelf-scan saves.
+      Fix with the existing helpers: `settleOptimisticAction` for taps,
+      `guardFormAction` plus `useKeptFormValues` for forms, and a Try again
+      in the merge preview.
+      Acceptance: a new spec in `mobile` and `desktop` drops the request for
+      each action above. Each time the page or dialog stays, the
+      connection message shows, typed values are kept, no button is left
+      disabled, and after `restore()` the same action works. A lost
+      `"response"` on Add item doesn't claim the item wasn't saved.
+- [ ] **UX-232. Make the bulk-add review rows usable on a phone** (impact: high, effort: S) —
+      after "Paste a list", each row's ✕ is a 16 × 16 px target, 8 px from
+      the unit field, so a miss opens the keyboard instead (measured on
+      Pixel 7 and at 320 px; breaks M3). At 320 px the name field is 120 px
+      wide and shows "crushed toma" of "crushed tomatoes with basil", in
+      the step whose only job is checking names (M1). The rows also scroll
+      in a 256 px box inside the scrolling sheet. The popup sweep misses
+      it because it never gets past the first step. Places:
+      `src/components/inventory/bulk-paste-dialog.tsx:265-299`, and the same
+      markup in `bulk-scan-dialog.tsx:214` and `:291`,
+      `ai-shelf-scan-dialog.tsx:430` (plus its bare "Not a match" text
+      button) and `src/components/shopping/import-list-dialog.tsx:267`.
+      Fix: use the icon `Button` for ✕; below `sm` give the name its own
+      line with quantity, unit and ✕ under it, and drop the inner scroll box
+      so the sheet is the one scroller.
+      Acceptance: in `mobile`, and at a 320 px viewport, pasting eight items
+      and tapping "Parse list" passes `expectTouchTargets` and
+      `expectTargetsApart`; the name field spans the row; ✕ removes only its
+      own row; the shopping list's import review passes the same checks.
+- [ ] **UX-233. Give "Correct, next" in Check stock its full height on phones** (impact: high, effort: S) —
+      the button you tap once per item is squashed to 26 px high on Pixel 7
+      (380 × 26) and at 320 px (288 × 26), while Skip under it is 44 px. It
+      asks for `h-12 flex-1`, but the sheet's footer is a column on phones,
+      so `flex-1` sets the height's basis to zero and the 48 px is lost
+      (`src/components/inventory/stock-check-dialog.tsx:205`). Breaks M3 and
+      makes the main action the smaller of the two. The popup sweep misses
+      it because it never leaves the location step. Fix: `w-full` on phones,
+      with no `flex-1` there.
+      Acceptance: in `mobile`, after picking "All locations", "Correct,
+      next" is at least 48 px high and not shorter than Skip, and
+      `expectTouchTargets` passes on the walk and summary steps, `en` and
+      `sv`. In `desktop` the footer stays one row.
+
 ---
 
 ## Phase 2 — schema changes, one at a time
