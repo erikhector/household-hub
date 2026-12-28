@@ -9,6 +9,7 @@ import { budgetTag, insertHouseholdCategory, todayUtc } from "./budget-seed";
 import { mondayOf, unique, uniqueId, withDb } from "./db";
 import { E2E_SHOPPING_LIST, E2E_WORKER } from "./seed-data";
 import {
+  cutOff,
   dismissCookieNotice,
   expectHydrated,
   expectNoHorizontalOverflow,
@@ -377,7 +378,7 @@ for (const locale of LOCALES) {
         await expect.poll(() => layout(message, "body"), `the bell's message ${at}`).toEqual(WHOLE);
         // The row's ✕ too: the panel itself ends on the screen.
         const dismiss = page.getByRole("menuitem", { name: locale === "sv" ? "Avfärda" : "Dismiss", exact: true });
-        await expect(dismiss, `the ✕ ${at}`).toBeInViewport({ ratio: 1 });
+        await expect.poll(() => cutOff(dismiss), { message: `px of the ✕ cut off ${at}`, timeout: 20_000 }).toBeLessThan(0.5);
         await page.keyboard.press("Escape");
         await page.keyboard.press("Escape");
         await expect(message).toBeHidden();

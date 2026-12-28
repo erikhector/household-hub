@@ -683,6 +683,32 @@ export async function openBell(page: Page, isMobile: boolean) {
   return trigger;
 }
 
+/** How many px of `target` are cut off, by the edge of the menu panel it is
+ * in (which clips) or of the screen: 0 or less is all in view. Poll it, and
+ * allow less than 0.5.
+ *
+ * Not `toBeInViewport({ ratio: 1 })` (MAINT-141): a menu is placed with
+ * `transform: translate()` on device pixels, which are fractions of a CSS px
+ * on a phone (1/2.625 on the Pixel 7). At some heights the browser's sums on
+ * that translate round a float32 step short, and something wholly in view
+ * reads 0.99999994. */
+export async function cutOff(target: Locator) {
+  return target.evaluate((el) => {
+    const panel = el.closest('[role="menu"]')!;
+    // Still sliding in: not yet where it ends up.
+    if (panel.getAnimations().length > 0) return Infinity;
+    const box = el.getBoundingClientRect();
+    const clip = panel.getBoundingClientRect();
+    const { clientWidth, clientHeight } = document.documentElement;
+    return Math.max(
+      Math.max(clip.left, 0) - box.left,
+      Math.max(clip.top, 0) - box.top,
+      box.right - Math.min(clip.right, clientWidth),
+      box.bottom - Math.min(clip.bottom, clientHeight),
+    );
+  });
+}
+
 // The shortcut listener attaches on hydration, which a press right after
 // page.goto can beat. Press again only while the palette isn't up, so a slow
 // hydration doesn't toggle it open and shut.
