@@ -9,8 +9,13 @@ import {
   expectTargetsApart,
   expectTouchTargets,
   gotoRevealed,
+  holdServerActions,
   LOCALES,
 } from "./ui";
+
+// No service worker: holdServerActions below can't hold an action that slips
+// past page.route() (MAINT-138).
+test.use({ serviceWorkers: "block" });
 
 // GAP-69: "Check stock" walks one location, one item per step. A changed
 // amount is saved as a counted value, "Correct, next" on an untouched one
@@ -114,6 +119,7 @@ for (const locale of LOCALES) {
       await expect(dialog.getByText(alpha)).toBeVisible();
       const amount = dialog.getByRole("textbox");
       await expect(amount).toHaveValue("4");
+      await expect(amount).toHaveAttribute("enterkeyhint", "done");
       await amount.fill("1");
       await dialog.getByRole("button", { name: c.next }).click();
 
@@ -146,6 +152,38 @@ for (const locale of LOCALES) {
       await expect(
         page.getByRole("main").getByRole("button", { name: new RegExp(`${alpha} \\(1 (pcs|st)\\)$`) }).filter({ visible: true }),
       ).toBeVisible();
+    });
+
+    // DESIGN.md M5: the save is held, so the pending state is seen, not raced.
+    test("the main button shows a correction is saving", async ({ page }) => {
+      const isMobile = test.info().project.name === "mobile";
+      if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
+      const dialog = await openCheck(page);
+      await dialog.getByRole("button", { name: new RegExp(location) }).click();
+      await expect(dialog.getByText(alpha)).toBeVisible();
+      if (isMobile) await expectBigNext(dialog);
+      const next = dialog.getByRole("button", { name: c.next });
+      await expect(next.locator("svg")).toHaveCount(0);
+      const before = (await footerBoxes(dialog)).next;
+
+      const held = await holdServerActions(page, "/dashboard/inventory");
+      await dialog.getByRole("textbox").fill("1");
+      await next.click();
+      await expect(next).toHaveAttribute("aria-busy", "true");
+      await expect(next).toBeDisabled();
+      await expect(next.locator("svg")).toBeVisible();
+      const during = await footerBoxes(dialog);
+      expect(during.next.height).toBeCloseTo(before.height, 0);
+      if (isMobile) expect(during.next.width).toBeCloseTo(before.width, 0);
+      else expect(during.skip.x + during.skip.width).toBeLessThanOrEqual(during.next.x);
+      await expectNoHorizontalOverflow(page);
+      expect(held.answered()).toBe(0);
+
+      held.release();
+      await expect(dialog.getByText(beta)).toBeVisible();
+      await expect(next).toBeEnabled();
+      await expect(next).not.toHaveAttribute("aria-busy");
+      await expect(next.locator("svg")).toHaveCount(0);
     });
 
     test("fits a 320 px phone", async ({ page }) => {

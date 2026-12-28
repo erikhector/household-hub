@@ -5814,25 +5814,26 @@ of the AI shelf scan's restock mode: no camera, no AI, no schema, no history.
   shows one item per step, sorted by name, every item in the place
   (including those at 0), with "Item 3 of 12", the amount the list says and
   an amount field pre-filled with it (`inputMode` numeric for whole piece
-  counts, decimal otherwise, `inputModeForUnit`). A big "Correct, next"
-  keeps or takes the typed amount and moves on; "Skip" moves on without
-  counting. On phones "Correct, next" is full width and 48 px high, the
-  larger of the two (UX-233); on wider screens both sit in one row. The
-  last step leads to a summary, "12 checked, 3 corrected" (plus "N
-  skipped" when any were).
+  counts, decimal otherwise, `inputModeForUnit`; `enterKeyHint` "done").
+  A big "Correct, next" keeps or takes the typed amount and moves on;
+  "Skip" moves on without counting. On phones "Correct, next" is full width
+  and 48 px high, the larger of the two (UX-233); on wider screens both sit
+  in one row. The last step leads to a summary, "12 checked, 3 corrected"
+  (plus "N skipped" when any were).
 - **Saving.** A changed amount is saved at once as a counted value through
   `bulkSetInventoryQuantitiesAction` (household from the session, the
   batched out-of-stock and low-stock side effects, auto-add toast), never as
   a delta; an unchanged amount sends nothing (`confirmStockCheckStep`,
   `src/lib/stock-check.ts`). Because each step saves, closing early
   (Escape, the back gesture, the X) keeps what was already checked and asks
-  nothing. A blank or negative amount shows an inline error and stays on the
-  item.
+  nothing. While a correction saves, "Correct, next" keeps its label and
+  shows a spinner (`aria-busy`), and both buttons are disabled. A blank or
+  negative amount shows an inline error and stays on the item.
 - Not included: a history of corrections, scheduled reminders, a barcode
   step.
 - Tests: `src/lib/stock-check.test.ts`, `e2e/inventory-stock-check.spec.ts`
-  (desktop and mobile, `en` and `sv`, plus the 320 px layout and the walk's
-  button sizes).
+  (desktop and mobile, `en` and `sv`, plus the 320 px layout, the walk's
+  button sizes and the pending state).
 
 ## AI shelf scan (beta)
 
