@@ -28,6 +28,7 @@
 // written until Apply either way.
 
 import { useRef, useState, type ChangeEvent } from "react";
+import { unstable_rethrow } from "next/navigation";
 import { toast } from "sonner";
 import { Camera, ImageUp, Loader2, Plus } from "lucide-react";
 import { DiscardReviewDialog } from "@/components/ui/discard-review-dialog";
@@ -49,11 +50,11 @@ import { quickAddShoppingListItemAction } from "@/app/dashboard/shopping-list/it
 import { applyReceiptScanAction } from "@/app/dashboard/shopping-list/receipt-actions";
 import type { UncountedArrival } from "@/app/dashboard/shopping-list/purchase-actions";
 import { AutoMatchedSection } from "@/components/shopping/auto-matched-section";
+import type { ReceiptLine } from "@/components/shopping/read-receipt-photo";
+import { ReceiptReviewError } from "@/components/shopping/receipt-review-error";
+import { useReceiptScan } from "@/components/shopping/use-receipt-scan";
 import { isAutoAccepted, matchReceiptLines } from "@/lib/shopping/receipt-match";
 import type { ItemAliasLike } from "@/lib/item-alias";
-import { detectReceiptCurrency, parseReceiptText } from "@/lib/receipt-parsing";
-import { scanReceiptPhotoAction } from "@/lib/actions/receipt-scan";
-import { fileToResizedDataUrl } from "@/lib/image-resize";
 import { HOUSEHOLD_BASE_CURRENCY, SUPPORTED_CURRENCIES } from "@/lib/currency";
 import { format, plural } from "@/lib/i18n/format";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
@@ -99,8 +100,6 @@ type ReviewRow = {
  * is common, and auto-mapping can't guess a category or unit at all. */
 type NewItemDraft = { name: string; quantity: string; unit: string; category: string };
 
-type Phase = "idle" | "analyzing" | "reading" | "review" | "applying" | "error";
-
 const SKIP_VALUE = "__skip__";
 
 export function ReceiptScanDialog({
@@ -134,8 +133,8 @@ export function ReceiptScanDialog({
   defaultMenuOpen?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [phase, setPhase] = useState<Phase>("idle");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const receiptScan = useReceiptScan(dict);
+  const { phase, errorMessage, setErrorMessage } = receiptScan;
   const [currency, setCurrency] = useState<string>(HOUSEHOLD_BASE_CURRENCY);
   // GAP-6: optional, one store for the whole receipt — see
   // applyReceiptScanAction's doc comment for why this isn't per-line.
@@ -148,6 +147,8 @@ export function ReceiptScanDialog({
   // in every row's match dropdown immediately.
   const [extraItems, setExtraItems] = useState<PendingItem[]>([]);
   const [addingKey, setAddingKey] = useState<string | null>(null);
+  // Shown inside the open draft, next to its button.
+  const [addError, setAddError] = useState<string | null>(null);
   // Which row's inline "add as new item" form is open, and its draft fields
   // — kept separate from ReviewRow since these are only relevant while
   // creating the new item, not once it exists.
@@ -166,8 +167,11 @@ export function ReceiptScanDialog({
   const itemNames = [...new Set(inventoryItems.map((i) => i.name))].sort((a, b) => a.localeCompare(b));
 
   // A reviewed receipt was paid for (the AI read), so closing it asks first
-  // (UX-22). Every other phase has nothing worth keeping.
+  // (UX-22). While it's being applied, Escape and a back swipe wait like the
+  // disabled Cancel does: the rows are needed again if the save fails. Every
+  // other phase has nothing worth keeping.
   function requestClose() {
+    if (phase === "applying") return;
     if (phase === "review") {
       setConfirmDiscardOpen(true);
       return;
@@ -177,18 +181,18 @@ export function ReceiptScanDialog({
   }
 
   function reset() {
-    setPhase("idle");
-    setErrorMessage(null);
+    receiptScan.reset();
     setRows([]);
     setShowAccepted(false);
     setExtraItems([]);
     setAddingKey(null);
+    setAddError(null);
     setNewItemDraftKey(null);
     setCurrency(HOUSEHOLD_BASE_CURRENCY);
     setStore("");
   }
 
-  function buildRows(lines: { name: string; quantity: number; price: number; barcode?: string }[]): ReviewRow[] {
+  function buildRows(lines: ReceiptLine[]): ReviewRow[] {
     // Exclusive: each pending row is bought once per receipt, so two lines
     // confidently claiming the same row means one of them is wrong — both
     // stay open for review instead (see matchReceiptLines).
@@ -212,7 +216,6 @@ export function ReceiptScanDialog({
    * left empty is dropped when applying, so the user types only what they
    * have. Same review step, same Apply, as a scanned receipt. */
   function startManualEntry() {
-    setErrorMessage(null);
     setRows(
       pendingItems.map((item) => ({
         key: `manual-${item.id}`,
@@ -225,85 +228,7 @@ export function ReceiptScanDialog({
         typed: true,
       })),
     );
-    setPhase("review");
-  }
-
-  function errorMessageFor(code: string | undefined): string {
-    switch (code) {
-      case "rate_limited":
-        return dict.rateLimitedError;
-      case "provider_busy":
-        return dict.providerBusyError;
-      default:
-        return dict.analysisFailedError;
-    }
-  }
-
-  /** OCR + regex fallback (receipt-parsing.ts), used only when no vision
-   * provider is configured server-side — see scanReceiptPhotoAction. */
-  async function handleFileWithOcr(file: File) {
-    setPhase("reading");
-    try {
-      const { createWorker } = await import("tesseract.js");
-      const worker = await createWorker(["eng", "swe"]);
-      let text: string;
-      try {
-        const result = await worker.recognize(file);
-        text = result.data.text;
-      } finally {
-        await worker.terminate();
-      }
-
-      const lines = parseReceiptText(text);
-      if (lines.length === 0) {
-        setPhase("error");
-        setErrorMessage(dict.noLinesFound);
-        return;
-      }
-
-      setCurrency(detectReceiptCurrency(text, HOUSEHOLD_BASE_CURRENCY));
-      setRows(buildRows(lines));
-      setPhase("review");
-    } catch {
-      setPhase("error");
-      setErrorMessage(dict.ocrError);
-    }
-  }
-
-  async function handleFile(file: File) {
-    setPhase("analyzing");
-    setErrorMessage(null);
-
-    let dataUrl: string;
-    try {
-      dataUrl = await fileToResizedDataUrl(file);
-    } catch {
-      setPhase("error");
-      setErrorMessage(dict.ocrError);
-      return;
-    }
-
-    const result = await scanReceiptPhotoAction(dataUrl);
-    if (result.error === "not_configured") {
-      await handleFileWithOcr(file);
-      return;
-    }
-    if (result.error) {
-      setPhase("error");
-      setErrorMessage(errorMessageFor(result.error));
-      return;
-    }
-
-    const lines = result.lines ?? [];
-    if (lines.length === 0) {
-      setPhase("error");
-      setErrorMessage(dict.noLinesFound);
-      return;
-    }
-
-    setCurrency(result.currency ?? HOUSEHOLD_BASE_CURRENCY);
-    setRows(buildRows(lines));
-    setPhase("review");
+    receiptScan.reviewByHand();
   }
 
   function updateRow(key: string, patch: Partial<ReviewRow>) {
@@ -311,7 +236,7 @@ export function ReceiptScanDialog({
   }
 
   function openNewItemDraft(row: ReviewRow) {
-    setErrorMessage(null);
+    setAddError(null);
     setNewItemDraftKey(row.key);
     setNewItemDraft({ name: row.name, quantity: String(row.quantity), unit: "pcs", category: "" });
   }
@@ -326,14 +251,25 @@ export function ReceiptScanDialog({
     if (!name || !Number.isFinite(quantity) || quantity <= 0) return;
 
     setAddingKey(row.key);
-    setErrorMessage(null);
-    const result = await quickAddShoppingListItemAction(listId, name, quantity, {
-      category: newItemDraft.category,
-      unit: newItemDraft.unit,
-    });
+    setAddError(null);
+    const isCurrent = receiptScan.trackScan();
+    let result: Awaited<ReturnType<typeof quickAddShoppingListItemAction>>;
+    try {
+      result = await quickAddShoppingListItemAction(listId, name, quantity, {
+        category: newItemDraft.category,
+        unit: newItemDraft.unit,
+      });
+    } catch (error) {
+      unstable_rethrow(error);
+      // Not addItemError's "try again": the row may be on the list with only
+      // the answer lost, and the action always creates another one.
+      result = { error: dict.unconfirmedError };
+    }
+    // The review was discarded meanwhile, and a new one may be open.
+    if (!isCurrent()) return;
     setAddingKey(null);
     if (result.error || !result.item) {
-      setErrorMessage(result.error ?? dict.addItemError);
+      setAddError(result.error ?? dict.addItemError);
       return;
     }
     const newItem = result.item;
@@ -367,15 +303,11 @@ export function ReceiptScanDialog({
       return;
     }
 
-    setPhase("applying");
-    setErrorMessage(null);
     void (async () => {
-      const result = await applyReceiptScanAction(listId, currency, matches, store);
-      if (result.error) {
-        setPhase("review");
-        setErrorMessage(result.error);
-        return;
-      }
+      const result = await receiptScan.apply(() =>
+        applyReceiptScanAction(listId, currency, matches, store),
+      );
+      if (!result) return;
       const amountLabel = new Intl.NumberFormat(undefined, {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
@@ -446,6 +378,7 @@ export function ReceiptScanDialog({
               variant="ghost"
               size="sm"
               className="shrink-0"
+              disabled={addingKey !== null}
               onClick={() => openNewItemDraft(row)}
               title={format(dict.addAsNewItem, { name: row.name })}
             >
@@ -518,6 +451,11 @@ export function ReceiptScanDialog({
                 />
               </div>
             </div>
+            {addError && (
+              <p role="alert" className="text-sm text-destructive">
+                {addError}
+              </p>
+            )}
             <div className="flex justify-end gap-2">
               <Button
                 type="button"
@@ -550,7 +488,10 @@ export function ReceiptScanDialog({
     if (file) {
       reset();
       setOpen(true);
-      void handleFile(file);
+      void receiptScan.scan(file, (lines, detectedCurrency) => {
+        setCurrency(detectedCurrency);
+        setRows(buildRows(lines));
+      });
     }
   }
 
@@ -639,7 +580,7 @@ export function ReceiptScanDialog({
 
           {phase === "error" && (
             <div className="flex flex-col gap-3">
-              <p className="text-sm text-destructive">{errorMessage}</p>
+              <p role="alert" className="text-sm text-destructive">{errorMessage}</p>
               <Button type="button" onClick={startManualEntry}>
                 {dict.enterByHand}
               </Button>
@@ -710,7 +651,7 @@ export function ReceiptScanDialog({
 
               {reviewRows.length > 0 && <div className="flex flex-col gap-2">{reviewRows.map(renderRow)}</div>}
 
-              {errorMessage && <p className="text-sm text-destructive">{errorMessage}</p>}
+              {errorMessage && <ReceiptReviewError message={errorMessage} />}
             </div>
           )}
 

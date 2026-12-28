@@ -1559,6 +1559,8 @@ export const en = {
       appliedToast: "Marked {count} items as purchased ({amount}).",
       ocrError: "Couldn't read this image. Try a clearer photo of the receipt.",
       rateError: "Couldn't convert {currency} right now — try again in a moment.",
+      // MAINT-142: the save's answer never came, so it may have gone through.
+      unconfirmedError: "We couldn't confirm that was saved. Check the list before trying again.",
       noMatchesError: "Match at least one line to a list item before applying.",
       lineValueInvalid: "Check the price on \"{name}\": write it like 45 or 45.50, or clear it to leave the line out.",
       // AUTO-11: the collapsed block of lines matched with enough
@@ -1622,6 +1624,8 @@ export const en = {
       cancel: "Cancel",
       appliedToast: "Registered {count} items ({amount}) as a completed list.",
       ocrError: "Couldn't read this image. Try a clearer photo of the receipt.",
+      // MAINT-142: the save's answer never came, so it may have gone through.
+      unconfirmedError: "We couldn't confirm that was saved. Check your shopping lists before trying again.",
       noItemsError: "Add at least one item before registering.",
       lineValueInvalid: "Check the price and quantity on \"{name}\": write them like 45 or 45.50, or clear the price to leave the line out.",
       existingSelectionRequired: 'Choose an item, or switch to "Create new".',
