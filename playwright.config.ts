@@ -37,6 +37,15 @@ if (!withWebkit && !process.env.TEST_WORKER_INDEX) {
   );
 }
 
+// UX-43a: the screenshot comparisons (`*.visual.spec.ts`). Their baseline
+// PNGs only match the Chromium and fonts of the CI runner that made them
+// (.github/workflows/update-screenshots.yml), so anywhere else they would
+// fail on anti-aliasing alone. The `visual` project is therefore defined
+// only with E2E_VISUAL=1, which that workflow sets, and `desktop` and
+// `mobile` ignore the files: every other run leaves them out.
+const withVisual = process.env.E2E_VISUAL === "1";
+const VISUAL_SPECS = /\.visual\.spec\.ts$/;
+
 export default defineConfig({
   testDir: "./e2e",
   globalSetup: "./e2e/global-setup.ts",
@@ -75,13 +84,13 @@ export default defineConfig({
       name: "desktop",
       use: { ...devices["Desktop Chrome"], storageState: STORAGE_STATE },
       dependencies: ["setup"],
-      testIgnore: /\.mobile\.spec\.ts$/,
+      testIgnore: [/\.mobile\.spec\.ts$/, VISUAL_SPECS],
     },
     {
       name: "mobile",
       use: { ...devices["Pixel 7"], storageState: STORAGE_STATE },
       dependencies: ["setup"],
-      testIgnore: /\.desktop\.spec\.ts$/,
+      testIgnore: [/\.desktop\.spec\.ts$/, VISUAL_SPECS],
     },
     // UX-7: the in-between sizes. Any touch device wider than `sm` (640 px)
     // gets the desktop shell, which used to scroll sideways, hide most of
@@ -140,6 +149,18 @@ export default defineConfig({
             use: { ...devices["iPhone 15"], storageState: STORAGE_STATE },
             dependencies: ["setup"],
             testMatch: /(smoke|flows|form-control-sizes\.mobile|command-palette)\.spec\.ts$/,
+          },
+        ]
+      : []),
+    // Light is set rather than left to the default: the app follows the
+    // system theme, and a baseline is of one theme.
+    ...(withVisual
+      ? [
+          {
+            name: "visual",
+            use: { ...devices["Pixel 7"], colorScheme: "light" as const, storageState: STORAGE_STATE },
+            dependencies: ["setup"],
+            testMatch: VISUAL_SPECS,
           },
         ]
       : []),

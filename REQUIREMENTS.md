@@ -13937,6 +13937,25 @@ second, so the wait can't outlast it.
   config prints a warning once and leaves the project out, so runs without
   WebKit don't fail. Locally: `npx playwright install webkit`, then
   `E2E_WEBKIT=1 npm run test:e2e -- --project=iphone`.
+  **Screenshot baselines (UX-43a)**: a `*.visual.spec.ts` compares a page
+  with a committed PNG (`toHaveScreenshot`). The files run only in the
+  `visual` project (Pixel 7, light), which exists only when
+  `E2E_VISUAL=1`; `desktop` and `mobile` ignore them, so `npm run
+  test:e2e`, `test:e2e:quick`, `ci:local`, `ci.yml` and the nightly run
+  leave them out. Nothing compares screenshots on a PR yet (UX-43b). A
+  baseline has to come from the CI runner, whose Chromium and fonts
+  differ from a laptop's or an agent session's, so never commit one made
+  locally. `.github/workflows/update-screenshots.yml` makes them: start it
+  by hand on a feature branch (Actions → Update screenshots → Run
+  workflow, or `gh workflow run update-screenshots.yml --ref <branch>`).
+  It repeats `ci.yml`'s e2e setup (runner, Postgres, Chromium, build),
+  runs the `visual` project with `--update-snapshots` and commits the
+  PNGs to that branch. It refuses `next`, `master`, `release/*` and tags,
+  and only its last step has the write token. That push doesn't start CI,
+  so make the baselines before the branch's last real commit. The first
+  spec is `e2e/home.visual.spec.ts` (Home in English); its PNG is
+  committed by the first run, not before. It freezes the browser's clock,
+  masks the server-rendered date and hides the card that is seasonal.
   `e2e/routes.ts` lists every page with a concrete URL (dynamic segments
   point at a seeded row, or at a bogus token so the "invalid link" state
   renders), and `src/app/page-coverage.test.ts` fails `npm test` if a
