@@ -617,7 +617,7 @@ locale-specific URLs) — it's a considered tradeoff, not an oversight.
     the "Shopping" auto-add setting (`setAutoAddLowStockToListAction`,
     AUTO-8) — day-to-day shopping behaviour, not administration — and the
     shared notes board (GAP-16, see "Household notes board" below), where
-    any member can add or delete any note.
+    any member can add, edit or delete any note.
   - `src/app/dashboard/household/page.tsx` renders remove-member controls
     (`MemberList`) and the delete-household danger zone
     (`DeleteHouseholdDialog`, which requires typing the household's name to
@@ -3329,8 +3329,8 @@ top of it. No migration was needed.
   or the AI shelf scan while their review step is showing asks first
   ("Discard this review?", `DiscardReviewDialog`), whether by Cancel,
   backdrop, Esc or a back swipe, since re-reading means a new photo and
-  another AI call. Other phases close at once. Not covered by e2e: reaching
-  the review step needs a real AI/OCR read.
+  another AI call. Other phases close at once. The question itself isn't
+  covered by e2e.
 
 #### Finishing the trip in one gesture (AUTO-5)
 
@@ -5814,9 +5814,11 @@ of the AI shelf scan's restock mode: no camera, no AI, no schema, no history.
   shows one item per step, sorted by name, every item in the place
   (including those at 0), with "Item 3 of 12", the amount the list says and
   an amount field pre-filled with it (`inputMode` numeric for whole piece
-  counts, decimal otherwise, `inputModeForUnit`). A big "Correct, next"
-  keeps or takes the typed amount and moves on; "Skip" moves on without
-  counting. The last step leads to a summary, "12 checked, 3 corrected"
+  counts, decimal otherwise, `inputModeForUnit`; `enterKeyHint` "done").
+  A big "Correct, next" keeps or takes the typed amount and moves on;
+  "Skip" moves on without counting. On phones "Correct, next" is full width
+  and 48 px high, the larger of the two (UX-233); on wider screens both sit
+  in one row. The last step leads to a summary, "12 checked, 3 corrected"
   (plus "N skipped" when any were).
 - **Saving.** A changed amount is saved at once as a counted value through
   `bulkSetInventoryQuantitiesAction` (household from the session, the
@@ -5824,12 +5826,14 @@ of the AI shelf scan's restock mode: no camera, no AI, no schema, no history.
   a delta; an unchanged amount sends nothing (`confirmStockCheckStep`,
   `src/lib/stock-check.ts`). Because each step saves, closing early
   (Escape, the back gesture, the X) keeps what was already checked and asks
-  nothing. A blank or negative amount shows an inline error and stays on the
-  item.
+  nothing. While a correction saves, "Correct, next" keeps its label and
+  shows a spinner (`aria-busy`), and both buttons are disabled. A blank or
+  negative amount shows an inline error and stays on the item.
 - Not included: a history of corrections, scheduled reminders, a barcode
   step.
 - Tests: `src/lib/stock-check.test.ts`, `e2e/inventory-stock-check.spec.ts`
-  (desktop and mobile, `en` and `sv`, plus the 320 px layout).
+  (desktop and mobile, `en` and `sv`, plus the 320 px layout, the walk's
+  button sizes and the pending state).
 
 ## AI shelf scan (beta)
 
@@ -9247,19 +9251,34 @@ from a pure list/calendar app; this is the minimal version of it.
   `src/lib/household-notes.ts`, shared with the textarea's `maxLength`)
   characters. The author is always the caller's own household-member id,
   resolved from the session, never a client-supplied one.
+  Line breaks are stored as `\n` (`normalizeNoteBody`): a form sends them as
+  `\r\n`, which would count double against the limit.
   `deleteNoteAction` is a click action behind the shared `ConfirmDialog`.
-  Both scope every query by the session household from
+  Every query is scoped by the session household from
   `requireHousehold()`; delete is a `deleteMany` on `{ id, householdId }`,
   so another household's note id is a silent no-op.
-- **Permissions**: any member may delete any note, not just its author or
-  the owner — same as `deleteShoppingListAction`. The board is shared
+- **Editing** (GAP-108): a note's Edit button ("Edit note by {name}") opens
+  its text in a sheet (`note-edit-dialog.tsx`). `updateNoteAction(noteId, …)`
+  validates like the add form and is an `updateMany` on
+  `{ id, householdId }` that writes only `body`: the author, date and pin
+  stay whoever edits, since the name says who posted the note, not who last
+  changed it. When no row matched (the note was deleted meanwhile, or the id
+  is another household's) it returns `householdNoteNotFound`, unlike delete
+  and pin, because the caller holds text that wasn't saved. The sheet is
+  mounted by the board, not the row, so on any error or dropped request it
+  stays open with the typed text even when the refresh drops the deleted
+  note from the list; it can't be closed while a save is on its way.
+  `e2e/note-edit.spec.ts`.
+- **Permissions**: any member may edit or delete any note, not just its
+  author or the owner — same as `deleteShoppingListAction`. The board is shared
   scratch space, a note is usually cleared by whoever dealt with it, and
   gating it would strand notes from members who've left.
 - **UI** (`src/components/household/household-notes.tsx`): an add form
   above a flat, newest-first list. Each note shows its body (line breaks
   kept), the author's display name (or "Former member") and the date, with
-  the year only when it isn't the current one. Add, pin and delete — no
-  edit or rich text.
+  the year only when it isn't the current one. Add, edit, pin and delete;
+  no rich text. The row's buttons sit beside the byline, under the text, so
+  the text keeps a phone's full width.
 - **Dropped requests** (UX-205, M8): a request that never arrives (offline,
   a flaky mobile connection) is caught on Add note, Pin and Delete and
   shown as the `notes.saveFailed` toast instead of reaching the dashboard
@@ -9960,9 +9979,9 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
   page).
 - **Household tools (MCP-7)**, in `src/lib/mcp/tools/household.ts`, each
   write through the app's own action and its role check:
-  - notes board: `list_notes`, `add_note`, `set_note_pinned`, `delete_note`
-    (the board has no edit, so neither do the tools; the pin cap is the
-    action's);
+  - notes board: `list_notes`, `add_note`, `update_note` (the text only; a
+    missing note is a tool error), `set_note_pinned`, `delete_note` (the pin
+    cap is the action's);
   - calendar: `list_events` (a date and up to 730 days, one row per
     occurrence with repeats expanded, via `loadUpcomingEvents`),
     `create_event`, `update_event` (fields left out keep their value;
@@ -13269,6 +13288,21 @@ approximating them, so the email never disagrees with the app.
   than run past the card, which clips. The buttons, the label row, the
   invite's title and a long household name after joining are covered in
   `e2e/text-size.mobile.spec.ts` at 200% text, en and sv.
+  **Bulk-add review rows (UX-232)**: the review step of Paste a list, Scan
+  multiple, Scan a shelf and the shopping list's Import list shares
+  `BulkReviewList`/`BulkReviewRow`
+  (`src/components/shared/bulk-review-row.tsx`). Below `sm` the name has a
+  line to itself, with quantity, unit (where the flow has one) and a 44 px
+  ✕ under it; from `sm` a row is one line. The rows, and Scan multiple's
+  queue, have no scroll box of their own: the dialog is the one scroller.
+  Scan a shelf's "Not a match" is a real button. The two-way switches
+  (Paste text / Upload CSV, and the shelf scan's mode) say which side is on
+  with `aria-pressed`. An Import list request that gets lost keeps the rows
+  and frees the button. The toast says the import couldn't be confirmed and
+  to reload the list before trying again, since a lost answer looks the same
+  and a second import would add every row twice. `e2e/ux-232.spec.ts` covers
+  all four at the phone's own width and at 320 px, with the AI answer and
+  the camera faked, and both kinds of lost import.
 - Form fields never go below 16 px on touch screens (UX-10, UX-8): iOS zooms
   the page when a smaller field is focused, at any width (an iPad, a phone in
   landscape). `Input`, `Combobox`/`Autocomplete` input groups

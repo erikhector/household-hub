@@ -295,42 +295,6 @@ Parallel-safe except where noted.
       and the item is there after a reload. The calls that need a camera or
       a real AI answer (Add item's scanner, "Scan multiple", the shelf-scan
       saves) may be covered by unit tests of their failure handling instead.
-- [ ] **UX-232. Make the bulk-add review rows usable on a phone** (impact: high, effort: S) —
-      after "Paste a list", each row's ✕ is a 16 × 16 px target, 8 px from
-      the unit field, so a miss opens the keyboard instead (measured on
-      Pixel 7 and at 320 px; breaks M3). At 320 px the name field is 120 px
-      wide and shows "crushed toma" of "crushed tomatoes with basil", in
-      the step whose only job is checking names (M1). The rows also scroll
-      in a 256 px box inside the scrolling sheet. The popup sweep misses
-      it because it never gets past the first step. Places:
-      `src/components/inventory/bulk-paste-dialog.tsx:265-299`, and the same
-      markup in `bulk-scan-dialog.tsx:214` and `:291`,
-      `ai-shelf-scan-dialog.tsx:430` (plus its bare "Not a match" text
-      button) and `src/components/shopping/import-list-dialog.tsx:267`.
-      Fix: use the icon `Button` for ✕; below `sm` give the name its own
-      line with quantity, unit and ✕ under it, and drop the inner scroll box
-      so the sheet is the one scroller.
-      Acceptance: in `mobile`, and at a 320 px viewport, pasting eight items
-      and tapping "Parse list" passes `expectTouchTargets` and
-      `expectTargetsApart`; the name field spans the row; ✕ removes only its
-      own row; the shopping list's import review passes the same checks.
-- [ ] **UX-233. Give "Correct, next" in Check stock its full height on phones** (impact: high, effort: S) —
-      the button you tap once per item is squashed to 26 px high on Pixel 7
-      (380 × 26) and at 320 px (288 × 26), while Skip under it is 44 px. It
-      asks for `h-12 flex-1`, but the sheet's footer is a column on phones,
-      so `flex-1` sets the height's basis to zero and the 48 px is lost
-      (`src/components/inventory/stock-check-dialog.tsx:205`). Breaks M3 and
-      makes the main action the smaller of the two. The popup sweep misses
-      it because it never leaves the location step. Fix: drop
-      `flex-1 sm:flex-none` and size it with
-      `h-12 max-sm:h-12 pointer-coarse:h-12 w-full sm:w-auto`. The prefixed heights are needed because `Button`'s default
-      size carries `max-sm:h-11 pointer-coarse:h-11`
-      (`src/components/ui/button.tsx`), which a plain `h-12` doesn't
-      override: without them the button is 44 px, not 48.
-      Acceptance: in `mobile`, after picking "All locations", "Correct,
-      next" is at least 48 px high and not shorter than Skip, and
-      `expectTouchTargets` passes on the walk and summary steps, `en` and
-      `sv`. In `desktop` the footer stays one row.
 
 ### Budget
 
@@ -740,41 +704,8 @@ and when last done, recipes from a photo (GAP-54) and Paprika files
 (GAP-67). Not filed: Tody's fair-share targets ("Household tasks" rules out
 scoring outside the opt-in Acorn stash), and a Mealime import: it closed in
 October, reportedly without an export file. Three gaps were left, all found
-by reading our own code:
-
-- [ ] **GAP-108. Edit a note on the household board** (impact: med, effort: S) —
-      the Notes card only adds, pins and deletes
-      (`src/app/dashboard/household/notes-actions.ts`,
-      `src/components/household/household-notes.tsx`). Notes were first
-      meant as passing messages, but since pinning (GAP-61) they also hold
-      lasting facts like the wifi code. Changing one word means retyping up
-      to 1000 characters, deleting the old note and pinning the new one
-      again, and an assistant has to do the same.
-      Add `updateNoteAction` with the add form's validation, scoped to the
-      session household, open to any member like delete and pin. It changes
-      only the text: author, date and pin stay, also when someone else edits,
-      since the board is shared scratch space and the name says who posted
-      the note, not who last changed it.
-      When no row matched (someone deleted the note meanwhile, or the id is
-      another household's) the action returns an error, as
-      `updateEventAction` does, not the silent no-op of delete and pin. An
-      Edit button on the row opens the text for editing and follows
-      DESIGN.md's M3 (targets) and M8. On any error or dropped request the
-      editor stays open with the typed text, also when a refresh drops the
-      deleted note from the list. Add an `update_note` tool that reports a
-      missing note as a tool error, as `set_note_pinned` does. Update the
-      lines that say notes can't be edited: REQUIREMENTS.md ("Household
-      notes board", "MCP server"), the `add_note` description and the
-      comment above the notes tools (`src/lib/mcp/tools/household.ts`), and
-      the header comments of the two files above. No migration.
-      Acceptance: unit tests cover an empty and a too long text, and a
-      deleted note's and another household's id, which both change nothing
-      and return the error. An e2e test on `mobile` and `desktop` edits a
-      pinned note, reloads, and sees the new text still pinned with the same
-      author; a second deletes the note while its editor is open, saves, and
-      sees the error with the typed text still there. Over HTTP,
-      `update_note` changes a pinned note the same way and answers with an
-      error for a deleted one.
+by reading our own code and all built: GAP-108 (see REQUIREMENTS.md,
+"Household notes board"), GAP-109 and GAP-110 ("MCP server").
 
 ## Needs a decision before building
 

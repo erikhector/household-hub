@@ -207,6 +207,7 @@ export const sv = {
       "Om kontot behöver verifieras har vi skickat en ny verifieringslänk. Kolla din inkorg.",
     noteEmpty: "Anteckningen kan inte vara tom",
     householdNoteTooLong: "Anteckningen får vara högst 1000 tecken",
+    householdNoteNotFound: "Anteckningen finns inte längre på tavlan. Kopiera texten till en ny anteckning om du vill behålla den.",
     notePinLimit: "Du kan fästa högst 5 anteckningar. Lossa en först.",
     invalidBarcode: "Ogiltig streckkod",
     invalidChange: "Ogiltig ändring",
@@ -670,17 +671,25 @@ export const sv = {
     },
     notes: {
       title: "Anteckningar",
-      description: "En gemensam anslagstavla för sådant alla behöver veta. Alla i hushållet kan lägga till eller ta bort anteckningar.",
+      description: "En gemensam anslagstavla för sådant alla behöver veta. Alla i hushållet kan lägga till, redigera eller ta bort anteckningar.",
       bodyLabel: "Ny anteckning",
       placeholder: "Rörmokaren kommer på torsdag förmiddag…",
       add: "Lägg till anteckning",
       adding: "Lägger till…",
       addedToast: "Anteckningen har lagts till",
-      // UX-205: a dropped add, pin or delete request.
+      // UX-205: a dropped add, edit, pin or delete request.
       saveFailed: "Det gick inte att spara. Kontrollera anslutningen och försök igen.",
       emptyState: "Inga anteckningar än.",
       formerMember: "Tidigare medlem",
       byline: "{name} · {date}",
+      editAriaLabel: "Redigera anteckning av {name}",
+      edit: {
+        title: "Redigera anteckning",
+        bodyLabel: "Anteckning",
+        cancel: "Avbryt",
+        save: "Spara",
+        saving: "Sparar…",
+      },
       deleteAriaLabel: "Ta bort anteckning av {name}",
       pinned: "Fäst",
       pinAriaLabel: "Fäst anteckning av {name}",
@@ -1557,6 +1566,7 @@ export const sv = {
         other: "Importerade {count} varor",
       },
       nameRequiredError: "Ge varje vara ett namn innan du importerar.",
+      importUnconfirmedError: "Vi kunde inte bekräfta att det sparades. Ladda om listan och kontrollera den innan du försöker igen.",
     },
   },
   inventory: {

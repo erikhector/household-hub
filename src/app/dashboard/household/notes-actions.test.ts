@@ -45,7 +45,9 @@ vi.mock("next/cache", () => ({ revalidatePath: revalidatePathMock }));
 const { getDictionaryMock } = vi.hoisted(() => ({ getDictionaryMock: vi.fn(async (): Promise<unknown> => ({})) }));
 vi.mock("@/lib/i18n/get-dictionary", () => ({ getDictionary: getDictionaryMock, getLocale: vi.fn(async () => "en") }));
 
-const { createNoteAction, deleteNoteAction, setNotePinnedAction } = await import("@/app/dashboard/household/notes-actions");
+const { createNoteAction, deleteNoteAction, setNotePinnedAction, updateNoteAction } = await import(
+  "@/app/dashboard/household/notes-actions"
+);
 
 const household = { id: "household-1", name: "The Hectors" };
 
@@ -153,6 +155,75 @@ describe("createNoteAction", () => {
     householdNoteCreateMock.mockRejectedValue(new Error("db down"));
 
     const result = await createNoteAction({}, formData({ body: "Hello" }));
+
+    expect(result.error).toBe("Something went wrong. Please try again.");
+    expect(revalidatePathMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("updateNoteAction", () => {
+  it("changes only the text, trimmed, of a note in the session household", async () => {
+    // Someone other than the author, without the owner role: any member may edit.
+    requireHouseholdMock.mockResolvedValue({ household, userId: "user-2", role: "CONTRIBUTOR" });
+    householdNoteUpdateManyMock.mockResolvedValue({ count: 1 });
+
+    const result = await updateNoteAction(
+      "note-1",
+      {},
+      formData({ body: "  Wifi: acorn42  ", householdId: "household-evil", authorMemberId: "member-evil" }),
+    );
+
+    expect(result).toEqual({});
+    expect(householdNoteUpdateManyMock).toHaveBeenCalledTimes(1);
+    // `data` is exactly the text, so the author, date and pin stay.
+    expect(householdNoteUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: "note-1", householdId: "household-1" },
+      data: { body: "Wifi: acorn42" },
+    });
+    expect(revalidatePathMock).toHaveBeenCalledWith("/dashboard/household");
+  });
+
+  it.each([
+    ["an empty text", "  \n ", en.errors.noteEmpty],
+    ["a text over the max length", "x".repeat(NOTE_BODY_MAX_LENGTH + 1), en.errors.householdNoteTooLong],
+  ])("rejects %s and writes nothing", async (_case, body, message) => {
+    requireHouseholdMock.mockResolvedValue({ household, userId: "user-1" });
+
+    const result = await updateNoteAction("note-1", {}, formData({ body }));
+
+    expect(result.error).toBe(message);
+    expect(householdNoteUpdateManyMock).not.toHaveBeenCalled();
+  });
+
+  it("counts a form's \\r\\n line break as the one character the field counted", async () => {
+    requireHouseholdMock.mockResolvedValue({ household, userId: "user-1" });
+    householdNoteUpdateManyMock.mockResolvedValue({ count: 1 });
+    const typed = `${"x".repeat(NOTE_BODY_MAX_LENGTH - 2)}\ny`;
+
+    const result = await updateNoteAction("note-1", {}, formData({ body: typed.replace("\n", "\r\n") }));
+
+    expect(result).toEqual({});
+    expect(householdNoteUpdateManyMock.mock.calls[0][0].data).toEqual({ body: typed });
+  });
+
+  // Both match no row: the first is gone, the second fails the household filter.
+  it.each(["deleted-note", "note-of-another-household"])("returns an error when nothing matched (%s)", async (noteId) => {
+    requireHouseholdMock.mockResolvedValue({ household, userId: "user-1" });
+    householdNoteUpdateManyMock.mockResolvedValue({ count: 0 });
+
+    const result = await updateNoteAction(noteId, {}, formData({ body: "New text" }));
+
+    expect(result.error).toBe(en.errors.householdNoteNotFound);
+    expect(householdNoteUpdateManyMock).toHaveBeenCalledTimes(1);
+    expect(householdNoteUpdateManyMock.mock.calls[0][0].where).toEqual({ id: noteId, householdId: "household-1" });
+    expect(householdNoteCreateMock).not.toHaveBeenCalled();
+  });
+
+  it("returns a friendly error when the update fails", async () => {
+    requireHouseholdMock.mockResolvedValue({ household, userId: "user-1" });
+    householdNoteUpdateManyMock.mockRejectedValueOnce(new Error("db down"));
+
+    const result = await updateNoteAction("note-1", {}, formData({ body: "New text" }));
 
     expect(result.error).toBe("Something went wrong. Please try again.");
     expect(revalidatePathMock).not.toHaveBeenCalled();

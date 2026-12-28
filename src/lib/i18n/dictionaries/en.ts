@@ -216,6 +216,7 @@ export const en = {
       "If that account needs verifying, we've sent a fresh verification link. Check your inbox.",
     noteEmpty: "Note can't be empty",
     householdNoteTooLong: "Note must be 1000 characters or fewer",
+    householdNoteNotFound: "This note is no longer on the board. To keep your text, copy it into a new note.",
     notePinLimit: "You can pin up to 5 notes. Unpin one first.",
     invalidBarcode: "Invalid barcode",
     invalidChange: "Invalid change",
@@ -730,17 +731,25 @@ export const en = {
     },
     notes: {
       title: "Notes",
-      description: "A shared board for things everyone should know. Anyone in the household can add or remove a note.",
+      description: "A shared board for things everyone should know. Anyone in the household can add, edit or remove a note.",
       bodyLabel: "New note",
       placeholder: "The plumber's coming Thursday morning…",
       add: "Add note",
       adding: "Adding…",
       addedToast: "Note added",
-      // UX-205: a dropped add, pin or delete request.
+      // UX-205: a dropped add, edit, pin or delete request.
       saveFailed: "Couldn't save that. Check your connection and try again.",
       emptyState: "No notes yet.",
       formerMember: "Former member",
       byline: "{name} · {date}",
+      editAriaLabel: "Edit note by {name}",
+      edit: {
+        title: "Edit note",
+        bodyLabel: "Note",
+        cancel: "Cancel",
+        save: "Save",
+        saving: "Saving…",
+      },
       deleteAriaLabel: "Delete note by {name}",
       pinned: "Pinned",
       pinAriaLabel: "Pin note by {name}",
@@ -1678,6 +1687,7 @@ export const en = {
         other: "Imported {count} items",
       },
       nameRequiredError: "Give every item a name before importing.",
+      importUnconfirmedError: "We couldn't confirm that was saved. Reload the list and check it before trying again.",
     },
   },
   inventory: {

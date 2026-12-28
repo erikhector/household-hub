@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   createNoteAction: vi.fn(),
   deleteNoteAction: vi.fn(),
   setNotePinnedAction: vi.fn(),
+  updateNoteAction: vi.fn(),
   createEventAction: vi.fn(),
   updateEventAction: vi.fn(),
   deleteEventAction: vi.fn(),
@@ -52,6 +53,7 @@ vi.mock("@/app/dashboard/household/notes-actions", () => ({
   createNoteAction: mocks.createNoteAction,
   deleteNoteAction: mocks.deleteNoteAction,
   setNotePinnedAction: mocks.setNotePinnedAction,
+  updateNoteAction: mocks.updateNoteAction,
 }));
 vi.mock("@/app/dashboard/calendar/actions", () => ({
   createEventAction: mocks.createEventAction,
@@ -173,6 +175,27 @@ describe("notes", () => {
     mocks.setNotePinnedAction.mockResolvedValue({ error: "Pin limit" });
     expect(await call("set_note_pinned", { noteId: "n1", pinned: true })).toMatchObject({ isError: true, text: "Pin limit" });
     expect(mocks.setNotePinnedAction).toHaveBeenCalledWith("n1", true);
+  });
+
+  it("finds the new note by its text as stored, with \\n line breaks", async () => {
+    mocks.noteFindFirst.mockResolvedValue({ id: "n9" });
+    await call("add_note", { body: "Milk\r\nEggs\r\n" });
+    expect(mocks.noteFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { householdId: "h1", body: "Milk\nEggs" } }),
+    );
+  });
+
+  it("edits through updateNoteAction and relays its missing-note error", async () => {
+    expect((await call("update_note", { noteId: "n1", body: "Wifi: acorn42" })).data).toEqual({ ok: true });
+    const [noteId, , form] = mocks.updateNoteAction.mock.calls[0];
+    expect(noteId).toBe("n1");
+    expect(Object.fromEntries(form as FormData)).toEqual({ body: "Wifi: acorn42" });
+
+    mocks.updateNoteAction.mockResolvedValue({ error: "No longer on the board" });
+    expect(await call("update_note", { noteId: "gone", body: "x" })).toMatchObject({
+      isError: true,
+      text: "No longer on the board",
+    });
   });
 
   it("deletes through deleteNoteAction", async () => {
