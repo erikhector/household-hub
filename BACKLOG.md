@@ -223,6 +223,13 @@ Parallel-safe except where noted.
       290 px: the field, ✓ and ✕ are each the topmost element at their
       centre. The same holds for the add line and its first suggestion. After ✓ the
       price is saved and the dock is back with its rows.
+      Built once in #2573 and reverted: its `e2e/ux-235.mobile.spec.ts`
+      turned release PR #2578 red. Reuse that PR's code, but in the "price
+      can be seen, saved and cancelled over the keyboard" test wait for the
+      row's ⋯ menu to be gone (`await expect(page.getByRole("menuitem"))
+      .toHaveCount(0)`) before `expectTouchTargets`: the closing menu is
+      scaled down for 100 ms, so its 44 px items measure 42–43 px. Run the
+      spec several times (`--repeat-each`) before pushing.
 - [ ] **UX-236. Write shopping amounts with a decimal comma in Swedish** (impact: med, effort: S) —
       a Swedish user's list row says "× 1,5 kg" (UX-200), but the same item
       says "× 1.5 kg" on the share page and in the put-away sheet, and a
