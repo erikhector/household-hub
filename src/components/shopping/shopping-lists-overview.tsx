@@ -1,8 +1,7 @@
 "use client";
 
-import { useActionState, useState, useTransition, type ReactNode } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
-import { toast } from "sonner";
 import { Archive, ArchiveRestore, Ellipsis, Plus, ShoppingCart, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -30,7 +29,6 @@ import {
   deleteShoppingListAction,
   unarchiveShoppingListAction,
 } from "@/app/dashboard/shopping-list/list-actions";
-import type { ActionState } from "@/lib/actions/auth";
 import { datedName, format, plural } from "@/lib/i18n/format";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import type { Locale } from "@/lib/i18n/locales";
@@ -45,6 +43,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { PendingLabel } from "@/components/ui/pending-label";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
+import { DialogFormError, useDialogFormAction } from "@/components/shared/use-dialog-form-action";
+import { useKeptFormValues } from "@/components/shared/use-kept-form-values";
 import { useFlipList } from "@/components/shared/use-flip-list";
 import { MorphTitle } from "@/components/shared/view-transitions";
 import { MascotEmptyState } from "@/components/brand/mascot-empty-state";
@@ -58,8 +59,6 @@ type ListSummary = {
 };
 
 type ShoppingListDict = Dictionary["shoppingList"];
-
-const initialState: ActionState = {};
 
 export type StartSource = { id: string; name: string };
 /** A recent list, with how many of its rows are still to buy. */
@@ -88,14 +87,14 @@ export function NewListDialog({
     ...templates.map((t) => [`template:${t.id}`, t.name] as const),
     ...recentLists.map((l) => [`list:${l.id}`, l.name] as const),
   ]);
-  const [state, formAction, pending] = useActionState(async (
-    prevState: ActionState,
-    formData: FormData,
-  ) => {
-    const result = await createShoppingListAction(prevState, formData);
-    if (!result.error) setOpen(false);
-    return result;
-  }, initialState);
+  const { state, formAction, pending, clearError } = useDialogFormAction(createShoppingListAction, {
+    open,
+    // UX-234: every call makes another list, so a lost request asks to check
+    // the lists before trying again.
+    failedMessage: dict.listUnconfirmed,
+    onSaved: () => setOpen(false),
+  });
+  const kept = useKeptFormValues(["name"]);
 
   // Picking a past list defaults to what's still to buy, unless nothing is:
   // a finished trip has every row ticked, and copying "only what is still
@@ -116,6 +115,8 @@ export function NewListDialog({
     if (next) {
       setStart(BLANK_START);
       setCopy("unbought");
+      kept.reset();
+      clearError();
     }
     setOpen(next);
   };
@@ -134,7 +135,17 @@ export function NewListDialog({
         <DialogHeader>
           <DialogTitle>{dict.newListDialogTitle}</DialogTitle>
         </DialogHeader>
-        <form action={formAction} className="flex flex-col gap-4">
+        <form
+          action={formAction}
+          onSubmit={kept.onSubmit}
+          // React resets the form after a failed save too, which would tick
+          // the first "Items" radio while `copy` still says the other, so a
+          // retry would copy the wrong rows (UX-234).
+          onReset={(event) => {
+            if (state.error) event.preventDefault();
+          }}
+          className="flex flex-col gap-4"
+        >
           <div className="flex flex-col gap-2">
             <Label htmlFor="new-list-name">{dict.nameLabel}</Label>
             <Input
@@ -142,6 +153,7 @@ export function NewListDialog({
               enterKeyHint="done"
               id="new-list-name"
               name="name"
+              defaultValue={kept.values.name}
               placeholder={namePlaceholder}
               maxLength={120}
             />
@@ -196,7 +208,7 @@ export function NewListDialog({
               ))}
             </fieldset>
           )}
-          {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+          <DialogFormError state={state} />
           <DialogFooter>
             <Button type="submit" disabled={pending}>
               <PendingLabel pending={pending} busy={dict.creating} idle={dict.create} />
@@ -275,8 +287,7 @@ function ListCard({ list, dict }: { list: ListSummary; dict: ShoppingListDict })
               <DropdownMenuItem
                 onClick={() =>
                   startTransition(async () => {
-                    const result = await unarchiveShoppingListAction(list.id);
-                    if (result.error) toast.error(result.error);
+                    await settleOptimisticAction(() => unarchiveShoppingListAction(list.id), dict.saveFailedToast);
                   })
                 }
               >

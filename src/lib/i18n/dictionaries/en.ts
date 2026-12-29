@@ -1102,6 +1102,10 @@ export const en = {
     add: "Add",
     deleteItemAriaLabel: "Remove {name}",
     saveFailedToast: "Couldn't save that. Check your connection and try again.",
+    // UX-234: for what a retry would add or create twice. A lost request and
+    // a lost answer look the same, so both are true either way.
+    addUnconfirmed: "We couldn't confirm that was added. Check the list before trying again.",
+    listUnconfirmed: "We couldn't confirm that was saved. Check your shopping lists before trying again.",
     // UX-36: ticks made with no signal wait on this device and sync when
     // the connection is back; the chip says how many are waiting.
     offlineQueued: {
@@ -1136,6 +1140,8 @@ export const en = {
       cancel: "Cancel",
       movedToast: "Moved {name} to {list}",
       mergedToast: "Merged {name} into {list}",
+      // UX-234: undoing a merge twice takes the amount off twice.
+      undoUnconfirmed: "We couldn't confirm that was undone. Check both lists before you change anything.",
     },
     // GAP-86: the row's ⋯ toggle and the badge an unticked urgent row shows.
     markUrgent: "Mark urgent",
@@ -1232,6 +1238,8 @@ export const en = {
       pushBody: "{name} is going shopping, add anything you need to {list}",
     },
     completedToast: "List completed",
+    // UX-234: completing again after only the first answer was lost.
+    alreadyCompletedToast: "This list was already completed. Nothing more was logged to your budget.",
     undo: "Undo",
     clearedTitle: "All done",
     clearedDescription: "Everything on this list is checked off or gone.",
@@ -1422,6 +1430,7 @@ export const en = {
       newCategoryPlaceholder: "e.g. Snacks",
       cancel: "Cancel",
       save: "Save",
+      saving: "Saving…",
     },
     needsMappingBadge: "Needs mapping",
     addedBy: "Added by {name}",

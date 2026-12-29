@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,10 @@ import {
 import { ComboField, type ComboFieldDict } from "@/components/inventory/combo-field";
 import { ItemCombobox } from "@/components/inventory/item-combobox";
 import { BarcodeScannerButton, ScannedBarcodeNote, type BarcodeScanResult } from "@/components/shared/barcode-scanner";
+import { guardRequest } from "@/components/shared/guard-request";
+import { undoToastAction } from "@/components/shared/undo-toast-action";
+import { DialogFormError, useDialogError, useDialogFormAction } from "@/components/shared/use-dialog-form-action";
+import { useKeptFormValues } from "@/components/shared/use-kept-form-values";
 import { findInventoryMatches } from "@/lib/item-matching";
 import { format } from "@/lib/i18n/format";
 import {
@@ -59,6 +63,8 @@ export type ShoppingItemFormDialogDict = Pick<
   | "addItemNamePlaceholder"
   | "addItemQuantityAriaLabel"
   | "addItemUnitPlaceholder"
+  | "addUnconfirmed"
+  | "saveFailedToast"
   | "adding"
   | "autoLinkedName"
   | "autoLinkedGuess"
@@ -67,8 +73,6 @@ export type ShoppingItemFormDialogDict = Pick<
   | "editItem"
 > &
   ComboFieldDict;
-
-const initialState: ActionState = {};
 
 /**
  * One component for both creating a new shopping-list item (the "+" button
@@ -144,10 +148,9 @@ export function ShoppingItemFormDialog({
     if (scannedName) setName(scannedName);
   };
 
-  const [state, formAction, addPending] = useActionState(async (
-    prevState: ActionState,
-    formData: FormData,
-  ) => {
+  const kept = useKeptFormValues(["quantity"]);
+
+  const add = async (prevState: ActionState, formData: FormData): Promise<ActionState> => {
     const submittedName = String(formData.get("name") ?? "").trim();
     const result = await addAdHocItemAction(prevState, formData);
     if (!result.error) {
@@ -158,15 +161,12 @@ export function ShoppingItemFormDialog({
         // chip, and the needs-mapping toast says where to look.
         toast.success(format(dict.autoLinkedName, { name: result.autoLinkedName }), {
           description: format(dict.autoLinkedGuess, { name: submittedName }),
-          action: {
+          action: undoToastAction({
             label: dict.autoLinkedChange,
-            onClick: () => {
-              void unlinkShoppingListItemAction(guessedRowId).then((unlinked) => {
-                if (unlinked.error) toast.error(unlinked.error);
-                else toast.info(format(dict.needsMappingToast, { name: submittedName }));
-              });
-            },
-          },
+            undo: () => unlinkShoppingListItemAction(guessedRowId),
+            onUndone: () => toast.info(format(dict.needsMappingToast, { name: submittedName })),
+            failedMessage: dict.saveFailedToast,
+          }),
         });
       } else if (result.autoLinkedName) {
         toast.success(format(dict.autoLinkedName, { name: result.autoLinkedName }));
@@ -177,13 +177,16 @@ export function ShoppingItemFormDialog({
         // stays visible for as long as the item is unresolved.
         toast.info(format(dict.needsMappingToast, { name: submittedName }));
       }
-      setName("");
-      setUnit("");
-      setScannedBarcode(null);
-      setOpen(false);
     }
     return result;
-  }, initialState);
+  };
+  const { state, formAction, pending: addPending, clearError } = useDialogFormAction(add, {
+    open,
+    // UX-234: adding the same item again tops up its row, so a lost request
+    // asks to check the list rather than to try again.
+    failedMessage: dict.addUnconfirmed,
+    onSaved: () => setOpen(false),
+  });
 
   // --- edit-only state ---------------------------------------------------
   const [quantity, setQuantity] = useState(String(item?.quantity ?? 1));
@@ -194,7 +197,7 @@ export function ShoppingItemFormDialog({
   // GAP-86: edit mode only too, and only for an unticked row (a ticked one
   // is in the cart, and the tick cleared its flag).
   const [urgent, setUrgent] = useState(item?.urgent ?? false);
-  const [error, setError] = useState<string | null>(null);
+  const editError = useDialogError(open);
   const [editPending, startTransition] = useTransition();
 
   const suggestions = useMemo(
@@ -222,6 +225,8 @@ export function ShoppingItemFormDialog({
       setName("");
       setUnit("");
       setScannedBarcode(null);
+      kept.reset();
+      clearError();
       return;
     }
     if (!item) return;
@@ -233,50 +238,60 @@ export function ShoppingItemFormDialog({
     setLinkMode(item.inventoryItemId ? "linked" : inventoryItems.length > 0 ? "existing" : "new");
     setSelectedId(item.inventoryItemId ?? orderedItems[0]?.id ?? "");
     setNewCategory("");
-    setError(null);
+    editError.clear();
   }
 
   function handleSave() {
     if (!item) return;
-    setError(null);
+    const attempt = editError.attempt();
+    const requestFailed = { error: dict.saveFailedToast };
     startTransition(async () => {
-      const fieldsResult = await updateShoppingListItemAction(item.id, {
-        name,
-        quantity: Number(normalizeDecimal(quantity)),
-        unit,
-        // Always sent (possibly as ""), since this dialog is the one place
-        // a note is edited — "" is what clears it server-side.
-        note,
-        // GAP-86: left out for a ticked row, which has no box for it.
-        ...(item.purchased ? {} : { urgent }),
-      });
+      const fieldsResult = await guardRequest(
+        () =>
+          updateShoppingListItemAction(item.id, {
+            name,
+            quantity: Number(normalizeDecimal(quantity)),
+            unit,
+            // Always sent (possibly as ""), since this dialog is the one place
+            // a note is edited — "" is what clears it server-side.
+            note,
+            // GAP-86: left out for a ticked row, which has no box for it.
+            ...(item.purchased ? {} : { urgent }),
+          }),
+        requestFailed,
+      );
       if (fieldsResult.error) {
-        setError(fieldsResult.error);
+        attempt.fail(fieldsResult.error);
         return;
       }
 
       let linkResult: { error?: string } = {};
       if (linkMode === "existing" && selectedId && selectedId !== item.inventoryItemId) {
-        linkResult = await linkShoppingListItemAction(item.id, selectedId);
+        linkResult = await guardRequest(() => linkShoppingListItemAction(item.id, selectedId), requestFailed);
       } else if (linkMode === "new") {
-        linkResult = await createInventoryItemFromShoppingListItemAction(item.id, newCategory);
+        linkResult = await guardRequest(
+          () => createInventoryItemFromShoppingListItemAction(item.id, newCategory),
+          requestFailed,
+        );
       }
       if (linkResult.error) {
-        setError(linkResult.error);
+        attempt.fail(linkResult.error);
         return;
       }
 
-      setOpen(false);
+      if (attempt.shown()) setOpen(false);
     });
   }
 
   function handleUnlink() {
     if (!item) return;
-    setError(null);
+    const attempt = editError.attempt();
     startTransition(async () => {
-      const result = await unlinkShoppingListItemAction(item.id);
+      const result = await guardRequest(() => unlinkShoppingListItemAction(item.id), {
+        error: dict.saveFailedToast,
+      });
       if (result.error) {
-        setError(result.error);
+        attempt.fail(result.error);
         return;
       }
       setLinkMode(inventoryItems.length > 0 ? "existing" : "new");
@@ -306,7 +321,7 @@ export function ShoppingItemFormDialog({
             <DialogHeader>
               <DialogTitle>{dict.addItemDialogTitle}</DialogTitle>
             </DialogHeader>
-            <form action={formAction} className="flex flex-col gap-2">
+            <form action={formAction} onSubmit={kept.onSubmit} className="flex flex-col gap-2">
               <input type="hidden" name="listId" value={listId} />
               <div className="flex flex-wrap items-end gap-2">
                 <div className="flex min-w-0 flex-1 basis-full flex-col gap-1 sm:basis-auto">
@@ -324,7 +339,7 @@ export function ShoppingItemFormDialog({
                 </div>
                 <DecimalInput
                   name="quantity"
-                  defaultValue={1}
+                  defaultValue={kept.values.quantity ?? 1}
                   className="w-20"
                   aria-label={dict.addItemQuantityAriaLabel}
                 />
@@ -353,7 +368,7 @@ export function ShoppingItemFormDialog({
                   {!name && <p className="text-xs text-muted-foreground">{barcodeDict.notFound}</p>}
                 </div>
               )}
-              {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+              <DialogFormError state={state} />
             </form>
           </>
         ) : (
@@ -517,7 +532,7 @@ export function ShoppingItemFormDialog({
                   )}
                 </div>
 
-                {error && <p className="text-sm text-destructive">{error}</p>}
+                <DialogFormError state={editError.state} />
                 <DialogFooter>
                   <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={editPending}>
                     {dict.editItem.cancel}

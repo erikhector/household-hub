@@ -21,6 +21,19 @@ describe("undoToastAction", () => {
     expect(toastError).not.toHaveBeenCalled();
   });
 
+  it("runs onUndone only once it was undone, and says nothing without a message", async () => {
+    const onUndone = vi.fn();
+    const undo = vi.fn<() => Promise<{ error?: string }>>().mockResolvedValueOnce({ error: "Gone" });
+    undo.mockResolvedValueOnce({});
+    const action = undoToastAction({ label: "Undo", failedMessage: "Check your connection", undo, onUndone });
+    action.onClick();
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("Gone"));
+    expect(onUndone).not.toHaveBeenCalled();
+    action.onClick();
+    await vi.waitFor(() => expect(onUndone).toHaveBeenCalledTimes(1));
+    expect(toastSuccess).not.toHaveBeenCalled();
+  });
+
   it("shows the action's own refusal without offering Undo again", async () => {
     undoToastAction({ ...copy, undo: async () => ({ error: "It changed since" }) }).onClick();
     await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("It changed since"));

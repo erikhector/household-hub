@@ -1,6 +1,8 @@
 "use client";
 
 import { toast } from "sonner";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
+import { undoToastAction } from "@/components/shared/undo-toast-action";
 import {
   archiveShoppingListAction,
   unarchiveShoppingListAction,
@@ -12,21 +14,15 @@ import {
 // Archiving is a status change, so Undo is the ordinary unarchive.
 export async function archiveListWithUndo(
   listId: string,
-  dict: { listArchivedToast: string; undo: string },
+  dict: { listArchivedToast: string; undo: string; saveFailedToast: string },
 ): Promise<void> {
-  const result = await archiveShoppingListAction(listId);
-  if (result.error) {
-    toast.error(result.error);
-    return;
-  }
+  const result = await settleOptimisticAction(() => archiveShoppingListAction(listId), dict.saveFailedToast);
+  if (!result) return;
   toast(dict.listArchivedToast, {
-    action: {
+    action: undoToastAction({
       label: dict.undo,
-      onClick: () => {
-        void unarchiveShoppingListAction(listId).then((undone) => {
-          if (undone.error) toast.error(undone.error);
-        });
-      },
-    },
+      undo: () => unarchiveShoppingListAction(listId),
+      failedMessage: dict.saveFailedToast,
+    }),
   });
 }

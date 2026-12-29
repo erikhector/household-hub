@@ -143,6 +143,12 @@ describe("complete_shopping_list", () => {
     expect(mocks.completeShoppingListAction).not.toHaveBeenCalled();
   });
 
+  it("says so when someone else completed the list in between", async () => {
+    mocks.listFindFirst.mockResolvedValue({ id: "l1", name: "Weekly", status: "ACTIVE" });
+    mocks.completeShoppingListAction.mockResolvedValue({ alreadyCompleted: true });
+    expect((await call("complete_shopping_list", { listId: "l1" })).data).toEqual({ ok: true, alreadyCompleted: true });
+  });
+
   it("answers a list from another household (or none) with an error", async () => {
     mocks.listFindFirst.mockResolvedValue(null);
     expect((await call("complete_shopping_list", { listId: "other" })).isError).toBe(true);

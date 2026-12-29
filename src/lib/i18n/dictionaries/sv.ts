@@ -1032,6 +1032,10 @@ export const sv = {
     add: "Lägg till",
     deleteItemAriaLabel: "Ta bort {name}",
     saveFailedToast: "Det gick inte att spara. Kontrollera anslutningen och försök igen.",
+    // UX-234: for what a retry would add or create twice. A lost request and
+    // a lost answer look the same, so both are true either way.
+    addUnconfirmed: "Vi kunde inte bekräfta att det lades till. Kolla listan innan du försöker igen.",
+    listUnconfirmed: "Vi kunde inte bekräfta att det sparades. Kolla dina inköpslistor innan du försöker igen.",
     // UX-36: bockar som görs utan täckning väntar på den här enheten och
     // synkas när anslutningen är tillbaka.
     offlineQueued: {
@@ -1062,6 +1066,8 @@ export const sv = {
       cancel: "Avbryt",
       movedToast: "Flyttade {name} till {list}",
       mergedToast: "Slog ihop {name} med raden på {list}",
+      // UX-234: undoing a merge twice takes the amount off twice.
+      undoUnconfirmed: "Vi kunde inte bekräfta att det ångrades. Kolla båda listorna innan du ändrar något.",
     },
     // GAP-86: radens ⋯-växel och märket en obockad brådskande rad visar.
     markUrgent: "Markera som brådskande",
@@ -1146,6 +1152,8 @@ export const sv = {
       pushBody: "{name} ska handla, lägg till det du behöver på {list}",
     },
     completedToast: "Listan är klarmarkerad",
+    // UX-234: completing again after only the first answer was lost.
+    alreadyCompletedToast: "Listan var redan klarmarkerad. Inget mer lades till i budgeten.",
     undo: "Ångra",
     clearedTitle: "Allt klart",
     clearedDescription: "Allt på listan är avbockat eller borttaget.",
@@ -1314,6 +1322,7 @@ export const sv = {
       newCategoryPlaceholder: "t.ex. Snacks",
       cancel: "Avbryt",
       save: "Spara",
+      saving: "Sparar…",
     },
     needsMappingBadge: "Behöver kopplas",
     addedBy: "Tillagd av {name}",

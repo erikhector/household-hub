@@ -74,6 +74,8 @@ async function ShoppingListsSection({
       />
       <ListTemplatesSection
         dict={dict.templates}
+        unconfirmedMessage={dict.listUnconfirmed}
+        saveFailedMessage={dict.saveFailedToast}
         templates={templates.map((t) => ({ id: t.id, name: t.name, itemCount: t._count.items }))}
       />
     </div>

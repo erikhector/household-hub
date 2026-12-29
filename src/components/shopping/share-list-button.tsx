@@ -16,6 +16,7 @@ import {
   type DialogHandle,
 } from "@/components/ui/dialog";
 import { createShareLinkAction, revokeShareLinkAction } from "@/app/dashboard/shopping-list/share-actions";
+import { guardRequest } from "@/components/shared/guard-request";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 
 /**
@@ -51,8 +52,11 @@ export function ShareListButton({
       // beside the working link this open fetches.
       setError(null);
       startTransition(async () => {
-        const result = await createShareLinkAction(shoppingListId);
+        // UX-234: a lost request shows the same line, and opening the dialog
+        // again retries (the action reuses an active link).
+        const result = await guardRequest(() => createShareLinkAction(shoppingListId), {});
         if (result.url && result.shareLinkId) {
+          setError(null);
           setLink(result.url);
           setShareLinkId(result.shareLinkId);
         } else {
@@ -84,7 +88,7 @@ export function ShareListButton({
           <DialogTitle>{dict.dialogTitle}</DialogTitle>
         </DialogHeader>
         {isPending && !link && <p className="text-sm text-muted-foreground">{dict.generating}</p>}
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {link && (
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-2">

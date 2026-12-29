@@ -15,6 +15,9 @@ import {
 import { unlinkShoppingListItemAction } from "@/app/dashboard/shopping-list/item-actions";
 import { findItemByBarcodeAction } from "@/lib/actions/barcode";
 import { BarcodeScannerButton } from "@/components/shared/barcode-scanner";
+import { guardRequest } from "@/components/shared/guard-request";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
+import { undoToastAction } from "@/components/shared/undo-toast-action";
 import { format, plural } from "@/lib/i18n/format";
 import { ADD_PARAM } from "@/components/dashboard/command-palette-commands";
 import { cn } from "@/lib/utils";
@@ -67,6 +70,8 @@ export function SmartAddBar({
   dict,
   barcodeDict,
   locale,
+  unconfirmedMessage,
+  saveFailedMessage,
   onAdded,
 }: {
   listId: string;
@@ -77,6 +82,10 @@ export function SmartAddBar({
   barcodeDict: Dictionary["barcodeScanner"];
   /** The server-resolved UI locale — the one `dict` was picked by. */
   locale: Locale;
+  /** `addUnconfirmed`, for an add whose request (or its answer) is lost. */
+  unconfirmedMessage: string;
+  /** `saveFailedToast`, for a lost "Change" on a guessed link. */
+  saveFailedMessage: string;
   onAdded: (shoppingListItemIds: string[]) => void;
 }) {
   const unitLabel = useUnitLabel();
@@ -131,9 +140,14 @@ export function SmartAddBar({
     }
 
     startTransition(async () => {
-      const result = await smartAddShoppingListItemsAction(listId, rows);
-      if (result.error) {
-        toast.error(result.error);
+      // UX-234: a lost answer looks like a lost request, and adding the same
+      // text again tops up the row it made. So the text goes back in the
+      // field and the user checks the list: never resent or queued here.
+      const result = await settleOptimisticAction(
+        () => smartAddShoppingListItemsAction(listId, rows),
+        unconfirmedMessage,
+      );
+      if (!result) {
         setValue((current) => current || submitted);
         return;
       }
@@ -153,15 +167,12 @@ export function SmartAddBar({
     // asks through its Match item chip.
     for (const guess of result.guessedLinks ?? []) {
       toast.info(format(dict.guessedLink, { typed: guess.typed, name: guess.name }), {
-        action: {
+        action: undoToastAction({
           label: dict.guessedLinkChange,
-          onClick: () => {
-            void unlinkShoppingListItemAction(guess.id).then((unlinked) => {
-              if (unlinked.error) toast.error(unlinked.error);
-              else toast.info(format(dict.guessedLinkUndone, { name: guess.typed }));
-            });
-          },
-        },
+          undo: () => unlinkShoppingListItemAction(guess.id),
+          onUndone: () => toast.info(format(dict.guessedLinkUndone, { name: guess.typed })),
+          failedMessage: saveFailedMessage,
+        }),
       });
     }
     const alreadyOnList = result.alreadyOnList ?? [];
@@ -188,7 +199,10 @@ export function SmartAddBar({
   };
 
   const handleScanned = async (barcode: string) => {
-    const found = await findItemByBarcodeAction(barcode);
+    const found = await guardRequest(() => findItemByBarcodeAction(barcode), {
+      kind: "error",
+      error: unconfirmedMessage,
+    });
     if (found.kind === "error") {
       toast.error(found.error);
       return;
@@ -200,13 +214,14 @@ export function SmartAddBar({
       return;
     }
     const { item } = found;
-    const result = await smartAddShoppingListItemsAction(listId, [
-      { name: item.name, quantity: 1, unit: item.unit, inventoryItemId: item.id },
-    ]);
-    if (result.error) {
-      toast.error(result.error);
-      return;
-    }
+    const result = await settleOptimisticAction(
+      () =>
+        smartAddShoppingListItemsAction(listId, [
+          { name: item.name, quantity: 1, unit: item.unit, inventoryItemId: item.id },
+        ]),
+      unconfirmedMessage,
+    );
+    if (!result) return;
     if ((result.addedIds ?? []).length > 0) toast.success(format(dict.scanAddedToast, { name: item.name }));
     reportAdded(result);
   };

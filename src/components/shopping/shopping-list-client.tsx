@@ -80,6 +80,9 @@ import {
 } from "@/app/dashboard/shopping-list/store-order-actions";
 import { format, plural } from "@/lib/i18n/format";
 import { tripDurationMinutes } from "@/lib/shopping/trip-summary";
+import { guardRequest } from "@/components/shared/guard-request";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
+import { undoToastAction } from "@/components/shared/undo-toast-action";
 import { showAutoAddedToast } from "@/components/shopping/auto-added-toast";
 import { showUncountedToast } from "@/components/shopping/uncounted-toast";
 import { archiveListWithUndo } from "@/components/shopping/archive-list";
@@ -319,11 +322,8 @@ export function ShoppingListClient({
 
   const addLowStock = () =>
     startTransition(async () => {
-      const result = await generateFromLowStockAction(list.id);
-      if (result.error) {
-        toast.error(result.error);
-        return;
-      }
+      const result = await settleOptimisticAction(() => generateFromLowStockAction(list.id), dict.saveFailedToast);
+      if (!result) return;
       const added = result.added ?? 0;
       if (added > 0) {
         toast.success(format(plural(added, dict.addLowStockAddedToast), { count: added }));
@@ -334,11 +334,8 @@ export function ShoppingListClient({
 
   const announceGoingShopping = () =>
     startTransition(async () => {
-      const result = await announceGoingShoppingAction(list.id);
-      if (result.error) {
-        toast.error(result.error);
-        return;
-      }
+      const result = await settleOptimisticAction(() => announceGoingShoppingAction(list.id), dict.saveFailedToast);
+      if (!result) return;
       if (result.told) toast.success(dict.goingShopping.toast);
       else toast.info(dict.goingShopping.aloneToast);
     });
@@ -350,39 +347,52 @@ export function ShoppingListClient({
   // the list closes rather than finishing around them unnoticed. Either way
   // the toast carries an "Undo" (BACKLOG.md's "undo over confirm") that
   // reopens the list and removes exactly the Groceries expense this
-  // completion logged, if any.
-  const runComplete = (amount?: number | null) =>
-    startTransition(async () => {
-      const result = await completeShoppingListAction(list.id, amount, carryOverRef.current);
-      if (result.error) {
-        toast.error(result.error);
-        return;
-      }
-      const transactionId = result.transactionId;
-      const carried = result.carriedOver;
-      const movedMessage = carried
-        ? format(plural(carried.itemIds.length, dict.carryOver.toast), {
-            count: carried.itemIds.length,
-            list: carried.listName,
-          })
-        : undefined;
-      toast.success(dict.completedToast, {
-        description: [result.expenseLoggedMessage, movedMessage].filter(Boolean).join(" "),
-        action: {
-          label: dict.undo,
-          onClick: () =>
-            startTransition(async () => {
-              const undo = await uncompleteShoppingListAction(list.id, transactionId, carried?.itemIds);
-              if (undo.error) toast.error(undo.error);
-            }),
-        },
-      });
-      if (result.unresolvedNotice) toast.info(result.unresolvedNotice);
+  // completion logged, if any. An error is handed back rather than toasted,
+  // so the confirm and the price step can stay open on it (UX-234).
+  const complete = async (amount?: number | null): Promise<{ error?: string }> => {
+    const result = await guardRequest<Awaited<ReturnType<typeof completeShoppingListAction>>>(
+      () => completeShoppingListAction(list.id, amount, carryOverRef.current),
+      { error: dict.saveFailedToast },
+    );
+    if (result.error) return { error: result.error };
+    // An earlier attempt got through and only its answer was lost, so this
+    // one has no expense id for an Undo to remove (UX-234).
+    if (result.alreadyCompleted) {
+      toast.info(dict.alreadyCompletedToast);
+      return {};
+    }
+    const transactionId = result.transactionId;
+    const carried = result.carriedOver;
+    const movedMessage = carried
+      ? format(plural(carried.itemIds.length, dict.carryOver.toast), {
+          count: carried.itemIds.length,
+          list: carried.listName,
+        })
+      : undefined;
+    toast.success(dict.completedToast, {
+      description: [result.expenseLoggedMessage, movedMessage].filter(Boolean).join(" "),
+      action: undoToastAction({
+        label: dict.undo,
+        undo: () => uncompleteShoppingListAction(list.id, transactionId, carried?.itemIds),
+        failedMessage: dict.saveFailedToast,
+      }),
     });
+    if (result.unresolvedNotice) toast.info(result.unresolvedNotice);
+    return {};
+  };
 
   // UX-87: with some bought rows unpriced, ask what to log before the list
   // closes; otherwise complete as before.
-  const completeList = () => (hasPartialPrices ? openLazyDialog(dialogs.partialPrice) : runComplete());
+  const completeList = () => {
+    if (hasPartialPrices) {
+      openLazyDialog(dialogs.partialPrice);
+      return;
+    }
+    startTransition(async () => {
+      const { error } = await complete();
+      if (error) toast.error(error);
+    });
+  };
 
   // UX-80: whether completing moves the unbought rows to the next list. A
   // ref beside the state because the put-away sheet sets it and completes in
@@ -415,14 +425,15 @@ export function ShoppingListClient({
   // worth adjusting.
   const putEverythingAway = () =>
     startTransition(async () => {
-      const result = await putAwayItemsAction(
-        list.id,
-        awaitingPutAway.map((item) => ({ itemId: item.id, quantity: item.quantity })),
+      const result = await settleOptimisticAction(
+        () =>
+          putAwayItemsAction(
+            list.id,
+            awaitingPutAway.map((item) => ({ itemId: item.id, quantity: item.quantity })),
+          ),
+        dict.saveFailedToast,
       );
-      if (result.error) {
-        toast.error(result.error);
-        return;
-      }
+      if (!result) return;
       const putAway = result.putAway ?? 0;
       if (putAway > 0) toast.success(format(plural(putAway, dict.putAway.doneToast), { count: putAway }));
       showAutoAddedToast(result.autoAdded, autoAddDict);
@@ -452,23 +463,17 @@ export function ShoppingListClient({
   // (the dropped order comes back from the action for exactly that).
   const resetStoreOrder = () =>
     startTransition(async () => {
-      const result = await resetCategoryOrderAction();
-      if (result.error) {
-        toast.error(result.error);
-        return;
-      }
+      const result = await settleOptimisticAction(() => resetCategoryOrderAction(), dict.saveFailedToast);
+      if (!result) return;
       const previous = result.previous ?? [];
       toast.success(dict.reorderSections.resetToast, {
         action:
           previous.length > 0
-            ? {
+            ? undoToastAction({
                 label: dict.undo,
-                onClick: () =>
-                  startTransition(async () => {
-                    const undo = await saveCategoryOrderAction(previous);
-                    if (undo.error) toast.error(undo.error);
-                  }),
-              }
+                undo: () => saveCategoryOrderAction(previous),
+                failedMessage: dict.saveFailedToast,
+              })
             : undefined,
       });
     });
@@ -709,8 +714,10 @@ export function ShoppingListClient({
                     <DropdownMenuItem
                       onClick={() =>
                         startTransition(async () => {
-                          const result = await unarchiveShoppingListAction(list.id);
-                          if (result.error) toast.error(result.error);
+                          await settleOptimisticAction(
+                            () => unarchiveShoppingListAction(list.id),
+                            dict.saveFailedToast,
+                          );
                         })
                       }
                     >
@@ -783,14 +790,26 @@ export function ShoppingListClient({
 
       <LazyDialog loader={loadRenameListDialog} handle={dialogs.renameList}>
         {(RenameListDialog) => (
-          <RenameListDialog listId={list.id} listName={list.name} dict={dict.renameList} handle={dialogs.renameList} />
+          <RenameListDialog
+            listId={list.id}
+            listName={list.name}
+            dict={dict.renameList}
+            saveFailedMessage={dict.saveFailedToast}
+            handle={dialogs.renameList}
+          />
         )}
       </LazyDialog>
 
       {items.length > 0 && (
         <LazyDialog loader={loadSaveTemplateDialog} handle={dialogs.saveTemplate}>
           {(SaveTemplateDialog) => (
-            <SaveTemplateDialog listId={list.id} listName={list.name} dict={dict.templates} handle={dialogs.saveTemplate} />
+            <SaveTemplateDialog
+              listId={list.id}
+              listName={list.name}
+              dict={dict.templates}
+              saveFailedMessage={dict.saveFailedToast}
+              handle={dialogs.saveTemplate}
+            />
           )}
         </LazyDialog>
       )}
@@ -822,6 +841,7 @@ export function ShoppingListClient({
                   targets={moveTargets}
                   dict={dict.moveItem}
                   undoLabel={dict.undo}
+                  saveFailedMessage={dict.saveFailedToast}
                   handle={dialogs.moveItem}
                 />
               )}
@@ -832,6 +852,7 @@ export function ShoppingListClient({
               <ReorderSectionsDialog
                 sections={reorderSections}
                 dict={dict.reorderSections}
+                saveFailedMessage={dict.saveFailedToast}
                 handle={dialogs.reorderSections}
               />
             )}
@@ -845,6 +866,7 @@ export function ShoppingListClient({
                   aliases={aliases}
                   categories={categories}
                   dict={dict.resolveMappings}
+                  saveFailedMessage={dict.saveFailedToast}
                   triggerLabel={resolveMappingsLabel}
                   handle={dialogs.resolveMappings}
                 />
@@ -861,7 +883,7 @@ export function ShoppingListClient({
             confirmLabel={dict.confirmCompleteList.confirm}
             pendingLabel={dict.confirmCompleteList.confirming}
             variant="default"
-            onConfirm={completeList}
+            onConfirm={() => (hasPartialPrices ? openLazyDialog(dialogs.partialPrice) : complete())}
           >
             <label className="flex min-h-11 items-center gap-3 text-sm">
               <Checkbox checked={carryOver} onChange={(e) => setCarryOver(e.target.checked)} />
@@ -879,7 +901,8 @@ export function ShoppingListClient({
                 unpriced={boughtPriced.total - boughtPriced.priced}
                 total={boughtPriced.total}
                 dict={dict.partialPrice}
-                onConfirm={runComplete}
+                pendingLabel={dict.confirmCompleteList.confirming}
+                onConfirm={complete}
               />
             )}
           </LazyDialog>
@@ -892,12 +915,7 @@ export function ShoppingListClient({
         cancelLabel={dict.confirmDeleteList.cancel}
         confirmLabel={dict.confirmDeleteList.confirm}
         pendingLabel={dict.confirmDeleteList.confirming}
-        onConfirm={() =>
-          startTransition(async () => {
-            const result = await deleteShoppingListAction(list.id);
-            if (result.error) toast.error(result.error);
-          })
-        }
+        onConfirm={() => deleteShoppingListAction(list.id)}
       />
 
       {isActive && (
@@ -908,6 +926,8 @@ export function ShoppingListClient({
           dict={dict.smartAdd}
           barcodeDict={barcodeDict}
           locale={locale}
+          unconfirmedMessage={dict.addUnconfirmed}
+          saveFailedMessage={dict.saveFailedToast}
           onAdded={highlightAdded}
         />
       )}
