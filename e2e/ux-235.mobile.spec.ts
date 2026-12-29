@@ -119,6 +119,20 @@ async function tapMiddle(page: Page, target: Locator) {
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
 }
 
+/** Opens the price editor from the row's ⋯, once the menu has stopped moving:
+ * click() on an item that is still zooming in retries by scrolling it to the
+ * screen's bottom edge, which flips the menu above its row and the click
+ * lands on nothing. */
+async function tapAddPrice(page: Page, t: (typeof T)["en" | "sv"], name: string) {
+  const more = page.getByRole("button", { name: `${t.more} ${name}` });
+  await expectHydrated(more);
+  await more.click();
+  const item = page.getByRole("menuitem", { name: t.addPrice });
+  await expect(item).toBeVisible();
+  await page.getByRole("menu").evaluate((menu) => Promise.all(menu.getAnimations().map((animation) => animation.finished)));
+  await item.click();
+}
+
 for (const locale of LOCALES) {
   for (const size of SIZES) {
     test.describe(`typing on a shopping list (${locale}, ${size.width} px)`, () => {
@@ -139,10 +153,7 @@ for (const locale of LOCALES) {
 
           const input = page.getByRole("textbox", { name: `${t.price} ${name}` });
           const openEditor = async () => {
-            const more = page.getByRole("button", { name: `${t.more} ${name}` });
-            await expectHydrated(more);
-            await more.click();
-            await page.getByRole("menuitem", { name: t.addPrice }).click();
+            await tapAddPrice(page, t, name);
             await expect(input).toBeFocused();
             await expect(dock).toBeHidden();
             await setKeyboard(page, size, true);
@@ -245,10 +256,7 @@ test.describe("a keyboard that opens in steps", () => {
       await page.setViewportSize({ width, height: heights[0] });
       await gotoRevealed(page, path);
       for (const name of [names[0], names[3], names[7]]) {
-        const more = page.getByRole("button", { name: `${t.more} ${name}` });
-        await expectHydrated(more);
-        await more.click();
-        await page.getByRole("menuitem", { name: t.addPrice }).click();
+        await tapAddPrice(page, t, name);
         const input = page.getByRole("textbox", { name: `${t.price} ${name}` });
         await expect(input).toBeFocused();
         for (const height of heights.slice(1)) {
