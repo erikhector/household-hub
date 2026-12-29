@@ -101,38 +101,6 @@ Parallel-safe except where noted.
 
 ### Maintainability
 
-- [ ] **MAINT-144. One loader for the household's Safe to spend** (impact: med, effort: S) —
-      `src/lib/weekly-digest.ts:113-239` has a private
-      `loadHouseholdSafeToSpend`, a copy of the exported one in
-      `src/lib/household-safe-to-spend.ts` (same five queries, same mapping
-      into `computeSafeToSpend`) that Home and the MCP budget tool use.
-      They already disagree when the budget month doesn't start on the 1st:
-      the digest's lookback starts at `addMonths(monthStart, -12)`, always
-      the 1st of a month, while Home and the Budget page start at the
-      period's own first day (`periodBounds`). With start day 25 on 10 Oct
-      2026 that is 1 Sep against 25 Sep 2025, so a category whose latest
-      `isRecurring` expense is dated 1–24 Sep 2025, with no recurring item
-      and nothing logged this period, is held back in the email and not on
-      Home (reproduced on mocked rows: 8,500 against 10,000). Every other
-      change has to be made in both by hand too, as UX-138, BUDGET-8 and
-      PERF-37 were. `RECURRING_LOOKBACK_MONTHS = 12` is also
-      declared four times (`budget/page.tsx:110`, both files above,
-      `mcp/tools/budget.ts:83`). Fix: keep the shared file's `periodBounds`
-      start, which is the right one, and have that file export a loader that
-      returns the full `computeSafeToSpend` result, with today's
-      `{ amount, status }` function as a thin wrapper so Home's cached shape
-      doesn't change; the digest calls it, its copy goes, and the constant
-      is exported once. The budget page keeps its own inline computation: it
-      already has the rows loaded. Money code: flag for careful review.
-      Acceptance: `weekly-digest.ts` no longer queries transactions,
-      templates, acks, planned bills or limits itself; a test runs the
-      digest and `loadHouseholdSafeToSpend` on the same mocked rows (a due
-      bill, a limited category, a month starting on the 25th) and gets the
-      same amount and status. Its transaction mock filters by `where.date`
-      as the database would, and the rows include such an expense from the
-      gap (10 Sep 2025, in a category without a limit), which both amounts
-      must leave out (the digest's fails today). The existing digest tests
-      pass unchanged.
 - [ ] **MAINT-140. Flaky: the Discover sheet isn't there after it is
       reopened** (medium, S) `[!]` — cause unknown; blocked until a failure
       leaves a trace. `e2e/recipe-discover.spec.ts:299`, "ask for ideas

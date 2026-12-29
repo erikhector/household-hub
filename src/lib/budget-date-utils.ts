@@ -113,3 +113,18 @@ export function periodRangeLabel(key: string, startDay: number, locale: string):
   const fmt = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
   return `${fmt.format(start)} – ${fmt.format(lastDay)}`;
 }
+
+// How far back (in months) computeSafeToSpend and computeTemplateStatuses
+// need to see past the month currently being viewed: the former looks for a
+// category's most recent `isRecurring` transaction dated *before* that
+// month to estimate a bill that hasn't posted yet, and the latter needs a
+// YEARLY RecurringTemplate's whole calendar year to tell whether it's
+// already been paid (see SCALE-F, BACKLOG.md). 12 months covers every
+// WEEKLY/MONTHLY/YEARLY cadence in the common case — a YEARLY template paid
+// *later* in the same calendar year than the month being viewed is the one
+// edge case this trades away, the same trade-off the budget page's
+// MAX_FIXED_TREND_MONTHS already makes for its fixed-cost trend chart.
+// GAP-21's category rollover reads the same window: its carry never reaches
+// further back than January of the viewed month's year (at most 11 months;
+// see src/lib/budget-rollover-calc.ts), so it needs no query of its own.
+export const RECURRING_LOOKBACK_MONTHS = 12;

@@ -1,33 +1,40 @@
 // The household budget's "safe to spend" number for the current month, for
-// the overview's Today block (UX-70). The budget page computes the same
-// number inline from data it already loads for its tabs; this loads only
-// what the number needs (this month and the 12-month lookback's
-// transactions, active recurring templates with their acknowledgements, and
-// planned bills) and feeds the very same pure calculators, so the two
-// places agree. If the inputs below change in
+// Home, the MCP budget tool and the weekly digest email. The budget page
+// computes the same number inline from data it already loads for its tabs;
+// this loads only what the number needs (this month and the 12-month
+// lookback's transactions, active recurring templates with their
+// acknowledgements, planned bills and limited categories) and feeds the very
+// same pure calculators, so the places agree. If the inputs below change in
 // src/app/dashboard/budget/page.tsx, change them here too.
 
 import { prisma } from "@/lib/prisma";
-import { addMonths, normalizeStartDay, parseMonthKey, periodBounds, periodKeyOf, toMonthKey } from "@/lib/budget-date-utils";
+import {
+  addMonths,
+  normalizeStartDay,
+  parseMonthKey,
+  periodBounds,
+  periodKeyOf,
+  RECURRING_LOOKBACK_MONTHS,
+  toMonthKey,
+} from "@/lib/budget-date-utils";
 import { ackPeriodKeyWindow, computeTemplateStatuses } from "@/lib/recurring-template-calc";
 import { getPlannedExpenseStatus, plannedItemType } from "@/lib/planned-expense-calc";
 import { categoryEnvelopes } from "@/lib/budget-category-limit";
-import { computeSafeToSpend, type SafeToSpendStatus } from "@/lib/safe-to-spend-calc";
-
-// Same window as RECURRING_LOOKBACK_MONTHS in the budget page: how far back
-// the calculator looks for a category's latest recurring transaction.
-const RECURRING_LOOKBACK_MONTHS = 12;
+import { computeSafeToSpend, type SafeToSpendResult, type SafeToSpendStatus } from "@/lib/safe-to-spend-calc";
 
 /**
+ * The full result, breakdown included, which the weekly digest needs to tell
+ * an unused budget from a real zero.
+ *
  * `budgetMonthStartDay` is the household's (UX-134): the number is for the
  * budget period `now` falls in, 25 Sep to 24 Oct when the month starts on the
  * 25th. Left out it is the calendar month.
  */
-export async function loadHouseholdSafeToSpend(
+export async function loadHouseholdSafeToSpendResult(
   householdId: string,
   now: Date = new Date(),
   budgetMonthStartDay?: number,
-): Promise<{ amount: number; status: SafeToSpendStatus }> {
+): Promise<SafeToSpendResult> {
   const startDay = normalizeStartDay(budgetMonthStartDay);
   const monthKey = periodKeyOf(now, startDay);
   const { start: monthStart, end: monthEnd } = periodBounds(monthKey, startDay);
@@ -49,10 +56,23 @@ export async function loadHouseholdSafeToSpend(
         recurringTemplateId: true,
       },
     }),
-    prisma.recurringTemplate.findMany({ where: { householdId, active: true } }),
+    prisma.recurringTemplate.findMany({
+      where: { householdId, active: true },
+      select: {
+        id: true,
+        name: true,
+        categoryId: true,
+        type: true,
+        amount: true,
+        frequency: true,
+        active: true,
+        createdAt: true,
+      },
+    }),
     // PERF-37: only acks inside the lookback window, like the transactions.
     prisma.recurringTemplateAck.findMany({
       where: { recurringTemplate: { householdId }, periodKey: ackPeriodKeyWindow(lookbackStart) },
+      select: { recurringTemplateId: true, periodKey: true },
     }),
     prisma.plannedExpense.findMany({
       where: {
@@ -90,7 +110,7 @@ export async function loadHouseholdSafeToSpend(
     startDay,
   });
 
-  const { safeToSpend, status } = computeSafeToSpend({
+  return computeSafeToSpend({
     transactions: transactions.map((t) => ({
       categoryId: t.categoryId,
       categoryName: t.category.name,
@@ -126,6 +146,14 @@ export async function loadHouseholdSafeToSpend(
       ),
     })),
   });
+}
 
+/** Just the number and its status, the small shape Home caches. */
+export async function loadHouseholdSafeToSpend(
+  householdId: string,
+  now?: Date,
+  budgetMonthStartDay?: number,
+): Promise<{ amount: number; status: SafeToSpendStatus }> {
+  const { safeToSpend, status } = await loadHouseholdSafeToSpendResult(householdId, now, budgetMonthStartDay);
   return { amount: safeToSpend, status };
 }
