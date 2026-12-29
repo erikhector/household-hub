@@ -225,7 +225,7 @@ export function anchorForWeekday(
  * is running and the schedule alone would have it open, or upcoming when it
  * was never done and has been moved to a later day since the skip. Decides
  * what a tick on it undoes: just the skip, leaving the real last completion
- * and whose turn it is alone.
+ * alone.
  */
 export function isClosedBySkipOnly(task: RecurrenceFields, now: Date, timeZone = "UTC"): boolean {
   if ((task.skippedUntil ?? null) === null || isTaskOpen(task, now, timeZone)) return false;

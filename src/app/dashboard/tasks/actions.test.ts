@@ -1652,7 +1652,7 @@ describe("toggleTaskCompletedAction on a skipped task (GAP-60)", () => {
     expect(call.where).toMatchObject({ completedAt: lastDone, skippedUntil: skippedRow.skippedUntil });
   });
 
-  it("only lifts the skip of a never-done task moved to a later day, keeping whose turn it is", async () => {
+  it("only lifts the skip of a never-done task moved to a later day", async () => {
     requireHouseholdMock.mockResolvedValue({ household, userId: "user-1" });
     householdTaskFindFirstMock.mockResolvedValue({
       ...skippedRow,
@@ -1664,7 +1664,8 @@ describe("toggleTaskCompletedAction on a skipped task (GAP-60)", () => {
       createdAt: new Date(),
       assignedToMemberId: "member-1",
       rotationMemberIds: ["member-1", "member-2"],
-      rotationPreviousAssigneeId: null,
+      // As the edit that moved it stored it: the assignee.
+      rotationPreviousAssigneeId: "member-1",
     });
 
     await toggleTaskCompletedAction("task-1");
