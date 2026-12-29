@@ -394,6 +394,8 @@ export default async function DashboardOverviewPage(props: PageProps<"/dashboard
                       addItemNamePlaceholder: sl.addItemNamePlaceholder,
                       addItemQuantityAriaLabel: sl.addItemQuantityAriaLabel,
                       addItemUnitPlaceholder: sl.addItemUnitPlaceholder,
+                      addUnconfirmed: sl.addUnconfirmed,
+                      saveFailedToast: sl.saveFailedToast,
                       adding: sl.adding,
                       autoLinkedName: sl.autoLinkedName,
                       autoLinkedGuess: sl.autoLinkedGuess,

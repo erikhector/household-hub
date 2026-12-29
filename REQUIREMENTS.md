@@ -3150,6 +3150,12 @@ done.
   chosen amount (`undefined` = the sum as before, `null` = log nothing, a
   number validated like a price, 0 to 1 000 000). All-priced and none-priced
   trips complete without the extra step.
+- **Completing twice logs once (UX-234)**: called on a list that's already
+  completed (a retry after the first answer was lost, or two members at
+  once), the action changes nothing, refreshes the list, overview and budget,
+  and returns `alreadyCompleted: true`. The app then says so with no Undo,
+  since it has no `transactionId` to remove; the first amount stands. An
+  archived list or one that isn't there is refused with an error.
 
 #### Prices fill themselves in (AUTO-4)
 
@@ -3392,7 +3398,8 @@ transactionId)`: it puts the list back to `ACTIVE` and deletes exactly the
 Groceries expense that completion logged, in one `$transaction`. It's
 household-scoped (the expense delete is a `deleteMany` on id +
 `householdId`, so a stale or foreign id removes nothing) and idempotent (a
-list that's no longer `COMPLETED` is left alone). Inventory needs no
+list that's no longer `COMPLETED` is left alone, and only refreshed on
+screen, so a second tap after a lost answer shows it reopened). Inventory needs no
 reversal, because completing never touches it. The menu's "Complete list" is
 still confirm-gated when items are still pending: the sheet says how many
 ("1 item isn't ticked off yet. …") and carries the same "Move N unbought
@@ -12963,6 +12970,40 @@ deletes and every other page stay online-only, so money stays online
   chip, saved once after reload, with a name already on the list deduped;
   offline reload of a visited list) and the `replayTickAction` and queue
   unit tests.
+
+### Dropped requests on the shopping list (UX-234)
+
+The offline queue above only starts when the browser knows it's offline. In
+a shop it often says it's online while requests don't arrive, so any other
+request on a list or the overview that never gets through leaves the page or
+dialog on screen, with what was typed and every button usable again (M5, M8).
+
+- **What it says.** Mostly `shoppingList.saveFailedToast` ("Couldn't save
+  that. Check your connection and try again."). A lost request and a lost
+  answer look the same, so where a repeat would count twice the message is
+  true either way and asks to check first: `addUnconfirmed` for the add line,
+  its barcode scan and the Add item form (Home's included), since a repeat
+  tops up the row; `listUnconfirmed` for New list, Use template and "Start
+  next list", since each call makes another list. Nothing is resent or queued
+  by itself.
+- **The add line** puts the text back unless something new has been typed.
+- **Taps** go through `settleOptimisticAction`. A buy-again chip comes back.
+- **Undo and Change on a toast** use `undoToastAction`: the error toast
+  carries the same button. The Undo of a move that merged two rows is the
+  exception (`moveItem.undoUnconfirmed`): repeated, it would take the amount
+  off twice, so it asks to check both lists and has no second Undo.
+- **Completing a list** whose answer was lost can be retried: the retry says
+  it was already completed and has no Undo (see "Completing twice logs once").
+- **Dialogs stay open with their values.** Forms use `useDialogFormAction`
+  and `useKeptFormValues`; dialogs that save from a button (edit item, Move
+  to list, Match all, Put away, the amount to log) use `useDialogError`.
+  Closed before the save fails, they toast instead. The complete-list
+  confirm, the amount to log and "New category" now close once saved, not on
+  the tap. Share shows its own error line, and opening it again retries.
+
+`e2e/ux-234.spec.ts` drops the request for these, except the barcode scan and
+the two "Change" buttons, and the answer for the add line, New list, Use
+template, a merge's Undo, completing a list and its Undo.
 
 ### Browser floor (UX-29)
 

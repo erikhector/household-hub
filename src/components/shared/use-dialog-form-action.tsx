@@ -62,6 +62,36 @@ export function useDialogFormAction(
   };
 }
 
+/**
+ * The error line of a dialog that saves from a click handler rather than a
+ * `<form action>` (UX-234), with the same rules as useDialogFormAction: call
+ * `attempt` as the save goes out, and its `fail` shows the message in the
+ * dialog, or as a toast if that dialog has been closed since. Close the
+ * dialog after a save only while `shown()`, so a late one leaves a dialog
+ * opened since alone.
+ */
+export function useDialogError(open: boolean) {
+  const session = useOpenSession(open);
+  const [state, setState] = useState<ActionState>(initialState);
+  return {
+    state,
+    clear: () => setState(initialState),
+    show: (error: string) => setState({ error }),
+    attempt: () => {
+      const sentFrom = session.current;
+      const shown = () => session.current === sentFrom;
+      setState(initialState);
+      return {
+        shown,
+        fail: (error: string) => {
+          if (shown()) setState({ error });
+          else toast.error(error);
+        },
+      };
+    },
+  };
+}
+
 /** The form's error line, brought into view after each failed attempt: in a
  * long sheet on a phone it can be far from what the user last touched, behind
  * the footer that sticks to the bottom. */

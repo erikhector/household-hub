@@ -562,11 +562,12 @@ function registerListLifecycleTools(server: McpServer) {
         const { household } = await requireHousehold();
         const list = await findList(household.id, listId);
         if (!list) return toolError(NO_SUCH_LIST);
-        // The action answers a list that isn't active with nothing at all;
-        // say what happened instead, without logging a second expense.
+        // Checked here too, so an archived list gets its own message.
         if (list.status === "COMPLETED") return toolOk({ ok: true, alreadyCompleted: true });
         if (list.status !== "ACTIVE") return toolError(LIST_ARCHIVED);
         const result = await completeShoppingListAction(list.id, amount, carryOverUnbought);
+        // Someone else completed it since the check above.
+        if (result.alreadyCompleted) return toolOk({ ok: true, alreadyCompleted: true });
         return fromActionResult(result, {
           ok: true,
           transactionId: result.transactionId ?? null,

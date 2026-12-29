@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,6 +12,8 @@ import {
   type DialogHandle,
 } from "@/components/ui/dialog";
 import { DecimalInput } from "@/components/shared/decimal-input";
+import { PendingLabel } from "@/components/ui/pending-label";
+import { DialogFormError, useDialogError } from "@/components/shared/use-dialog-form-action";
 import { format, plural } from "@/lib/i18n/format";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import { parseMoney } from "@/lib/decimal-input";
@@ -25,6 +27,9 @@ import { parseMoney } from "@/lib/decimal-input";
  * priced and at least one isn't: all-priced completes as before, and
  * nothing priced logs nothing anyway.
  *
+ * It stays open until the list is completed, so a dropped request keeps the
+ * amount (UX-234).
+ *
  * The amount lives in an inner component under DialogContent so each
  * opening starts from the current sum, not from the last edit.
  */
@@ -34,6 +39,7 @@ export function PartialPriceDialog({
   unpriced,
   total,
   dict,
+  pendingLabel,
   onConfirm,
 }: {
   handle: DialogHandle;
@@ -42,12 +48,32 @@ export function PartialPriceDialog({
   unpriced: number;
   total: number;
   dict: Dictionary["shoppingList"]["partialPrice"];
-  /** `null` = complete without logging anything. */
-  onConfirm: (amount: number | null) => void;
+  pendingLabel: string;
+  /** Completes the list; `null` = without logging anything. */
+  onConfirm: (amount: number | null) => Promise<{ error?: string }>;
 }) {
   const [open, setOpen] = useState(false);
+  const [pending, startTransition] = useTransition();
+  const error = useDialogError(open);
+
+  function confirm(amount: number | null) {
+    const attempt = error.attempt();
+    startTransition(async () => {
+      const result = await onConfirm(amount);
+      if (result.error) attempt.fail(result.error);
+      else if (attempt.shown()) setOpen(false);
+    });
+  }
+
   return (
-    <Dialog open={open} onOpenChange={setOpen} handle={handle}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) error.clear();
+        setOpen(next);
+      }}
+      handle={handle}
+    >
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{dict.title}</DialogTitle>
@@ -58,10 +84,10 @@ export function PartialPriceDialog({
         <PartialPriceForm
           suggested={suggested}
           dict={dict}
-          onConfirm={(amount) => {
-            setOpen(false);
-            onConfirm(amount);
-          }}
+          pending={pending}
+          pendingLabel={pendingLabel}
+          error={error.state}
+          onConfirm={confirm}
         />
       </DialogContent>
     </Dialog>
@@ -71,10 +97,16 @@ export function PartialPriceDialog({
 function PartialPriceForm({
   suggested,
   dict,
+  pending,
+  pendingLabel,
+  error,
   onConfirm,
 }: {
   suggested: number;
   dict: Dictionary["shoppingList"]["partialPrice"];
+  pending: boolean;
+  pendingLabel: string;
+  error: { error?: string };
   onConfirm: (amount: number | null) => void;
 }) {
   // Rounded so a float sum like 24.900000000000002 doesn't land in the field.
@@ -98,12 +130,13 @@ function PartialPriceForm({
           aria-invalid={!valid}
         />
       </label>
+      <DialogFormError state={error} />
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={() => onConfirm(null)}>
+        <Button type="button" variant="outline" disabled={pending} onClick={() => onConfirm(null)}>
           {dict.skip}
         </Button>
-        <Button type="submit" disabled={!valid}>
-          {dict.log}
+        <Button type="submit" disabled={pending || !valid}>
+          <PendingLabel pending={pending} busy={pendingLabel} idle={dict.log} />
         </Button>
       </DialogFooter>
     </form>

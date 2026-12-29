@@ -2,7 +2,6 @@
 
 import { useEffect, useId, useOptimistic, useRef, useState, useTransition } from "react";
 import { Check, Trash2, X } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DecimalInput } from "@/components/shared/decimal-input";
@@ -20,6 +19,7 @@ import {
 import { changeShoppingListItemQuantityAction } from "@/app/dashboard/shopping-list/quantity-actions";
 import { revealAboveBottomBar, useRevealAboveKeyboard } from "@/components/shopping/soft-keyboard";
 import { RowQuantityStepper } from "@/components/shopping/row-quantity-stepper";
+import { guardRequest } from "@/components/shared/guard-request";
 import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { applyRowQuantityChange, type RowQuantityChange } from "@/lib/shopping/row-quantity-step";
 import { format, formatDecimal } from "@/lib/i18n/format";
@@ -132,8 +132,7 @@ export function ShoppingRow({
   const urgent = item.urgent && !purchased;
   function toggleUrgent() {
     startTransition(async () => {
-      const result = await setShoppingListItemUrgentAction(item.id, !urgent);
-      if (result.error) toast.error(result.error);
+      await settleOptimisticAction(() => setShoppingListItemUrgentAction(item.id, !urgent), dict.saveFailedToast);
     });
   }
 
@@ -324,6 +323,7 @@ export function ShoppingRow({
                 categories={categories}
                 disabled={isPending}
                 dict={dict.categoryChip}
+                saveFailedMessage={dict.saveFailedToast}
               />
             )}
             {large && (
@@ -545,7 +545,9 @@ function PriceTag({
       return;
     }
     startTransition(async () => {
-      const result = await updateShoppingListItemPriceAction(item.id, price);
+      const result = await guardRequest(() => updateShoppingListItemPriceAction(item.id, price), {
+        error: dict.saveFailedToast,
+      });
       if (result.error) {
         refocus.current = true;
         setError(result.error);
