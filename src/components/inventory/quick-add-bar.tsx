@@ -2,12 +2,12 @@
 
 import { useRef, useState, useTransition, type KeyboardEvent } from "react";
 import { Loader2, Plus } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DecimalInput } from "@/components/shared/decimal-input";
 import { Label } from "@/components/ui/label";
 import { ComboField } from "@/components/inventory/combo-field";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { quickAddInventoryItemAction } from "@/app/dashboard/inventory/actions";
 import { format } from "@/lib/i18n/format";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
@@ -44,16 +44,17 @@ function QuickAddBar({
     if (!trimmedName || isPending) return;
 
     startTransition(async () => {
-      const result = await quickAddInventoryItemAction({
-        name: trimmedName,
-        quantity: parseDecimal(quantity) || 1,
-        unit: unit.trim() || "pcs",
-        category: category.trim() || undefined,
-      });
-      if (result.error) {
-        toast.error(result.error);
-        return;
-      }
+      const result = await settleOptimisticAction(
+        () =>
+          quickAddInventoryItemAction({
+            name: trimmedName,
+            quantity: parseDecimal(quantity) || 1,
+            unit: unit.trim() || "pcs",
+            category: category.trim() || undefined,
+          }),
+        dict.saveUnconfirmed,
+      );
+      if (!result) return;
       setAddedCount((count) => count + 1);
       setName("");
       nameInputRef.current?.focus();

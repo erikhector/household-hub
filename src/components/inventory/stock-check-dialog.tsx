@@ -12,6 +12,7 @@
 
 import { useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { DecimalInput } from "@/components/shared/decimal-input";
 import { Label } from "@/components/ui/label";
@@ -24,6 +25,9 @@ import {
   type DialogHandle,
 } from "@/components/ui/dialog";
 import { bulkSetInventoryQuantitiesAction } from "@/app/dashboard/inventory/actions";
+import { guardRequest } from "@/components/shared/guard-request";
+import { DialogFormError, useOpenSession } from "@/components/shared/use-dialog-form-action";
+import type { ActionState } from "@/lib/actions/auth";
 import { showAutoAddedToast } from "@/components/shopping/auto-added-toast";
 import { useUnitLabel } from "@/components/units-provider";
 import { formatQuantity } from "@/lib/format-quantity";
@@ -57,7 +61,16 @@ export function StockCheckDialog({
   const [typed, setTyped] = useState("");
   const [counts, setCounts] = useState<Counts>(NO_COUNTS);
   const [error, setError] = useState<string | null>(null);
+  // Apart from `error`, which is about what was typed: a save that failed says
+  // so in view, above the footer, and leaves the field unmarked.
+  const [saveError, setSaveError] = useState<ActionState>({});
   const [pending, startTransition] = useTransition();
+  const session = useOpenSession(open);
+
+  function clearErrors() {
+    setError(null);
+    setSaveError({});
+  }
 
   function handleOpenChange(next: boolean) {
     setOpen(next);
@@ -66,7 +79,7 @@ export function StockCheckDialog({
       setQueue([]);
       setIndex(0);
       setCounts(NO_COUNTS);
-      setError(null);
+      clearErrors();
     }
   }
 
@@ -79,7 +92,7 @@ export function StockCheckDialog({
     setIndex(0);
     setTyped(String(next[0].quantity));
     setCounts(NO_COUNTS);
-    setError(null);
+    clearErrors();
     setPhase("walk");
   }
 
@@ -90,7 +103,7 @@ export function StockCheckDialog({
       skipped: counts.skipped + (update.skipped ?? 0),
     };
     setCounts(merged);
-    setError(null);
+    clearErrors();
     if (index + 1 >= queue.length) {
       setPhase("summary");
       return;
@@ -101,15 +114,26 @@ export function StockCheckDialog({
 
   function confirm() {
     const item = queue[index];
+    const sentFrom = session.current;
     startTransition(async () => {
-      const step = await confirmStockCheckStep(item, typed, bulkSetInventoryQuantitiesAction);
+      const step = await confirmStockCheckStep(item, typed, (updates) =>
+        guardRequest(() => bulkSetInventoryQuantitiesAction(updates), { error: dict.saveFailedToast }),
+      );
+      // UX-231: closed while the amount was on its way. A failure still has to
+      // be told, and a walk begun since keeps its own place.
+      if (session.current !== sentFrom) {
+        if (step.kind !== "corrected") return;
+        if (step.result.error) toast.error(step.result.error);
+        else showAutoAddedToast(step.result.autoAdded, dict.autoAdd);
+        return;
+      }
       if (step.kind === "invalid") {
         setError(t.invalidError);
         return;
       }
       if (step.kind === "corrected") {
         if (step.result.error) {
-          setError(step.result.error);
+          setSaveError({ error: step.result.error });
           return;
         }
         showAutoAddedToast(step.result.autoAdded, dict.autoAdd);
@@ -187,7 +211,7 @@ export function StockCheckDialog({
                   value={typed}
                   onChange={(e) => {
                     setTyped(e.target.value);
-                    setError(null);
+                    clearErrors();
                   }}
                   aria-invalid={Boolean(error)}
                   aria-describedby={error ? "stock-check-error" : undefined}
@@ -198,6 +222,7 @@ export function StockCheckDialog({
                     {error}
                   </p>
                 )}
+                <DialogFormError state={saveError} />
               </div>
             </div>
             <DialogFooter className="sm:justify-between">

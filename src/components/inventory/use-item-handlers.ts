@@ -11,6 +11,8 @@ import {
   undoMarkItemOpenedAction,
   type EmptyUndoSnapshot,
 } from "@/app/dashboard/inventory/actions";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
+import { undoToastAction } from "@/components/shared/undo-toast-action";
 import { format, plural } from "@/lib/i18n/format";
 import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
 
@@ -35,15 +37,12 @@ export function showMarkedEmptyToast(
   }
   toast.success(message, {
     duration: 8000,
-    action: {
+    action: undoToastAction({
       label: dict.undoMarkEmpty,
-      onClick: () => {
-        void undoMarkItemEmptyAction(item.id, undo).then((undoResult) => {
-          if (undoResult.error) toast.error(undoResult.error);
-          else toast.success(format(dict.markEmptyUndoneToast, { name: item.name }));
-        });
-      },
-    },
+      undo: () => undoMarkItemEmptyAction(item.id, undo),
+      undoneMessage: format(dict.markEmptyUndoneToast, { name: item.name }),
+      failedMessage: dict.saveFailedToast,
+    }),
   });
 }
 
@@ -51,6 +50,7 @@ export function showMarkedEmptyToast(
 // inventory list and the item page (UX-124) so a row and the page it opens
 // toast, undo and fail the same way. `run` is the caller's own transition
 // starter (the list's and the page's each drive their own pending state).
+// UX-231: a request that never arrives is a toast, and the page stays.
 export function useItemHandlers({
   dict,
   locale,
@@ -65,11 +65,8 @@ export function useItemHandlers({
   // runs after a successful answer (the list clears its bulk selection).
   function addToShoppingList(ids: string[], onDone?: () => void) {
     run(async () => {
-      const result = await addInventoryItemsToShoppingListAction(ids);
-      if (result.error) {
-        toast.error(result.error);
-        return;
-      }
+      const result = await settleOptimisticAction(() => addInventoryItemsToShoppingListAction(ids), dict.saveFailedToast);
+      if (!result) return;
       const list = result.listName ?? "";
       const added = result.added ?? 0;
       if (added === 0) {
@@ -83,9 +80,11 @@ export function useItemHandlers({
 
   function handleMarkEmpty(item: { id: string; name: string }, addToShoppingList: boolean) {
     run(async () => {
-      const result = await markItemEmptyAction(item.id, addToShoppingList);
-      if (result.error) toast.error(result.error);
-      else showMarkedEmptyToast(item, result, dict);
+      const result = await settleOptimisticAction(
+        () => markItemEmptyAction(item.id, addToShoppingList),
+        dict.saveFailedToast,
+      );
+      if (result) showMarkedEmptyToast(item, result, dict);
     });
   }
 
@@ -95,24 +94,18 @@ export function useItemHandlers({
   // openedAt it wrote so a stale Undo can recognise it's no longer current.
   function handleMarkOpened(item: { id: string; name: string }) {
     run(async () => {
-      const result = await markItemOpenedAction(item.id);
-      if (result.error || !result.openedAt || !result.expiresAt || !result.previous) {
-        if (result.error) toast.error(result.error);
-        return;
-      }
+      const result = await settleOptimisticAction(() => markItemOpenedAction(item.id), dict.saveFailedToast);
+      if (!result?.openedAt || !result.expiresAt || !result.previous) return;
       const { openedAt, previous } = result;
       const date = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(result.expiresAt);
       toast.success(format(dict.markedOpenedToast, { name: item.name, date }), {
         duration: 8000,
-        action: {
+        action: undoToastAction({
           label: dict.undoMarkOpened,
-          onClick: () => {
-            void undoMarkItemOpenedAction(item.id, openedAt, previous).then((undoResult) => {
-              if (undoResult.error) toast.error(undoResult.error);
-              else toast.success(format(dict.markOpenedUndoneToast, { name: item.name }));
-            });
-          },
-        },
+          undo: () => undoMarkItemOpenedAction(item.id, openedAt, previous),
+          undoneMessage: format(dict.markOpenedUndoneToast, { name: item.name }),
+          failedMessage: dict.saveFailedToast,
+        }),
       });
     });
   }
@@ -121,24 +114,18 @@ export function useItemHandlers({
   // the toast restores the snapshot unless the item changed since.
   function handleFreeze(item: { id: string; name: string }) {
     run(async () => {
-      const result = await freezeItemAction(item.id);
-      if (result.error || !result.frozenAt || !result.expiresAt || !result.previous) {
-        if (result.error) toast.error(result.error);
-        return;
-      }
+      const result = await settleOptimisticAction(() => freezeItemAction(item.id), dict.saveFailedToast);
+      if (!result?.frozenAt || !result.expiresAt || !result.previous) return;
       const { frozenAt, previous } = result;
       const date = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" }).format(result.expiresAt);
       toast.success(format(dict.frozenToast, { name: item.name, date }), {
         duration: 8000,
-        action: {
+        action: undoToastAction({
           label: dict.undoFreeze,
-          onClick: () => {
-            void undoFreezeItemAction(item.id, frozenAt, previous).then((undoResult) => {
-              if (undoResult.error) toast.error(undoResult.error);
-              else toast.success(format(dict.freezeUndoneToast, { name: item.name }));
-            });
-          },
-        },
+          undo: () => undoFreezeItemAction(item.id, frozenAt, previous),
+          undoneMessage: format(dict.freezeUndoneToast, { name: item.name }),
+          failedMessage: dict.saveFailedToast,
+        }),
       });
     });
   }

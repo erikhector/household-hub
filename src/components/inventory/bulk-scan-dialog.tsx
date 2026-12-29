@@ -15,8 +15,9 @@ import {
   type DialogHandle,
 } from "@/components/ui/dialog";
 import { ComboField } from "@/components/inventory/combo-field";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { bulkCreateInventoryItemsAction } from "@/app/dashboard/inventory/actions";
-import { lookupBarcodeAction } from "@/lib/actions/barcode";
+import { lookupBarcode } from "@/components/shared/lookup-barcode";
 import { useBarcodeCamera } from "@/components/shared/use-barcode-camera";
 import { format, plural } from "@/lib/i18n/format";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
@@ -90,7 +91,7 @@ export function BulkScanDialog({
       return [...prev, { key: `${barcode}-${Date.now()}`, barcode, name: "", quantity: "1", category: null }];
     });
 
-    const result = await lookupBarcodeAction(barcode);
+    const result = await lookupBarcode(barcode);
     if (result.name) {
       addedName = result.name;
       setQueue((prev) =>
@@ -140,23 +141,24 @@ export function BulkScanDialog({
       return;
     }
     setSubmitting(true);
-    const result = await bulkCreateInventoryItemsAction(
-      queue.map((row) => ({
-        name: row.name.trim(),
-        quantity: parseDecimal(row.quantity) || 0,
-        unit: "pcs",
-        category: row.category ?? undefined,
-        // Remembered on the created item (AUTO-6), so a later stock scan
-        // of the same product resolves straight to it.
-        barcode: row.barcode,
-      })),
-      { category: category.trim() || undefined, location: location.trim() || undefined },
+    const result = await settleOptimisticAction(
+      () =>
+        bulkCreateInventoryItemsAction(
+          queue.map((row) => ({
+            name: row.name.trim(),
+            quantity: parseDecimal(row.quantity) || 0,
+            unit: "pcs",
+            category: row.category ?? undefined,
+            // Remembered on the created item (AUTO-6), so a later stock scan
+            // of the same product resolves straight to it.
+            barcode: row.barcode,
+          })),
+          { category: category.trim() || undefined, location: location.trim() || undefined },
+        ),
+      dict.saveFailedToast,
     );
     setSubmitting(false);
-    if (result.error) {
-      toast.error(result.error);
-      return;
-    }
+    if (!result) return;
     const added = result.added ?? 0;
     if (added > 0) toast.success(format(plural(added, t.addedToast), { count: added }));
     handleOpenChange(false);

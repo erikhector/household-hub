@@ -193,6 +193,7 @@ export default async function InventoryItemPage(props: PageProps<"/dashboard/inv
               units={units}
               locale={locale}
               dict={dict}
+              requestFailed={fullDict.errors.requestFailed}
               comboDict={fullDict.inventory}
             />
           </ItemPageControls>
@@ -210,6 +211,7 @@ export default async function InventoryItemPage(props: PageProps<"/dashboard/inv
         units={units}
         locale={locale}
         dict={dict}
+        requestFailed={fullDict.errors.requestFailed}
         comboDict={fullDict.inventory}
       />
 
@@ -266,13 +268,14 @@ export default async function InventoryItemPage(props: PageProps<"/dashboard/inv
         dict={dict}
       />
 
-      <ItemAliasList aliases={item.aliases} dict={dict} />
+      <ItemAliasList aliases={item.aliases} dict={dict} requestFailed={fullDict.errors.requestFailed} />
 
       <LazyMergeInto
         item={{ id: item.id, name: item.name }}
         origin={origin}
         targets={otherItems.map((other) => ({ id: other.id, label: other.name }))}
         dict={fullDict.inventory.catalog}
+        requestFailed={fullDict.errors.requestFailed}
         locale={locale}
       />
     </div>

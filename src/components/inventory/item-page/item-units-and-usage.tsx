@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState, useTransition, type FormEvent } from "react";
+import { useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { ChevronDown, CircleCheck, Pencil, Plus, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,7 @@ import { format, formatDecimal, plural } from "@/lib/i18n/format";
 import { useUnitLabel } from "@/components/units-provider";
 import { PendingLabel } from "@/components/ui/pending-label";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
+import { DialogFormError, useDialogFormAction } from "@/components/shared/use-dialog-form-action";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
 
 type ItemPageDict = Dictionary["inventory"]["itemPage"];
@@ -47,6 +48,7 @@ export function ItemUnitsAndUsage({
   units,
   locale,
   dict,
+  requestFailed,
   comboDict,
 }: {
   item: { id: string; name: string; unit: string };
@@ -55,6 +57,8 @@ export function ItemUnitsAndUsage({
   units: string[];
   locale: string;
   dict: ItemPageDict;
+  /** `errors.requestFailed`, for a request that never arrives (UX-231). */
+  requestFailed: string;
   comboDict: ComboDict;
 }) {
   const unitLabel = useUnitLabel();
@@ -82,9 +86,11 @@ export function ItemUnitsAndUsage({
     });
 
   const handleDelete = (conversionId: string) =>
-    new Promise<ActionState>((resolve) =>
+    new Promise<ActionState>((resolve, reject) =>
       startTransition(async () => {
-        resolve(await deleteUnitConversionAction(conversionId));
+        // A rejection goes to ConfirmDialog, which toasts it and stays open.
+        // Thrown from the transition it would replace the page (UX-231).
+        await deleteUnitConversionAction(conversionId).then(resolve, reject);
       }),
     );
 
@@ -204,6 +210,7 @@ export function ItemUnitsAndUsage({
         units={units}
         hintAmount={hintAmount}
         dict={dict}
+        requestFailed={requestFailed}
         comboDict={comboDict}
       />
     </>
@@ -273,6 +280,7 @@ function ConversionDialog({
   units,
   hintAmount,
   dict,
+  requestFailed,
   comboDict,
 }: {
   state: DialogState | null;
@@ -281,6 +289,7 @@ function ConversionDialog({
   units: string[];
   hintAmount: (fromUnit: string) => string | null;
   dict: ItemPageDict;
+  requestFailed: string;
   comboDict: ComboDict;
 }) {
   const unitLabel = useUnitLabel();
@@ -288,11 +297,11 @@ function ConversionDialog({
   const [fromUnit, setFromUnit] = useState(state?.fromUnit ?? "");
   const [amount, setAmount] = useState(state?.amount ?? "");
   const [fromHint, setFromHint] = useState(state?.fromHint ?? false);
-  const [result, formAction, pending] = useActionState(async (prev: ActionState, formData: FormData) => {
-    const next = await saveUnitConversionAction(prev, formData);
-    if (!next.error) onClose();
-    return next;
-  }, {});
+  const { state: result, formAction, pending } = useDialogFormAction(saveUnitConversionAction, {
+    open: state !== null,
+    failedMessage: requestFailed,
+    onSaved: onClose,
+  });
 
   // UX-183b: an empty unit or amount is worded under its field in the page's
   // language (`noValidate`). Save is only disabled while saving, so there is
@@ -388,11 +397,7 @@ function ConversionDialog({
             <FieldError fieldId="conversion-amount">{amountMessage}</FieldError>
             {fromHint && <p className="text-xs text-muted-foreground">{copy.typical}</p>}
           </div>
-          {result.error && (
-            <p role="alert" className="text-sm text-destructive">
-              {result.error}
-            </p>
-          )}
+          <DialogFormError state={result} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
               {copy.cancel}

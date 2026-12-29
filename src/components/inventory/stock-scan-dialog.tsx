@@ -16,6 +16,8 @@ import {
 } from "@/components/ui/dialog";
 import { ItemCombobox } from "@/components/inventory/item-combobox";
 import { useBarcodeCamera } from "@/components/shared/use-barcode-camera";
+import { useOpenSession } from "@/components/shared/use-dialog-form-action";
+import { guardRequest } from "@/components/shared/guard-request";
 import { markItemEmptyAction } from "@/app/dashboard/inventory/actions";
 import {
   createItemFromBarcodeAction,
@@ -92,6 +94,7 @@ export function StockScanDialog({
   const [manualError, setManualError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
   const [isPending, startTransition] = useTransition();
+  const session = useOpenSession(open);
   const guardRef = useRef<RepeatGuardState>({ code: null, lastSeenAt: 0 });
   // Read by handleCode, which can run from inside the camera loop between
   // renders — the ref, not the state, is the source of truth for "is an
@@ -132,10 +135,11 @@ export function StockScanDialog({
     toast.success(message, { duration: 2000 });
   };
 
+  /** Whether the scan was dealt with; false when it has to be tried again. */
   const handleResult = (result: StockScanResult) => {
     if (result.kind === "error") {
       toast.error(result.error);
-      return;
+      return false;
     }
     if (result.kind === "unknown") {
       showUnknown({
@@ -144,7 +148,7 @@ export function StockScanDialog({
         category: result.category,
         found: Boolean(result.name),
       });
-      return;
+      return true;
     }
     recordApplied(
       result,
@@ -154,12 +158,17 @@ export function StockScanDialog({
         unit: result.item.unit,
       }),
     );
+    return true;
   };
+
+  // UX-231: what every stock-changing request here answers when it never
+  // arrives. A retry could count twice, so it says to check first.
+  const unconfirmed = { kind: "error", error: dict.saveUnconfirmed } as const;
 
   const handleCode = async (code: string) => {
     setScanning(true);
     try {
-      handleResult(await scanStockChangeAction(code, mode));
+      return handleResult(await guardRequest<StockScanResult>(() => scanStockChangeAction(code, mode), unconfirmed));
     } finally {
       setScanning(false);
     }
@@ -183,7 +192,7 @@ export function StockScanDialog({
     onDetected: handleDetected,
   });
 
-  const handleManualSubmit = (e: FormEvent) => {
+  const handleManualSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const code = normalizeBarcode(manual);
     if (!code) {
@@ -193,19 +202,25 @@ export function StockScanDialog({
     setManualError(null);
     setManual("");
     showUnknown(null);
-    // A typed number is always deliberate, so it skips the repeat guard.
-    void handleCode(code);
+    // A typed number is always deliberate, so it skips the repeat guard. One
+    // that didn't get through goes back in the field, unless another is there.
+    const sentFrom = session.current;
+    if (!(await handleCode(code)) && session.current === sentFrom) setManual((current) => current || manual);
   };
 
   const handleAddAsNew = () => {
     if (!unknown) return;
     startTransition(async () => {
-      const result = await createItemFromBarcodeAction({
-        barcode: unknown.barcode,
-        name: unknown.name,
-        category: unknown.category,
-        delta: mode,
-      });
+      const result = await guardRequest<StockScanResult>(
+        () =>
+          createItemFromBarcodeAction({
+            barcode: unknown.barcode,
+            name: unknown.name,
+            category: unknown.category,
+            delta: mode,
+          }),
+        unconfirmed,
+      );
       if (result.kind === "applied") {
         showUnknown(null);
         recordApplied(result, format(t.addedToast, { name: result.item.name }));
@@ -218,7 +233,10 @@ export function StockScanDialog({
   const handleLink = () => {
     if (!unknown || !linkItemId) return;
     startTransition(async () => {
-      const result = await linkBarcodeAction(unknown.barcode, linkItemId, mode);
+      const result = await guardRequest<StockScanResult>(
+        () => linkBarcodeAction(unknown.barcode, linkItemId, mode),
+        unconfirmed,
+      );
       if (result.kind === "applied") {
         showUnknown(null);
         recordApplied(result, format(t.linkedToast, { name: result.item.name }));
@@ -236,7 +254,9 @@ export function StockScanDialog({
     // Marked undone up front so a double tap can't reverse the scan twice.
     patchEntry(entry.key, { undone: true });
     startTransition(async () => {
-      const result = await undoScanStockChangeAction(entry.item.id, entry.appliedDelta);
+      const result = await guardRequest(() => undoScanStockChangeAction(entry.item.id, entry.appliedDelta), {
+        error: dict.saveUnconfirmed,
+      });
       if (result.error || !result.item) {
         patchEntry(entry.key, { undone: false });
         toast.error(result.error ?? "");
@@ -259,7 +279,7 @@ export function StockScanDialog({
     startTransition(async () => {
       // The item is already at 0, so this is just markItemEmptyAction's
       // list half — same list choice and dedupe as "Mark empty".
-      const result = await markItemEmptyAction(entry.item.id, true);
+      const result = await guardRequest(() => markItemEmptyAction(entry.item.id, true), { error: dict.saveFailedToast });
       if (result.error) {
         patchEntry(entry.key, { addedToList: false });
         toast.error(result.error);

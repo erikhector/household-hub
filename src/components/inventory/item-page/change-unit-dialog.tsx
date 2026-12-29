@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,12 +16,12 @@ import {
 import { ComboField, type ComboFieldDict } from "@/components/inventory/combo-field";
 import { changeItemUnitAction } from "@/app/dashboard/inventory/items/actions";
 import { planUnitChange, suggestedUnitChangeFactor, type UnitChangeItem } from "@/lib/inventory/item-units";
-import type { ActionState } from "@/lib/actions/auth";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import { format, formatDecimal } from "@/lib/i18n/format";
 import { useUnitLabel } from "@/components/units-provider";
 import { PendingLabel } from "@/components/ui/pending-label";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
+import { DialogFormError, useDialogFormAction } from "@/components/shared/use-dialog-form-action";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
 
 type ItemPageDict = Dictionary["inventory"]["itemPage"];
@@ -35,6 +35,7 @@ export function ChangeUnitDialog({
   units,
   locale,
   dict,
+  requestFailed,
   comboDict,
   handle,
 }: {
@@ -44,6 +45,8 @@ export function ChangeUnitDialog({
   // "0,5 st → 1000 g" in Swedish.
   locale: string;
   dict: ItemPageDict;
+  /** `errors.requestFailed`, for a request that never arrives (UX-231). */
+  requestFailed: string;
   comboDict: ComboFieldDict;
   // Opened by the item page's "Change unit…" button (LazyChangeUnit), which
   // stays in the page's own chunk so this dialog loads on first use (PERF-26).
@@ -57,11 +60,11 @@ export function ChangeUnitDialog({
   // Whether the factor is still the suggestion (or empty), so a changed
   // unit may replace it without overwriting a typed number.
   const [factorSuggested, setFactorSuggested] = useState(true);
-  const [result, formAction, pending] = useActionState(async (prev: ActionState, formData: FormData) => {
-    const next = await changeItemUnitAction(prev, formData);
-    if (!next.error) setOpen(false);
-    return next;
-  }, {});
+  const { state: result, formAction, pending, clearError } = useDialogFormAction(changeItemUnitAction, {
+    open,
+    failedMessage: requestFailed,
+    onSaved: () => setOpen(false),
+  });
 
   // UX-183b: an empty unit or factor is worded under its field in the page's
   // language (`noValidate`) rather than by the browser's own bubble. The
@@ -73,6 +76,7 @@ export function ChangeUnitDialog({
     setOpen(next);
     if (next) {
       req.clear();
+      clearError();
       setUnit("");
       setFactor("");
       setFactorSuggested(true);
@@ -178,9 +182,10 @@ export function ChangeUnitDialog({
               </li>
             </ul>
           )}
-          {(result.error || problem) && (
+          <DialogFormError state={result} />
+          {!result.error && problem && (
             <p role="alert" className="text-sm text-destructive">
-              {result.error ?? problem}
+              {problem}
             </p>
           )}
           <DialogFooter>

@@ -2,8 +2,8 @@
 
 import { useTransition } from "react";
 import { X } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { removeItemAliasAction } from "@/app/dashboard/inventory/items/actions";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import { format } from "@/lib/i18n/format";
@@ -15,15 +15,17 @@ import { format } from "@/lib/i18n/format";
 export function ItemAliasList({
   aliases,
   dict,
+  requestFailed,
 }: {
   aliases: { id: string; normalizedName: string }[];
   dict: Dictionary["inventory"]["itemPage"];
+  /** `errors.requestFailed`, for a request that never arrives (UX-231). */
+  requestFailed: string;
 }) {
   const [isPending, startTransition] = useTransition();
   const handleRemove = (aliasId: string) =>
     startTransition(async () => {
-      const result = await removeItemAliasAction(aliasId);
-      if (result.error) toast.error(result.error);
+      await settleOptimisticAction(() => removeItemAliasAction(aliasId), requestFailed);
     });
 
   return (

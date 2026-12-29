@@ -14,6 +14,7 @@ import { StockBadge } from "@/components/inventory/stock-badge";
 import { getStockStatus } from "@/lib/stock-status";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { MergePreviewBody } from "@/components/inventory/catalog/merge-preview";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { dismissDuplicatesAction } from "@/app/dashboard/inventory/items/actions";
 import {
   CATALOG_FILTERS,
@@ -44,12 +45,15 @@ export function ItemCatalog({
   groups,
   dict,
   stockDict,
+  requestFailed,
   locale,
 }: {
   rows: CatalogRow[];
   groups: DuplicateGroup[];
   dict: CatalogDict;
   stockDict: StockDict;
+  /** `errors.requestFailed`, for a request that never arrives (UX-231). */
+  requestFailed: string;
   locale: Locale;
 }) {
   const [query, setQuery] = useState("");
@@ -118,6 +122,7 @@ export function ItemCatalog({
                 key={group.members.map((member) => member.id).join(",")}
                 group={group}
                 dict={dict}
+                requestFailed={requestFailed}
                 locale={locale}
               />
             ))}
@@ -226,7 +231,17 @@ function memberDetails(member: DuplicateMember, dict: CatalogDict, unitLabel: (u
  * all ticked to start with. "Not duplicates" stores every pair in the
  * group, so it doesn't come back for anyone in the household.
  */
-function DuplicateGroupCard({ group, dict, locale }: { group: DuplicateGroup; dict: CatalogDict; locale: Locale }) {
+function DuplicateGroupCard({
+  group,
+  dict,
+  requestFailed,
+  locale,
+}: {
+  group: DuplicateGroup;
+  dict: CatalogDict;
+  requestFailed: string;
+  locale: Locale;
+}) {
   const unitLabel = useUnitLabel();
   const [keeperId, setKeeperId] = useState(group.members[0].id);
   const [unticked, setUnticked] = useState<Set<string>>(new Set());
@@ -249,9 +264,11 @@ function DuplicateGroupCard({ group, dict, locale }: { group: DuplicateGroup; di
 
   const handleDismiss = () =>
     startTransition(async () => {
-      const result = await dismissDuplicatesAction(group.members.map((member) => member.id));
-      if (result.error) toast.error(result.error);
-      else toast.success(dict.notDuplicatesDone);
+      const result = await settleOptimisticAction(
+        () => dismissDuplicatesAction(group.members.map((member) => member.id)),
+        requestFailed,
+      );
+      if (result) toast.success(dict.notDuplicatesDone);
     });
 
   return (
@@ -335,6 +352,7 @@ function DuplicateGroupCard({ group, dict, locale }: { group: DuplicateGroup; di
               keeperId={keeperId}
               mergeIds={mergeIds}
               dict={dict}
+              requestFailed={requestFailed}
               locale={locale}
               onCancel={() => setMergeOpen(false)}
               onMerged={() => setMergeOpen(false)}

@@ -30,6 +30,7 @@ export function MergeIntoDialog({
   origin,
   targets,
   dict,
+  requestFailed,
   locale,
   handle,
 }: {
@@ -37,6 +38,8 @@ export function MergeIntoDialog({
   origin: ItemPageOrigin;
   targets: { id: string; label: string }[];
   dict: Dictionary["inventory"]["catalog"];
+  /** `errors.requestFailed`, for a request that never arrives (UX-231). */
+  requestFailed: string;
   locale: Locale;
   // Opened by the item page's "Merge into…" button (LazyMergeInto), which stays
   // in the page's own chunk so this dialog loads on first use (PERF-26).
@@ -89,6 +92,7 @@ export function MergeIntoDialog({
             keeperId={target.id}
             mergeIds={[item.id]}
             dict={dict}
+            requestFailed={requestFailed}
             locale={locale}
             onCancel={() => setOpen(false)}
             onMerged={() => {

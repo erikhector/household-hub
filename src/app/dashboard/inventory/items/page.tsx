@@ -32,6 +32,7 @@ export default async function ItemCatalogPage() {
         groups={groups}
         dict={dict}
         stockDict={fullDict.inventory}
+        requestFailed={fullDict.errors.requestFailed}
         locale={locale}
       />
     </div>

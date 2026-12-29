@@ -101,24 +101,6 @@ Parallel-safe except where noted.
 
 ### Maintainability
 
-- [ ] **MAINT-143. Unit-test the assistant's task tools, and make "done" work on a skipped chore** (impact: med, effort: S) —
-      `src/lib/mcp/tools/tasks.ts` is the one tool group registered in
-      `server.ts` with no unit test beside it (only a create/tick/reopen
-      pass in `e2e/mcp.spec.ts:152`), and it hides a wrong answer: a
-      repeating chore closed by a skip is neither open nor upcoming, so
-      `set_task_done` with `done: true` takes the "already done" shortcut
-      (`tasks.ts:171-172`), says `{ ok: true, done: true }` and records
-      nothing: no completion, no next turn, no "uses up", no acorn.
-      `list_tasks` doesn't say a chore is skipped either, so the assistant
-      can't tell. Fix: when `isClosedBySkipOnly` (`tasks/recurrence.ts`) and
-      `done` is true, lift the skip and then complete it, through
-      `toggleTaskCompletedAction` both times, stopping on the first error;
-      add `skippedUntil` to the `list_tasks` rows.
-      Acceptance: a new `tasks.test.ts` in the style of `household.test.ts`
-      covers every tool: reads scoped by the session's household, an unknown
-      id refused, `update_task` keeping the fields left out (rotation
-      included), `set_task_done` not toggling a task already in that state,
-      and a skipped chore marked done ending up completed (fails today).
 - [ ] **MAINT-144. One loader for the household's Safe to spend** (impact: med, effort: S) —
       `src/lib/weekly-digest.ts:113-239` has a private
       `loadHouseholdSafeToSpend`, a copy of the exported one in
@@ -187,75 +169,13 @@ Parallel-safe except where noted.
 
 ### UX
 
-- [ ] **UX-231. Keep Inventory on screen when a save doesn't get through** (impact: high, effort: L) —
-      a request that never arrives (weak signal in a cellar or a shop) still
-      replaces the whole Inventory page with "This page hit a problem", and
-      a half-typed Add item form goes with it. UX-220, UX-222 and UX-225
-      fixed this for tasks, budgets and profile. Reproduced with
-      `dropServerActions` on Pixel 7 and at 320 px. Breaks M5 and M8.
-      Error page: Mark as empty, Mark opened, Freeze and Add to shopping
-      list (`src/components/inventory/use-item-handlers.ts`), the bulk
-      bar's Apply (`inventory-table.tsx:278`), Add item
-      (`add-item-dialog.tsx`), "Correct, next" in Check stock
-      (`stock-check-dialog.tsx:104`), "Not duplicates"
-      (`catalog/item-catalog.tsx`) and, on Pixel 7, Save in the item page's
-      conversion dialog (`item-page/item-units-and-usage.tsx`).
-      Stuck: "Paste a list" leaves its Add button spinning and disabled for
-      good (`bulk-paste-dialog.tsx:141`), and the merge preview stays on
-      "Checking what will move…" with no Cancel
-      (`catalog/merge-preview.tsx:57`). Silent: a typed barcode in Scan is
-      cleared and nothing is said (`stock-scan-dialog.tsx:162`).
-      From the code, not driven, the same unguarded calls:
-      - Error page: add to existing and Edit item (`add-item-dialog.tsx`),
-        the quick row (`quick-add-bar.tsx:47`), the starter kits
-        (`starter-kit-picker.tsx:50`), Change unit
-        (`item-page/change-unit-dialog.tsx:61`), deleting a conversion
-        (`item-units-and-usage.tsx:87`), removing a learned name
-        (`item-page/item-alias-list.tsx:25`), the merge itself
-        (`merge-preview.tsx:105`), and in Scan (`stock-scan-dialog.tsx`)
-        "Add as new item" (`:203`), linking to an item (`:221`), a scan's
-        Undo (`:239`) and add to list (`:262`). Those last two mark the log
-        entry before the call, so a failure must take the mark off again.
-      - Stuck: the "Scan multiple" save (`bulk-scan-dialog.tsx:144`) and
-        both shelf-scan saves (`ai-shelf-scan-dialog.tsx:214`, `:243`) keep
-        their button disabled; the shelf photo's analysis (`:156`) stays on
-        "analyzing"; and Add item's own barcode scanner stays on its lookup
-        spinner (`src/components/shared/barcode-scanner.tsx:239`, shared
-        with the shopping list).
-      - Silent: the Undo buttons of the `use-item-handlers.ts` toasts and of
-        the "Added … to list" toast
-        (`src/components/shopping/auto-added-toast.ts`), the barcode lookup
-        in "Scan multiple" (`bulk-scan-dialog.tsx:94`, the "scanned" toast
-        never shows), and remembering the filters
-        (`inventory-client.tsx:121`).
-      Fix with the existing helpers: `settleOptimisticAction` for taps,
-      `guardFormAction` plus `useKeptFormValues` for forms, and a Try again
-      in the merge preview. The two barcode lookups carry on as if no
-      product was found, and the filters only need a quiet catch.
-      A lost request and a lost response both just reject, so no helper can
-      tell them apart, and both existing messages (`errors.requestFailed`,
-      `inventory.saveFailedToast`) say the save failed. Add item therefore
-      needs its own message in `en.ts` and `sv.ts` that is true either way,
-      e.g. "We couldn't confirm that was saved. Check your inventory before
-      trying again.", passed to `guardFormAction`. Use it too where a retry
-      would also count twice: the quick row, add to existing, and Scan's
-      barcode, "Add as new item", link and Undo. Everything else keeps the
-      connection message.
-      Acceptance: a new spec in `mobile` and `desktop` drops the request for
-      each action above that shows a message. Each time the page or dialog
-      stays, typed values are kept, no button is left disabled, and after
-      `restore()` the same action works. Add item and the others named with
-      it show the "couldn't confirm" message; the rest show the connection
-      message. With the `"response"` lost, Add item shows that same message
-      and the item is there after a reload. The calls that need a camera or
-      a real AI answer (Add item's scanner, "Scan multiple", the shelf-scan
-      saves) may be covered by unit tests of their failure handling instead.
 - [ ] **UX-234. Keep the shopping list on screen when a save doesn't get through** (impact: high, effort: L) —
       in a shop the phone often says it's online while requests don't
       arrive. The offline queue (UX-36) only starts when `navigator.onLine`
       is false, so then one dropped request replaces the list with "This
       page hit a problem", and what was typed goes with it. UX-220, UX-222,
-      UX-225 and UX-231 are the same fix elsewhere. Breaks M5 and M8.
+      UX-225 and UX-231 (REQUIREMENTS.md, "Dropped requests in Inventory")
+      shipped the same fix elsewhere. Breaks M5 and M8.
       Reproduced with `dropServerActions` on Pixel 7 and at 320 px: 21 of
       the 22 actions tried ended on the error page (deleting a row toasts
       as it should; ticks and the −/+ amount already use the helper):
@@ -283,7 +203,8 @@ Parallel-safe except where noted.
       (`category-chip.tsx:66`), adding and dismissing a buy-again
       suggestion (`repurchase-suggestions.tsx:59`, `:72`; a failure must
       show the chip again), the add line's barcode scan
-      (`smart-add-bar.tsx:191`, `:203`), and every toast's Undo or Change.
+      (`smart-add-bar.tsx:191`, `:203`), and every toast's Undo or Change
+      except the auto-add toast's, which UX-231 fixed.
       Fix with the existing helpers: `settleOptimisticAction` for taps,
       `guardFormAction` plus `useKeptFormValues` for forms. Dialogs stay
       open with their values; Share shows its error line. The add line puts
@@ -293,13 +214,22 @@ Parallel-safe except where noted.
       automatically. It, its barcode scan and the Add item form get a
       message in `en.ts` and `sv.ts` that is true either way, e.g. "We
       couldn't confirm that was added. Check the list before trying
-      again." The rest keep `shoppingList.saveFailedToast`.
+      again." New list, Use template and "Start next list" need one too,
+      e.g. "We couldn't confirm that was saved. Check your shopping lists
+      before trying again.": each call makes another list
+      (`createShoppingListAction`, `createListFromTemplateAction`), so a
+      retry after a lost response leaves two. The Undo of a move that
+      merged two rows (`undoMergedShoppingListMoveAction`) takes the
+      amount off twice if repeated, so its failure toast says to check
+      both lists and has no second Undo.
+      The rest keep `shoppingList.saveFailedToast`.
       Acceptance: a new spec in `mobile` and `desktop` drops the request for
       each reproduced action. Each time the page or dialog stays, typed
       values are kept, a message shows, no button is left disabled, and
       after `restore()` the same action works. With the `"response"` lost,
-      the add line shows the "couldn't confirm" message and the item is on
-      the list after a reload.
+      the add line, New list and Use template show their "couldn't confirm"
+      message, and after a reload the item is on the list and there is one
+      new list, not two.
 - [ ] **UX-235. Keep "Next up" off the field you're typing in** (impact: high, effort: S) —
       with the phone keyboard open, the Next up dock covers the price field
       being typed in, so you can't see the price you're entering. On
@@ -332,8 +262,9 @@ Parallel-safe except where noted.
       Seen at 320 px and on Pixel 7, all widths affected. From the code,
       also the Next up dock (and its button's spoken name), the printed
       list, the Edit item and put-away quantity fields, the "Some bought
-      items have no price" amount and the add line's suggestions and
-      "Topped up" toast. Breaks Consistency.
+      items have no price" amount, the add line's suggestions and
+      "Topped up" toast, the "The list said 1.5 l" toast, and the review
+      steps of a pasted list and of both receipt dialogs. Breaks Consistency.
       `formatShoppingItemLabel` only uses the comma when it's given a
       locale, and three callers leave it out:
       `src/components/shopping/shopping-mode.tsx:299`,
@@ -342,15 +273,25 @@ Parallel-safe except where noted.
       raw number: `put-away-dialog.tsx:73` and `:383`,
       `shopping-row.tsx:477` and `:506`,
       `shopping-item-form-dialog.tsx:189` and `:229`,
-      `partial-price-dialog.tsx:81`, and `formatQuantity` in
-      `smart-add-bar.tsx:177` and `:382`. Use `formatDecimal`; the fields
-      already accept a comma (UX-30).
+      `partial-price-dialog.tsx:81`, `uncounted-toast.ts:29`,
+      `import-list-dialog.tsx:89`, `register-receipt-dialog.tsx:175` and
+      `:177`, `receipt-scan-dialog.tsx:206`, `:241`, `:347` and `:351`, and
+      `formatQuantity` in `smart-add-bar.tsx:177` and `:382`.
+      Use `formatDecimal(value, locale, 10)`, as `formatShoppingItemLabel`
+      does. Its default of three significant digits is for computed
+      amounts: it would open 1249.5 as "1250" and ✓ would save that.
+      Where the code rounds to two decimals today (`toFixed(2)`,
+      `formatQuantity`, the partial price), round first and then format,
+      since the money fields refuse a third decimal. The fields already
+      accept a comma (UX-30).
       Acceptance: a spec in `mobile` and `desktop`, as the Swedish user with
       a "1,5 kg" item priced 24,50: the dock, the share page (with the
       `locale` cookie set to `sv`), the put-away row and its quantity field
       all read "1,5", the price editor opens with "24,5", and saving each
-      field unchanged leaves the stored numbers as they were. In English
-      they still read "1.5".
+      field unchanged leaves the stored numbers as they were. So does
+      opening and saving a price of 1249,50 (it opens as "1249,5") and an
+      amount of 1250 g. A pasted "1,5 l mjölk" reads "1,5" in its review.
+      In English they still read "1.5".
 
 ---
 
