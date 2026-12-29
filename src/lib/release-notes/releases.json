@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.188.0",
+    "date": "2026-12-29",
+    "pr": 2583,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "On phones, \"Next up\" now moves out of the way while you type a price or add an item to your shopping list, so you can always see what you're typing.\n\nThe change that moves \"Next up\" out of the way while you type on your shopping list isn't in this version after all. It will be back once it's fully tested.\n\nWeb addresses in your household notes and recipe notes are now links. Tap one to open the page in a new tab, also while you're cooking.",
+      "sv": "På mobilen flyttar sig \"Näst på tur\" nu undan när du skriver ett pris eller lägger till en vara på inköpslistan, så att du alltid ser vad du skriver.\n\nÄndringen som flyttar undan \"Näst på tur\" när du skriver på inköpslistan är inte med i den här versionen ändå. Den kommer tillbaka när den är färdigtestad.\n\nWebbadresser i hushållets anteckningar och i receptens anteckningar är nu länkar. Tryck på en för att öppna sidan i en ny flik, även medan du lagar mat."
+    }
+  },
+  {
     "version": "0.187.0",
     "date": "2026-12-29",
     "pr": 2575,
