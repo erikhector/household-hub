@@ -33,6 +33,7 @@ import {
   parseMonthKey,
   periodBounds,
   periodKeyOf,
+  RECURRING_LOOKBACK_MONTHS,
   toMonthKey,
 } from "@/lib/budget-date-utils";
 import { categoryTotals } from "@/lib/budget/category-totals";
@@ -80,9 +81,6 @@ import { deleteSettlementAction, recordSettlementAction } from "@/app/dashboard/
 // assistant sees the numbers a member sees. The personal budget is in
 // personal-budget.ts.
 
-// Same window as RECURRING_LOOKBACK_MONTHS on the budget page: a YEARLY item
-// can be logged anywhere in its year.
-const RECURRING_LOOKBACK_MONTHS = 12;
 // The Balances card lists this many recent repayments.
 const RECENT_REPAYMENTS = 10;
 // The most rows get_price_insights gives in each of its item lists.

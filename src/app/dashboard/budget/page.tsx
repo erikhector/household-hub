@@ -79,6 +79,7 @@ import {
   parseMonthKey,
   periodBounds,
   periodKeyOf,
+  RECURRING_LOOKBACK_MONTHS,
   toMonthKey,
 } from "@/lib/budget-date-utils";
 import { computeNetBalances, remainingDue, simplifyDebts } from "@/lib/settle-up-calc";
@@ -95,20 +96,6 @@ import { PageTitle } from "@/components/dashboard/page-title";
 // Cap the "Fixed income & costs" trend chart to the most recent N months so
 // it stays readable once a household has years of history.
 const MAX_FIXED_TREND_MONTHS = 12;
-// How far back (in months) computeSafeToSpend and computeTemplateStatuses
-// need to see past the month currently being viewed: the former looks for a
-// category's most recent `isRecurring` transaction dated *before* that
-// month to estimate a bill that hasn't posted yet, and the latter needs a
-// YEARLY RecurringTemplate's whole calendar year to tell whether it's
-// already been paid (see SCALE-F, BACKLOG.md). 12 months covers every
-// WEEKLY/MONTHLY/YEARLY cadence in the common case — a YEARLY template paid
-// *later* in the same calendar year than the month being viewed is the one
-// edge case this trades away, the same trade-off MAX_FIXED_TREND_MONTHS's
-// trailing window already makes for the fixed-cost trend chart below.
-// GAP-21's category rollover reads the same window: its carry never reaches
-// further back than January of the viewed month's year (at most 11 months;
-// see src/lib/budget-rollover-calc.ts), so it needs no query of its own.
-const RECURRING_LOOKBACK_MONTHS = 12;
 
 // SCALE-J: the cost analyzer (PriceHistory, below) is the one section of
 // this page with no data dependency on anything BudgetTabsSection computes
@@ -366,7 +353,7 @@ async function BudgetTabsSection({
   // while a template isn't running. Fed recurringLookbackTransactions (not
   // monthTransactions) since a YEARLY template's period can span months
   // outside the one being viewed — see RECURRING_LOOKBACK_MONTHS's doc
-  // comment above.
+  // comment in budget-date-utils.ts.
   const activeRecurringTemplates = recurringTemplates.filter((t) => t.active);
   const templateStatusRows = computeTemplateStatuses({
     templates: activeRecurringTemplates,
@@ -408,7 +395,7 @@ async function BudgetTabsSection({
   // recurringLookbackTransactions (not monthTransactions) since that estimate
   // needs to look further back than the viewed month to find a category's
   // most recent recurring transaction — see RECURRING_LOOKBACK_MONTHS's doc
-  // comment above.
+  // comment in budget-date-utils.ts.
   const limitEnvelopes = categoryEnvelopes({
     categories,
     transactions: recurringLookbackTransactions,
@@ -900,8 +887,9 @@ export default async function BudgetPage(props: PageProps<"/dashboard/budget">) 
   const { start: monthStart, end: monthEnd } = periodBounds(monthKey, startDay);
 
   // Bounds for two of BudgetTabsSection's queries that need to see further
-  // than just the viewed month — see RECURRING_LOOKBACK_MONTHS's and
-  // MAX_FIXED_TREND_MONTHS's doc comments above. Computed here (pure, no DB)
+  // than just the viewed month — see the doc comments on
+  // RECURRING_LOOKBACK_MONTHS (budget-date-utils.ts) and
+  // MAX_FIXED_TREND_MONTHS (above). Computed here (pure, no DB)
   // so BudgetTabsSection doesn't need to recompute them itself.
   const keyMonthsAgo = (key: string, months: number) => toMonthKey(addMonths(parseMonthKey(key), -months));
   const recurringLookbackStart = periodBounds(keyMonthsAgo(monthKey, RECURRING_LOOKBACK_MONTHS), startDay).start;

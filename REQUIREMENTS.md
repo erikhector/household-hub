@@ -12954,8 +12954,12 @@ approximating them, so the email never disagrees with the app.
     and savings" headline and its healthy/tight/over line, computed exactly
     as the Budget page does (`computeTemplateStatuses` +
     `computeSafeToSpend` over the same 12-month lookback, and the same
-    due and overdue planned bills, see "Planned bills"). Left out when the
-    household has no categories, or nothing logged or due this month.
+    due and overdue planned bills, see "Planned bills"). It comes from
+    `loadHouseholdSafeToSpendResult` (`household-safe-to-spend.ts`), the
+    loader behind Home's `loadHouseholdSafeToSpend` too (MAINT-144), so the
+    email and Home show the same number whatever day the budget month
+    starts on. Left out when the household has no categories, or nothing
+    logged or due this month.
   - Lists are capped at 10 entries with "…and N more". All user-entered
     text is HTML-escaped.
 - **Language**: each recipient's stored account locale (`User.locale`, the
