@@ -391,9 +391,50 @@ test("a dropped add to an existing item can be retried", async ({ page }) => {
   const add = dialog.getByRole("button", { name: t.duplicateAddToExisting, exact: true });
   await dropped(page, () => add.click(), unconfirmed, dialog);
   await expect(dialog.getByLabel(t.quantityLabel, { exact: true })).toHaveValue("2");
+
+  // Typing the name again brings the notice back without the old error, which
+  // would take focus.
+  const field = dialog.getByLabel(t.nameLabel, { exact: true });
+  await field.fill("");
+  await expect(add).toHaveCount(0);
+  await field.pressSequentially(name);
+  await expect(add).toBeVisible();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue(name);
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+
   await add.click();
   await expect(dialog).toHaveCount(0);
   expect(await amountOf(name)).toBe(6);
+});
+
+test("an add to an existing item that fails after the name changed is a toast, and typing goes on", async ({ page }) => {
+  const [butter, rice] = [unique("Butter"), unique("Rice")];
+  await seedItem(butter);
+  await seedItem(rice);
+  await openInventory(page);
+  await addItem(page).click();
+  const dialog = page.getByRole("dialog", { name: t.addDialogTitle });
+  const field = dialog.getByLabel(t.nameLabel, { exact: true });
+  await field.fill(butter);
+  let sent = 0;
+  let fail!: () => void;
+  const hang = new Promise<void>((resolve) => (fail = resolve));
+  await page.route("**/*", async (route) => {
+    if (!("next-action" in route.request().headers())) return route.fallback();
+    sent++;
+    await hang;
+    return route.abort("connectionfailed");
+  });
+  await dialog.getByRole("button", { name: t.duplicateAddToExisting, exact: true }).click();
+  await expect.poll(() => sent).toBe(1);
+  await field.fill(rice);
+  fail();
+  await expect(toastWith(page, unconfirmed)).toBeVisible();
+  await expect(dialog.getByText(rice)).toBeVisible();
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue(rice);
 });
 
 test("a dropped edit keeps the new values and can be retried", async ({ page, isMobile }) => {

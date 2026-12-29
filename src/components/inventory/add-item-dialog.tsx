@@ -83,8 +83,19 @@ export function ItemFormDialog({
   const unitLabel = useUnitLabel();
   const [addingToExisting, startAddToExisting] = useTransition();
   const [existingError, setExistingError] = useState<ActionState>({});
+  // The "Add to existing" on its way for the name in the field; null once that
+  // name changes. Its answer then belongs to something no longer on screen.
+  const existingAttempt = useRef<object | null>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
-  const [name, setName] = useState(item?.name ?? "");
+  const [name, setNameValue] = useState(item?.name ?? "");
+  // Every change of the name goes through here. An "Add to existing" error is
+  // about the old name, and its line takes focus when it appears, so left
+  // behind it would pull focus out of Name as soon as the name matches again.
+  const setName = (next: string) => {
+    setNameValue(next);
+    setExistingError({});
+    existingAttempt.current = null;
+  };
   const [category, setCategory] = useState(item?.category ?? "");
   const [location, setLocation] = useState(item?.location ?? "");
   const [unit, setUnit] = useState(item?.unit ?? "pcs");
@@ -177,7 +188,6 @@ export function ItemFormDialog({
       setNeverExpires(item?.shelfLifeDays === -1);
       setScannedBarcode(null);
       setSessionAddedCount(0);
-      setExistingError({});
       setClientErrors({});
       kept.reset();
       clearError();
@@ -217,14 +227,18 @@ export function ItemFormDialog({
       return;
     }
     setExistingError({});
+    const attempt = {};
+    existingAttempt.current = attempt;
     const sentFrom = session.current;
     startAddToExisting(async () => {
       const result = await guardRequest(() => adjustQuantityAction(duplicate.id, amount), {
         error: dict.saveUnconfirmed,
       });
-      const stillOpen = session.current === sentFrom;
+      // Closed, or on to another name since: a failure is a toast, and what is
+      // being typed now stays open.
+      const stillShown = session.current === sentFrom && existingAttempt.current === attempt;
       if (result.error) {
-        if (stillOpen) setExistingError({ error: result.error });
+        if (stillShown) setExistingError({ error: result.error });
         else toast.error(result.error);
         return;
       }
@@ -234,7 +248,7 @@ export function ItemFormDialog({
           name: duplicate.name,
         }),
       );
-      if (stillOpen) setOpen(false);
+      if (stillShown) setOpen(false);
     });
   };
 

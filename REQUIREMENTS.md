@@ -5392,7 +5392,9 @@ what was typed still there (M8, M5).
   the screen, with its button in a footer that sticks to the bottom, so an
   error line is a `DialogFormError`, which scrolls to itself after each failed
   attempt. The shelf scan's review can be 40 rows long, so it toasts instead,
-  like "Paste a list".
+  like "Paste a list". That line also takes focus, so an "Add to existing"
+  error goes as soon as the name changes, and one that arrives after that is a
+  toast.
 - The merge preview shows Cancel while it loads and Try again when it's lost. A
   shelf restock saves in two requests, so if one is lost only its rows stay for
   the retry (`saveShelfRestock`).
