@@ -16,6 +16,8 @@ import { useState, useTransition } from "react";
 import { Plus, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
+import { undoToastAction } from "@/components/shared/undo-toast-action";
 import { format, plural } from "@/lib/i18n/format";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import {
@@ -34,10 +36,12 @@ export function RepurchaseSuggestions({
   listId,
   suggestions,
   dict,
+  saveFailedMessage,
 }: {
   listId: string;
   suggestions: RepurchaseSuggestionData[];
   dict: Dictionary["repurchase"];
+  saveFailedMessage: string;
 }) {
   const [isPending, startTransition] = useTransition();
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
@@ -56,10 +60,12 @@ export function RepurchaseSuggestions({
   const add = (suggestion: RepurchaseSuggestionData) => {
     setVisible(suggestion.inventoryItemId, false);
     startTransition(async () => {
-      const result = await addRepurchaseSuggestionAction(listId, suggestion.inventoryItemId);
-      if (result.error) {
+      const result = await settleOptimisticAction(
+        () => addRepurchaseSuggestionAction(listId, suggestion.inventoryItemId),
+        saveFailedMessage,
+      );
+      if (!result) {
         setVisible(suggestion.inventoryItemId, true);
-        toast.error(result.error);
         return;
       }
       toast.success(format(dict.added, { name: suggestion.name }));
@@ -69,25 +75,21 @@ export function RepurchaseSuggestions({
   const dismiss = (suggestion: RepurchaseSuggestionData) => {
     setVisible(suggestion.inventoryItemId, false);
     startTransition(async () => {
-      const result = await dismissRepurchaseSuggestionAction(suggestion.inventoryItemId);
-      if (result.error) {
+      const result = await settleOptimisticAction(
+        () => dismissRepurchaseSuggestionAction(suggestion.inventoryItemId),
+        saveFailedMessage,
+      );
+      if (!result) {
         setVisible(suggestion.inventoryItemId, true);
-        toast.error(result.error);
         return;
       }
       toast.success(format(dict.dismissed, { name: suggestion.name }), {
-        action: {
+        action: undoToastAction({
           label: dict.undo,
-          onClick: () =>
-            startTransition(async () => {
-              const undo = await undoDismissRepurchaseSuggestionAction(suggestion.inventoryItemId);
-              if (undo.error) {
-                toast.error(undo.error);
-                return;
-              }
-              setVisible(suggestion.inventoryItemId, true);
-            }),
-        },
+          undo: () => undoDismissRepurchaseSuggestionAction(suggestion.inventoryItemId),
+          onUndone: () => setVisible(suggestion.inventoryItemId, true),
+          failedMessage: saveFailedMessage,
+        }),
       });
     });
   };

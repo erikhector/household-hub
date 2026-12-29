@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { ListPlus, ScrollText, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,10 @@ import { TEMPLATE_NAME_MAX_LENGTH } from "@/lib/shopping/list-templates";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import { PendingLabel } from "@/components/ui/pending-label";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
+import { undoToastAction } from "@/components/shared/undo-toast-action";
+import { DialogFormError, useDialogFormAction } from "@/components/shared/use-dialog-form-action";
+import { useKeptFormValues } from "@/components/shared/use-kept-form-values";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
 
 // GAP-4: the UI half of shopping-list templates. Both pieces live here
@@ -34,8 +38,6 @@ import { useRequiredFields } from "@/components/shared/use-required-fields";
 // those (busy, often-edited) files only gain a menu item and a mount point.
 
 type TemplatesDict = Dictionary["shoppingList"]["templates"];
-
-const initialState: ActionState = {};
 
 /**
  * "Save as template", opened from a list's ⋯ menu through `handle` (the
@@ -46,22 +48,29 @@ export function SaveTemplateDialog({
   listId,
   listName,
   dict,
+  saveFailedMessage,
   handle,
 }: {
   listId: string;
   listName: string;
   dict: TemplatesDict;
+  saveFailedMessage: string;
   handle: DialogHandle;
 }) {
   const [open, setOpen] = useState(false);
-  const [state, formAction, pending] = useActionState(async (prevState: ActionState, formData: FormData) => {
+  const save = async (prevState: ActionState, formData: FormData) => {
     const result = await saveAsTemplateAction(prevState, formData);
     if (!result.error) {
-      setOpen(false);
       toast.success(format(dict.savedToast, { name: String(formData.get("name") ?? "").trim() }));
     }
     return result;
-  }, initialState);
+  };
+  const { state, formAction, pending, clearError } = useDialogFormAction(save, {
+    open,
+    failedMessage: saveFailedMessage,
+    onSaved: () => setOpen(false),
+  });
+  const kept = useKeptFormValues(["name"]);
   // UX-183b: a cleared name is worded under the field in the page's language
   // (`noValidate`), not by the browser's own bubble.
   const req = useRequiredFields();
@@ -70,9 +79,13 @@ export function SaveTemplateDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        // The dialog stays mounted while closed, so a message left by an
-        // empty submit must not greet the next opening.
+        // The dialog stays mounted while closed, so a message or name left
+        // by the last attempt must not greet the next opening.
         req.clear();
+        if (next) {
+          kept.reset();
+          clearError();
+        }
         setOpen(next);
       }}
       handle={handle}
@@ -85,7 +98,8 @@ export function SaveTemplateDialog({
         <form
           action={formAction}
           onSubmit={(event) => {
-            req.check(event, [{ name: "name", id: "template-name", message: dict.nameRequired }]);
+            if (req.check(event, [{ name: "name", id: "template-name", message: dict.nameRequired }])) return;
+            kept.onSubmit(event);
           }}
           onInput={req.onInput}
           noValidate
@@ -99,7 +113,7 @@ export function SaveTemplateDialog({
               enterKeyHint="done"
               id="template-name"
               name="name"
-              defaultValue={listName}
+              defaultValue={kept.values.name ?? listName}
               maxLength={TEMPLATE_NAME_MAX_LENGTH}
               required
               autoFocus
@@ -108,7 +122,7 @@ export function SaveTemplateDialog({
             />
             <FieldError fieldId="template-name">{req.messageFor("name")}</FieldError>
           </div>
-          {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+          <DialogFormError state={state} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>
               {dict.cancel}
@@ -125,37 +139,46 @@ export function SaveTemplateDialog({
 
 export type TemplateSummary = { id: string; name: string; itemCount: number };
 
-function TemplateRow({ template, dict }: { template: TemplateSummary; dict: TemplatesDict }) {
+/** `shoppingList`'s messages for a template whose request is lost (UX-234). */
+type TemplateFailureMessages = {
+  /** `listUnconfirmed`: Use makes a new list each time it runs. */
+  unconfirmedMessage: string;
+  /** `saveFailedToast`, for Delete and its Undo. */
+  saveFailedMessage: string;
+};
+
+function TemplateRow({
+  template,
+  dict,
+  unconfirmedMessage,
+  saveFailedMessage,
+}: { template: TemplateSummary; dict: TemplatesDict } & TemplateFailureMessages) {
   const [isPending, startTransition] = useTransition();
 
   // createListFromTemplateAction redirects to the new list on success, so
   // there's only an error to handle here.
   const startFromTemplate = () =>
     startTransition(async () => {
-      const result = await createListFromTemplateAction(template.id);
-      if (result?.error) toast.error(result.error);
+      await settleOptimisticAction(() => createListFromTemplateAction(template.id), unconfirmedMessage);
     });
 
   // Undo over confirm: the template is gone straight away and the toast's
   // Undo recreates it from the snapshot the action handed back.
   const deleteTemplate = () =>
     startTransition(async () => {
-      const result = await deleteShoppingListTemplateAction(template.id);
-      if (result.error) {
-        toast.error(result.error);
-        return;
-      }
+      const result = await settleOptimisticAction(
+        () => deleteShoppingListTemplateAction(template.id),
+        saveFailedMessage,
+      );
+      if (!result) return;
       const snapshot = result.snapshot;
       toast.success(format(dict.deletedToast, { name: template.name }), {
         action: snapshot
-          ? {
+          ? undoToastAction({
               label: dict.undo,
-              onClick: () =>
-                startTransition(async () => {
-                  const undo = await restoreShoppingListTemplateAction(snapshot);
-                  if (undo.error) toast.error(undo.error);
-                }),
-            }
+              undo: () => restoreShoppingListTemplateAction(snapshot),
+              failedMessage: saveFailedMessage,
+            })
           : undefined,
       });
     });
@@ -202,14 +225,18 @@ function TemplateRow({ template, dict }: { template: TemplateSummary; dict: Temp
 }
 
 /** The overview page's "Templates" section; renders nothing with none saved. */
-export function ListTemplatesSection({ templates, dict }: { templates: TemplateSummary[]; dict: TemplatesDict }) {
+export function ListTemplatesSection({
+  templates,
+  dict,
+  ...failureMessages
+}: { templates: TemplateSummary[]; dict: TemplatesDict } & TemplateFailureMessages) {
   if (templates.length === 0) return null;
   return (
     <div className="flex flex-col gap-2">
       <p className="text-xs font-medium uppercase text-muted-foreground">{dict.sectionTitle}</p>
       <div className="list-bleed flex flex-col gap-2">
         {templates.map((template) => (
-          <TemplateRow key={template.id} template={template} dict={dict} />
+          <TemplateRow key={template.id} template={template} dict={dict} {...failureMessages} />
         ))}
       </div>
     </div>

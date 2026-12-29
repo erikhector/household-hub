@@ -21,6 +21,8 @@ import {
   resolveShoppingListMappingsAction,
   type MappingResolution,
 } from "@/app/dashboard/shopping-list/smart-add-actions";
+import { guardRequest } from "@/components/shared/guard-request";
+import { DialogFormError, useDialogError } from "@/components/shared/use-dialog-form-action";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import { PendingLabel } from "@/components/ui/pending-label";
 
@@ -65,6 +67,7 @@ export function ResolveMappingsDialog({
   inventoryItems,
   categories,
   dict,
+  saveFailedMessage,
   triggerLabel,
   handle,
   aliases = [],
@@ -73,6 +76,7 @@ export function ResolveMappingsDialog({
   inventoryItems: InventoryItemOption[];
   categories: string[];
   dict: Dictionary["shoppingList"]["resolveMappings"];
+  saveFailedMessage: string;
   triggerLabel: string;
   /** When set, the dialog opens through the handle (e.g. from a menu item,
    * which shows `triggerLabel` itself) and renders no button of its own. */
@@ -83,7 +87,7 @@ export function ResolveMappingsDialog({
 }) {
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  const error = useDialogError(open);
   const [attemptedApply, setAttemptedApply] = useState(false);
   const [rows, setRows] = useState<RowState[]>(() => items.map((item) => buildRow(item, inventoryItems, aliases)));
 
@@ -91,7 +95,7 @@ export function ResolveMappingsDialog({
     setOpen(next);
     if (next) {
       setRows(items.map((item) => buildRow(item, inventoryItems, aliases)));
-      setError(null);
+      error.clear();
       setAttemptedApply(false);
     }
   }
@@ -109,7 +113,7 @@ export function ResolveMappingsDialog({
     const hasUnresolvedExisting = rows.some((row) => row.mode === "existing" && !row.selectedId);
     if (hasUnresolvedExisting) {
       setAttemptedApply(true);
-      setError(dict.existingSelectionRequired);
+      error.show(dict.existingSelectionRequired);
       return;
     }
 
@@ -126,11 +130,13 @@ export function ResolveMappingsDialog({
       return;
     }
 
-    setError(null);
+    const attempt = error.attempt();
     startTransition(async () => {
-      const result = await resolveShoppingListMappingsAction(resolutions);
+      const result = await guardRequest(() => resolveShoppingListMappingsAction(resolutions), {
+        error: saveFailedMessage,
+      });
       if (result.error) {
-        setError(result.error);
+        attempt.fail(result.error);
         return;
       }
       const resolvedCount = result.resolvedCount ?? 0;
@@ -139,7 +145,7 @@ export function ResolveMappingsDialog({
       } else {
         toast.error(dict.errorToast);
       }
-      setOpen(false);
+      if (attempt.shown()) setOpen(false);
     });
   }
 
@@ -234,7 +240,7 @@ export function ResolveMappingsDialog({
               );
             })}
           </div>
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          <DialogFormError state={error.state} />
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={pending}>

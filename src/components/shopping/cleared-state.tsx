@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { MascotMark } from "@/components/brand/mascot-empty-state";
 import { ProgressRing } from "@/components/shopping/shopping-mode";
 import { createShoppingListAction } from "@/app/dashboard/shopping-list/list-actions";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
+import type { ActionState } from "@/lib/actions/auth";
 import { format, plural } from "@/lib/i18n/format";
 import type { ShoppingProgress } from "@/lib/shopping/shopping-progress";
 import type { ShoppingListDict } from "@/components/shopping/shopping-list-types";
@@ -117,7 +119,10 @@ export function CompletedActions({
   tripSummary: string;
   nextListId: string | null;
 }) {
-  const [, createAction, creating] = useActionState(createShoppingListAction, {});
+  const [, createAction, creating] = useActionState(async (prevState: ActionState, formData: FormData) => {
+    await settleOptimisticAction(() => createShoppingListAction(prevState, formData), dict.listUnconfirmed);
+    return {};
+  }, {});
   return (
     <div className="flex flex-col gap-3 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
       <div>
