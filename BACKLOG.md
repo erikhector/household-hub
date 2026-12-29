@@ -621,8 +621,8 @@ by reading our own code and all built: GAP-108 (see REQUIREMENTS.md,
 ### 2026-12-29 scan
 
 Checked KitchenOwl's 2026 releases (from its GitHub releases page), plus
-Monarch Money, OurGroceries and Bring! from search summaries, since the
-other sites weren't reachable. Most of it is already here: assistant tools
+Monarch Money, OurGroceries and Bring! from search summaries, without
+opening their sites. Most of it is already here: assistant tools
 ("MCP server"), keeping the screen on while shopping, a household currency,
 recipes from a photo (GAP-54) and Bring!'s activity log (GAP-65). Not filed:
 location-based lists (PRODUCT.md, "Direction") and Monarch's emailed
