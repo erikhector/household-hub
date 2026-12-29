@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.187.0",
+    "date": "2026-12-29",
+    "pr": 2575,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "The weekly email now shows the same Safe to spend amount as Home when your budget month starts on a day other than the 1st. Before, it could hold back money for an old repeating expense.\n\nSearching your inventory, Manage items and your recipes now works without å, ä, ö and accents: type \"kottfars\" to find \"Köttfärs\", or \"creme\" to find \"Crème fraiche\".\n\nYou can now tell your connected AI assistant about money you got back, like a return at a shop. It logs it as a refund in the household or personal budget, so the category's spending goes down instead of your income going up.",
+      "sv": "Veckosammanfattningen via e-post visar nu samma belopp för Säkert att spendera som Hem när din budgetmånad börjar en annan dag än den 1:a. Tidigare kunde den räkna bort pengar för en gammal återkommande utgift.\n\nNu kan du söka i lagret, under Hantera varor och bland recepten utan å, ä, ö och accenter: skriv \"kottfars\" för att hitta \"Köttfärs\", eller \"creme\" för att hitta \"Crème fraiche\".\n\nNu kan du berätta för din anslutna AI-assistent om pengar du fått tillbaka, till exempel för en retur i en butik. Den loggar det som pengar tillbaka i hushållets eller din egen budget, så att kategorins utgifter minskar i stället för att din inkomst ökar."
+    }
+  },
+  {
     "version": "0.186.0",
     "date": "2026-12-29",
     "pr": 2566,
