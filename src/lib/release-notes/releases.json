@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.186.0",
+    "date": "2026-12-29",
+    "pr": 2566,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "You can now log a refund. Turn on \"This is a refund\" when you add an expense, and the money comes off what you've spent in that category instead of counting as income. If the expense was shared, who owes whom is adjusted too.\n\nIf your connection drops while you're updating the inventory, the page now stays put and keeps what you typed, so you can try again.\n\nWhen you tell your AI assistant that a chore you had skipped is done after all, it's now marked as done. The assistant can also see which chores are skipped, and until when.",
+      "sv": "Nu kan du logga pengar du fått tillbaka. Slå på \"Det här är pengar tillbaka\" när du lägger till en utgift, så minskar det du har spenderat i kategorin i stället för att räknas som inkomst. Var utgiften delad justeras också vem som är skyldig vem.\n\nOm anslutningen bryts medan du uppdaterar lagret ligger sidan kvar med det du har skrivit, så att du kan försöka igen.\n\nNär du säger till din AI-assistent att en uppgift du hoppat över är gjord ändå, markeras den nu som klar. Assistenten ser också vilka uppgifter som är överhoppade och hur länge."
+    }
+  },
+  {
     "version": "0.185.1",
     "date": "2026-12-29",
     "pr": 2558,
