@@ -13,6 +13,7 @@ import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
 import { CategoryBreakdown, type CategoryTotal } from "@/components/budget/category-breakdown";
 import { BreakdownSwitch } from "@/components/budget/breakdown-switch";
 import { DonutChart, type DonutNote, type DonutNoteTone, type DonutSlice } from "@/components/charts/donut-chart";
+import { wentOutTotal } from "@/lib/budget/category-totals";
 import { limitProgress } from "@/lib/budget-category-limit";
 import { usualFor } from "@/lib/chart-calc";
 import { createBudgetMoneyFormat } from "@/lib/currency";
@@ -57,14 +58,16 @@ export function PeriodSummary({
 }) {
   const hrefFor = categoryHref ? (item: CategoryTotal) => categoryHref(item.id) : undefined;
   const numberFormat = createBudgetMoneyFormat(locale, currencyCode, hideAmounts);
+  // Every share below is of this, not of `expense` (see wentOutTotal).
+  const wentOut = wentOutTotal(expenseByCategory);
   // The card's point in one line: what most of the money went on.
   const top = expenseByCategory.reduce<CategoryTotal | null>(
     (max, item) => (item.total > (max?.total ?? 0) ? item : max),
     null,
   );
   const topNote =
-    top && expense > 0
-      ? format(dict.topShare, { name: top.name, percent: Math.round((top.total / expense) * 100) })
+    top && wentOut > 0
+      ? format(dict.topShare, { name: top.name, percent: Math.round((top.total / wentOut) * 100) })
       : undefined;
 
   // The donut's slices: the five largest categories and the rest as
@@ -147,7 +150,7 @@ export function PeriodSummary({
               <CategoryBreakdown
                 title={`${dict.expensesByCategory} · ${numberFormat.format(expense)}`}
                 items={expenseByCategory}
-                total={expense}
+                total={wentOut}
                 emptyMessage={dict.noExpenses}
                 numberFormat={numberFormat}
                 // GAP-12: expense rows carrying a `limit` (attached by the page
@@ -165,6 +168,7 @@ export function PeriodSummary({
                     slices={slices}
                     otherKey="other"
                     totalLabel={dict.donutTotal}
+                    totalValue={expense}
                     dict={{
                       share: dict.donutShare,
                       seeTransactions: dict.donutSee,

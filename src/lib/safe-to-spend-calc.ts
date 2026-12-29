@@ -84,8 +84,9 @@ const TIGHT_THRESHOLD_RATIO = 0.1;
 // with no sign, and points at adding income.
 export type SafeToSpendStatus = "over" | "tight" | "healthy" | "unset";
 
-/** Each term of the headline number, for the breakdown under it. All
- * non-negative; `safeToSpend = income + dueIncome - expense - savings
+/** Each term of the headline number, for the breakdown under it. None is
+ * negative but `expense`, when refunds outweigh the month's spending (GAP-90);
+ * `safeToSpend = income + dueIncome - expense - savings
  * - owedFromEarlier - duePayments - dueSavings - stillBudgeted`. */
 export type SafeToSpendBreakdown = {
   income: number;
@@ -115,13 +116,17 @@ export type IncomeSplitPart = {
  * bar and "How we got this number" always agree. Zero parts are left out.
  * `scale` is what the bar's full width stands for: the income, or, when the
  * month is over (more going out than coming in), everything going out, with
- * `over` saying by how much. Null with no income to split. */
+ * `over` saying by how much. Null with no income to split. When refunds
+ * outweigh the month's spending (GAP-90) nothing was spent and the rest is
+ * money that came back, so it counts with the income: the parts still add up
+ * to the bar. */
 export function incomeSplit(
   breakdown: SafeToSpendBreakdown,
   safeToSpend: number,
 ): { parts: IncomeSplitPart[]; income: number; scale: number; over: number } | null {
-  const income = breakdown.income + breakdown.dueIncome;
-  if (income <= 0) return null;
+  const earned = breakdown.income + breakdown.dueIncome;
+  if (earned <= 0) return null;
+  const income = earned + Math.max(0, -breakdown.expense);
   const parts: IncomeSplitPart[] = [
     { key: "spent", value: breakdown.expense },
     { key: "saved", value: breakdown.savings },
@@ -152,7 +157,7 @@ export function needsSafeToSpendSetup(
     breakdown.duePayments < EPS &&
     breakdown.dueSavings < EPS &&
     breakdown.owedFromEarlier < EPS &&
-    breakdown.expense < EPS &&
+    Math.abs(breakdown.expense) < EPS &&
     breakdown.savings < EPS &&
     expectedRecurring.length === 0
   );
@@ -367,7 +372,7 @@ export type SafeToSpendPlannedExpense = {
  * Algorithm (see AGENT_TASKS_PHASE2.md task 5): for every EXPENSE category
  * with at least one `isRecurring` transaction dated before this month,
  * check whether that category already has *any* transaction dated in this
- * month; if not, take the amount of its most recent recurring transaction
+ * month (a refund doesn't count, GAP-90: it isn't the bill being paid); if not, take the amount of its most recent recurring transaction
  * (by date) as the "expected but not yet logged" amount for that category.
  * Subtract the sum of all such amounts from this month's income-so-far
  * minus expense-so-far minus savings-so-far — savings put aside is money
@@ -422,7 +427,7 @@ export function computeSafeToSpend({
     if (priorRecurring.length === 0) continue;
 
     const postedThisMonth = categoryTransactions.some(
-      (t) => t.date >= monthStart && t.date < monthEnd,
+      (t) => t.amount > 0 && t.date >= monthStart && t.date < monthEnd,
     );
     if (postedThisMonth) continue;
 

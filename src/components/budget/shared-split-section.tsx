@@ -133,7 +133,8 @@ export function SharedSplitFields({
   split,
   amount,
   forced,
-  dict,
+  refund,
+  dict: baseDict,
   numberFormat,
 }: {
   split: SharedSplit;
@@ -141,10 +142,13 @@ export function SharedSplitFields({
   /** With no personal category to log against, the sheet can only add a
    * shared expense, so the switch is on and fixed. */
   forced: boolean;
+  /** GAP-90: "This is a refund" is on, so "paid" is what each got back. */
+  refund: boolean;
   dict: Dictionary["personalBudget"]["logShared"];
   numberFormat: BudgetMoneyFormat;
 }) {
   const { household, households } = split;
+  const dict = refund ? { ...baseDict, ...baseDict.refund } : baseDict;
   if (!household) return null;
   const others = household.members.filter((m) => m.id !== household.currentMemberId);
 

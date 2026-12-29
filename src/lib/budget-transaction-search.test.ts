@@ -43,6 +43,10 @@ describe("transactionMatchesSearch", () => {
     expect(transactionMatchesSearch({ ...row, description: "Cafe orebro" }, "CAFÉ ÖREBRO")).toBe(true);
   });
 
+  it("finds a refund by the amount shown, which has no minus (GAP-90)", () => {
+    expect(transactionMatchesSearch({ ...row, amount: -400 }, "400")).toBe(true);
+  });
+
   it("does not read a mixed term as an amount", () => {
     expect(transactionMatchesSearch(row, "340 kr")).toBe(false);
     expect(transactionMatchesSearch(row, "3,4,5")).toBe(false);

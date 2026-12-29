@@ -2617,7 +2617,8 @@ every lookup the old one did.
   after every month (`carryForward`). Overspending eats into what was saved
   up but never creates a debt the next month has to dig out of, which is the
   forgiving half of YNAB-style envelopes, in keeping with "suggest, don't
-  gate". A month with no spending carries its whole limit. **Where it
+  gate". A month with no spending carries its whole limit, and one that refunds
+  took below zero carries more than that (GAP-90). **Where it
   starts** (`rolloverStartMonth`): the later of the category's `createdAt`
   month (no envelope existed before it, so backdated spending in a new
   category can't pad or eat into a phantom allowance) and **January of the
@@ -3329,8 +3330,10 @@ top of it. No migration was needed.
   or the AI shelf scan while their review step is showing asks first
   ("Discard this review?", `DiscardReviewDialog`), whether by Cancel,
   backdrop, Esc or a back swipe, since re-reading means a new photo and
-  another AI call. Other phases close at once. The question itself isn't
-  covered by e2e.
+  another AI call. The receipt dialogs don't close while a review is being
+  applied, since its rows are needed again if the save fails (MAINT-142).
+  Other phases close at once. The question itself is only covered in passing
+  (`e2e/receipt-scan-dropped.spec.ts` discards one Register receipt review).
 
 #### Finishing the trip in one gesture (AUTO-5)
 
@@ -3746,10 +3749,10 @@ Component page function can't itself be unit-tested.
 - **Fallback estimate for categories without a recurring item**: for every
   `EXPENSE` category with at least one `isRecurring` transaction dated
   before the selected month and *no* active recurring item, check whether
-  it already has any transaction dated in that month. If not, the amount of
-  its most recent recurring transaction (by `date`) is treated as "expected
-  but not yet logged". Categories that do have a recurring item are
-  skipped here, so a bill is never counted twice. This is the original,
+  it already has any transaction other than a refund (GAP-90) dated in that
+  month. If not, the amount of its most recent recurring transaction (by
+  `date`) is treated as "expected but not yet logged". Categories that do
+  have a recurring item are skipped here, so a bill is never counted twice. This is the original,
   best-effort heuristic (it can't tell "not due yet" from "not entered"),
   kept so households that only ever ticked "this repeats" keep getting an
   estimate. Fed from a trailing 12-month window ending at the selected
@@ -4271,6 +4274,48 @@ unit-tested in `src/lib/settle-up-calc.ts` (moved from
     returns the translated `profile.reauthRateLimited` string (`en.ts`/
     `sv.ts`) without ever calling `bcrypt.compare`.
 
+### Refunds (GAP-90)
+
+Money back for something bought lowers what its category has cost. Logged as
+income it would inflate the month's income and leave the category over its
+limit.
+
+- **How it's added**: "This is a refund" on Add and Edit transaction, on both
+  budgets, for an expense category. The amount is still typed as a positive
+  number; a typed negative one is refused. With "Split with household" on, the
+  personal budget logs a shared refund the same way.
+- **How it's stored**: a negative `amount` on an ordinary `EXPENSE` row, no
+  schema change, so every sum nets it out. `src/lib/refund-calc.ts` holds the
+  rules (`isRefund`, `storedAmount` and its reverse `asTyped`, `canBeRefund`,
+  `refundRefusal`) for both budgets. Editing a refund shows it positive with
+  the switch on, and saving keeps it a refund.
+- **Refused by the actions**: a refund on an income or savings category, one
+  that repeats, and a payment for a recurring item or a planned bill (the link
+  says that amount paid it), where the switch isn't offered either.
+- **Split refunds** store every share and payment negated, "paid" being what
+  each member got back (the split editor says "Received" while the switch is
+  on). `settle-up-calc.ts` then reverses who owes whom with the same formulas:
+  refunding a whole 50/50 bill to the member who paid it clears the other's
+  debt from it. Each member's personal budget goes down by their share. Money
+  not received yet is nobody's debt.
+- **Safe to spend** goes up by the refund in a category without a limit. In one
+  with a limit the money goes back into its envelope, rollover included, even
+  when the refund takes the month below zero. A refund never counts as this
+  month's bill being paid in the "this repeats" estimate, and when refunds
+  outweigh the month's spending the split bar counts the difference with the
+  income.
+- **Where it shows**: a green "+" amount with a "Refund" badge in the list,
+  also on the personal budget's shared rows. Searching 400 finds a 400 refund.
+  Shares of the month's spending (the donut, "Rent is 57% of what went out")
+  are of what went out before refunded categories below zero, and "less than
+  usual" stops at 100%. The CSV exports keep the plain negative amount. A
+  refund can't be split by category; log one per category instead.
+- **Assistants** see a refund as an `EXPENSE` with a negative amount.
+  `update_transaction` and `update_personal_transaction` take positive numbers
+  and keep it a refund. They can't add one.
+
+Covered by `e2e/expense-refund.spec.ts`.
+
 ### Split an expense by category (GAP-101)
 
 A supermarket trip that also bought nappies lands whole in one category.
@@ -4290,7 +4335,7 @@ expense" above, which divides a bill between members.
   `updateMany` whose `where` holds the amount just read. The later one matches
   0 rows, creates nothing and asks the user to try again.
 - **Not offered, and refused by the action** (`canSplitByCategory`): income
-  and savings, a row with member shares, one linked to a recurring item or
+  and savings, a refund (GAP-90), a row with member shares, one linked to a recurring item or
   planned bill, and any row with `isRecurring` set, even without a link:
   `computeSafeToSpend` reads the latest such amount as the category's expected
   bill. The button is also left out when there's no other expense category.
@@ -5036,6 +5081,13 @@ screen wide enough for the table, its Edit and Delete sit 8 px apart (M3).
 `e2e/ux-223.spec.ts` runs in the `tablet` and `landscape` projects too and
 asserts it, with the ends of the band (640, 1023 and 1024 px).
 
+*Nothing cut off or covered (GAP-90, M9).* A compact row's second line wraps:
+on a shared refund, whose two badges fill it in Swedish, who received the
+money goes on a line of its own. With the text zoomed so far that the left
+side would get less than 8 rem, the amount moves below it.
+`e2e/expense-refund.spec.ts` checks both budgets in Swedish from 320 px and at
+200% text.
+
 **Controls wait for data (UX-171).** A control with nothing to act on is
 left out until there is something: the meal-plan search field stays hidden
 until any week holds a planned meal (`hasPlannedMeals`, one `findFirst`
@@ -5699,6 +5751,23 @@ below.
   shows only when every row was typed, not when "Add line" joins a scanned
   receipt. Covered by `e2e/manual-receipt-prices.spec.ts`, with the vision
   call mocked to fail.
+- **A dropped or cancelled scan (MAINT-142)**: both dialogs share one hook,
+  `useReceiptScan` (`src/components/shopping/use-receipt-scan.ts`), for the
+  phase, the error line, the scan and Apply. The photo → AI → OCR part is
+  `readReceiptPhoto` beside it, unit-tested; each dialog builds and keeps its
+  own review rows. A scan request that never arrives goes to the same error
+  state as a failed one, with "by hand" and "Try another photo". Results are
+  tied to their scan by a counter, so a cancelled photo's late lines are
+  dropped instead of opening as the next photo's review. A dropped Apply
+  returns to the review with every row kept and says "We couldn't confirm
+  that was saved", because only the answer may have been lost, and asks for
+  a reload before checking, since the page behind the dialog can't show what
+  was saved: Register receipt points to the shopping lists (its action has no
+  repeat check, so applying again after a lost answer registers the receipt
+  twice), the list dialog to the list. A dropped "add as new item" keeps its
+  draft and says the same inside it. Every failed Apply scrolls the review's
+  error line into view and announces it, also when the reason is the same as
+  last time. Covered by `e2e/receipt-scan-dropped.spec.ts`.
 - **Confident matches start accepted (AUTO-11)**: reviewing every line of
   a long receipt when most matches are obvious was the slow part, so both
   dialogs sort lines by confidence with `matchReceiptLines`

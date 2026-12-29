@@ -52,6 +52,7 @@ import { PendingLabel } from "@/components/ui/pending-label";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
 import { parseMoney } from "@/lib/decimal-input";
+import { asTyped } from "@/lib/refund-calc";
 import type { BudgetMoneyFormat } from "@/lib/currency";
 
 type RecurrenceFrequency = "WEEKLY" | "MONTHLY" | "YEARLY";
@@ -92,6 +93,8 @@ export type TransactionRow = {
   /** GAP-101: from canSplitByCategory (src/lib/category-split-calc.ts),
    * worked out by the page, which knows what the row is linked to. */
   canSplitByCategory: boolean;
+  /** GAP-90: from canBeRefund (src/lib/refund-calc.ts), likewise. */
+  canBeRefund: boolean;
 };
 
 function buildInitialSplitAmounts(
@@ -188,7 +191,7 @@ export function TransactionDialog({
   currentMemberId,
   monthKey,
   handle,
-  transaction,
+  transaction: storedTransaction,
   prefillFromTemplate,
   createAction,
   updateAction,
@@ -260,6 +263,10 @@ export function TransactionDialog({
     action: TransactionFormAction;
   };
 }) {
+  // GAP-90: a refund is stored negative but typed positive; the switch says
+  // what it is.
+  const transaction = useMemo(() => storedTransaction && asTyped(storedTransaction), [storedTransaction]);
+  const savedAsRefund = !!storedTransaction && storedTransaction.amount < 0;
   const isEdit = !!transaction;
   const canSplit = members.length > 1;
   const startDay = useBudgetStartDay();
@@ -302,8 +309,19 @@ export function TransactionDialog({
   // edit, nor on a payment logged from a recurring item or planned bill
   // (they have their own item), nor on a shared expense logged from here.
   const [repeats, setRepeats] = useState(false);
-  const canRepeat = !isEdit && !prefillFromTemplate && !sharedOn;
-  const showRecurringBox = isEdit ? !!transaction?.isRecurring : !!prefillFromTemplate?.templateId;
+  // GAP-90: "This is a refund" is offered on an expense category (the
+  // household's while "Split with household" is on), except on a payment for a
+  // recurring item or a planned bill. The action refuses the same.
+  const [refund, setRefund] = useState(savedAsRefund);
+  const selectedCategory = sharedOn
+    ? shared.household?.categories.find((c) => c.id === shared.categoryId)
+    : categories.find((c) => c.id === categoryId);
+  const canRefund =
+    selectedCategory?.type === "EXPENSE" && (transaction ? transaction.canBeRefund : !prefillFromTemplate);
+  const refundOn = canRefund && refund;
+  const canRepeat = !isEdit && !prefillFromTemplate && !sharedOn && !refundOn;
+  const showRecurringBox =
+    !refundOn && (isEdit ? !!transaction?.isRecurring : !!prefillFromTemplate?.templateId);
   const [date, setDate] = useState(() =>
     toLocalDateKey(transaction?.date ?? newTransactionDate(monthKey, startDay, prefillFromTemplate)),
   );
@@ -351,7 +369,7 @@ export function TransactionDialog({
         const savedCategory = categories.find((c) => c.id === formData.get("categoryId"));
         const savedId = result.createdId;
         toast.success(
-          format(dict.addedToast, {
+          format(formData.get("refund") === "on" ? dict.refundAddedToast : dict.addedToast, {
             amount: numberFormat.format(parseMoney(String(formData.get("amount")))),
             category: savedCategory?.name ?? "",
           }),
@@ -396,6 +414,7 @@ export function TransactionDialog({
       amount !== String(transaction?.amount) ||
       categoryId !== transaction?.categoryId ||
       date !== toLocalDateKey(transaction.date) ||
+      refundOn ||
       typedDescription !== (transaction.description ?? "").trim() ||
       splitEnabled;
     setSaveBeforeSplit(edited);
@@ -408,6 +427,7 @@ export function TransactionDialog({
     setCategoryId(initialCategoryId());
     setIsRecurring(transaction?.isRecurring ?? !!prefillFromTemplate?.templateId);
     setRepeats(false);
+    setRefund(savedAsRefund);
     setAmount(
       transaction ? String(transaction.amount) : prefillFromTemplate ? String(prefillFromTemplate.amount) : "",
     );
@@ -524,6 +544,7 @@ export function TransactionDialog({
               split={shared}
               amount={amount}
               forced={sharedForced}
+              refund={refundOn}
               dict={sharedSplit.dict.logShared}
               numberFormat={numberFormat}
             />
@@ -584,13 +605,22 @@ export function TransactionDialog({
               defaultValue={transaction?.description ?? prefillFromTemplate?.description ?? ""}
             />
           </div>
+          {canRefund && (
+            <div className="flex flex-col gap-1">
+              <label className="flex items-center gap-2 text-sm font-medium max-sm:min-h-11 pointer-coarse:min-h-11">
+                <Checkbox name="refund" checked={refund} onChange={(e) => setRefund(e.target.checked)} />
+                {dict.refundLabel}
+              </label>
+              {refund && <p className="text-sm text-muted-foreground">{dict.refundHint}</p>}
+            </div>
+          )}
           {/* UX-179: "Repeats" brings repeating back to a new transaction,
               properly this time: saving also adds a monthly recurring item
               (Bills & income), listed, due and counted by name, with this
               month already Logged. */}
           {canRepeat && (
             <div className="flex flex-col gap-1">
-              <label className="flex items-center gap-2 text-sm font-medium">
+              <label className="flex items-center gap-2 text-sm font-medium max-sm:min-h-11 pointer-coarse:min-h-11">
                 <Checkbox
                   name="repeatsMonthly"
                   checked={repeats}
@@ -684,7 +714,7 @@ export function TransactionDialog({
                     setSharesTouched(false);
                   }}
                   numberFormat={numberFormat}
-                  dict={dict.split}
+                  dict={refundOn ? { ...dict.split, ...dict.split.refund } : dict.split}
                 />
               )}
             </div>

@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { prisma } from "@/lib/prisma";
 import { canSplitByCategory } from "@/lib/category-split-calc";
+import { canBeRefund } from "@/lib/refund-calc";
 import { requireUserId } from "@/lib/session";
 import { getDictionary, getLocale, type Dictionary, type Locale } from "@/lib/i18n/get-dictionary";
 import { getHideAmounts } from "@/lib/get-hide-amounts";
@@ -265,6 +266,7 @@ async function PersonalBudgetTabsSection({
     // `members={[]}` already uses to suppress that UI.
     splits: [],
     canSplitByCategory: canSplitByCategory(t),
+    canBeRefund: canBeRefund(t),
   }));
 
   // --- Recurring templates --------------------------------------------------

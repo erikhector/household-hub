@@ -7,6 +7,7 @@ import { getDictionary } from "@/lib/i18n/get-dictionary";
 import { dayKey, todayKey } from "@/lib/mcp/context";
 import { fromActionResult, runTool, toFormData, toolError, toolOk } from "@/lib/mcp/result";
 import {
+  REFUND_EDIT_HELP,
   TRANSACTION_LIST_HELP,
   allowDuplicate,
   categoryFormValues,
@@ -21,6 +22,7 @@ import {
   transactionSearch,
   withinRetryWindow,
 } from "@/lib/mcp/tools/budget-shared";
+import { isRefund } from "@/lib/refund-calc";
 import { periodBounds, periodKeyOf } from "@/lib/budget-date-utils";
 import { getPersonalBudgetStartDay } from "@/lib/personal-budget-period";
 import { loadPersonalBudgetPosition } from "@/lib/personal-budget-position";
@@ -259,7 +261,7 @@ export function registerPersonalBudgetTools(server: McpServer) {
     "update_personal_transaction",
     {
       title: "Edit a personal transaction",
-      description: "Changes a transaction in your personal budget. Fields left out keep their value.",
+      description: `Changes a transaction in your personal budget. Fields left out keep their value. ${REFUND_EDIT_HELP}`,
       inputSchema: {
         transactionId: z.string(),
         categoryId: z.string().optional(),
@@ -275,6 +277,7 @@ export function registerPersonalBudgetTools(server: McpServer) {
           where: { id: input.transactionId, userId },
           select: {
             categoryId: true,
+            type: true,
             amount: true,
             date: true,
             description: true,
@@ -288,7 +291,8 @@ export function registerPersonalBudgetTools(server: McpServer) {
           toFormData({
             id: input.transactionId,
             categoryId: input.categoryId ?? stored.categoryId,
-            amount: input.amount ?? stored.amount,
+            amount: input.amount ?? Math.abs(stored.amount),
+            refund: isRefund(stored),
             date: input.date ?? dayKey(stored.date),
             description: input.description === undefined ? stored.description : input.description,
             isRecurring: stored.isRecurring,

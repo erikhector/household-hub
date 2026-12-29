@@ -11,6 +11,7 @@ import { isPlannedExpenseTarget, isUniqueViolation } from "@/lib/prisma-errors";
 import { plannedItemType } from "@/lib/planned-expense-calc";
 import { SPLIT_SUM_TOLERANCE } from "@/lib/share-split-form";
 import { canSplitByCategory, divideExpense } from "@/lib/category-split-calc";
+import { refundRefusal, storedAmount } from "@/lib/refund-calc";
 import { repeatTemplateFields } from "@/lib/repeat-template";
 import { assertNoDuplicateTemplatePeriod, revalidateBudgetPages, type ParsedSplit } from "./action-helpers";
 import { normalizeMoney } from "@/lib/decimal-input";
@@ -40,6 +41,9 @@ const transactionSchema = z.object({
   // as Logged. Ignored when the row is already a payment against a
   // recurring item or a planned bill, which have their own item.
   repeatsMonthly: z.boolean().optional(),
+  // GAP-90: "This is a refund". The amount above is still typed positive;
+  // storedAmount puts the sign on (src/lib/refund-calc.ts).
+  refund: z.boolean().optional(),
 });
 
 function parseTransactionFormData(formData: FormData) {
@@ -53,6 +57,7 @@ function parseTransactionFormData(formData: FormData) {
     recurringTemplateId: formData.get("recurringTemplateId") || undefined,
     plannedExpenseId: formData.get("plannedExpenseId") || undefined,
     repeatsMonthly: formData.get("repeatsMonthly") === "on",
+    refund: formData.get("refund") === "on",
   });
 }
 
@@ -115,11 +120,15 @@ async function resolveRecurringTemplateId(
  * shares sum to the transaction's total amount, and that the payments don't
  * add up to more than it. Payments may add up to *less*: the rest is still
  * due on the bill (see src/lib/settle-up-calc.ts).
+ *
+ * For a refund (GAP-90) all of it is typed and checked as positive numbers,
+ * "paid" being what each member got back, and stored negated like the amount.
  */
 async function parseSplitFormData(
   formData: FormData,
   householdId: string,
   amount: number,
+  refund: boolean,
 ): Promise<{ error: string } | { splits: ParsedSplit[] } | null> {
   if (formData.get("splitEnabled") !== "on") return null;
 
@@ -166,7 +175,12 @@ async function parseSplitFormData(
       .map((householdMemberId, i) => ({ householdMemberId, amountOwed: amounts[i], amountPaid: paid[i] }))
       // A member with no share who paid nothing isn't part of this bill at
       // all — dropping the row keeps "who's in this split" meaningful.
-      .filter((s) => s.amountOwed > 0 || s.amountPaid > 0),
+      .filter((s) => s.amountOwed !== 0 || s.amountPaid !== 0)
+      .map((s) => ({
+        ...s,
+        amountOwed: storedAmount(s.amountOwed, refund),
+        amountPaid: storedAmount(s.amountPaid, refund),
+      })),
   };
 }
 
@@ -189,7 +203,17 @@ export async function createTransactionAction(
   });
   if (!category) return fail("categoryNotFound");
 
-  const split = await parseSplitFormData(formData, household.id, parsed.data.amount);
+  const refund = parsed.data.refund ?? false;
+  const refused = refundRefusal({
+    refund,
+    categoryType: category.type,
+    repeats: parsed.data.isRecurring || (parsed.data.repeatsMonthly ?? false),
+    recurringTemplateId: parsed.data.recurringTemplateId,
+    plannedExpenseId: parsed.data.plannedExpenseId,
+  });
+  if (refused) return fail(refused);
+
+  const split = await parseSplitFormData(formData, household.id, parsed.data.amount, refund);
   if (split && "error" in split) return { error: split.error };
 
   const recurringTemplate = await resolveRecurringTemplateId(
@@ -223,7 +247,7 @@ export async function createTransactionAction(
   const transactionData = {
     householdId: household.id,
     categoryId: category.id,
-    amount: parsed.data.amount,
+    amount: storedAmount(parsed.data.amount, refund),
     // Derived from the category rather than taken as a separate field, so
     // a transaction can never disagree with its own category's type.
     type: category.type,
@@ -337,7 +361,17 @@ export async function createSharedExpenseFromPersonalBudgetAction(
   });
   if (!category) return fail("categoryNotFound");
 
-  const split = await parseSplitFormData(formData, householdId, parsed.data.amount);
+  const refund = parsed.data.refund ?? false;
+  const refused = refundRefusal({
+    refund,
+    categoryType: category.type,
+    repeats: parsed.data.isRecurring || (parsed.data.repeatsMonthly ?? false),
+    recurringTemplateId: parsed.data.recurringTemplateId,
+    plannedExpenseId: parsed.data.plannedExpenseId,
+  });
+  if (refused) return fail(refused);
+
+  const split = await parseSplitFormData(formData, householdId, parsed.data.amount, refund);
   if (!split) return fail("chooseSplit");
   if ("error" in split) return { error: split.error };
 
@@ -364,7 +398,7 @@ export async function createSharedExpenseFromPersonalBudgetAction(
       data: {
         householdId,
         categoryId: category.id,
-        amount: parsed.data.amount,
+        amount: storedAmount(parsed.data.amount, refund),
         type: category.type,
         description: parsed.data.description || null,
         date: new Date(parsed.data.date),
@@ -402,6 +436,7 @@ export async function updateTransactionAction(
     date: formData.get("date"),
     isRecurring: formData.get("isRecurring") === "on",
     recurrenceFrequency: formData.get("recurrenceFrequency") || undefined,
+    refund: formData.get("refund") === "on",
   });
   if (!parsed.success) {
     return zodFail(parsed.error);
@@ -417,7 +452,12 @@ export async function updateTransactionAction(
 
   const existing = await prisma.transaction.findFirst({
     where: { id: parsed.data.id, householdId: household.id },
-    select: { id: true, plannedExpense: { select: { category: { select: { type: true } } } } },
+    select: {
+      id: true,
+      recurringTemplateId: true,
+      plannedExpenseId: true,
+      plannedExpense: { select: { category: { select: { type: true } } } },
+    },
   });
   if (!existing) return fail("transactionNotFound");
   // Same rule createTransactionAction enforces when the payment is logged:
@@ -432,7 +472,17 @@ export async function updateTransactionAction(
     );
   }
 
-  const split = await parseSplitFormData(formData, household.id, parsed.data.amount);
+  const refund = parsed.data.refund ?? false;
+  const refused = refundRefusal({
+    refund,
+    categoryType: category.type,
+    repeats: parsed.data.isRecurring,
+    recurringTemplateId: existing.recurringTemplateId,
+    plannedExpenseId: existing.plannedExpenseId,
+  });
+  if (refused) return fail(refused);
+
+  const split = await parseSplitFormData(formData, household.id, parsed.data.amount, refund);
   if (split && "error" in split) return { error: split.error };
 
   // Splits are replaced wholesale (delete-all then recreate) rather than
@@ -445,7 +495,7 @@ export async function updateTransactionAction(
         where: { id: existing.id },
         data: {
           categoryId: category.id,
-          amount: parsed.data.amount,
+          amount: storedAmount(parsed.data.amount, refund),
           type: category.type,
           description: parsed.data.description || null,
           date: new Date(parsed.data.date),

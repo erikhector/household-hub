@@ -6,6 +6,7 @@ import { fail } from "@/lib/actions/errors";
 import { dayKey, todayKey } from "@/lib/mcp/context";
 import { fromActionResult, runTool, toFormData, toolError, toolOk } from "@/lib/mcp/result";
 import {
+  REFUND_EDIT_HELP,
   TRANSACTION_LIST_HELP,
   allowDuplicate,
   categoryFormValues,
@@ -25,6 +26,7 @@ import {
   transactionSearch,
   withinRetryWindow,
 } from "@/lib/mcp/tools/budget-shared";
+import { asTyped, isRefund } from "@/lib/refund-calc";
 import {
   addMonths,
   normalizeStartDay,
@@ -349,7 +351,7 @@ export function registerBudgetTools(server: McpServer) {
     {
       title: "Edit a budget transaction",
       description:
-        "Changes a household budget transaction. Fields left out keep their value, the split included; send splits: [] to stop splitting it. When the amount of a split transaction changes, send the new splits too.",
+        `Changes a household budget transaction. Fields left out keep their value, the split included; send splits: [] to stop splitting it. When the amount of a split transaction changes, send the new splits too. ${REFUND_EDIT_HELP} Its splits are positive too.`,
       inputSchema: {
         transactionId: z.string(),
         categoryId: z.string().optional(),
@@ -366,6 +368,7 @@ export function registerBudgetTools(server: McpServer) {
           where: { id: input.transactionId, householdId: household.id },
           select: {
             categoryId: true,
+            type: true,
             amount: true,
             date: true,
             description: true,
@@ -375,13 +378,15 @@ export function registerBudgetTools(server: McpServer) {
           },
         });
         if (!stored) return toolError((await fail("transactionNotFound")).error);
-        const splits = input.splits ?? stored.splits.map(splitOut);
+        const typed = asTyped(stored);
+        const splits = input.splits ?? typed.splits.map((s) => splitOut(s));
         const result = await updateTransactionAction(
           {},
           toFormData({
             id: input.transactionId,
             categoryId: input.categoryId ?? stored.categoryId,
-            amount: input.amount ?? stored.amount,
+            amount: input.amount ?? typed.amount,
+            refund: isRefund(stored),
             date: input.date ?? dayKey(stored.date),
             description: input.description === undefined ? stored.description : input.description,
             isRecurring: stored.isRecurring,

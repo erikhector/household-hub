@@ -227,6 +227,20 @@ describe("edits", () => {
     });
   });
 
+  it("keeps a refund a refund (GAP-90)", async () => {
+    mocks.transactionFindFirst.mockResolvedValue({
+      categoryId: "c1",
+      type: "EXPENSE",
+      amount: -120,
+      date: new Date("2026-12-02T00:00:00Z"),
+      description: "Jacket",
+      isRecurring: false,
+      recurrenceFrequency: null,
+    });
+    await call("update_personal_transaction", { transactionId: "pt1", description: "Coat" });
+    expect(postedForm(mocks.updatePersonalTransactionAction)).toMatchObject({ amount: "120", refund: "on" });
+  });
+
   it("raises a category's limit and keeps its goal", async () => {
     mocks.categoryFindFirst.mockResolvedValue({
       name: "Food",

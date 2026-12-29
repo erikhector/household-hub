@@ -7,9 +7,11 @@
  * planned bill (the link says that whole amount paid it). `isRecurring` rules
  * a row out on its own: it can be set without a link, and computeSafeToSpend
  * takes the latest such amount as the category's expected bill, which a split
- * would shrink. */
+ * would shrink. Nor a refund (GAP-90): its amount is negative, and moving
+ * part of it means logging a second refund. */
 export function canSplitByCategory(row: {
   type: "INCOME" | "EXPENSE" | "SAVINGS";
+  amount: number;
   isRecurring: boolean;
   recurringTemplateId: string | null;
   plannedExpenseId: string | null;
@@ -18,6 +20,7 @@ export function canSplitByCategory(row: {
 }): boolean {
   return (
     row.type === "EXPENSE" &&
+    row.amount > 0 &&
     !row.isRecurring &&
     row.recurringTemplateId === null &&
     row.plannedExpenseId === null &&

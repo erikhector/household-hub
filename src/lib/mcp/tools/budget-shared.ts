@@ -126,7 +126,11 @@ export const transactionSearch = z
 
 /** What both list tools say about their dates, search and totals. */
 export const TRANSACTION_LIST_HELP =
-  "Pass an earlier from date for a longer period, and search to find a shop, a word or an amount. Returns the newest 500 matches; total and totalsByType (amounts summed per type) cover every match, so use them for sums, and truncated is true when older matches were left out.";
+  "Pass an earlier from date for a longer period, and search to find a shop, a word or an amount. Returns the newest 500 matches; total and totalsByType (amounts summed per type) cover every match, so use them for sums, and truncated is true when older matches were left out. An EXPENSE with a negative amount is a refund, its splits negative too, and the sums net it out.";
+
+/** What both update tools say about a refund (GAP-90). */
+export const REFUND_EDIT_HELP =
+  "A refund (an EXPENSE with a negative amount) stays a refund: give its new amount as a positive number.";
 
 export const lightTransaction = {
   id: true,
