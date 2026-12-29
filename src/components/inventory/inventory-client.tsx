@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { unstable_rethrow } from "next/navigation";
 import { SlidersHorizontal } from "lucide-react";
 import { SearchInput } from "@/components/ui/search-input";
 import { Label } from "@/components/ui/label";
@@ -118,7 +119,9 @@ export function InventoryClient({
       skipNextPersist.current = false;
       return;
     }
-    void setInventoryViewPrefsAction({ groupBy, category, location, status, updatedFilter });
+    // UX-231: a save that never arrives only means the filters aren't
+    // remembered, so it says nothing. An expired session still redirects.
+    setInventoryViewPrefsAction({ groupBy, category, location, status, updatedFilter }).catch(unstable_rethrow);
   }, [groupBy, category, location, status, updatedFilter]);
 
   const statusLabels: Record<InventoryStatusFilter, string> = {

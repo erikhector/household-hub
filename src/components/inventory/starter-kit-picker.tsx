@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { addStarterKitItemsAction } from "@/app/dashboard/inventory/actions";
 import { format, plural } from "@/lib/i18n/format";
 import { cn } from "@/lib/utils";
@@ -47,11 +48,11 @@ export function StarterKitPicker({ dict }: { dict: Dictionary["inventory"] }) {
       return;
     }
     startTransition(async () => {
-      const result = await addStarterKitItemsAction(active.label, [...selected]);
-      if (result.error) {
-        toast.error(result.error);
-        return;
-      }
+      const result = await settleOptimisticAction(
+        () => addStarterKitItemsAction(active.label, [...selected]),
+        dict.saveFailedToast,
+      );
+      if (!result) return;
       const added = result.added ?? 0;
       if (added === 0) {
         toast.success(dict.starterKits.allAlreadyAdded);

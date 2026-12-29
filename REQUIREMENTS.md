@@ -5408,6 +5408,56 @@ shape is deliberate:
 - **Out of scope** (per the roadmap item): no PDF export, and no CSV import
   back into the app — this is export-only, one direction.
 
+## Dropped requests in Inventory (UX-231)
+
+A request that never arrives (weak signal in a cellar or a shop) leaves the
+inventory list, the item page and the item catalog on screen instead of
+reaching the dashboard error boundary, with every button usable again and
+what was typed still there (M8, M5).
+
+- **What it says.** A lost request and a lost answer look the same in the
+  browser. Where a retry would count twice, the message is therefore
+  `inventory.saveUnconfirmed` ("We couldn't confirm that was saved. Check your
+  inventory before trying again."), true either way: Add item, "Add to
+  existing", the empty state's quick row, and in Scan the typed or scanned
+  barcode, "Add as new item", linking and a scan's Undo. Everything else asks
+  to check the connection (`inventory.saveFailedToast`, or
+  `errors.requestFailed` on the item page and in the catalog).
+- **Taps** go through `settleOptimisticAction`, an error toast: Mark as empty,
+  Mark opened, Freeze, Add to shopping list, the bulk bar's Apply, the starter
+  kits, the quick row, "Paste a list", "Scan multiple", the shelf scan's save,
+  "Not duplicates" and removing a learned name. Deleting a conversion toasts
+  from its confirm dialog, which stays open.
+- **Undo on a toast** (`undoToastAction`): the tap closes the toast, so the
+  error toast carries the same Undo. This covers the three above and the
+  auto-add toast wherever it shows, the shopping list included.
+- **Forms** (add and edit item, Change unit, the conversion dialog) use
+  `useDialogFormAction`, which wraps the action in `guardFormAction` (UX-210)
+  and shows an error line scrolled into view. A dialog closed before its save
+  failed gets a toast instead, and one opened since shows no error. Add item
+  also cancels React's form reset after a failure, which would untick "This
+  item doesn't expire".
+- **Dialogs with an error line of their own** (Check stock, the merge, "Add to
+  existing", the shelf scan's photo) use `guardRequest`, which answers a
+  fallback when the request is lost.
+- **A failed save is always in view** (M5): a phone's sheet can be taller than
+  the screen, with its button in a footer that sticks to the bottom, so an
+  error line is a `DialogFormError`, which scrolls to itself after each failed
+  attempt. The shelf scan's review can be 40 rows long, so it toasts instead,
+  like "Paste a list". That line also takes focus, so an "Add to existing"
+  error goes as soon as the name changes, and one that arrives after that is a
+  toast.
+- The merge preview shows Cancel while it loads and Try again when it's lost. A
+  shelf restock saves in two requests, so if one is lost only its rows stay for
+  the retry (`saveShelfRestock`).
+- **Barcode lookups** (`lookupBarcode`, in Add item's scanner, the shopping
+  list's item form and "Scan multiple") carry on as if no product was found.
+  Remembering the filters fails quietly.
+
+`e2e/ux-231.spec.ts` drops the request for each action that shows a message,
+except the "Scan multiple" save, and the answer for Add item. The barcode
+lookup and the restock save have unit tests.
+
 ## Barcode scanning
 
 A "Scan barcode" button sits next to the **Name** field on both the
@@ -5464,7 +5514,8 @@ never blocks or breaks manual entry, at any failure point.
   dictionary; a timeout or network error throws before any response exists,
   so failures are never cached.
   Any failure — invalid barcode shape, network error, timeout, a 4xx/5xx
-  response, no matching product, or a product with no `product_name` — is
+  response, no matching product, a product with no `product_name`, or a
+  request from the browser that never arrives (`lookupBarcode`, UX-231) — is
   swallowed and reported back as `{ name: null }` rather than an error;
   there's nothing actionable a user could do about an Open Food Facts miss
   besides typing the name themselves, which the flow already falls back to.

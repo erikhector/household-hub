@@ -10,7 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { lookupBarcodeAction } from "@/lib/actions/barcode";
+import { lookupBarcode } from "@/components/shared/lookup-barcode";
 import { format } from "@/lib/i18n/format";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 
@@ -236,7 +236,7 @@ export function BarcodeScannerButton({
         setOpen(false);
         return;
       }
-      const result = await lookupBarcodeAction(barcode);
+      const result = await lookupBarcode(barcode);
       if (cancelled) return;
       onResult?.({ barcode, name: result.name, category: result.category ?? null });
       setOpen(false);
