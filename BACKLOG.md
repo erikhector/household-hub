@@ -574,38 +574,6 @@ and two from KitchenOwl's:
       action's error; `e2e/mcp-budget.spec.ts` adds a refund and sees it
       listed as a negative `EXPENSE`.
 
-- [ ] **GAP-112. Find "Köttfärs" when someone types "kottfars"** (impact: med, effort: S) —
-      the budget search ignores accents
-      (`src/lib/budget-transaction-search.ts:10`), but the Inventory search
-      (`src/components/inventory/inventory-client.tsx:150`), the item catalog
-      (`src/components/inventory/catalog/item-catalog.tsx:57`) and the
-      Recipes tab (`src/app/dashboard/meal-planning/recipe-search.ts:12`,
-      shared with the assistant's `list_recipes`) only ignore case. On a
-      keyboard without å, ä and ö, or for "creme" against "Crème fraiche",
-      they say nothing matches, and the household adds or buys it again.
-      KitchenOwl's 0.8.1 release did this for its shopping items. Move the
-      match to one pure helper in `src/lib/` and use it in those three
-      places: the name contains the text ignoring case, or, when the typed
-      text has no accents itself, the name with its accents stripped does.
-      So "får" still doesn't find "Farinsocker". This differs on purpose
-      from Discover's rule (REQUIREMENTS.md, "Pantry matching uses both
-      languages"): `normalizeForSearch` (`src/lib/recipe-catalog/rank.ts:66`)
-      folds accents but not å/ä/ö, so "lok" must not find "lök". That
-      function also decides which ingredients count as in the pantry, where a
-      wrong match misleads, and Discover searches a large catalog. These
-      three filter the household's own names, where an extra hit costs less
-      than a miss. So don't reuse or change `normalizeForSearch`: Discover's
-      search, its tests in `rank.test.ts` and pantry matching stay as they
-      are. Record both rules and the reason in REQUIREMENTS.md, next to that
-      one, so they don't read as a contradiction. Leave the budget search's
-      behaviour, item matching and duplicate detection (`normalizeItemName`)
-      alone too. The searches Postgres runs
-      (command palette, planned meals, `list_inventory`) are out of scope.
-      Acceptance: unit tests for the helper cover "kottfars", "creme", "får"
-      against "Farinsocker" and a decomposed "ä"; an e2e test in `mobile` and
-      `desktop` finds a seeded "Köttfärs" item in Inventory and a recipe in
-      the Recipes tab by typing the name without its dots.
-
 - [ ] **GAP-113. Open a link written in a note** (impact: low, effort: S) —
       a web address on the household notes board
       (`src/components/household/household-notes.tsx:146`) or in a recipe's
