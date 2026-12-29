@@ -640,8 +640,12 @@ and two from KitchenOwl's:
       category or a bill payment. The amount and splits stay positive in the
       call. The retry checks (`recentTransaction`, `recentPersonalTransaction`)
       compare with stored rows, where a refund is negative, so match only
-      rows of the same kind (`isRefund`) and compare them as typed (`asTyped`,
-      `src/lib/refund-calc.ts`). Otherwise a retried refund is logged twice.
+      rows of the same kind (`isRefund`, which needs `type` added to both
+      selects) and compare amounts as typed, or a retried refund is logged
+      twice: `asTyped` (`src/lib/refund-calc.ts`) in `recentTransaction`, and
+      `Math.abs(row.amount)` in `recentPersonalTransaction`, whose rows have
+      no splits for `asTyped` to read (`update_personal_transaction` does the
+      same).
       Signing the call's splits instead isn't enough: `sameSplit`
       (`src/lib/mcp/tools/budget-shared.ts:214`) skips shares that aren't
       above zero, so refunds split differently would look the same. Say in
@@ -667,9 +671,19 @@ and two from KitchenOwl's:
       match to one pure helper in `src/lib/` and use it in those three
       places: the name contains the text ignoring case, or, when the typed
       text has no accents itself, the name with its accents stripped does.
-      So "får" still doesn't find "Farinsocker". Leave the budget search's
+      So "får" still doesn't find "Farinsocker". This differs on purpose
+      from Discover's rule (REQUIREMENTS.md, "Pantry matching uses both
+      languages"): `normalizeForSearch` (`src/lib/recipe-catalog/rank.ts:66`)
+      folds accents but not å/ä/ö, so "lok" must not find "lök". That
+      function also decides which ingredients count as in the pantry, where a
+      wrong match misleads, and Discover searches a large catalog. These
+      three filter the household's own names, where an extra hit costs less
+      than a miss. So don't reuse or change `normalizeForSearch`: Discover's
+      search, its tests in `rank.test.ts` and pantry matching stay as they
+      are. Record both rules and the reason in REQUIREMENTS.md, next to that
+      one, so they don't read as a contradiction. Leave the budget search's
       behaviour, item matching and duplicate detection (`normalizeItemName`)
-      alone: å and a are different letters there. The searches Postgres runs
+      alone too. The searches Postgres runs
       (command palette, planned meals, `list_inventory`) are out of scope.
       Acceptance: unit tests for the helper cover "kottfars", "creme", "får"
       against "Farinsocker" and a decomposed "ä"; an e2e test in `mobile` and
@@ -679,13 +693,17 @@ and two from KitchenOwl's:
 - [ ] **GAP-113. Open a link written in a note** (impact: low, effort: S) —
       a web address on the household notes board
       (`src/components/household/household-notes.tsx:146`) or in a recipe's
-      notes on the recipe sheet
-      (`src/components/meal-planning/recipe-manager.tsx:1001`) is plain text,
+      notes, on the recipe sheet
+      (`src/components/meal-planning/recipe-manager.tsx:1001`) and on Cook
+      mode's first step
+      (`src/components/meal-planning/cook-mode-dialog.tsx:422`), is plain text,
       so on a phone it has to be selected and copied by hand. KitchenOwl
-      opens addresses in item descriptions. Add one small component that
-      splits text into plain parts and `http(s)://` addresses, each address
-      checked with `normalizeSourceUrl` (`src/lib/recipe-source.ts`) and
-      shown as the recipe source link is: new tab, `rel="noopener
+      opens addresses in item descriptions. Add one small component, used in
+      all three places (Cook mode's notes sit outside the step's button, so a
+      link works there), that splits text into plain parts and `http(s)://`
+      addresses, each address checked with `normalizeSourceUrl`
+      (`src/lib/recipe-source.ts`) and shown as the recipe source link is:
+      new tab, `rel="noopener
       noreferrer"`, and an accessible name saying it opens in a new tab.
       Punctuation after an address stays out of the link. Build React nodes,
       never HTML strings, and don't fetch or preview the page. Shopping-line
@@ -695,7 +713,8 @@ and two from KitchenOwl's:
       note, a trailing "." and ")", and `javascript:` left as text; an e2e
       test in `mobile` and `desktop` adds a board note with an address, finds
       the link by role with the right `href`, sees the line breaks kept and
-      no sideways scroll with a long address.
+      no sideways scroll with a long address, and finds the link in a recipe's
+      notes on both the recipe sheet and Cook mode's first step.
 
 ## Needs a decision before building
 
