@@ -223,6 +223,13 @@ Parallel-safe except where noted.
       290 px: the field, ✓ and ✕ are each the topmost element at their
       centre. The same holds for the add line and its first suggestion. After ✓ the
       price is saved and the dock is back with its rows.
+      Built once in #2573 and reverted: its `e2e/ux-235.mobile.spec.ts`
+      turned release PR #2578 red. Reuse that PR's code, but in the "price
+      can be seen, saved and cancelled over the keyboard" test wait for the
+      row's ⋯ menu to be gone (`await expect(page.getByRole("menuitem"))
+      .toHaveCount(0)`) before `expectTouchTargets`: the closing menu is
+      scaled down for 100 ms, so its 44 px items measure 42–43 px. Run the
+      spec several times (`--repeat-each`) before pushing.
 - [ ] **UX-236. Write shopping amounts with a decimal comma in Swedish** (impact: med, effort: S) —
       a Swedish user's list row says "× 1,5 kg" (UX-200), but the same item
       says "× 1.5 kg" on the share page and in the put-away sheet, and a
@@ -637,33 +644,9 @@ opening their sites. Most of it is already here: assistant tools
 recipes from a photo (GAP-54) and Bring!'s activity log (GAP-65). Not filed:
 location-based lists (PRODUCT.md, "Direction") and Monarch's emailed
 receipts (AUTO-13). Three gaps were left, one from our own refunds release
-and two from KitchenOwl's:
-
-- [ ] **GAP-113. Open a link written in a note** (impact: low, effort: S) —
-      a web address on the household notes board
-      (`src/components/household/household-notes.tsx:146`) or in a recipe's
-      notes, on the recipe sheet
-      (`src/components/meal-planning/recipe-manager.tsx:1001`) and on Cook
-      mode's first step
-      (`src/components/meal-planning/cook-mode-dialog.tsx:422`), is plain text,
-      so on a phone it has to be selected and copied by hand. KitchenOwl
-      opens addresses in item descriptions. Add one small component, used in
-      all three places (Cook mode's notes sit outside the step's button, so a
-      link works there), that splits text into plain parts and `http(s)://`
-      addresses, each address checked with `normalizeSourceUrl`
-      (`src/lib/recipe-source.ts`) and shown as the recipe source link is:
-      new tab, `rel="noopener
-      noreferrer"`, and an accessible name saying it opens in a new tab.
-      Punctuation after an address stays out of the link. Build React nodes,
-      never HTML strings, and don't fetch or preview the page. Shopping-line
-      notes stay plain: tapping one ticks the row. So do task notes, which
-      are cut to one line.
-      Acceptance: unit tests for the splitter cover two addresses in one
-      note, a trailing "." and ")", and `javascript:` left as text; an e2e
-      test in `mobile` and `desktop` adds a board note with an address, finds
-      the link by role with the right `href`, sees the line breaks kept and
-      no sideways scroll with a long address, and finds the link in a recipe's
-      notes on both the recipe sheet and Cook mode's first step.
+and two from KitchenOwl's, all since built: GAP-111 (see REQUIREMENTS.md,
+"MCP server"), GAP-112 ("Pantry matching uses both languages") and GAP-113
+("Household notes board").
 
 ## Needs a decision before building
 

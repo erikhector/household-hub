@@ -3,7 +3,8 @@
 // GAP-16: the shared household notes board on the Household page — a flat,
 // reverse-chronological list with an add form above it. Each note can be
 // edited (GAP-108, in NoteEditDialog), pinned to the top (GAP-61) and deleted;
-// no rich text (see notes-actions.ts). Delete goes through the shared
+// no rich text (see notes-actions.ts), but a web address in a note is a link
+// (GAP-113). Delete goes through the shared
 // ConfirmDialog like every other removal in the app.
 
 import { useActionState, useState, useTransition } from "react";
@@ -14,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { LinkedText } from "@/components/shared/linked-text";
 import { NoteEditDialog } from "@/components/household/note-edit-dialog";
 import { createNoteAction, deleteNoteAction, setNotePinnedAction } from "@/app/dashboard/household/notes-actions";
 import type { ActionState } from "@/lib/actions/auth";
@@ -143,7 +145,9 @@ export function HouseholdNotes({
                 {/* whitespace-pre-wrap keeps the line breaks people type
                     (a short list, an address); break-words stops a long
                     URL from overflowing the card on a phone. */}
-                <p className="whitespace-pre-wrap break-words text-sm">{note.body}</p>
+                <p className="whitespace-pre-wrap break-words text-sm">
+                  <LinkedText text={note.body} linkLabel={dict.linkAriaLabel} />
+                </p>
                 {/* The buttons share the byline's row, not the text's: three
                     44 px targets beside the text would leave it half a
                     phone's width. */}

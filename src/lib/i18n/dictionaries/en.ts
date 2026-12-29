@@ -744,6 +744,8 @@ export const en = {
       emptyState: "No notes yet.",
       formerMember: "Former member",
       byline: "{name} · {date}",
+      // GAP-113: a web address written in a note.
+      linkAriaLabel: "{address} (opens in a new tab)",
       editAriaLabel: "Edit note by {name}",
       edit: {
         title: "Edit note",
@@ -2725,6 +2727,8 @@ export const en = {
     recipeNotesLabel: "Notes",
     recipeNotesPlaceholder: "Your own tweaks, e.g. use half the sugar",
     recipeNotesHint: "Kept apart from the steps, so Cook mode doesn't read them out as one",
+    // GAP-113: a web address written in the notes.
+    recipeNotesLinkAriaLabel: "{address} (opens in a new tab)",
     recipeSourceLabel: "Source",
     sourceLinkAriaLabel: "Open the original recipe on {host} (opens in a new tab)",
     addNutritionInfo: "Add nutrition info",
