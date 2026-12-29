@@ -27,6 +27,7 @@ import type { DuplicateGroup, DuplicateMember } from "@/lib/inventory/duplicates
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import type { Locale } from "@/lib/i18n/locales";
 import { format, plural } from "@/lib/i18n/format";
+import { nameMatchesSearch } from "@/lib/name-search";
 import { cn } from "@/lib/utils";
 import { catalogHref, itemPageHref } from "@/lib/inventory/item-page-origin";
 import { useUnitLabel } from "@/components/units-provider";
@@ -57,8 +58,7 @@ export function ItemCatalog({
   locale: Locale;
 }) {
   const [query, setQuery] = useState("");
-  const needle = query.trim().toLowerCase();
-  const matches = (name: string) => !needle || name.toLowerCase().includes(needle);
+  const matches = (name: string) => nameMatchesSearch(name, query);
   // The chip lives in `?filter=` (replaced, not pushed, so chips don't pile
   // up history), so the browser's own back button from an item page lands
   // on the same filter as the page's back arrow does. It's read back from
@@ -132,7 +132,7 @@ export function ItemCatalog({
         <CatalogRows
           rows={visibleRows}
           filter={filter}
-          emptyText={needle ? dict.noSearchResults : dict.empty[filter]}
+          emptyText={query.trim() ? dict.noSearchResults : dict.empty[filter]}
           dict={dict}
           stockDict={stockDict}
         />

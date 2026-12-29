@@ -1127,7 +1127,9 @@ every lookup the old one did.
       come in the inventory page's order (`orderBy name asc` in
       `loadCatalog`, kept as given by `buildCatalog`), not a JS
       `localeCompare`. A search box above every chip narrows rows by name
-      (and keeps a duplicate group while any member matches) (UX-131).
+      (and keeps a duplicate group while any member matches) (UX-131). It
+      ignores accents as the Inventory search does (GAP-112, under "Pantry
+      matching uses both languages").
     - **Possible duplicates**: the groups below.
     - **Never stocked**: quantity 0, no `PriceHistory`, never on a bought
       list row (`isNeverStocked`).
@@ -8142,6 +8144,19 @@ its pantry. Design: `docs/archive/RECIPE_DISCOVERY_DESIGN.md`.
   English names that happen to share letters. `normalizeForSearch` folds
   accents but not å/ä/ö, which are separate letters in Swedish ("lok" must not
   find "lök"). Search is a plain substring match, never a RegExp.
+- **The household's own lists search more loosely (GAP-112).** The Inventory
+  search, the item catalog and the Recipes tab (with the assistant's
+  `list_recipes`) use `nameMatchesSearch` (`src/lib/name-search.ts`): the
+  name contains the typed text ignoring case, or, when the typed text has no
+  accents itself, the name with its accents stripped does, å/ä/ö included.
+  So "kottfars" finds "Köttfärs", "creme" finds "Crème fraiche" and "lok"
+  does find "lök", but "får" doesn't find "Farinsocker". This differs from
+  `normalizeForSearch` above on purpose. That function also decides which
+  ingredients count as in the pantry, where a wrong match misleads, and
+  Discover searches a large catalog. These lists hold only the household's
+  own names, where an extra hit costs less than a miss: told there is no
+  match, the household adds or buys the thing again. Tested in
+  `src/lib/name-search.test.ts` and `e2e/accent-search.spec.ts`.
 - **Saved recipes are hidden.** A catalog recipe whose `en` or `sv` name
   equals a saved recipe's name (normalised as above) is dropped, so Discover
   never offers what the household already has, even after the household
@@ -10063,8 +10078,8 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
     with chicken?" and "what haven't we cooked in a while?" as the Recipes
     tab does, with the tab's own helpers. `search` matches the name, an
     ingredient or a sub-recipe (`recipeMatchesQuery` in `recipe-search.ts`,
-    shared with `RecipeManager`), `tag` filters through `recipeMatchesTag`
-    (vegan counts as vegetarian and dairy-free), and `sort` takes the tab's
+    shared with `RecipeManager`; accents as in GAP-112), `tag` filters
+    through `recipeMatchesTag` (vegan counts as vegetarian and dairy-free), and `sort` takes the tab's
     four orders (`sortRecipes`: `name` by default, `lastCooked` with never
     cooked first, `mostCooked`, `newest`). They combine with
     `favoritesOnly` and `cookSoonOnly`. Each recipe also has `timesCooked`

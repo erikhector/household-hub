@@ -14,6 +14,10 @@ describe("recipeMatchesQuery", () => {
     }
   });
 
+  it("finds an accented name typed without its accents", () => {
+    expect(recipeMatchesQuery(lasagne, "bechamel")).toBe(true);
+  });
+
   it("rejects a query found in none of them", () => {
     expect(recipeMatchesQuery(lasagne, "chicken")).toBe(false);
   });
