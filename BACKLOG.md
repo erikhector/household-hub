@@ -167,6 +167,132 @@ Parallel-safe except where noted.
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
 
+### UX
+
+- [ ] **UX-234. Keep the shopping list on screen when a save doesn't get through** (impact: high, effort: L) —
+      in a shop the phone often says it's online while requests don't
+      arrive. The offline queue (UX-36) only starts when `navigator.onLine`
+      is false, so then one dropped request replaces the list with "This
+      page hit a problem", and what was typed goes with it. UX-220, UX-222,
+      UX-225 and UX-231 (REQUIREMENTS.md, "Dropped requests in Inventory")
+      shipped the same fix elsewhere. Breaks M5 and M8.
+      Reproduced with `dropServerActions` on Pixel 7 and at 320 px: 21 of
+      the 22 actions tried ended on the error page (deleting a row toasts
+      as it should; ticks and the −/+ amount already use the helper):
+      - The add line: "milk, bread, 6 eggs" and Enter
+        (`src/components/shopping/smart-add-bar.tsx:134`).
+      - A row: Save price and Mark urgent (`shopping-row.tsx:528`, `:134`),
+        Save and Unlink in Edit (`shopping-item-form-dialog.tsx:243`,
+        `:277`), Move to list (`move-item-dialog.tsx:56`).
+      - The trip (`shopping-list-client.tsx`): Going shopping (`:337`),
+        completing the list (`:356`), "Add low-stock items" (`:322`),
+        Archive (`archive-list.ts:17`), Delete list (`:897`; its
+        `onConfirm` starts its own transition, so `ConfirmDialog` never
+        sees the failure), and Put away (`put-away-dialog.tsx:283`).
+      - Dialogs: Add item (`shopping-item-form-dialog.tsx:152`), Share
+        (`share-list-button.tsx:54`), Rename (`rename-list-dialog.tsx:42`),
+        Save as template (`list-templates.tsx:58`), Match all
+        (`resolve-mappings-dialog.tsx:131`), Reorder sections
+        (`reorder-sections-dialog.tsx:64`).
+      - The overview: New list (`shopping-lists-overview.tsx:95`), Use and
+        Delete template (`list-templates.tsx:135`, `:143`).
+      From the code, not driven, the same unguarded calls: "Put everything
+      away" (`shopping-list-client.tsx:418`), "Use learned order" (`:455`),
+      Unarchive (`:712`, `shopping-lists-overview.tsx:278`), "Start next
+      list" (`cleared-state.tsx:120`), the category chip
+      (`category-chip.tsx:66`), adding and dismissing a buy-again
+      suggestion (`repurchase-suggestions.tsx:59`, `:72`; a failure must
+      show the chip again), the add line's barcode scan
+      (`smart-add-bar.tsx:191`, `:203`), and every toast's Undo or Change
+      except the auto-add toast's, which UX-231 fixed.
+      Fix with the existing helpers: `settleOptimisticAction` for taps,
+      `guardFormAction` plus `useKeptFormValues` for forms. Dialogs stay
+      open with their values; Share shows its error line. The add line puts
+      the text back, as it does for a server error. A lost response looks
+      the same as a lost request, and a repeat of the add line tops up a
+      pending row ("Milk: 1 l → 3 l"), so don't resend or queue it
+      automatically. It, its barcode scan and the Add item form get a
+      message in `en.ts` and `sv.ts` that is true either way, e.g. "We
+      couldn't confirm that was added. Check the list before trying
+      again." New list, Use template and "Start next list" need one too,
+      e.g. "We couldn't confirm that was saved. Check your shopping lists
+      before trying again.": each call makes another list
+      (`createShoppingListAction`, `createListFromTemplateAction`), so a
+      retry after a lost response leaves two. The Undo of a move that
+      merged two rows (`undoMergedShoppingListMoveAction`) takes the
+      amount off twice if repeated, so its failure toast says to check
+      both lists and has no second Undo.
+      The rest keep `shoppingList.saveFailedToast`.
+      Acceptance: a new spec in `mobile` and `desktop` drops the request for
+      each reproduced action. Each time the page or dialog stays, typed
+      values are kept, a message shows, no button is left disabled, and
+      after `restore()` the same action works. With the `"response"` lost,
+      the add line, New list and Use template show their "couldn't confirm"
+      message, and after a reload the item is on the list and there is one
+      new list, not two.
+- [ ] **UX-235. Keep "Next up" off the field you're typing in** (impact: high, effort: S) —
+      with the phone keyboard open, the Next up dock covers the price field
+      being typed in, so you can't see the price you're entering. On
+      Android the keyboard shrinks the page (`interactiveWidget:
+      "resizes-content"`, `src/app/layout.tsx:88`), and the dock, fixed at
+      the bottom (`src/components/shopping/shopping-mode.tsx:242`), moves up
+      over the list. Measured on `/dashboard/shopping-list/[id]` with one
+      row in the dock and 290 px taken off the height for the keyboard: on
+      Pixel 7 and at 320 px the field was behind the dock for all five rows
+      tried, in both languages, and typing didn't bring it out. At 320 px
+      the add line was covered too and its suggestions were off screen, so
+      adding meant typing blind. Even without a keyboard, at 320 px a
+      three-line list name leaves the add line partly behind the dock.
+      Breaks M4 (the focused field is never hidden) and M9.
+      Fix: on phones, take the dock out of the way while a text field on
+      the page has focus, and bring it back on blur. Don't change the
+      stored `shopping.nextUpDock` choice. Tapping the price's ✓ or ✕, or
+      the add line's +, must still land on the first tap when the dock
+      returns. The price field should also scroll into view when the
+      keyboard opens.
+      Acceptance: a spec in `mobile`, also at 320 × 568, opens the price
+      editor on the first and the last row, then shrinks the viewport by
+      290 px: the field, ✓ and ✕ are each the topmost element at their
+      centre. The same holds for the add line and its first suggestion. After ✓ the
+      price is saved and the dock is back with its rows.
+- [ ] **UX-236. Write shopping amounts with a decimal comma in Swedish** (impact: med, effort: S) —
+      a Swedish user's list row says "× 1,5 kg" (UX-200), but the same item
+      says "× 1.5 kg" on the share page and in the put-away sheet, and a
+      row showing "≈ 1 249,50" opens its price editor with "1249.5".
+      Seen at 320 px and on Pixel 7, all widths affected. From the code,
+      also the Next up dock (and its button's spoken name), the printed
+      list, the Edit item and put-away quantity fields, the "Some bought
+      items have no price" amount, the add line's suggestions and
+      "Topped up" toast, the "The list said 1.5 l" toast, and the review
+      steps of a pasted list and of both receipt dialogs. Breaks Consistency.
+      `formatShoppingItemLabel` only uses the comma when it's given a
+      locale, and three callers leave it out:
+      `src/components/shopping/shopping-mode.tsx:299`,
+      `printable-list.tsx:44`, `shared-shopping-list-client.tsx:203`. Make
+      the parameter required so a new caller can't forget. The rest print a
+      raw number: `put-away-dialog.tsx:73` and `:383`,
+      `shopping-row.tsx:477` and `:506`,
+      `shopping-item-form-dialog.tsx:189` and `:229`,
+      `partial-price-dialog.tsx:81`, `uncounted-toast.ts:29`,
+      `import-list-dialog.tsx:89`, `register-receipt-dialog.tsx:175` and
+      `:177`, `receipt-scan-dialog.tsx:206`, `:241`, `:347` and `:351`, and
+      `formatQuantity` in `smart-add-bar.tsx:177` and `:382`.
+      Use `formatDecimal(value, locale, 10)`, as `formatShoppingItemLabel`
+      does. Its default of three significant digits is for computed
+      amounts: it would open 1249.5 as "1250" and ✓ would save that.
+      Where the code rounds to two decimals today (`toFixed(2)`,
+      `formatQuantity`, the partial price), round first and then format,
+      since the money fields refuse a third decimal. The fields already
+      accept a comma (UX-30).
+      Acceptance: a spec in `mobile` and `desktop`, as the Swedish user with
+      a "1,5 kg" item priced 24,50: the dock, the share page (with the
+      `locale` cookie set to `sv`), the put-away row and its quantity field
+      all read "1,5", the price editor opens with "24,5", and saving each
+      field unchanged leaves the stored numbers as they were. So does
+      opening and saving a price of 1249,50 (it opens as "1249,5") and an
+      amount of 1250 g. A pasted "1,5 l mjölk" reads "1,5" in its review.
+      In English they still read "1.5".
+
 ---
 
 ## Phase 2 — schema changes, one at a time
