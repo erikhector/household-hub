@@ -16,6 +16,7 @@ import { useUnitLabel } from "@/components/units-provider";
 import { formatShoppingItemLabel } from "@/lib/shopping-list-text";
 import { cn } from "@/lib/utils";
 import { NEXT_UP_DOCK_STORAGE_KEY } from "@/lib/cookie-inventory";
+import { useStepAside } from "@/components/shopping/soft-keyboard";
 import { useLocalPreference } from "@/components/shared/use-local-preference";
 import { startTickFeedback, TICK_MS } from "@/lib/tick-feedback";
 
@@ -173,6 +174,11 @@ export function NextUpDock<T extends DockItem>({
   // of the list: the last rows can still scroll up clear of it.
   const dockRef = useRef<HTMLElement>(null);
   const [dockHeight, setDockHeight] = useState(0);
+  // UX-235: out of the way while a field on the page is typed in, or the
+  // keyboard lifts the dock right over it. Only hidden (below), never
+  // unmounted or resized: the spacer keeps its height, so the list doesn't
+  // move under a tap, and the shopper's shown/hidden choice isn't touched.
+  const steppedAside = useStepAside(dockRef);
   // UX-160: at large text (above 150 %) the dock can take most of a phone's
   // screen, and being fixed it then covers the list it is meant to help with.
   // When `main` (the scroller) is shorter than three times the dock, the dock
@@ -241,6 +247,8 @@ export function NextUpDock<T extends DockItem>({
           // column instead.
           "max-sm:fixed max-sm:right-[max(1rem,env(safe-area-inset-right))] max-sm:bottom-[calc(var(--bottom-nav-h)+0.5rem+var(--cookie-notice-h,0px))] max-sm:left-[max(1rem,env(safe-area-inset-left))]",
           "sm:sticky sm:bottom-4",
+          // Touch screens too: a phone held sideways is wider than sm.
+          steppedAside && "max-sm:invisible pointer-coarse:invisible",
         )}
       >
         {/* Finishing: the all-done card above already carries the full ring,
