@@ -46,6 +46,17 @@ describe("groupByDay", () => {
   });
 });
 
+describe("groupByDay with a refund (GAP-90)", () => {
+  it("counts it as money in", () => {
+    const date = new Date("2026-10-09T00:00:00Z");
+    const [day] = groupByDay([
+      { date, amount: 100, type: "EXPENSE" },
+      { date, amount: -400, type: "EXPENSE" },
+    ]);
+    expect(day.net).toBe(300);
+  });
+});
+
 describe("dayHeading", () => {
   it("names today and yesterday in the viewer's language", () => {
     expect(dayHeading("2026-10-15", "2026-10-15", "en")).toBe("Today");

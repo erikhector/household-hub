@@ -53,7 +53,7 @@ export function SharedCostsCard({
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <p className="text-sm text-muted-foreground">{dict.shared.costsBody}</p>
-        {summary.monthShare > 0 && (
+        {summary.monthShare !== 0 && (
           <div className="flex items-center justify-between gap-2 text-sm">
             <span className="min-w-0">{monthLabel ? format(dict.shared.monthShareIn, { month: monthLabel }) : dict.shared.monthShare}</span>
             <span className="shrink-0 font-medium tabular-nums">{numberFormat.format(summary.monthShare)}</span>

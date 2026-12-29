@@ -173,7 +173,8 @@ export function CategoryBreakdown({
                         // empty track rather than the 2% sliver an uncapped
                         // row gets (that sliver only exists so a tiny share
                         // stays visible next to bigger ones).
-                        style={{ width: `${progress ? share : Math.max(share, 2)}%` }}
+                        // Nor does a category refunds took below zero (GAP-90).
+                        style={{ width: `${progress ? share : item.total < 0 ? 0 : Math.max(share, 2)}%` }}
                       />
                     </div>
                     {((progress && limitDict && available != null) || usualText) && (

@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.185.1",
+    "date": "2026-12-29",
+    "pr": 2558,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Registering a receipt now copes with a weak signal. If the scan or the save doesn't get through, Squirrel tells you and keeps everything you've filled in, and a scan you cancelled no longer turns up later.",
+      "sv": "Att registrera ett kvitto fungerar nu bättre med dålig täckning. Om skanningen eller sparandet inte går fram säger Squirrel till och behåller allt du har fyllt i, och en skanning du avbrutit dyker inte längre upp i efterhand."
+    }
+  },
+  {
     "version": "0.185.0",
     "date": "2026-12-28",
     "pr": 2547,

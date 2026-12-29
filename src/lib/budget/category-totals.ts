@@ -68,6 +68,13 @@ export function categoryTotals(entries: readonly CategoryTotalEntry[]): Category
   };
 }
 
+/** What went out, for each category's share of it. Not `expense`: a category
+ * refunds took below zero (GAP-90) lowers that, and shares of it could pass
+ * 100%. */
+export function wentOutTotal(expenseByCategory: readonly CategoryTotal[]): number {
+  return expenseByCategory.reduce((acc, c) => acc + Math.max(0, c.total), 0);
+}
+
 type TemplateForPausedRow = {
   id: string;
   name: string;
