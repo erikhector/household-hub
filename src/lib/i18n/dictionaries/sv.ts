@@ -684,6 +684,8 @@ export const sv = {
       emptyState: "Inga anteckningar än.",
       formerMember: "Tidigare medlem",
       byline: "{name} · {date}",
+      // GAP-113: a web address written in a note.
+      linkAriaLabel: "{address} (öppnas i en ny flik)",
       editAriaLabel: "Redigera anteckning av {name}",
       edit: {
         title: "Redigera anteckning",
@@ -2560,6 +2562,8 @@ export const sv = {
     recipeNotesLabel: "Anteckningar",
     recipeNotesPlaceholder: "Dina egna justeringar, t.ex. använd hälften så mycket socker",
     recipeNotesHint: "Hålls isär från stegen, så matlagningsläget läser inte upp dem som ett steg",
+    // GAP-113: a web address written in the notes.
+    recipeNotesLinkAriaLabel: "{address} (öppnas i en ny flik)",
     recipeSourceLabel: "Källa",
     sourceLinkAriaLabel: "Öppna originalreceptet på {host} (öppnas i en ny flik)",
     addNutritionInfo: "Lägg till näringsinnehåll",

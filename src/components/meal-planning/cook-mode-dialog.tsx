@@ -25,6 +25,7 @@ import {
 import { useScreenWakeLock } from "@/lib/shopping/use-screen-wake-lock";
 import { format, plural } from "@/lib/i18n/format";
 import { cn } from "@/lib/utils";
+import { LinkedText } from "@/components/shared/linked-text";
 import type { RecipeDetail } from "@/components/meal-planning/types";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import type { Locale } from "@/lib/i18n/locales";
@@ -413,13 +414,17 @@ function CookModeContent({
                     </span>
                   </button>
                   {/* GAP-70: the household's notes show once, on the first
-                      step, where a cook reads before starting. */}
+                      step, where a cook reads before starting. They sit outside the
+                      step's button, so a link in them (GAP-113) opens
+                      instead of ticking the step. */}
                   {index === 0 && recipe.notes?.trim() && (
                     <div className="mt-2 rounded-xl border border-dashed p-3 text-base">
                       <p className="text-xs font-semibold tracking-wide uppercase text-muted-foreground">
                         {dict.recipeNotesLabel}
                       </p>
-                      <p className="mt-1 break-words whitespace-pre-line">{recipe.notes}</p>
+                      <p className="mt-1 break-words whitespace-pre-line">
+                        <LinkedText text={recipe.notes} linkLabel={dict.recipeNotesLinkAriaLabel} />
+                      </p>
                     </div>
                   )}
                   {seconds != null && (
