@@ -16,27 +16,35 @@ import { useEffect, useState, type RefObject } from "react";
 import { KEYBOARD_INSET_MIN_PX } from "@/components/ui/keyboard-inset";
 
 type Size = { width: number; height: number };
+type KeyboardChange = "open" | "grew" | "closed";
 
 /**
  * Tells a keyboard opening or closing from the window's resizes: a height
  * change of at least a keyboard's (KEYBOARD_INSET_MIN_PX, so the browser's
  * toolbar doesn't count) at the same width (a rotation doesn't either),
- * added up over the steps some keyboards slide in by.
+ * added up over the steps some keyboards slide in by. Those steps go on
+ * after "open", and a suggestion strip can come later still, so every
+ * further drop while it's open is "grew": the field has to clear all of it.
  */
-export function createKeyboardTracker(start: Size): (size: Size) => "open" | "closed" | null {
-  let { width } = start;
+export function createKeyboardTracker(start: Size): (size: Size) => KeyboardChange | null {
+  let { width, height } = start;
+  let isOpen = false;
   let low = start.height;
   let high = start.height;
   return (size) => {
-    const change =
+    const change: KeyboardChange | null =
       size.width !== width
         ? null
-        : size.height <= high - KEYBOARD_INSET_MIN_PX
-          ? "open"
-          : size.height >= low + KEYBOARD_INSET_MIN_PX
-            ? "closed"
-            : null;
+        : isOpen && size.height < height
+          ? "grew"
+          : size.height <= high - KEYBOARD_INSET_MIN_PX
+            ? "open"
+            : size.height >= low + KEYBOARD_INSET_MIN_PX
+              ? "closed"
+              : null;
+    height = size.height;
     if (change || size.width !== width) {
+      isOpen = change === "open" || change === "grew";
       width = size.width;
       low = high = size.height;
     } else {
@@ -47,7 +55,7 @@ export function createKeyboardTracker(start: Size): (size: Size) => "open" | "cl
   };
 }
 
-function watchKeyboard(onChange: (change: "open" | "closed") => void): () => void {
+function watchKeyboard(onChange: (change: KeyboardChange) => void): () => void {
   const size = () => ({ width: window.innerWidth, height: window.innerHeight });
   const track = createKeyboardTracker(size());
   const onResize = () => {
@@ -91,13 +99,13 @@ export function revealAtTop(el: HTMLElement): void {
   el.scrollIntoView({ block: "start" });
 }
 
-/** Runs `reveal` on `ref` when the keyboard opens for a field inside it. */
+/** Runs `reveal` on `ref` when the keyboard opens, or grows, for a field inside it. */
 export function useRevealAboveKeyboard(ref: RefObject<HTMLElement | null>, reveal: (el: HTMLElement) => void): void {
   useEffect(
     () =>
       watchKeyboard((change) => {
         const el = ref.current;
-        if (change === "open" && el?.contains(document.activeElement)) reveal(el);
+        if (change !== "closed" && el?.contains(document.activeElement)) reveal(el);
       }),
     [ref, reveal],
   );
@@ -162,7 +170,7 @@ export function useStepAside(barRef: RefObject<HTMLElement | null>): boolean {
     // cost the shopper the dock. It returns then too, unless it would land
     // on the field (or the ✓ beside it) that's still being edited.
     const stopWatching = watchKeyboard((change) => {
-      if (change === "open") return stepAside();
+      if (change !== "closed") return stepAside();
       const el = typedIn();
       if (!el) return;
       const field = (el.closest("form") ?? el).getBoundingClientRect();

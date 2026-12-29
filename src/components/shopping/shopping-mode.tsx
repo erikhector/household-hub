@@ -247,7 +247,8 @@ export function NextUpDock<T extends DockItem>({
           // column instead.
           "max-sm:fixed max-sm:right-[max(1rem,env(safe-area-inset-right))] max-sm:bottom-[calc(var(--bottom-nav-h)+0.5rem+var(--cookie-notice-h,0px))] max-sm:left-[max(1rem,env(safe-area-inset-left))]",
           "sm:sticky sm:bottom-4",
-          steppedAside && "max-sm:invisible",
+          // Touch screens too: a phone held sideways is wider than sm.
+          steppedAside && "max-sm:invisible pointer-coarse:invisible",
         )}
       >
         {/* Finishing: the all-done card above already carries the full ring,

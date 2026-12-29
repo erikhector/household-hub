@@ -15,11 +15,23 @@ describe("createKeyboardTracker", () => {
     expect(track({ width: 412, height: 839 })).toBeNull();
   });
 
-  it("adds up a keyboard that slides in over several resizes, and reports it once", () => {
+  it("adds up a keyboard that slides in over several resizes, and reports each step after that", () => {
     const track = createKeyboardTracker({ width: 412, height: 839 });
     expect(track({ width: 412, height: 739 })).toBeNull();
     expect(track({ width: 412, height: 639 })).toBe("open");
-    expect(track({ width: 412, height: 549 })).toBeNull();
+    expect(track({ width: 412, height: 549 })).toBe("grew");
+    expect(track({ width: 412, height: 839 })).toBe("closed");
+  });
+
+  it("reports an open keyboard growing, every time, but not shrinking back", () => {
+    const track = createKeyboardTracker({ width: 320, height: 568 });
+    expect(track({ width: 320, height: 318 })).toBe("open");
+    expect(track({ width: 320, height: 278 })).toBe("grew");
+    expect(track({ width: 320, height: 278 })).toBeNull();
+    expect(track({ width: 320, height: 318 })).toBeNull();
+    expect(track({ width: 320, height: 278 })).toBe("grew");
+    expect(track({ width: 320, height: 568 })).toBe("closed");
+    expect(track({ width: 320, height: 512 })).toBeNull();
   });
 
   it("sees a keyboard close that was already open when tracking began", () => {

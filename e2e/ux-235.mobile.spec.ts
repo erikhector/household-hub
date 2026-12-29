@@ -11,10 +11,14 @@ import { dismissCookieNotice, expectHydrated, expectTouchTargets, gotoRevealed, 
 // the viewport stands in for one, which is what `resizes-content` does.
 // Screenshots for a look at the layout, as smoke.spec.ts does.
 const shots = process.env.E2E_SCREENSHOT_DIR;
-const KEYBOARD = 290;
+// `keyboard` is what one takes off the height, `dockRows` how many items the
+// dock shows. Held sideways a phone is wider than `sm`, so the dock is the
+// desktop layout's sticky one, and a short screen gets one item in it.
 const SIZES = [
-  { width: 412, height: 839 },
-  { width: 320, height: 568 },
+  { width: 412, height: 839, keyboard: 290, dockRows: 3 },
+  { width: 320, height: 568, keyboard: 290, dockRows: 3 },
+  { width: 863, height: 393, keyboard: 200, dockRows: 1 },
+  { width: 740, height: 360, keyboard: 190, dockRows: 1 },
 ];
 
 const T = {
@@ -87,7 +91,7 @@ test.afterAll(async () => {
 });
 
 const setKeyboard = (page: Page, size: (typeof SIZES)[number], open: boolean) =>
-  page.setViewportSize({ width: size.width, height: size.height - (open ? KEYBOARD : 0) });
+  page.setViewportSize({ width: size.width, height: size.height - (open ? size.keyboard : 0) });
 
 // Nothing lies over `target`, at its middle (where a finger lands) or its
 // top and bottom edges (so a field's text isn't half behind a sticky bar).
@@ -118,7 +122,7 @@ async function tapMiddle(page: Page, target: Locator) {
 for (const locale of LOCALES) {
   for (const size of SIZES) {
     test.describe(`typing on a shopping list (${locale}, ${size.width} px)`, () => {
-      test.use({ storageState: locale === "sv" ? STORAGE_STATE_SV : STORAGE_STATE, viewport: size });
+      test.use({ storageState: locale === "sv" ? STORAGE_STATE_SV : STORAGE_STATE, viewport: { width: size.width, height: size.height } });
       test.beforeEach(async ({ context, baseURL }) => {
         await dismissCookieNotice(context, baseURL!);
       });
@@ -131,7 +135,7 @@ for (const locale of LOCALES) {
           await gotoRevealed(page, path);
           const dock = page.getByRole("region", { name: t.dock });
           const dockRows = dock.getByRole("button", { name: t.intoCart });
-          await expect(dockRows).toHaveCount(3);
+          await expect(dockRows).toHaveCount(size.dockRows);
 
           const input = page.getByRole("textbox", { name: `${t.price} ${name}` });
           const openEditor = async () => {
@@ -158,7 +162,7 @@ for (const locale of LOCALES) {
           await expect(input).toHaveCount(0);
           await expect(dockRows.first()).toBeVisible();
           await setKeyboard(page, size, false);
-          await expect(dockRows).toHaveCount(3);
+          await expect(dockRows).toHaveCount(size.dockRows);
 
           // A refused price keeps its field and message in the clear.
           await openEditor();
@@ -177,7 +181,7 @@ for (const locale of LOCALES) {
           const price = page.getByRole("button", { name: `${t.edit} ${name}` });
           await expect(price).toContainText("12");
           await setKeyboard(page, size, false);
-          await expect(dockRows).toHaveCount(3);
+          await expect(dockRows).toHaveCount(size.dockRows);
           await expect(dockRows.first()).toBeVisible();
           // The shopper's own shown/hidden choice wasn't used for it.
           expect(await page.evaluate(() => localStorage.getItem("shopping.nextUpDock"))).toBeNull();
@@ -211,8 +215,52 @@ for (const locale of LOCALES) {
         // (Android's Back leaves the field focused).
         await setKeyboard(page, size, false);
         await expect(dock.getByRole("button", { name: t.intoCart }).first()).toBeVisible();
-        await expectOnTop(add, "the add line without the keyboard");
+        // From sm (640 px) the add line isn't sticky, so there it scrolls off
+        // with the page when the row just added is brought into view.
+        if (size.width < 640) await expectOnTop(add, "the add line without the keyboard");
       });
     });
   }
 }
+
+// Some keyboards slide in over several resizes, or grow once they're up (a
+// suggestion strip). The field has to stay clear of the last step, not only
+// of the first one that is big enough to be a keyboard.
+test.describe("a keyboard that opens in steps", () => {
+  test.beforeEach(async ({ context, baseURL }) => {
+    await dismissCookieNotice(context, baseURL!);
+  });
+  const t = T.en;
+
+  for (const { width, heights } of [
+    { width: 412, heights: [839, 739, 639, 549] },
+    { width: 320, heights: [568, 468, 368, 278] },
+    { width: 320, heights: [568, 318, 278] },
+  ]) {
+    test(`the price stays in view (${width} px wide, ${heights.join(" to ")})`, async ({ page }) => {
+      const { path, names } = await seedList(uniqueTag());
+      await page.setViewportSize({ width, height: heights[0] });
+      await gotoRevealed(page, path);
+      for (const name of [names[0], names[3], names[7]]) {
+        const more = page.getByRole("button", { name: `${t.more} ${name}` });
+        await expectHydrated(more);
+        await more.click();
+        await page.getByRole("menuitem", { name: t.addPrice }).click();
+        const input = page.getByRole("textbox", { name: `${t.price} ${name}` });
+        await expect(input).toBeFocused();
+        for (const height of heights.slice(1)) {
+          await page.setViewportSize({ width, height });
+          // Two frames, so the page has seen this step before the next one.
+          await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        }
+        await expectOnTop(input, `the price field of ${name}`);
+        await expectOnTop(page.getByRole("button", { name: t.save }), `✓ of ${name}`);
+        const cancel = page.getByRole("button", { name: t.cancel });
+        await expectOnTop(cancel, `✕ of ${name}`);
+        await tapMiddle(page, cancel);
+        await expect(input).toHaveCount(0);
+        await page.setViewportSize({ width, height: heights[0] });
+      }
+    });
+  }
+});
