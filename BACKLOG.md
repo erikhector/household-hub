@@ -618,6 +618,85 @@ October, reportedly without an export file. Three gaps were left, all found
 by reading our own code and all built: GAP-108 (see REQUIREMENTS.md,
 "Household notes board"), GAP-109 and GAP-110 ("MCP server").
 
+### 2026-12-29 scan
+
+Checked KitchenOwl's 2026 releases (from its GitHub releases page), plus
+Monarch Money, OurGroceries and Bring! from search summaries, since the
+other sites weren't reachable. Most of it is already here: assistant tools
+("MCP server"), keeping the screen on while shopping, a household currency,
+recipes from a photo (GAP-54) and Bring!'s activity log (GAP-65). Not filed:
+location-based lists (PRODUCT.md, "Direction") and Monarch's emailed
+receipts (AUTO-13). Three gaps were left, one from our own refunds release
+and two from KitchenOwl's:
+
+- [ ] **GAP-111. Let an assistant log a refund** (impact: med, effort: S) —
+      the app can record a refund (GAP-90), but `add_transaction`
+      (`src/lib/mcp/tools/budget.ts:314`) and `add_personal_transaction`
+      (`src/lib/mcp/tools/personal-budget.ts:236`) can't: they take only a
+      positive amount and never send `refund`. Told "I got 200 kr back from
+      IKEA", an assistant can only log income, which is the mistake GAP-90
+      fixed. Add an optional `refund` boolean to both, passed on to the
+      existing actions, which already sign the amount and refuse a wrong
+      category or a bill payment. The amount and splits stay positive in the
+      call. The retry checks (`recentTransaction`, `recentPersonalTransaction`)
+      compare with stored rows, where a refund is negative, so match only
+      rows of the same kind (`isRefund`) and compare them as typed (`asTyped`,
+      `src/lib/refund-calc.ts`). Otherwise a retried refund is logged twice.
+      Signing the call's splits instead isn't enough: `sameSplit`
+      (`src/lib/mcp/tools/budget-shared.ts:214`) skips shares that aren't
+      above zero, so refunds split differently would look the same. Say in
+      both descriptions when to use it, and drop "They can't add one" from
+      REQUIREMENTS.md, "Refunds". Touches money: flag for careful review.
+      Acceptance: unit tests for both tools show that `refund: true` posts
+      `refund: "on"` with a positive amount, the same refund twice returns
+      `duplicate: true`, an equal purchase and refund are both logged, so are
+      two refunds split differently, and an income category returns the
+      action's error; `e2e/mcp-budget.spec.ts` adds a refund and sees it
+      listed as a negative `EXPENSE`.
+
+- [ ] **GAP-112. Find "Köttfärs" when someone types "kottfars"** (impact: med, effort: S) —
+      the budget search ignores accents
+      (`src/lib/budget-transaction-search.ts:10`), but the Inventory search
+      (`src/components/inventory/inventory-client.tsx:150`), the item catalog
+      (`src/components/inventory/catalog/item-catalog.tsx:57`) and the
+      Recipes tab (`src/app/dashboard/meal-planning/recipe-search.ts:12`,
+      shared with the assistant's `list_recipes`) only ignore case. On a
+      keyboard without å, ä and ö, or for "creme" against "Crème fraiche",
+      they say nothing matches, and the household adds or buys it again.
+      KitchenOwl's 0.8.1 release did this for its shopping items. Move the
+      match to one pure helper in `src/lib/` and use it in those three
+      places: the name contains the text ignoring case, or, when the typed
+      text has no accents itself, the name with its accents stripped does.
+      So "får" still doesn't find "Farinsocker". Leave the budget search's
+      behaviour, item matching and duplicate detection (`normalizeItemName`)
+      alone: å and a are different letters there. The searches Postgres runs
+      (command palette, planned meals, `list_inventory`) are out of scope.
+      Acceptance: unit tests for the helper cover "kottfars", "creme", "får"
+      against "Farinsocker" and a decomposed "ä"; an e2e test in `mobile` and
+      `desktop` finds a seeded "Köttfärs" item in Inventory and a recipe in
+      the Recipes tab by typing the name without its dots.
+
+- [ ] **GAP-113. Open a link written in a note** (impact: low, effort: S) —
+      a web address on the household notes board
+      (`src/components/household/household-notes.tsx:146`) or in a recipe's
+      notes on the recipe sheet
+      (`src/components/meal-planning/recipe-manager.tsx:1001`) is plain text,
+      so on a phone it has to be selected and copied by hand. KitchenOwl
+      opens addresses in item descriptions. Add one small component that
+      splits text into plain parts and `http(s)://` addresses, each address
+      checked with `normalizeSourceUrl` (`src/lib/recipe-source.ts`) and
+      shown as the recipe source link is: new tab, `rel="noopener
+      noreferrer"`, and an accessible name saying it opens in a new tab.
+      Punctuation after an address stays out of the link. Build React nodes,
+      never HTML strings, and don't fetch or preview the page. Shopping-line
+      notes stay plain: tapping one ticks the row. So do task notes, which
+      are cut to one line.
+      Acceptance: unit tests for the splitter cover two addresses in one
+      note, a trailing "." and ")", and `javascript:` left as text; an e2e
+      test in `mobile` and `desktop` adds a board note with an address, finds
+      the link by role with the right `href`, sees the line breaks kept and
+      no sideways scroll with a long address.
+
 ## Needs a decision before building
 
 - [ ] **AUTO-13. Receipts that arrive by themselves** `[!]` needs a product
