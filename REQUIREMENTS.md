@@ -8784,6 +8784,9 @@ tweaks, apart from the method (which Cook mode reads out as steps).
   host without `www.` (`sourceHost`) and whose accessible name says it
   opens in a new tab. The address is re-checked with `normalizeSourceUrl`
   before it reaches the `href`.
+- **Links in the notes** (GAP-113): a web address in the notes is a link on
+  the sheet and in Cook mode; see "Links in notes" under "Household notes
+  board".
 - **Copy as text** appends the notes and the source address after the steps.
   **Cook mode** shows the notes once, under the first step. Cook mode only
   opens for a recipe that has instructions (`canCook` in `recipe-manager.tsx`),
@@ -9417,8 +9420,22 @@ from a pure list/calendar app; this is the minimal version of it.
   above a flat, newest-first list. Each note shows its body (line breaks
   kept), the author's display name (or "Former member") and the date, with
   the year only when it isn't the current one. Add, edit, pin and delete;
-  no rich text. The row's buttons sit beside the byline, under the text, so
-  the text keeps a phone's full width.
+  no rich text, though a web address is a link (below). The row's buttons sit
+  beside the byline, under the text, so the text keeps a phone's full width.
+- **Links in notes** (GAP-113): an `http://` or `https://` address in a note
+  opens in a new tab. `LinkedText` (`src/components/shared/linked-text.tsx`)
+  does it for the board, a recipe's notes on its sheet and the same notes in
+  Cook mode. `splitLinks` (`src/lib/linked-text.ts`) cuts the text into plain
+  parts and addresses, and each address must pass `normalizeSourceUrl` (see
+  "Recipe source link and notes") before it reaches an `href`; anything else,
+  `javascript:` and a bare "example.com" included, stays text. Punctuation
+  after an address stays out of the link, and so does a closing bracket the
+  address didn't open. The link shows the address as typed, and its
+  accessible name adds "(opens in a new tab)". It's built from React nodes,
+  never an HTML string, and the page is never fetched or previewed.
+  Shopping-line notes stay plain, because tapping one ticks the row, and so
+  do task notes, which are cut to one line. `linked-text.test.ts`,
+  `e2e/note-links.spec.ts`.
 - **Dropped requests** (UX-205, M8): a request that never arrives (offline,
   a flaky mobile connection) is caught on Add note, Pin and Delete and
   shown as the `notes.saveFailed` toast instead of reaching the dashboard

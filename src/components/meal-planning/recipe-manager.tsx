@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { MEAL_TYPES, type MealType } from "@/app/dashboard/meal-planning/meal-types";
 import { RECIPE_TAGS, isRecipeTag, recipeMatchesTag, type RecipeTag } from "@/lib/recipe-tags";
+import { LinkedText } from "@/components/shared/linked-text";
 import { useUndoableDelete } from "@/components/shared/use-undoable-delete";
 import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import {
@@ -993,12 +994,15 @@ function RecipeRow({
               </ol>
             </section>
           )}
-          {/* GAP-70: the household's own notes sit under the method; the link
-              is a plain external one, shown as its host name. */}
+          {/* GAP-70: the household's own notes sit under the method, with
+              any web address in them a link (GAP-113); the source link is a
+              plain external one, shown as its host name. */}
           {notes && (
             <section className="flex flex-col gap-1">
               <h3 className="font-medium">{dict.recipeNotesLabel}</h3>
-              <p className="break-words whitespace-pre-line">{notes}</p>
+              <p className="break-words whitespace-pre-line">
+                <LinkedText text={notes} linkLabel={dict.recipeNotesLinkAriaLabel} />
+              </p>
             </section>
           )}
           {sourceHref && sourceHostName && (
