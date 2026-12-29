@@ -101,38 +101,6 @@ Parallel-safe except where noted.
 
 ### Maintainability
 
-- [ ] **MAINT-144. One loader for the household's Safe to spend** (impact: med, effort: S) —
-      `src/lib/weekly-digest.ts:113-239` has a private
-      `loadHouseholdSafeToSpend`, a copy of the exported one in
-      `src/lib/household-safe-to-spend.ts` (same five queries, same mapping
-      into `computeSafeToSpend`) that Home and the MCP budget tool use.
-      They already disagree when the budget month doesn't start on the 1st:
-      the digest's lookback starts at `addMonths(monthStart, -12)`, always
-      the 1st of a month, while Home and the Budget page start at the
-      period's own first day (`periodBounds`). With start day 25 on 10 Oct
-      2026 that is 1 Sep against 25 Sep 2025, so a category whose latest
-      `isRecurring` expense is dated 1–24 Sep 2025, with no recurring item
-      and nothing logged this period, is held back in the email and not on
-      Home (reproduced on mocked rows: 8,500 against 10,000). Every other
-      change has to be made in both by hand too, as UX-138, BUDGET-8 and
-      PERF-37 were. `RECURRING_LOOKBACK_MONTHS = 12` is also
-      declared four times (`budget/page.tsx:110`, both files above,
-      `mcp/tools/budget.ts:83`). Fix: keep the shared file's `periodBounds`
-      start, which is the right one, and have that file export a loader that
-      returns the full `computeSafeToSpend` result, with today's
-      `{ amount, status }` function as a thin wrapper so Home's cached shape
-      doesn't change; the digest calls it, its copy goes, and the constant
-      is exported once. The budget page keeps its own inline computation: it
-      already has the rows loaded. Money code: flag for careful review.
-      Acceptance: `weekly-digest.ts` no longer queries transactions,
-      templates, acks, planned bills or limits itself; a test runs the
-      digest and `loadHouseholdSafeToSpend` on the same mocked rows (a due
-      bill, a limited category, a month starting on the 25th) and gets the
-      same amount and status. Its transaction mock filters by `where.date`
-      as the database would, and the rows include such an expense from the
-      gap (10 Sep 2025, in a category without a limit), which both amounts
-      must leave out (the digest's fails today). The existing digest tests
-      pass unchanged.
 - [ ] **MAINT-140. Flaky: the Discover sheet isn't there after it is
       reopened** (medium, S) `[!]` — cause unknown; blocked until a failure
       leaves a trace. `e2e/recipe-discover.spec.ts:299`, "ask for ideas
@@ -670,67 +638,6 @@ recipes from a photo (GAP-54) and Bring!'s activity log (GAP-65). Not filed:
 location-based lists (PRODUCT.md, "Direction") and Monarch's emailed
 receipts (AUTO-13). Three gaps were left, one from our own refunds release
 and two from KitchenOwl's:
-
-- [ ] **GAP-111. Let an assistant log a refund** (impact: med, effort: S) —
-      the app can record a refund (GAP-90), but `add_transaction`
-      (`src/lib/mcp/tools/budget.ts:314`) and `add_personal_transaction`
-      (`src/lib/mcp/tools/personal-budget.ts:236`) can't: they take only a
-      positive amount and never send `refund`. Told "I got 200 kr back from
-      IKEA", an assistant can only log income, which is the mistake GAP-90
-      fixed. Add an optional `refund` boolean to both, passed on to the
-      existing actions, which already sign the amount and refuse a wrong
-      category or a bill payment. The amount and splits stay positive in the
-      call. The retry checks (`recentTransaction`, `recentPersonalTransaction`)
-      compare with stored rows, where a refund is negative, so match only
-      rows of the same kind (`isRefund`, which needs `type` added to both
-      selects) and compare amounts as typed, or a retried refund is logged
-      twice: `asTyped` (`src/lib/refund-calc.ts`) in `recentTransaction`, and
-      `Math.abs(row.amount)` in `recentPersonalTransaction`, whose rows have
-      no splits for `asTyped` to read (`update_personal_transaction` does the
-      same).
-      Signing the call's splits instead isn't enough: `sameSplit`
-      (`src/lib/mcp/tools/budget-shared.ts:214`) skips shares that aren't
-      above zero, so refunds split differently would look the same. Say in
-      both descriptions when to use it, and drop "They can't add one" from
-      REQUIREMENTS.md, "Refunds". Touches money: flag for careful review.
-      Acceptance: unit tests for both tools show that `refund: true` posts
-      `refund: "on"` with a positive amount, the same refund twice returns
-      `duplicate: true`, an equal purchase and refund are both logged, so are
-      two refunds split differently, and an income category returns the
-      action's error; `e2e/mcp-budget.spec.ts` adds a refund and sees it
-      listed as a negative `EXPENSE`.
-
-- [ ] **GAP-112. Find "Köttfärs" when someone types "kottfars"** (impact: med, effort: S) —
-      the budget search ignores accents
-      (`src/lib/budget-transaction-search.ts:10`), but the Inventory search
-      (`src/components/inventory/inventory-client.tsx:150`), the item catalog
-      (`src/components/inventory/catalog/item-catalog.tsx:57`) and the
-      Recipes tab (`src/app/dashboard/meal-planning/recipe-search.ts:12`,
-      shared with the assistant's `list_recipes`) only ignore case. On a
-      keyboard without å, ä and ö, or for "creme" against "Crème fraiche",
-      they say nothing matches, and the household adds or buys it again.
-      KitchenOwl's 0.8.1 release did this for its shopping items. Move the
-      match to one pure helper in `src/lib/` and use it in those three
-      places: the name contains the text ignoring case, or, when the typed
-      text has no accents itself, the name with its accents stripped does.
-      So "får" still doesn't find "Farinsocker". This differs on purpose
-      from Discover's rule (REQUIREMENTS.md, "Pantry matching uses both
-      languages"): `normalizeForSearch` (`src/lib/recipe-catalog/rank.ts:66`)
-      folds accents but not å/ä/ö, so "lok" must not find "lök". That
-      function also decides which ingredients count as in the pantry, where a
-      wrong match misleads, and Discover searches a large catalog. These
-      three filter the household's own names, where an extra hit costs less
-      than a miss. So don't reuse or change `normalizeForSearch`: Discover's
-      search, its tests in `rank.test.ts` and pantry matching stay as they
-      are. Record both rules and the reason in REQUIREMENTS.md, next to that
-      one, so they don't read as a contradiction. Leave the budget search's
-      behaviour, item matching and duplicate detection (`normalizeItemName`)
-      alone too. The searches Postgres runs
-      (command palette, planned meals, `list_inventory`) are out of scope.
-      Acceptance: unit tests for the helper cover "kottfars", "creme", "får"
-      against "Farinsocker" and a decomposed "ä"; an e2e test in `mobile` and
-      `desktop` finds a seeded "Köttfärs" item in Inventory and a recipe in
-      the Recipes tab by typing the name without its dots.
 
 - [ ] **GAP-113. Open a link written in a note** (impact: low, effort: S) —
       a web address on the household notes board

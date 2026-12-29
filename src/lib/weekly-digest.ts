@@ -7,11 +7,7 @@ import { emailLogoUrl, sendWeeklyDigestEmail } from "@/lib/email";
 import { getDictionaryForLocale } from "@/lib/i18n/dictionaries";
 import { defaultLocale, isLocale } from "@/lib/i18n/locales";
 import { EXPIRY_WARNING_DAYS } from "@/lib/inventory/expiry";
-import { computeSafeToSpend } from "@/lib/safe-to-spend-calc";
-import { ackPeriodKeyWindow, computeTemplateStatuses } from "@/lib/recurring-template-calc";
-import { getPlannedExpenseStatus, plannedItemType } from "@/lib/planned-expense-calc";
-import { categoryEnvelopes } from "@/lib/budget-category-limit";
-import { addMonths, normalizeStartDay, periodBounds, periodKeyOf } from "@/lib/budget-date-utils";
+import { loadHouseholdSafeToSpendResult } from "@/lib/household-safe-to-spend";
 import { getWeekStart, toDateKey } from "@/app/dashboard/meal-planning/date-utils";
 import { createDigestUnsubscribeToken } from "@/lib/digest-unsubscribe-token";
 import {
@@ -34,12 +30,6 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
 // Prisma queries, so an unbatched Promise.all over every household would
 // scale connection-pool pressure with household count.
 export const DIGEST_BATCH_SIZE = 10;
-
-// Same trailing window the household budget page gives computeSafeToSpend/
-// computeTemplateStatuses (RECURRING_LOOKBACK_MONTHS in
-// src/app/dashboard/budget/page.tsx) — the digest's headline must be the
-// exact number the Budget page shows, not a cheaper approximation of it.
-const RECURRING_LOOKBACK_MONTHS = 12;
 
 // WeeklyDigestSend rows only matter for the current week's idempotency
 // check; older ones are pruned on each run so the table stays tiny. A few
@@ -69,10 +59,6 @@ async function loadHouseholdDigestInput(
   // One day of slack past the warning threshold so the pure classifier
   // (getExpiryStatus) makes the actual call rather than this query.
   const expiryHorizon = new Date(now.getTime() + (EXPIRY_WARNING_DAYS + 1) * MS_PER_DAY);
-  // UX-134: the budget period the household is in today, which is its
-  // calendar month unless the owner moved the month start to payday.
-  const startDay = normalizeStartDay(budgetMonthStartDay);
-  const { start: monthStart, end: monthEnd } = periodBounds(periodKeyOf(now, startDay), startDay);
 
   const [members, mealEntries, completedTasks, inventoryItems, budgetCategoryCount] = await Promise.all([
     prisma.householdMember.findMany({
@@ -102,133 +88,10 @@ async function loadHouseholdDigestInput(
     completedTasks,
     memberNames: new Map(members.map((m) => [m.id, m.user.displayName])),
     inventoryItems,
+    // MAINT-144: Home's own loader, so the email can't show another number.
     budget:
-      budgetCategoryCount > 0 ? await loadHouseholdSafeToSpend(householdId, monthStart, monthEnd, startDay) : null,
+      budgetCategoryCount > 0 ? await loadHouseholdSafeToSpendResult(householdId, now, budgetMonthStartDay) : null,
   };
-}
-
-// The household Budget page's SafeToSpend computation (BudgetTabsSection in
-// src/app/dashboard/budget/page.tsx), narrowed to just the queries that
-// feed it.
-async function loadHouseholdSafeToSpend(householdId: string, monthStart: Date, monthEnd: Date, startDay: number) {
-  const lookbackStart = addMonths(monthStart, -RECURRING_LOOKBACK_MONTHS);
-  const [transactions, templates, acks, plannedExpenses, limitedCategories] = await Promise.all([
-    prisma.transaction.findMany({
-      where: { householdId, date: { gte: lookbackStart, lt: monthEnd } },
-      select: {
-        categoryId: true,
-        category: { select: { name: true } },
-        type: true,
-        amount: true,
-        date: true,
-        isRecurring: true,
-        recurringTemplateId: true,
-      },
-      orderBy: { date: "asc" },
-    }),
-    prisma.recurringTemplate.findMany({
-      where: { householdId, active: true },
-      select: {
-        id: true,
-        name: true,
-        categoryId: true,
-        type: true,
-        amount: true,
-        frequency: true,
-        active: true,
-        createdAt: true,
-      },
-    }),
-    // PERF-37: only acks inside the lookback window, like the transactions.
-    prisma.recurringTemplateAck.findMany({
-      where: { recurringTemplate: { householdId }, periodKey: ackPeriodKeyWindow(lookbackStart) },
-      select: { recurringTemplateId: true, periodKey: true },
-    }),
-    // BUDGET-8: planned bills, same filter as the Budget page — unpaid ones
-    // plus any paid this month or later (a bill paid after the month it was
-    // due in still counts as due in that month). Bills paid before this
-    // month can never be due or overdue now, so they're left out.
-    prisma.plannedExpense.findMany({
-      where: {
-        householdId,
-        OR: [
-          { transaction: { is: null } },
-          { transaction: { is: { date: { gte: monthStart } } } },
-        ],
-      },
-      select: {
-        id: true,
-        name: true,
-        amount: true,
-        dueDate: true,
-        categoryId: true,
-        category: { select: { type: true } },
-        transaction: { select: { date: true } },
-      },
-    }),
-    // UX-138: the limited categories, whose unspent remainder is held back,
-    // so the digest's number matches the Budget page's.
-    prisma.budgetCategory.findMany({
-      where: { householdId, type: "EXPENSE", monthlyLimit: { not: null } },
-      select: { id: true, type: true, monthlyLimit: true, rolloverEnabled: true, createdAt: true },
-    }),
-  ]);
-
-  let income = 0;
-  let expense = 0;
-  let savings = 0;
-  for (const t of transactions) {
-    if (t.date < monthStart) continue;
-    if (t.type === "INCOME") income += t.amount;
-    else if (t.type === "EXPENSE") expense += t.amount;
-    else savings += t.amount;
-  }
-
-  const statusRows = computeTemplateStatuses({
-    templates,
-    transactions: transactions.map((t) => ({ recurringTemplateId: t.recurringTemplateId, date: t.date })),
-    acks,
-    referenceDate: monthStart,
-    monthEnd,
-    startDay,
-  });
-
-  return computeSafeToSpend({
-    transactions: transactions.map((t) => ({
-      categoryId: t.categoryId,
-      categoryName: t.category.name,
-      type: t.type,
-      amount: t.amount,
-      date: t.date,
-      isRecurring: t.isRecurring,
-    })),
-    monthStart,
-    monthEnd,
-    categoryLimits: categoryEnvelopes({ categories: limitedCategories, transactions, monthStart, monthEnd, startDay }),
-    incomeSoFar: income,
-    expenseSoFar: expense,
-    savingsSoFar: savings,
-    templates: statusRows.map((row) => ({
-      id: row.template.id,
-      name: row.template.name,
-      categoryId: row.template.categoryId,
-      type: row.template.type,
-      amount: row.template.amount,
-      status: row.status,
-    })),
-    plannedExpenses: plannedExpenses.map((p) => ({
-      id: p.id,
-      name: p.name,
-      amount: p.amount,
-      categoryId: p.categoryId,
-      type: plannedItemType(p.category.type),
-      status: getPlannedExpenseStatus(
-        { dueDate: p.dueDate, paidAt: p.transaction?.date ?? null },
-        monthStart,
-        monthEnd,
-      ),
-    })),
-  });
 }
 
 export type HouseholdDigestResult = { sent: number; failed: number };

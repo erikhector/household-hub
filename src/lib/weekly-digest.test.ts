@@ -137,6 +137,7 @@ const { reportErrorMock } = vi.hoisted(() => ({ reportErrorMock: vi.fn() }));
 vi.mock("@/lib/report-error", () => ({ reportError: reportErrorMock }));
 
 const { prisma } = await import("@/lib/prisma");
+const { loadHouseholdSafeToSpend } = await import("@/lib/household-safe-to-spend");
 const { runWeeklyDigest, sendHouseholdDigest, digestWeekKey, DIGEST_BATCH_SIZE } = await import("@/lib/weekly-digest");
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -428,6 +429,47 @@ describe("budget month start day", () => {
     expect(prisma.household.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ select: expect.objectContaining({ budgetMonthStartDay: true }) }),
     );
+  });
+
+  // MAINT-144: the email once had its own copy of the loader, whose lookback
+  // began on 1 Sep 2025 here instead of the period's own first day, 25 Sep.
+  it("shows the same amount and status as Home, leaving out an expense from before the lookback", async () => {
+    const row = { isRecurring: false, recurringTemplateId: null };
+    const transactions = [
+      { ...row, categoryId: "salary", category: { name: "Salary" }, type: "INCOME", amount: 4400, date: new Date(2026, 8, 25) },
+      { ...row, categoryId: "food", category: { name: "Food" }, type: "EXPENSE", amount: 1200, date: new Date(2026, 9, 2) },
+      // In the gap between the two starts, in a category without a limit.
+      { ...row, categoryId: "insurance", category: { name: "Insurance" }, type: "EXPENSE", amount: 1500, date: new Date(2025, 8, 10), isRecurring: true },
+    ];
+    // Honours the date filter, as the database would.
+    transactionFindManyMock.mockImplementation(async ({ where }: { where: { date: { gte: Date; lt: Date } } }) =>
+      transactions.filter((t) => t.date >= where.date.gte && t.date < where.date.lt),
+    );
+    addUser("u1");
+    addHousehold(
+      "h1",
+      ["u1"],
+      {
+        inventoryItems: [],
+        budgetCategoryCount: 4,
+        limitedCategories: [
+          { id: "food", type: "EXPENSE", monthlyLimit: 3000, rolloverEnabled: false, createdAt: new Date(2026, 0, 1) },
+        ],
+        plannedExpenses: [
+          { id: "p1", name: "Dentist", amount: 1000, dueDate: new Date(2026, 9, 20), categoryId: "health", category: { type: "EXPENSE" }, transaction: null },
+        ],
+      },
+      25,
+    );
+
+    const home = await loadHouseholdSafeToSpend("h1", OCT_10, 25);
+    await run(OCT_10);
+
+    // 4400 in, 1200 spent, 1800 left of the food limit and a 1000 bill due.
+    expect(home).toEqual({ amount: 400, status: "tight" });
+    const { text } = sendWeeklyDigestEmailMock.mock.calls[0][0];
+    expect(text).toContain("Remaining after expenses and savings this month: 400.00");
+    expect(text).toContain("It's getting tight for the rest of the month.");
   });
 });
 

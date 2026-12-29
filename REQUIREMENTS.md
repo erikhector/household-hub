@@ -1127,7 +1127,9 @@ every lookup the old one did.
       come in the inventory page's order (`orderBy name asc` in
       `loadCatalog`, kept as given by `buildCatalog`), not a JS
       `localeCompare`. A search box above every chip narrows rows by name
-      (and keeps a duplicate group while any member matches) (UX-131).
+      (and keeps a duplicate group while any member matches) (UX-131). It
+      ignores accents as the Inventory search does (GAP-112, under "Pantry
+      matching uses both languages").
     - **Possible duplicates**: the groups below.
     - **Never stocked**: quantity 0, no `PriceHistory`, never on a bought
       list row (`isNeverStocked`).
@@ -4310,11 +4312,14 @@ limit.
   are of what went out before refunded categories below zero, and "less than
   usual" stops at 100%. The CSV exports keep the plain negative amount. A
   refund can't be split by category; log one per category instead.
-- **Assistants** see a refund as an `EXPENSE` with a negative amount.
-  `update_transaction` and `update_personal_transaction` take positive numbers
-  and keep it a refund. They can't add one.
+- **Assistants** see a refund as an `EXPENSE` with a negative amount. They log
+  one with `refund: true` on `add_transaction` or `add_personal_transaction`
+  (GAP-111), the amount and any split still positive, and the actions refuse
+  the same categories and bill payments. `update_transaction` and
+  `update_personal_transaction` take positive numbers and keep it a refund.
 
-Covered by `e2e/expense-refund.spec.ts`.
+Covered by `e2e/expense-refund.spec.ts`, and for assistants by
+`e2e/mcp-budget.spec.ts`.
 
 ### Split an expense by category (GAP-101)
 
@@ -8139,6 +8144,19 @@ its pantry. Design: `docs/archive/RECIPE_DISCOVERY_DESIGN.md`.
   English names that happen to share letters. `normalizeForSearch` folds
   accents but not å/ä/ö, which are separate letters in Swedish ("lok" must not
   find "lök"). Search is a plain substring match, never a RegExp.
+- **The household's own lists search more loosely (GAP-112).** The Inventory
+  search, the item catalog and the Recipes tab (with the assistant's
+  `list_recipes`) use `nameMatchesSearch` (`src/lib/name-search.ts`): the
+  name contains the typed text ignoring case, or, when the typed text has no
+  accents itself, the name with its accents stripped does, å/ä/ö included.
+  So "kottfars" finds "Köttfärs", "creme" finds "Crème fraiche" and "lok"
+  does find "lök", but "får" doesn't find "Farinsocker". This differs from
+  `normalizeForSearch` above on purpose. That function also decides which
+  ingredients count as in the pantry, where a wrong match misleads, and
+  Discover searches a large catalog. These lists hold only the household's
+  own names, where an extra hit costs less than a miss: told there is no
+  match, the household adds or buys the thing again. Tested in
+  `src/lib/name-search.test.ts` and `e2e/accent-search.spec.ts`.
 - **Saved recipes are hidden.** A catalog recipe whose `en` or `sv` name
   equals a saved recipe's name (normalised as above) is dropped, so Discover
   never offers what the household already has, even after the household
@@ -10060,8 +10078,8 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
     with chicken?" and "what haven't we cooked in a while?" as the Recipes
     tab does, with the tab's own helpers. `search` matches the name, an
     ingredient or a sub-recipe (`recipeMatchesQuery` in `recipe-search.ts`,
-    shared with `RecipeManager`), `tag` filters through `recipeMatchesTag`
-    (vegan counts as vegetarian and dairy-free), and `sort` takes the tab's
+    shared with `RecipeManager`; accents as in GAP-112), `tag` filters
+    through `recipeMatchesTag` (vegan counts as vegetarian and dairy-free), and `sort` takes the tab's
     four orders (`sortRecipes`: `name` by default, `lastCooked` with never
     cooked first, `mostCooked`, `newest`). They combine with
     `favoritesOnly` and `cookSoonOnly`. Each recipe also has `timesCooked`
@@ -10210,7 +10228,9 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
     bill and split for a transaction, and both members, amount and date for
     a repayment. Two splits are the same when every member's share and paid
     amount match, in any order; a member with neither is ignored, since the
-    action doesn't store them. Another member's equal purchase never
+    action doesn't store them. A refund (GAP-90) is compared as it was
+    typed, positive, and only matches another refund, so an equal purchase
+    and refund are both logged. Another member's equal purchase never
     matches. `allowDuplicate: true` skips the check, for when the user
     means a second one (two bus tickets). The guard is in the tools
     (`sameMoney` and `sameSplit` in `budget-shared.ts`), so the app's own
@@ -12954,8 +12974,12 @@ approximating them, so the email never disagrees with the app.
     and savings" headline and its healthy/tight/over line, computed exactly
     as the Budget page does (`computeTemplateStatuses` +
     `computeSafeToSpend` over the same 12-month lookback, and the same
-    due and overdue planned bills, see "Planned bills"). Left out when the
-    household has no categories, or nothing logged or due this month.
+    due and overdue planned bills, see "Planned bills"). It comes from
+    `loadHouseholdSafeToSpendResult` (`household-safe-to-spend.ts`), the
+    loader behind Home's `loadHouseholdSafeToSpend` too (MAINT-144), so the
+    email and Home show the same number whatever day the budget month
+    starts on. Left out when the household has no categories, or nothing
+    logged or due this month.
   - Lists are capped at 10 entries with "…and N more". All user-entered
     text is HTML-escaped.
 - **Language**: each recipient's stored account locale (`User.locale`, the

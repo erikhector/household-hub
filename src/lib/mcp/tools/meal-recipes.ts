@@ -50,7 +50,7 @@ export function registerRecipeTools(server: McpServer) {
         search: z
           .string()
           .optional()
-          .describe("Only recipes with this text in the name, an ingredient or a sub-recipe's name, ignoring case."),
+          .describe("Only recipes with this text in the name, an ingredient or a sub-recipe's name, ignoring case, and accents when the text has none (kottfars finds Köttfärs)."),
         tag: z
           .enum(RECIPE_TAGS)
           .optional()

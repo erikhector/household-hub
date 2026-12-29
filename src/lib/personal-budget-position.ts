@@ -55,7 +55,7 @@ import {
 
 // PERF-2: how far behind the viewed period the user's own transactions are
 // read. Same trade-off as the household budget's RECURRING_LOOKBACK_MONTHS
-// (src/app/dashboard/budget/page.tsx, SCALE-F): the "not yet logged" estimate
+// (src/lib/budget-date-utils.ts, SCALE-F): the "not yet logged" estimate
 // looks for a category's latest recurring expense dated before the period,
 // the YEARLY template status needs its calendar year, GAP-21's category
 // rollover reaches back to January of the viewed year (at most 11 months,
