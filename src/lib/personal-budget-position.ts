@@ -304,8 +304,9 @@ export async function loadPersonalBudgetPosition({
     if (!memberId) continue;
     const mySplit = tx.splits.find((s) => s.householdMemberId === memberId)!;
     // A payer-only row (amountOwed 0, see TransactionSplit's doc comment)
-    // isn't a cost for this user, so it doesn't belong in their budget.
-    if (mySplit.amountOwed <= 0) continue;
+    // isn't a cost for this user, so it doesn't belong in their budget. A
+    // negative share is their part of a refund (GAP-90), which does.
+    if (mySplit.amountOwed === 0) continue;
     const household = householdByMemberId.get(memberId);
     const splits = tx.splits.map((s) => ({
       householdMemberId: s.householdMemberId,
@@ -321,7 +322,7 @@ export async function loadPersonalBudgetPosition({
       householdId: household?.id ?? "",
       householdName: household?.name ?? "",
       paidByNames: tx.splits
-        .filter((s) => s.amountPaid > 0)
+        .filter((s) => s.amountPaid !== 0)
         .map((s) => s.householdMember.user.displayName),
       yourPaid: mySplit.amountPaid,
       leftDue: remainingDue({ amount: tx.amount, splits }),

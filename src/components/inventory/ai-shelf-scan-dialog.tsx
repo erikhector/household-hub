@@ -45,6 +45,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ComboField } from "@/components/inventory/combo-field";
 import { bulkCreateInventoryItemsAction, bulkSetInventoryQuantitiesAction } from "@/app/dashboard/inventory/actions";
+import { saveShelfRestock } from "@/components/inventory/shelf-restock";
+import { guardRequest } from "@/components/shared/guard-request";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
+import { useOpenSession } from "@/components/shared/use-dialog-form-action";
 import { showAutoAddedToast } from "@/components/shopping/auto-added-toast";
 import { scanShelfPhotoAction, type ScanShelfMode } from "@/lib/actions/inventory-scan";
 import { fileToResizedDataUrl } from "@/lib/image-resize";
@@ -94,6 +98,7 @@ export function AiShelfScanDialog({
   const [location, setLocation] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+  const session = useOpenSession(open);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const libraryInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -105,6 +110,8 @@ export function AiShelfScanDialog({
         return t.rateLimitedError;
       case "provider_busy":
         return t.providerBusyError;
+      case "request_failed":
+        return t.requestFailedError;
       default:
         return t.analysisFailedError;
     }
@@ -152,7 +159,7 @@ export function AiShelfScanDialog({
     }
     setPhotoPreview(dataUrl);
 
-    const result = await scanShelfPhotoAction(dataUrl, mode);
+    const result = await guardRequest(() => scanShelfPhotoAction(dataUrl, mode), { error: "request_failed" });
     if (result.error) {
       setPhase("error");
       setErrorMessage(errorMessageFor(result.error));
@@ -203,25 +210,30 @@ export function AiShelfScanDialog({
     });
   }
 
+  // What goes wrong in the review is a toast, like "Paste a list" and "Scan
+  // multiple": a scan is up to 40 rows, so a line at the top of the list is far
+  // out of view from the buttons at its end (UX-231, M5).
   async function handleAddAll() {
     if (rows.some((row) => !row.name.trim())) {
-      setErrorMessage(dict.bulkScan.nameRequiredError);
+      toast.error(dict.bulkScan.nameRequiredError);
       return;
     }
     setSubmitting(true);
-    setErrorMessage(null);
-    const result = await bulkCreateInventoryItemsAction(
-      rows.map((row) => ({ name: row.name.trim(), quantity: parseDecimal(row.quantity) || 0, unit: "pcs" })),
-      { category: category.trim() || undefined, location: location.trim() || undefined },
+    const sentFrom = session.current;
+    const result = await settleOptimisticAction(
+      () =>
+        bulkCreateInventoryItemsAction(
+          rows.map((row) => ({ name: row.name.trim(), quantity: parseDecimal(row.quantity) || 0, unit: "pcs" })),
+          { category: category.trim() || undefined, location: location.trim() || undefined },
+        ),
+      dict.saveFailedToast,
     );
     setSubmitting(false);
-    if (result.error) {
-      setErrorMessage(result.error);
-      return;
-    }
+    if (!result) return;
     const added = result.added ?? 0;
     if (added > 0) toast.success(format(plural(added, dict.bulkScan.addedToast), { count: added }));
-    handleOpenChange(false);
+    // A scan opened since this one was closed stays as it is.
+    if (session.current === sentFrom) handleOpenChange(false);
   }
 
   // Restock mode's submit: matched rows overwrite an existing item's
@@ -230,40 +242,38 @@ export function AiShelfScanDialog({
   // shelf that's mostly restocked items plus one thing new to the pantry).
   async function handleApplyRestock() {
     if (rows.some((row) => !row.name.trim())) {
-      setErrorMessage(dict.bulkScan.nameRequiredError);
+      toast.error(dict.bulkScan.nameRequiredError);
       return;
     }
     setSubmitting(true);
-    setErrorMessage(null);
+    const sentFrom = session.current;
 
-    const matched = rows.filter((row): row is Row & { matchedItemId: string } => Boolean(row.matchedItemId));
-    const unmatched = rows.filter((row) => !row.matchedItemId);
-
-    const [updateResult, createResult] = await Promise.all([
-      matched.length > 0
-        ? bulkSetInventoryQuantitiesAction(
+    const { error, updated, added, autoAdded, pending } = await saveShelfRestock(
+      rows,
+      {
+        update: (matched) =>
+          bulkSetInventoryQuantitiesAction(
             matched.map((row) => ({ itemId: row.matchedItemId, quantity: parseDecimal(row.quantity) || 0 })),
-          )
-        : Promise.resolve<Awaited<ReturnType<typeof bulkSetInventoryQuantitiesAction>>>({ updated: 0 }),
-      unmatched.length > 0
-        ? bulkCreateInventoryItemsAction(
+          ),
+        create: (unmatched) =>
+          bulkCreateInventoryItemsAction(
             unmatched.map((row) => ({ name: row.name.trim(), quantity: parseDecimal(row.quantity) || 0, unit: "pcs" })),
             { category: category.trim() || undefined, location: location.trim() || undefined },
-          )
-        : Promise.resolve<Awaited<ReturnType<typeof bulkCreateInventoryItemsAction>>>({ added: 0 }),
-    ]);
+          ),
+      },
+      dict.saveFailedToast,
+    );
     setSubmitting(false);
 
-    if (updateResult.error || createResult.error) {
-      setErrorMessage(updateResult.error || createResult.error || t.analysisFailedError);
-      return;
-    }
-    const updated = updateResult.updated ?? 0;
-    const added = createResult.added ?? 0;
     if (updated > 0) toast.success(format(plural(updated, t.updatedToast), { count: updated }));
     if (added > 0) toast.success(format(plural(added, dict.bulkScan.addedToast), { count: added }));
-    showAutoAddedToast(updateResult.autoAdded, dict.autoAdd);
-    handleOpenChange(false);
+    showAutoAddedToast(autoAdded, dict.autoAdd);
+    // Last, so it lies on top of what the other half's toasts say was saved.
+    if (error) toast.error(error);
+    if (session.current !== sentFrom) return;
+    // What did get through leaves the list, so a retry doesn't add it twice.
+    if (error) setRows(pending);
+    else handleOpenChange(false);
   }
 
   const pickerMenu = (
@@ -367,7 +377,9 @@ export function AiShelfScanDialog({
 
           {phase === "error" && (
             <div className="flex flex-col gap-3">
-              <p className="text-sm text-destructive">{errorMessage}</p>
+              <p role="alert" className="text-sm text-destructive">
+                {errorMessage}
+              </p>
               {configured && pickerMenu}
             </div>
           )}
@@ -377,7 +389,6 @@ export function AiShelfScanDialog({
               <p className="text-sm text-muted-foreground">
                 {mode === "restock" ? t.reviewSubtitleRestock : t.reviewSubtitle}
               </p>
-              {errorMessage && <p className="text-sm text-destructive">{errorMessage}</p>}
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5">
@@ -454,7 +465,7 @@ export function AiShelfScanDialog({
               </BulkReviewList>
 
               <DialogFooter className="sm:justify-between">
-                <Button type="button" variant="outline" onClick={() => reset()}>
+                <Button type="button" variant="outline" disabled={submitting} onClick={() => reset()}>
                   <Camera className="size-4" />
                   {t.tryAgain}
                 </Button>

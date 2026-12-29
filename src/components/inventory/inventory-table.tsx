@@ -275,11 +275,8 @@ export function InventoryTable({
     const field = bulkField;
     const value = bulkValue;
     startTransition(async () => {
-      const result = await bulkUpdateFieldAction(ids, field, value);
-      if (result.error) {
-        toast.error(result.error);
-        return;
-      }
+      const result = await settleOptimisticAction(() => bulkUpdateFieldAction(ids, field, value), dict.saveFailedToast);
+      if (!result) return;
       const count = result.updated ?? ids.length;
       // A bulk unit change leaves items holding stock alone (MATCH-6), so
       // the toast says how many and why, rather than "Updated 0".

@@ -132,6 +132,8 @@ export const sv = {
     invalidDueDate: "Ogiltigt förfallodatum",
     billNameTooLong: "Namnet får vara högst 100 tecken",
     amountPositive: "Beloppet måste vara större än noll",
+    refundNeedsExpenseCategory: "Bara en utgiftskategori kan få pengar tillbaka",
+    refundPaysBill: "En betalning som upprepas eller betalar en planerad räkning kan inte vara pengar tillbaka. Lägg till pengarna för sig.",
     amountFormat: "Skriv beloppet med högst två decimaler och utan tusentalsavgränsare, till exempel 1200 eller 1200,50",
     categoryRequired: "Välj en kategori",
     splitInvalid: "Ogiltig delning",
@@ -227,7 +229,7 @@ export const sv = {
     dateRequired: "Ange ett datum",
     chooseRepeatFrequency: "Välj hur ofta detta upprepas",
     transactionNotFound: "Transaktionen hittades inte",
-    expenseNotSplittable: "Bara en vanlig utgift kan delas upp på kategorier, inte en som är delad, upprepas eller betalar en planerad räkning",
+    expenseNotSplittable: "Bara en vanlig utgift kan delas upp på kategorier, inte pengar tillbaka eller en som är delad, upprepas eller betalar en planerad räkning",
     expenseSplitCategory: "Välj en annan utgiftskategori än den utgiften ligger i",
     expenseSplitTooMuch: "Flytta mindre än hela utgiften",
     expenseChanged: "Utgiften ändrades precis. Försök igen.",
@@ -1584,6 +1586,7 @@ export const sv = {
       },
       undo: "Ångra",
       undoneToast: 'Borttagen från "{list}"',
+      undoFailedToast: "Det gick inte igenom. Kontrollera anslutningen och försök igen.",
     },
     title: "Lager",
     subtitle: "Vad som finns hemma just nu.",
@@ -1789,6 +1792,7 @@ export const sv = {
       },
       noItemsFoundError: "Kunde inte identifiera något på fotot. Prova ett tydligare, närmare foto.",
       analysisFailedError: "Något gick fel när fotot analyserades. Försök igen.",
+      requestFailedError: "Det gick inte igenom. Kontrollera anslutningen och försök igen.",
       rateLimitedError: "För många skanningar på kort tid — vänta lite och försök igen.",
       providerBusyError: "AI-tjänsten är upptagen just nu — vänta en stund och försök igen.",
       notConfiguredError: "AI-hyllskanning är inte konfigurerat för den här appen än.",
@@ -1888,6 +1892,10 @@ export const sv = {
     undoMarkEmpty: "Ångra",
     markEmptyUndoneToast: "{name} har sin gamla mängd igen",
     saveFailedToast: "Det gick inte att spara. Kontrollera anslutningen och försök igen.",
+    // UX-231: for a save that a retry would count twice (adding an item, a
+    // scan's +1). A lost request and a lost answer look the same from here,
+    // so it can't say the save failed.
+    saveUnconfirmed: "Vi kunde inte bekräfta att det sparades. Kolla lagret innan du försöker igen.",
     // UX-35: swipe row actions (see SwipeRow). Visible on the row only
     // while it's being swiped; the row's own buttons stay the named path.
     swipe: {
@@ -2120,6 +2128,7 @@ export const sv = {
         title: "Slå ihop med {name}",
         description: "Allt nedan flyttas till {name} och de ihopslagna varorna tas bort. Det går inte att ångra.",
         loading: "Kollar vad som flyttas…",
+        tryAgain: "Försök igen",
         adds: "{amount} → lägger till {converted}",
         needsFactor: "{from} går inte att räkna om till {to}. Hur mycket är det?",
         factorLabel: "Hur många {other} är 1 {lead}?",
@@ -3298,6 +3307,12 @@ export const sv = {
     recurringLabel: "Detta återkommer",
     repeatsLabel: "Upprepas",
     repeatsHint: "Läggs även till som en månadspost under Återkommande, redan loggad för den här månaden.",
+    // GAP-90: "pengar tillbaka", as "återbetalning" is one member paying
+    // another back (balances).
+    refundLabel: "Det här är pengar tillbaka",
+    refundHint: "Minskar det du har spenderat i kategorin.",
+    refundBadge: "Pengar tillbaka",
+    refundAddedToast: "{amount} tillbaka i {category}",
     frequencyLabel: "Frekvens",
     frequencyWeekly: "Varje vecka",
     frequencyMonthly: "Varje månad",
@@ -3614,6 +3629,14 @@ export const sv = {
       overpaidWarning: "Betalningarna summerar till {paid}, mer än totalen {amount}.",
       leftDueHint: "{amount} återstår att betala.",
       leftDue: "{amount} kvar att betala",
+      receivedByBadge: "Mottaget av {name}",
+      // GAP-90: the same editor while "This is a refund" is on.
+      refund: {
+        paidColumn: "Mottaget",
+        paidAriaLabel: "Mottaget av {name}",
+        overpaidWarning: "De mottagna beloppen summerar till {paid}, mer än totalen {amount}.",
+        leftDueHint: "{amount} har inte kommit tillbaka än.",
+      },
     },
     balances: {
       title: "Vem är skyldig vem",
@@ -3872,6 +3895,12 @@ export const sv = {
     recurringLabel: "Detta upprepas",
     repeatsLabel: "Upprepas",
     repeatsHint: "Läggs även till som en månadspost under Återkommande, redan loggad för den här månaden.",
+    // GAP-90: "pengar tillbaka", as "återbetalning" is one member paying
+    // another back (balances).
+    refundLabel: "Det här är pengar tillbaka",
+    refundHint: "Minskar det du har spenderat i kategorin.",
+    refundBadge: "Pengar tillbaka",
+    refundAddedToast: "{amount} tillbaka i {category}",
     frequencyLabel: "Frekvens",
     frequencyWeekly: "Varje vecka",
     frequencyMonthly: "Varje månad",
@@ -4087,6 +4116,7 @@ export const sv = {
       sharedBadge: "Delad",
       yourShare: "Din andel",
       paidBy: "Betalad av {name}",
+      receivedBy: "Mottaget av {name}",
       viewInHouseholdBudget: "Visa i {household}s budget →",
       leftDue: "{amount} kvar att betala",
       costsTitle: "Delat med ditt hushåll",
@@ -4129,6 +4159,14 @@ export const sv = {
       paidAriaLabel: "Betalt av {name}",
       overpaidWarning: "Betalningarna summerar till {paid}, mer än totalen {amount}.",
       leftDueHint: "{amount} återstår att betala.",
+      // GAP-90: the same editor while "This is a refund" is on.
+      refund: {
+        paidColumn: "Mottaget",
+        paidAriaLabel: "Mottaget av {name}",
+        overpaidWarning: "De mottagna beloppen summerar till {paid}, mer än totalen {amount}.",
+        leftDueHint: "{amount} har inte kommit tillbaka än.",
+        splitSummary: "Du fick pengarna tillbaka, delas med {members}.",
+      },
     },
     glance: {
       title: "{month} i korthet",

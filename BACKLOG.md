@@ -101,24 +101,6 @@ Parallel-safe except where noted.
 
 ### Maintainability
 
-- [ ] **MAINT-143. Unit-test the assistant's task tools, and make "done" work on a skipped chore** (impact: med, effort: S) —
-      `src/lib/mcp/tools/tasks.ts` is the one tool group registered in
-      `server.ts` with no unit test beside it (only a create/tick/reopen
-      pass in `e2e/mcp.spec.ts:152`), and it hides a wrong answer: a
-      repeating chore closed by a skip is neither open nor upcoming, so
-      `set_task_done` with `done: true` takes the "already done" shortcut
-      (`tasks.ts:171-172`), says `{ ok: true, done: true }` and records
-      nothing: no completion, no next turn, no "uses up", no acorn.
-      `list_tasks` doesn't say a chore is skipped either, so the assistant
-      can't tell. Fix: when `isClosedBySkipOnly` (`tasks/recurrence.ts`) and
-      `done` is true, lift the skip and then complete it, through
-      `toggleTaskCompletedAction` both times, stopping on the first error;
-      add `skippedUntil` to the `list_tasks` rows.
-      Acceptance: a new `tasks.test.ts` in the style of `household.test.ts`
-      covers every tool: reads scoped by the session's household, an unknown
-      id refused, `update_task` keeping the fields left out (rotation
-      included), `set_task_done` not toggling a task already in that state,
-      and a skipped chore marked done ending up completed (fails today).
 - [ ] **MAINT-144. One loader for the household's Safe to spend** (impact: med, effort: S) —
       `src/lib/weekly-digest.ts:113-239` has a private
       `loadHouseholdSafeToSpend`, a copy of the exported one in
@@ -184,117 +166,6 @@ Parallel-safe except where noted.
       declare `eslint` peers up to `^9`, so 10 only installs by overriding
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
-
-### UX
-
-- [ ] **UX-231. Keep Inventory on screen when a save doesn't get through** (impact: high, effort: L) —
-      a request that never arrives (weak signal in a cellar or a shop) still
-      replaces the whole Inventory page with "This page hit a problem", and
-      a half-typed Add item form goes with it. UX-220, UX-222 and UX-225
-      fixed this for tasks, budgets and profile. Reproduced with
-      `dropServerActions` on Pixel 7 and at 320 px. Breaks M5 and M8.
-      Error page: Mark as empty, Mark opened, Freeze and Add to shopping
-      list (`src/components/inventory/use-item-handlers.ts`), the bulk
-      bar's Apply (`inventory-table.tsx:278`), Add item
-      (`add-item-dialog.tsx`), "Correct, next" in Check stock
-      (`stock-check-dialog.tsx:104`), "Not duplicates"
-      (`catalog/item-catalog.tsx`) and, on Pixel 7, Save in the item page's
-      conversion dialog (`item-page/item-units-and-usage.tsx`).
-      Stuck: "Paste a list" leaves its Add button spinning and disabled for
-      good (`bulk-paste-dialog.tsx:141`), and the merge preview stays on
-      "Checking what will move…" with no Cancel
-      (`catalog/merge-preview.tsx:57`). Silent: a typed barcode in Scan is
-      cleared and nothing is said (`stock-scan-dialog.tsx:162`).
-      From the code, not driven, the same unguarded calls:
-      - Error page: add to existing and Edit item (`add-item-dialog.tsx`),
-        the quick row (`quick-add-bar.tsx:47`), the starter kits
-        (`starter-kit-picker.tsx:50`), Change unit
-        (`item-page/change-unit-dialog.tsx:61`), deleting a conversion
-        (`item-units-and-usage.tsx:87`), removing a learned name
-        (`item-page/item-alias-list.tsx:25`), the merge itself
-        (`merge-preview.tsx:105`), and in Scan (`stock-scan-dialog.tsx`)
-        "Add as new item" (`:203`), linking to an item (`:221`), a scan's
-        Undo (`:239`) and add to list (`:262`). Those last two mark the log
-        entry before the call, so a failure must take the mark off again.
-      - Stuck: the "Scan multiple" save (`bulk-scan-dialog.tsx:144`) and
-        both shelf-scan saves (`ai-shelf-scan-dialog.tsx:214`, `:243`) keep
-        their button disabled; the shelf photo's analysis (`:156`) stays on
-        "analyzing"; and Add item's own barcode scanner stays on its lookup
-        spinner (`src/components/shared/barcode-scanner.tsx:239`, shared
-        with the shopping list).
-      - Silent: the Undo buttons of the `use-item-handlers.ts` toasts and of
-        the "Added … to list" toast
-        (`src/components/shopping/auto-added-toast.ts`), the barcode lookup
-        in "Scan multiple" (`bulk-scan-dialog.tsx:94`, the "scanned" toast
-        never shows), and remembering the filters
-        (`inventory-client.tsx:121`).
-      Fix with the existing helpers: `settleOptimisticAction` for taps,
-      `guardFormAction` plus `useKeptFormValues` for forms, and a Try again
-      in the merge preview. The two barcode lookups carry on as if no
-      product was found, and the filters only need a quiet catch.
-      A lost request and a lost response both just reject, so no helper can
-      tell them apart, and both existing messages (`errors.requestFailed`,
-      `inventory.saveFailedToast`) say the save failed. Add item therefore
-      needs its own message in `en.ts` and `sv.ts` that is true either way,
-      e.g. "We couldn't confirm that was saved. Check your inventory before
-      trying again.", passed to `guardFormAction`. Use it too where a retry
-      would also count twice: the quick row, add to existing, and Scan's
-      barcode, "Add as new item", link and Undo. Everything else keeps the
-      connection message.
-      Acceptance: a new spec in `mobile` and `desktop` drops the request for
-      each action above that shows a message. Each time the page or dialog
-      stays, typed values are kept, no button is left disabled, and after
-      `restore()` the same action works. Add item and the others named with
-      it show the "couldn't confirm" message; the rest show the connection
-      message. With the `"response"` lost, Add item shows that same message
-      and the item is there after a reload. The calls that need a camera or
-      a real AI answer (Add item's scanner, "Scan multiple", the shelf-scan
-      saves) may be covered by unit tests of their failure handling instead.
-
-### Budget
-
-- [ ] **GAP-90. Record a refund against an expense category** (impact: high, effort: M) —
-      return a 400 kr jacket and Squirrel has nowhere to put the money:
-      every expense must be above zero (`transactionSchema` in
-      `budget/transaction-actions.ts` and its twin in
-      `personal-budget/actions.ts`), and logged as income it inflates income
-      and Safe to spend while Clothes stays over its limit.
-      Add a "This is a refund" switch to Add/Edit expense on both budgets.
-      The amount is still typed as a positive number; the action stores it
-      negative on the `EXPENSE` row, so sums net it out. No migration. A
-      split refund stores the original shares negated (owed and paid), so
-      settle-up reverses who owes what. Refunds are for expense categories
-      only, and not for a row that pays a recurring item or a planned bill.
-      Most sums need no change, but some share code keeps only values above
-      zero and would silently drop a split refund: the split parser's last
-      filter (`transaction-actions.ts:169`), `mySplit.amountOwed <= 0` and
-      `amountPaid > 0` in `src/lib/personal-budget-position.ts:308` and
-      `:324`. There, zero means "not part of it" and a negative counts.
-      Rollover also ignores a refund that takes a month below zero:
-      `carryForward` (`src/lib/budget-rollover-calc.ts:120`) subtracts
-      `Math.max(month.spent, 0)`. Rule: the refund nets out there too, so
-      subtract `month.spent` as it is, and change the test that pins the old
-      rule ("ignores a negative spent figure" in
-      `budget-rollover-calc.test.ts`: limit 100, spent -50 then carries 150).
-      The outer clamp stays: an overspent month still carries 0, never a debt.
-      Check every other sign test, and charts, CSV export, "Split by
-      category", and the assistant tools that list or edit transactions, for
-      a negative expense. Letting an assistant add a refund is a later item.
-      Money code: flag for careful review.
-      Acceptance: unit tests show a refund lowers category spend and raises
-      Safe to spend by the same amount in a category without a limit; with a
-      500 limit and rollover on, 400 spent in one month and refunded the
-      next, with nothing else bought, carries 1,000 into the third month
-      (600 today); for a 50/50 split bill one member paid, refunding all of
-      it clears the other member's debt from it, refunding half of it halves
-      that debt, and each member's personal budget spending goes down by
-      their share of the refund; editing a refund keeps it a refund; a typed
-      negative amount is still refused. An e2e test on `mobile` and
-      `desktop` adds a refund, sees the category's spent amount drop and the
-      row shown as a "+" amount labelled "Refund", and still does after a
-      reload.
-      Decided 2026-12-28 by owner: option 1, a refund switch storing a
-      negative amount. See #1895.
 
 ---
 
@@ -544,7 +415,8 @@ suggestions, task rotation, loyalty cards (GAP-68), and chore points
 (REQUIREMENTS.md "Household tasks" rules them out). Two gaps were left:
 GAP-89 (tell the household you're going shopping), since built (see
 REQUIREMENTS.md, "Tell the household you're going shopping"), and
-refunds against an expense category: GAP-90, now under "Phase 1".
+refunds against an expense category (GAP-90), since built (see
+REQUIREMENTS.md, "Refunds").
 
 ### 2026-11-27 scan
 

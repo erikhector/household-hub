@@ -2,6 +2,7 @@
 
 import { toast } from "sonner";
 import { undoAutoAddedItemsAction } from "@/app/dashboard/shopping-list/item-actions";
+import { undoToastAction } from "@/components/shared/undo-toast-action";
 import { format, plural } from "@/lib/i18n/format";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import type { AutoAddedItem } from "@/lib/shopping/default-list";
@@ -31,14 +32,11 @@ export function showAutoAddedToast(autoAdded: AutoAddedItem[] | undefined, dict:
 
   toast.success(message, {
     duration: 8000,
-    action: {
+    action: undoToastAction({
       label: dict.undo,
-      onClick: () => {
-        void undoAutoAddedItemsAction(ids).then((result) => {
-          if (result.error) toast.error(result.error);
-          else toast.success(format(dict.undoneToast, { list }));
-        });
-      },
-    },
+      undo: () => undoAutoAddedItemsAction(ids),
+      undoneMessage: format(dict.undoneToast, { list }),
+      failedMessage: dict.undoFailedToast,
+    }),
   });
 }

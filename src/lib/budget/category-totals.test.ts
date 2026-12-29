@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { categoryTotals, pausedTemplateRows, type CategoryTotalEntry } from "./category-totals";
+import { categoryTotals, pausedTemplateRows, wentOutTotal, type CategoryTotalEntry } from "./category-totals";
 
 const entry = (
   categoryId: string,
@@ -77,6 +77,31 @@ describe("categoryTotals", () => {
       { id: "own-rent", name: "Rent", total: 2000 },
     ]);
     expect(totals.expense).toBe(7000);
+  });
+});
+
+describe("wentOutTotal (GAP-90)", () => {
+  it("leaves out a category refunds took below zero, so no share passes 100%", () => {
+    const { expense, expenseByCategory } = categoryTotals([
+      entry("rent", "Rent", "EXPENSE", 1000),
+      entry("clothes", "Clothes", "EXPENSE", -400),
+    ]);
+    expect(expense).toBe(600);
+    expect(wentOutTotal(expenseByCategory)).toBe(1000);
+  });
+
+  it("still nets a refund out of a category that stays above zero", () => {
+    const { expenseByCategory } = categoryTotals([
+      entry("rent", "Rent", "EXPENSE", 1000),
+      entry("clothes", "Clothes", "EXPENSE", 650),
+      entry("clothes", "Clothes", "EXPENSE", -400),
+    ]);
+    expect(wentOutTotal(expenseByCategory)).toBe(1250);
+  });
+
+  it("is zero with only refunds, or nothing", () => {
+    expect(wentOutTotal([{ id: "clothes", name: "Clothes", total: -400 }])).toBe(0);
+    expect(wentOutTotal([])).toBe(0);
   });
 });
 

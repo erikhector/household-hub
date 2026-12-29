@@ -113,14 +113,17 @@ export function usualFor(row: { history?: number[]; historySoFar?: number[] }) {
  * withSpendHistory history (oldest first, this month last). "Usual" is the
  * average of the earlier months that had any spending, so months from before
  * the category was used don't drag it down. Null with no earlier spending to
- * compare against. Within ±10% counts as "same": small wobbles aren't news. */
+ * compare against. Within ±10% counts as "same": small wobbles aren't news.
+ * Refunds (GAP-90) can take a month below zero: an earlier one like that is
+ * no usual month, so it's left out, and this month never reads as more than
+ * 100% less. */
 export function vsUsual(history: number[]): { direction: "more" | "less" | "same"; percent: number } | null {
   if (history.length < 2) return null;
   const current = history[history.length - 1];
   const earlier = history.slice(0, -1).filter((v) => v > 0);
   if (earlier.length === 0) return null;
   const usual = earlier.reduce((sum, v) => sum + v, 0) / earlier.length;
-  const percent = Math.round(((current - usual) / usual) * 100);
+  const percent = Math.max(-100, Math.round(((current - usual) / usual) * 100));
   if (Math.abs(percent) < 10) return { direction: "same", percent: Math.abs(percent) };
   return { direction: percent > 0 ? "more" : "less", percent: Math.abs(percent) };
 }

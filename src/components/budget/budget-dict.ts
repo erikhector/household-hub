@@ -109,6 +109,11 @@ export type BudgetDict = {
   // UX-179: the Add transaction sheet's "Repeats" switch.
   repeatsLabel: string;
   repeatsHint: string;
+  // GAP-90: "This is a refund" and how a refund shows in the list.
+  refundLabel: string;
+  refundHint: string;
+  refundBadge: string;
+  refundAddedToast: string;
   save: string;
   saving: string;
   // GAP-101: the edit sheet's "Split by category", on both budgets.
@@ -143,6 +148,14 @@ export type BudgetDict = {
     overpaidWarning: string;
     leftDueHint: string;
     leftDue: string;
+    receivedByBadge: string;
+    // SplitEditor's words for a refund: received rather than paid.
+    refund: {
+      paidColumn: string;
+      paidAriaLabel: string;
+      overpaidWarning: string;
+      leftDueHint: string;
+    };
   };
   // Personal-only: a household RecurringTemplate/Transaction split the user
   // has opted into, mirrored read-only into their personal budget — see
@@ -150,6 +163,7 @@ export type BudgetDict = {
   shared?: {
     leftDue: string;
     paidBy: string;
+    receivedBy: string;
     sharedBadge: string;
     viewInHouseholdBudget: string;
     yourShare: string;

@@ -5,7 +5,14 @@ import { prisma } from "@/lib/prisma";
 import { getTimeZone } from "@/lib/get-time-zone";
 import { dayKey } from "@/lib/mcp/context";
 import { fromActionResult, runTool, toFormData, toolError, toolOk } from "@/lib/mcp/result";
-import { getNextDueDate, isTaskOpen, isUpcoming, keepsWeekday, localWeekday } from "@/app/dashboard/tasks/recurrence";
+import {
+  getNextDueDate,
+  isClosedBySkipOnly,
+  isTaskOpen,
+  isUpcoming,
+  keepsWeekday,
+  localWeekday,
+} from "@/app/dashboard/tasks/recurrence";
 import { MIN_ROTATION_MEMBERS, activeRotationMembers } from "@/lib/task-rotation";
 import {
   createTaskAction,
@@ -63,6 +70,10 @@ async function householdMemberIds(householdId: string): Promise<string[]> {
   return members.map((member) => member.id);
 }
 
+function findTask(taskId: string, householdId: string) {
+  return prisma.householdTask.findFirst({ where: { id: taskId, householdId }, select: taskSelect });
+}
+
 /** Whether ticking the task now completes it (as opposed to reopening it). */
 function tickCompletes(
   task: Parameters<typeof isTaskOpen>[0],
@@ -78,7 +89,7 @@ export function registerTaskTools(server: McpServer) {
     {
       title: "List household tasks",
       description:
-        "The household's tasks (chores) with who they're assigned to (a memberId, see get_household), whether each is open now, its due date and repeat interval in days. turnMemberIds is who takes turns, in order; weekday is the day a repeat of whole weeks falls on; usesUpItemId and usesUpQuantity are the pantry item a tick takes off the shelf and how much, in the item's own unit. Done one-off tasks are left out unless includeDone is set.",
+        "The household's tasks (chores) with who they're assigned to (a memberId, see get_household), whether each is open now, its due date and repeat interval in days. turnMemberIds is who takes turns, in order; weekday is the day a repeat of whole weeks falls on; usesUpItemId and usesUpQuantity are the pantry item a tick takes off the shelf and how much, in the item's own unit. skippedUntil is set while a repeating task is skipped (closed until then without being done), else null. Done one-off tasks are left out unless includeDone is set.",
       inputSchema: { includeDone: z.boolean().optional() },
       annotations: { readOnlyHint: true },
     },
@@ -114,6 +125,8 @@ export function registerTaskTools(server: McpServer) {
               usesUpQuantity: task.consumesItemId === null ? null : task.consumesQuantity,
               open,
               upcoming: isUpcoming(task, now, timeZone),
+              // A skip that has run out stays stored until the next tick.
+              skippedUntil: task.skippedUntil && task.skippedUntil > now ? task.skippedUntil.toISOString() : null,
               due: dayKey(task.dueDate ?? getNextDueDate(task, timeZone)),
               lastDoneAt: task.completedAt?.toISOString() ?? null,
             };
@@ -189,10 +202,7 @@ export function registerTaskTools(server: McpServer) {
     ({ taskId, ...changes }) =>
       runTool(async () => {
         const { household } = await requireHousehold();
-        const task = await prisma.householdTask.findFirst({
-          where: { id: taskId, householdId: household.id },
-          select: taskSelect,
-        });
+        const task = await findTask(taskId, household.id);
         if (!task) return toolError("No such task.");
         const pick = <T,>(value: T | undefined, current: T) => (value === undefined ? current : value);
         const repeats = pick(changes.repeatsEveryDays, task.recurrenceIntervalDays);
@@ -265,19 +275,27 @@ export function registerTaskTools(server: McpServer) {
     {
       title: "Complete or reopen a task",
       description:
-        "Marks a task done (done: true), like ticking it in the app, or reopens one done by mistake (done: false). For a repeating chore, done means done for this round.",
+        "Marks a task done (done: true), like ticking it in the app, or reopens one done by mistake (done: false). For a repeating chore, done means done for this round; a skipped one can be marked done too, and done: false ends its skip.",
       inputSchema: { taskId: z.string(), done: z.boolean() },
     },
     ({ taskId, done }) =>
       runTool(async () => {
         const { household } = await requireHousehold();
-        const task = await prisma.householdTask.findFirst({
-          where: { id: taskId, householdId: household.id },
-          select: taskSelect,
-        });
+        const timeZone = await getTimeZone();
+        let task = await findTask(taskId, household.id);
         if (!task) return toolError("No such task.");
+        // MAINT-143: a skipped chore is closed but not done, and a toggle on
+        // it only lifts the skip, so completing it takes a second one. Read
+        // again in between: someone else may have ticked it by then, and the
+        // second toggle would undo that.
+        if (done && isClosedBySkipOnly(task, new Date(), timeZone)) {
+          const lifted = await toggleTaskCompletedAction(taskId);
+          if (lifted.error) return fromActionResult(lifted);
+          task = await findTask(taskId, household.id);
+          if (!task) return toolError("No such task.");
+        }
         // The action toggles; only call it when the state has to change.
-        const completes = tickCompletes(task, new Date(), await getTimeZone());
+        const completes = tickCompletes(task, new Date(), timeZone);
         if (completes !== done) return toolOk({ ok: true, done });
         const result = await toggleTaskCompletedAction(taskId);
         return fromActionResult(result, { ok: true, done, usedFromPantry: result.used ?? null });

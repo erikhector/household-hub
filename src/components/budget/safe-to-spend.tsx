@@ -151,7 +151,13 @@ export function SafeToSpend({
   const lines: { label: string; value: number; sign: "+" | "–" | "→"; alwaysShow?: boolean }[] = [
     { label: dict.lineIncome, value: breakdown.income, sign: "+", alwaysShow: true },
     { label: dict.lineExpectedIncome, value: breakdown.dueIncome, sign: "+" },
-    { label: dict.lineExpenses, value: breakdown.expense, sign: "–", alwaysShow: true },
+    // GAP-90: below zero when refunds outweigh the spending, so it adds.
+    {
+      label: dict.lineExpenses,
+      value: Math.abs(breakdown.expense),
+      sign: breakdown.expense < 0 ? "+" : "–",
+      alwaysShow: true,
+    },
     { label: dict.lineSavings, value: breakdown.savings, sign: "→", alwaysShow: true },
     { label: dict.lineOwedFromEarlier, value: breakdown.owedFromEarlier, sign: "–" },
     { label: dict.lineDuePayments, value: breakdown.duePayments, sign: "–" },

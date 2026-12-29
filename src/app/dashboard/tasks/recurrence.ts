@@ -222,12 +222,15 @@ export function anchorForWeekday(
 
 /**
  * Whether the task is closed only because it was skipped (GAP-60): a skip
- * is running and the schedule alone would have it open. Decides what a tick
- * on it undoes: just the skip, leaving the real last completion alone.
+ * is running and the schedule alone would have it open, or upcoming when it
+ * was never done and has been moved to a later day since the skip. Decides
+ * what a tick on it undoes: just the skip, leaving the real last completion
+ * alone.
  */
 export function isClosedBySkipOnly(task: RecurrenceFields, now: Date, timeZone = "UTC"): boolean {
   if ((task.skippedUntil ?? null) === null || isTaskOpen(task, now, timeZone)) return false;
-  return isTaskOpen({ ...task, skippedUntil: null }, now, timeZone);
+  const unskipped = { ...task, skippedUntil: null };
+  return isTaskOpen(unskipped, now, timeZone) || isUpcoming(unskipped, now, timeZone);
 }
 
 /** A skip as the list shows it before the server answers (the local twin of skipTaskAction and its undo). */

@@ -829,3 +829,50 @@ describe("incomeSplit", () => {
     expect(incomeSplit({ ...breakdown, income: 0, dueIncome: 0 }, -24999)).toBeNull();
   });
 });
+
+describe("refunds (GAP-90)", () => {
+  const base = { transactions: [], monthStart, monthEnd, incomeSoFar: 10000, savingsSoFar: 0 };
+
+  it("raises safe to spend by the refund in a category without a limit", () => {
+    const before = computeSafeToSpend({ ...base, expenseSoFar: 1000 }).safeToSpend;
+    const after = computeSafeToSpend({ ...base, expenseSoFar: 1000 - 400 }).safeToSpend;
+    expect(after - before).toBe(400);
+  });
+
+  it("puts it back in the envelope in a category with one", () => {
+    const envelope = { id: "clothes", available: 500 };
+    const before = computeSafeToSpend({ ...base, expenseSoFar: 400, categoryLimits: [{ ...envelope, spent: 400 }] });
+    const after = computeSafeToSpend({ ...base, expenseSoFar: 0, categoryLimits: [{ ...envelope, spent: 0 }] });
+    expect(before.breakdown.stillBudgeted).toBe(100);
+    expect(after.breakdown.stillBudgeted).toBe(500);
+    expect(after.safeToSpend).toBe(before.safeToSpend);
+  });
+
+  it("doesn't take a refund for this month's bill being paid", () => {
+    const result = computeSafeToSpend({
+      ...base,
+      expenseSoFar: -200,
+      transactions: [
+        tx({ amount: 1200 }),
+        tx({ amount: -200, isRecurring: false, date: new Date(2026, 8, 3) }),
+      ],
+    });
+    expect(result.expectedRecurring).toMatchObject([{ categoryId: "cat-1", amount: 1200 }]);
+    expect(result.safeToSpend).toBe(10000 + 200 - 1200);
+  });
+
+  it("splits what came back with the income when refunds outweigh the spending", () => {
+    const { breakdown, safeToSpend } = computeSafeToSpend({ ...base, expenseSoFar: -400 });
+    expect(incomeSplit(breakdown, safeToSpend)).toEqual({
+      parts: [{ key: "safe", value: 10400 }],
+      income: 10400,
+      scale: 10400,
+      over: 0,
+    });
+  });
+
+  it("keeps a lone refund visible instead of asking for setup", () => {
+    const { breakdown } = computeSafeToSpend({ ...base, incomeSoFar: 0, expenseSoFar: -400 });
+    expect(needsSafeToSpendSetup(breakdown, [])).toBe(false);
+  });
+});

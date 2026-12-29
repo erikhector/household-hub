@@ -2617,7 +2617,8 @@ every lookup the old one did.
   after every month (`carryForward`). Overspending eats into what was saved
   up but never creates a debt the next month has to dig out of, which is the
   forgiving half of YNAB-style envelopes, in keeping with "suggest, don't
-  gate". A month with no spending carries its whole limit. **Where it
+  gate". A month with no spending carries its whole limit, and one that refunds
+  took below zero carries more than that (GAP-90). **Where it
   starts** (`rolloverStartMonth`): the later of the category's `createdAt`
   month (no envelope existed before it, so backdated spending in a new
   category can't pad or eat into a phantom allowance) and **January of the
@@ -3748,10 +3749,10 @@ Component page function can't itself be unit-tested.
 - **Fallback estimate for categories without a recurring item**: for every
   `EXPENSE` category with at least one `isRecurring` transaction dated
   before the selected month and *no* active recurring item, check whether
-  it already has any transaction dated in that month. If not, the amount of
-  its most recent recurring transaction (by `date`) is treated as "expected
-  but not yet logged". Categories that do have a recurring item are
-  skipped here, so a bill is never counted twice. This is the original,
+  it already has any transaction other than a refund (GAP-90) dated in that
+  month. If not, the amount of its most recent recurring transaction (by
+  `date`) is treated as "expected but not yet logged". Categories that do
+  have a recurring item are skipped here, so a bill is never counted twice. This is the original,
   best-effort heuristic (it can't tell "not due yet" from "not entered"),
   kept so households that only ever ticked "this repeats" keep getting an
   estimate. Fed from a trailing 12-month window ending at the selected
@@ -4273,6 +4274,48 @@ unit-tested in `src/lib/settle-up-calc.ts` (moved from
     returns the translated `profile.reauthRateLimited` string (`en.ts`/
     `sv.ts`) without ever calling `bcrypt.compare`.
 
+### Refunds (GAP-90)
+
+Money back for something bought lowers what its category has cost. Logged as
+income it would inflate the month's income and leave the category over its
+limit.
+
+- **How it's added**: "This is a refund" on Add and Edit transaction, on both
+  budgets, for an expense category. The amount is still typed as a positive
+  number; a typed negative one is refused. With "Split with household" on, the
+  personal budget logs a shared refund the same way.
+- **How it's stored**: a negative `amount` on an ordinary `EXPENSE` row, no
+  schema change, so every sum nets it out. `src/lib/refund-calc.ts` holds the
+  rules (`isRefund`, `storedAmount` and its reverse `asTyped`, `canBeRefund`,
+  `refundRefusal`) for both budgets. Editing a refund shows it positive with
+  the switch on, and saving keeps it a refund.
+- **Refused by the actions**: a refund on an income or savings category, one
+  that repeats, and a payment for a recurring item or a planned bill (the link
+  says that amount paid it), where the switch isn't offered either.
+- **Split refunds** store every share and payment negated, "paid" being what
+  each member got back (the split editor says "Received" while the switch is
+  on). `settle-up-calc.ts` then reverses who owes whom with the same formulas:
+  refunding a whole 50/50 bill to the member who paid it clears the other's
+  debt from it. Each member's personal budget goes down by their share. Money
+  not received yet is nobody's debt.
+- **Safe to spend** goes up by the refund in a category without a limit. In one
+  with a limit the money goes back into its envelope, rollover included, even
+  when the refund takes the month below zero. A refund never counts as this
+  month's bill being paid in the "this repeats" estimate, and when refunds
+  outweigh the month's spending the split bar counts the difference with the
+  income.
+- **Where it shows**: a green "+" amount with a "Refund" badge in the list,
+  also on the personal budget's shared rows. Searching 400 finds a 400 refund.
+  Shares of the month's spending (the donut, "Rent is 57% of what went out")
+  are of what went out before refunded categories below zero, and "less than
+  usual" stops at 100%. The CSV exports keep the plain negative amount. A
+  refund can't be split by category; log one per category instead.
+- **Assistants** see a refund as an `EXPENSE` with a negative amount.
+  `update_transaction` and `update_personal_transaction` take positive numbers
+  and keep it a refund. They can't add one.
+
+Covered by `e2e/expense-refund.spec.ts`.
+
 ### Split an expense by category (GAP-101)
 
 A supermarket trip that also bought nappies lands whole in one category.
@@ -4292,7 +4335,7 @@ expense" above, which divides a bill between members.
   `updateMany` whose `where` holds the amount just read. The later one matches
   0 rows, creates nothing and asks the user to try again.
 - **Not offered, and refused by the action** (`canSplitByCategory`): income
-  and savings, a row with member shares, one linked to a recurring item or
+  and savings, a refund (GAP-90), a row with member shares, one linked to a recurring item or
   planned bill, and any row with `isRecurring` set, even without a link:
   `computeSafeToSpend` reads the latest such amount as the category's expected
   bill. The button is also left out when there's no other expense category.
@@ -5038,6 +5081,13 @@ screen wide enough for the table, its Edit and Delete sit 8 px apart (M3).
 `e2e/ux-223.spec.ts` runs in the `tablet` and `landscape` projects too and
 asserts it, with the ends of the band (640, 1023 and 1024 px).
 
+*Nothing cut off or covered (GAP-90, M9).* A compact row's second line wraps:
+on a shared refund, whose two badges fill it in Swedish, who received the
+money goes on a line of its own. With the text zoomed so far that the left
+side would get less than 8 rem, the amount moves below it.
+`e2e/expense-refund.spec.ts` checks both budgets in Swedish from 320 px and at
+200% text.
+
 **Controls wait for data (UX-171).** A control with nothing to act on is
 left out until there is something: the meal-plan search field stays hidden
 until any week holds a planned meal (`hasPlannedMeals`, one `findFirst`
@@ -5358,6 +5408,56 @@ shape is deliberate:
 - **Out of scope** (per the roadmap item): no PDF export, and no CSV import
   back into the app — this is export-only, one direction.
 
+## Dropped requests in Inventory (UX-231)
+
+A request that never arrives (weak signal in a cellar or a shop) leaves the
+inventory list, the item page and the item catalog on screen instead of
+reaching the dashboard error boundary, with every button usable again and
+what was typed still there (M8, M5).
+
+- **What it says.** A lost request and a lost answer look the same in the
+  browser. Where a retry would count twice, the message is therefore
+  `inventory.saveUnconfirmed` ("We couldn't confirm that was saved. Check your
+  inventory before trying again."), true either way: Add item, "Add to
+  existing", the empty state's quick row, and in Scan the typed or scanned
+  barcode, "Add as new item", linking and a scan's Undo. Everything else asks
+  to check the connection (`inventory.saveFailedToast`, or
+  `errors.requestFailed` on the item page and in the catalog).
+- **Taps** go through `settleOptimisticAction`, an error toast: Mark as empty,
+  Mark opened, Freeze, Add to shopping list, the bulk bar's Apply, the starter
+  kits, the quick row, "Paste a list", "Scan multiple", the shelf scan's save,
+  "Not duplicates" and removing a learned name. Deleting a conversion toasts
+  from its confirm dialog, which stays open.
+- **Undo on a toast** (`undoToastAction`): the tap closes the toast, so the
+  error toast carries the same Undo. This covers the three above and the
+  auto-add toast wherever it shows, the shopping list included.
+- **Forms** (add and edit item, Change unit, the conversion dialog) use
+  `useDialogFormAction`, which wraps the action in `guardFormAction` (UX-210)
+  and shows an error line scrolled into view. A dialog closed before its save
+  failed gets a toast instead, and one opened since shows no error. Add item
+  also cancels React's form reset after a failure, which would untick "This
+  item doesn't expire".
+- **Dialogs with an error line of their own** (Check stock, the merge, "Add to
+  existing", the shelf scan's photo) use `guardRequest`, which answers a
+  fallback when the request is lost.
+- **A failed save is always in view** (M5): a phone's sheet can be taller than
+  the screen, with its button in a footer that sticks to the bottom, so an
+  error line is a `DialogFormError`, which scrolls to itself after each failed
+  attempt. The shelf scan's review can be 40 rows long, so it toasts instead,
+  like "Paste a list". That line also takes focus, so an "Add to existing"
+  error goes as soon as the name changes, and one that arrives after that is a
+  toast.
+- The merge preview shows Cancel while it loads and Try again when it's lost. A
+  shelf restock saves in two requests, so if one is lost only its rows stay for
+  the retry (`saveShelfRestock`).
+- **Barcode lookups** (`lookupBarcode`, in Add item's scanner, the shopping
+  list's item form and "Scan multiple") carry on as if no product was found.
+  Remembering the filters fails quietly.
+
+`e2e/ux-231.spec.ts` drops the request for each action that shows a message,
+except the "Scan multiple" save, and the answer for Add item. The barcode
+lookup and the restock save have unit tests.
+
 ## Barcode scanning
 
 A "Scan barcode" button sits next to the **Name** field on both the
@@ -5414,7 +5514,8 @@ never blocks or breaks manual entry, at any failure point.
   dictionary; a timeout or network error throws before any response exists,
   so failures are never cached.
   Any failure — invalid barcode shape, network error, timeout, a 4xx/5xx
-  response, no matching product, or a product with no `product_name` — is
+  response, no matching product, a product with no `product_name`, or a
+  request from the browser that never arrives (`lookupBarcode`, UX-231) — is
   swallowed and reported back as `{ name: null }` rather than an error;
   there's nothing actionable a user could do about an Open Food Facts miss
   besides typing the name themselves, which the flow already falls back to.
@@ -9159,8 +9260,10 @@ this section still holds.
   one). Ticking the skipped task reopens it: `toggleTaskCompletedAction`
   clears `skippedUntil` and, when only the skip closed the task, leaves
   `completedAt` and its completer alone instead of restoring the previous
-  completion; a tick of a task whose skip has run out clears it too, and so
-  does dropping the repeat in the edit dialog. UX-137's anchoring rule is
+  completion. That includes a never-done task moved to a later day while
+  skipped: it goes back to upcoming (MAINT-143).
+  A tick of a task whose skip has run out clears it too, and so does
+  dropping the repeat in the edit dialog. UX-137's anchoring rule is
   untouched: if it changes, the skip follows it. Covered by
   `recurrence.test.ts`, `actions.test.ts` and `e2e/task-skip.spec.ts`.
 - **A task can use up a pantry item (GAP-87)**: Grocy's "a chore consumes a
@@ -9841,8 +9944,15 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
   - *Uses up*: `null` for the item clears it and its amount. An amount
     alone applies to the item already linked, and is refused when there is
     none.
+  - *Skipped (MAINT-143)*: `list_tasks` gives `skippedUntil` while a skip
+    (GAP-60) is running, else null. `set_task_done` with `done: true` on a
+    skipped chore lifts the skip and then completes it, so the completion,
+    next turn, "Uses up" and acorn all count (a single toggle would only
+    lift the skip, as a tick in the app does); an error on the first step
+    stops it there. `done: false` only lifts the skip.
 
-  Tested in `src/lib/mcp/tools/tasks.test.ts` and `e2e/mcp-tasks.spec.ts`.
+  Every task tool is tested in `src/lib/mcp/tools/tasks.test.ts`, the
+  chore flows also in `e2e/mcp-tasks.spec.ts` and `e2e/mcp.spec.ts`.
 - **Shopping lists (MCP-3)**, all in `src/lib/mcp/tools/shopping.ts` over
   the list page's own actions. Lists: `create_shopping_list` also starts
   from a template (`templateId`) or copies a list (`copyFromListId`,

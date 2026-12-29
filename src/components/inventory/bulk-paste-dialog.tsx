@@ -16,6 +16,7 @@ import {
   type DialogHandle,
 } from "@/components/ui/dialog";
 import { ComboField } from "@/components/inventory/combo-field";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { bulkCreateInventoryItemsAction } from "@/app/dashboard/inventory/actions";
 import { parsePastedList } from "@/lib/inventory/parse-pasted-list";
 import { parseImportCsv, type ImportCsvError } from "@/lib/inventory/parse-import-csv";
@@ -137,15 +138,16 @@ export function BulkPasteDialog({
       return;
     }
     setSubmitting(true);
-    const result = await bulkCreateInventoryItemsAction(
-      rows.map((row) => ({ name: row.name.trim(), quantity: parseDecimal(row.quantity) || 0, unit: row.unit })),
-      { category: category.trim() || undefined, location: location.trim() || undefined },
+    const result = await settleOptimisticAction(
+      () =>
+        bulkCreateInventoryItemsAction(
+          rows.map((row) => ({ name: row.name.trim(), quantity: parseDecimal(row.quantity) || 0, unit: row.unit })),
+          { category: category.trim() || undefined, location: location.trim() || undefined },
+        ),
+      dict.saveFailedToast,
     );
     setSubmitting(false);
-    if (result.error) {
-      toast.error(result.error);
-      return;
-    }
+    if (!result) return;
     const added = result.added ?? 0;
     if (added > 0) toast.success(format(plural(added, t.addedToast), { count: added }));
     handleOpenChange(false);

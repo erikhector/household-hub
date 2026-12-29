@@ -84,8 +84,17 @@ describe("carryForward", () => {
     ).toBe(0.3);
   });
 
-  it("ignores a negative spent figure (e.g. a refund netting a month below zero)", () => {
-    expect(carryForward([{ limit: 100, spent: -50 }])).toBe(100);
+  it("puts a refund that takes a month below zero back in the envelope (GAP-90)", () => {
+    expect(carryForward([{ limit: 100, spent: -50 }])).toBe(150);
+  });
+
+  it("still carries 0, never a debt, when the refund doesn't cover the overspending", () => {
+    expect(
+      carryForward([
+        { limit: 100, spent: -50 },
+        { limit: 100, spent: 400 },
+      ]),
+    ).toBe(0);
   });
 });
 
@@ -130,6 +139,18 @@ describe("computeCategoryRollover", () => {
       monthStart: month(2026, 3),
     });
     expect(result).toEqual({ carried: 250, available: 1250, startMonth: month(2026, 1) });
+  });
+
+  it("carries the same when a purchase is refunded the next month as when it never happened (GAP-90)", () => {
+    const result = computeCategoryRollover({
+      category: category({ monthlyLimit: 500 }),
+      transactions: [
+        spend(month(2026, 1, 3), 400), // Jan: +100
+        spend(month(2026, 2, 3), -400), // Feb: +900
+      ],
+      monthStart: month(2026, 3),
+    });
+    expect(result).toMatchObject({ carried: 1000, available: 1500 });
   });
 
   it("counts a month with no transactions as fully unspent", () => {
