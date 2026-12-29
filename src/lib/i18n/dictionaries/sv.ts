@@ -1445,6 +1445,7 @@ export const sv = {
       appliedToast: "Markerade {count} varor som köpta ({amount}).",
       ocrError: "Kunde inte läsa bilden. Prova ett tydligare foto av kvittot.",
       rateError: "Kunde inte omvandla {currency} just nu — försök igen om en stund.",
+      unconfirmedError: "Vi kunde inte bekräfta att det sparades. Ladda om sidan och kontrollera listan innan du försöker igen.",
       noMatchesError: "Matcha minst en rad mot en vara på listan innan du lägger till.",
       lineValueInvalid: "Kontrollera priset på ”{name}”: skriv det som 45 eller 45,50, eller töm det för att hoppa över raden.",
       autoMatchedSummary: { one: "{count} vara matchad", other: "{count} varor matchade" },
@@ -1480,6 +1481,7 @@ export const sv = {
       storeLabel: "Butik (valfritt)",
       storePlaceholder: "t.ex. ICA Maxi",
       nameLabel: "Listnamn",
+      itemNameLabel: "Varans namn",
       namePlaceholderPrefix: "Kvitto",
       reviewSubtitle:
         "Kontrollera varorna och priserna — det här skapar en klarmarkerad inköpslista med varorna redan köpta.",
@@ -1503,6 +1505,7 @@ export const sv = {
       cancel: "Avbryt",
       appliedToast: "Registrerade {count} varor ({amount}) som en klarmarkerad lista.",
       ocrError: "Kunde inte läsa bilden. Prova ett tydligare foto av kvittot.",
+      unconfirmedError: "Vi kunde inte bekräfta att det sparades. Ladda om sidan och kontrollera dina inköpslistor innan du försöker igen.",
       noItemsError: "Lägg till minst en vara innan du registrerar.",
       lineValueInvalid: "Kontrollera pris och antal på ”{name}”: skriv dem som 45 eller 45,50, eller töm priset för att hoppa över raden.",
       existingSelectionRequired: 'Välj en vara, eller växla till "Skapa ny".',

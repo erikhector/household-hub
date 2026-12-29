@@ -101,51 +101,6 @@ Parallel-safe except where noted.
 
 ### Maintainability
 
-- [ ] **MAINT-142. One receipt-scan hook for both receipt dialogs, safe on a dropped or cancelled scan** (impact: high, effort: M) —
-      `src/components/shopping/receipt-scan-dialog.tsx:232-307` and
-      `register-receipt-dialog.tsx` (from `errorMessageFor`) carry the same
-      photo → AI → Tesseract fallback → rows code twice, so both carry the
-      same bugs (read from the code, not driven):
-      (a) `scanReceiptPhotoAction` is awaited with no catch, so a request
-      that never arrives (weak signal in the shop) leaves "analyzing"
-      spinning for good, without "Enter by hand"; (b) the Apply calls are
-      unguarded too: the button stays on "applying", Cancel is disabled, and
-      closing with Escape throws the reviewed rows away (the scan dialog's
-      "add as new item", `:330`, sticks the same way); (c) nothing ties a
-      result to its scan, so after Cancel and a second photo the first
-      photo's late lines open as the review, then the second's replace them
-      and any edits. Breaks M5 and M8. UX-231 covers Inventory only.
-      Fix: a `useReceiptScan` hook in `src/components/shopping/` owning the
-      phase, the error, the two calls and a scan counter (a result from an
-      older or cancelled scan is ignored); each dialog passes its own row
-      builder and keeps its own review rows. The dropped scan goes to the
-      existing error state. A dropped Apply returns to the review with every
-      row kept and a message that is true if only the answer was lost, each
-      dialog with its own text in `en.ts` and `sv.ts`:
-      - Register receipt: "We couldn't confirm that was saved. Check your
-        shopping lists before trying again." This is the one a retry counts
-        twice: `registerReceiptAction` has no repeat check, so a second Apply
-        makes a second completed list, adds the stock again and can log a
-        second Groceries expense.
-      - Scan dialog: "We couldn't confirm that was saved. Check the list
-        before trying again." A second Apply can't count twice here
-        (`applyReceiptScanAction` only takes rows still waiting for a price,
-        so it answers `nothingToApply`), but "couldn't save" could be untrue.
-      A dropped "add as new item" (scan dialog only) keeps the draft,
-      re-enables its button and shows that same scan dialog text, not
-      `addItemError` ("Couldn't add that item — try again."): the action
-      always creates a row, so a retry after a lost answer adds a duplicate.
-      Acceptance: a spec in `mobile` and `desktop`, for both dialogs, drops
-      the scan request and sees the error with the by-hand button; drops
-      Apply and sees that dialog's own message with the typed prices still
-      there and Cancel enabled; cancels a delayed scan and sees no review
-      from it after a second photo. In the scan dialog it drops "add as new
-      item", sees the "couldn't confirm" text with the draft kept, and can
-      press the button again. For Register receipt it also loses only the
-      answer (`dropServerActions(page, "response")`), sees the message, and
-      finds the new list after a reload.
-      `manual-receipt-prices.spec.ts` still passes and the scan code exists
-      once.
 - [ ] **MAINT-143. Unit-test the assistant's task tools, and make "done" work on a skipped chore** (impact: med, effort: S) —
       `src/lib/mcp/tools/tasks.ts` is the one tool group registered in
       `server.ts` with no unit test beside it (only a create/tick/reopen
