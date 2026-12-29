@@ -334,6 +334,13 @@ describe("skippedUntil (GAP-60)", () => {
       expect(isClosedBySkipOnly(skipped(new Date("2026-09-01T12:00:00.000Z"), 1, skippedUntil), now)).toBe(true);
     });
 
+    it("is true for a never-done task moved to a later day while skipped", () => {
+      // Without the skip it would be upcoming: closed, but not done either.
+      const moved = { ...skipped(null, 7, skippedUntil), recurrenceAnchorAt: new Date("2026-09-19T00:00:00.000Z") };
+      expect(isClosedBySkipOnly(moved, now)).toBe(true);
+      expect(isUpcoming({ ...moved, skippedUntil: null }, now)).toBe(true);
+    });
+
     it("is false when a real completion closes it too, the skip has ended, or there is none", () => {
       expect(isClosedBySkipOnly(skipped(new Date("2026-09-14T08:00:00.000Z"), 3, skippedUntil), now)).toBe(false);
       expect(isClosedBySkipOnly(skipped(null, 1, new Date("2026-09-14T11:00:00.000Z")), now)).toBe(false);

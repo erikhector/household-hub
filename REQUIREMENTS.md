@@ -9159,8 +9159,10 @@ this section still holds.
   one). Ticking the skipped task reopens it: `toggleTaskCompletedAction`
   clears `skippedUntil` and, when only the skip closed the task, leaves
   `completedAt` and its completer alone instead of restoring the previous
-  completion; a tick of a task whose skip has run out clears it too, and so
-  does dropping the repeat in the edit dialog. UX-137's anchoring rule is
+  completion. That includes a never-done task moved to a later day while
+  skipped: it goes back to upcoming and keeps whose turn it is (MAINT-143).
+  A tick of a task whose skip has run out clears it too, and so does
+  dropping the repeat in the edit dialog. UX-137's anchoring rule is
   untouched: if it changes, the skip follows it. Covered by
   `recurrence.test.ts`, `actions.test.ts` and `e2e/task-skip.spec.ts`.
 - **A task can use up a pantry item (GAP-87)**: Grocy's "a chore consumes a

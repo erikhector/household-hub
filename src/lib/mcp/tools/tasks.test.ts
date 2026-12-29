@@ -500,6 +500,12 @@ describe("set_task_done", () => {
       expect(row().completedAt).toEqual(now);
     });
 
+    it("completes one moved to a later weekday while skipped", async () => {
+      const row = keep({ skippedUntil, recurrenceAnchorAt: new Date("2026-12-06T23:00:00Z") });
+      await call("set_task_done", { taskId: "t1", done: true });
+      expect(row()).toMatchObject({ completedAt: now, skippedUntil: null, assignedToMemberId: "anna" });
+    });
+
     it("only lifts the skip when reopened, keeping the last completion", async () => {
       const completedAt = new Date("2026-11-24T12:00:00Z");
       const row = keep({ completedAt, skippedUntil });
