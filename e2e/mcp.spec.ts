@@ -159,6 +159,22 @@ test("the tools cover pantry, tasks, meals and the budget", async ({ page }) => 
     tasks = await callTool(request, token, "list_tasks");
     expect(tasks.find((task: { id: string }) => task.id === created.id).open).toBe(true);
 
+    // A skipped chore reads as skipped, not done, and can still be done
+    // (MAINT-143), also once it has been moved to a day still ahead.
+    const chore = await callTool(request, token, "create_task", { title: unique("Sweep the hall"), repeatsEveryDays: 7 });
+    const readChore = async () =>
+      (await callTool(request, token, "list_tasks")).find((task: { id: string }) => task.id === chore.id);
+    await callTool(request, token, "skip_task", { taskId: chore.id });
+    expect(await readChore()).toMatchObject({ open: false, skippedUntil: expect.any(String), lastDoneAt: null });
+    // Three days on is a later weekday in every time zone.
+    const weekday = new Date(Date.now() + 3 * 86_400_000).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
+    await callTool(request, token, "update_task", { taskId: chore.id, weekday: weekday.toLowerCase() });
+    expect(await readChore()).toMatchObject({ open: false, upcoming: false, skippedUntil: expect.any(String) });
+    await callTool(request, token, "set_task_done", { taskId: chore.id, done: true });
+    expect(await readChore()).toMatchObject({ open: false, skippedUntil: null, lastDoneAt: expect.any(String) });
+    await callTool(request, token, "delete_task", { taskId: chore.id });
+    expect(await readChore()).toBeUndefined();
+
     // Meals: a free-text dish far in the future, so no other spec's week is touched.
     const dish = unique("Soup");
     await callTool(request, token, "add_meal_to_plan", { date: "2031-03-12", mealType: "DINNER", name: dish });
