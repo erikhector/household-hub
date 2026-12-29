@@ -30,10 +30,12 @@ async function RepurchaseSuggestionsSection({
   householdId,
   listId,
   dict,
+  saveFailedMessage,
 }: {
   householdId: string;
   listId: string;
   dict: Dictionary["repurchase"];
+  saveFailedMessage: string;
 }) {
   const suggestions = await loadRepurchaseSuggestions(householdId, new Date());
   return (
@@ -45,6 +47,7 @@ async function RepurchaseSuggestionsSection({
         intervalDays,
       }))}
       dict={dict}
+      saveFailedMessage={saveFailedMessage}
     />
   );
 }
@@ -230,7 +233,12 @@ export default async function ShoppingListDetailPage(
       repurchaseSuggestions={
         list.status === "ACTIVE" ? (
           <Suspense fallback={null}>
-            <RepurchaseSuggestionsSection householdId={household.id} listId={list.id} dict={dict.repurchase} />
+            <RepurchaseSuggestionsSection
+              householdId={household.id}
+              listId={list.id}
+              dict={dict.repurchase}
+              saveFailedMessage={dict.shoppingList.saveFailedToast}
+            />
           </Suspense>
         ) : null
       }

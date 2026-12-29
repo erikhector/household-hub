@@ -22,6 +22,8 @@ import { createItemResolver } from "@/lib/item-resolve";
 import { putAwayItemsAction, type PutAwayEntry } from "@/app/dashboard/shopping-list/purchase-actions";
 import { showAutoAddedToast } from "@/components/shopping/auto-added-toast";
 import { format, plural } from "@/lib/i18n/format";
+import { guardRequest } from "@/components/shared/guard-request";
+import { DialogFormError, useDialogError } from "@/components/shared/use-dialog-form-action";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import { useUnitLabel } from "@/components/units-provider";
 import { PendingLabel } from "@/components/ui/pending-label";
@@ -162,7 +164,7 @@ export function PutAwayDialog({
   const unitLabel = useUnitLabel();
   const t = dict.putAway;
   const [pending, startTransition] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  const error = useDialogError(open);
   const [carryOver, setCarryOver] = useState(true);
   const [rows, setRows] = useState(() => initialRows(items));
   // UX-81: rows open collapsed to one line, since the defaults are right for
@@ -176,7 +178,7 @@ export function PutAwayDialog({
       setRows(initialRows(items));
       setExpanded(new Set());
       setForAll({ open: false, expiresAt: "", location: "" });
-      setError(null);
+      error.clear();
       setCarryOver(true);
     }
   }
@@ -251,17 +253,17 @@ export function PutAwayDialog({
       }
       const quantity = parseDecimal(row.quantity);
       if (!Number.isFinite(quantity) || quantity <= 0) {
-        setError(format(t.quantityInvalid, { name: item.name }));
+        error.show(format(t.quantityInvalid, { name: item.name }));
         return;
       }
       if (item.inventoryItemId === null && row.link === "existing" && !row.linkItemId) {
-        setError(format(t.notCounted.pickRequired, { name: item.name }));
+        error.show(format(t.notCounted.pickRequired, { name: item.name }));
         return;
       }
       const asksUnit = item.inventoryItemId !== null && item.stockUnit !== null;
       const perUnit = asksUnit ? parseDecimal(row.perUnit) : undefined;
       if (perUnit !== undefined && (!Number.isFinite(perUnit) || perUnit <= 0)) {
-        setError(unitQuestion(item, t.unitAnswerInvalid));
+        error.show(unitQuestion(item, t.unitAnswerInvalid));
         return;
       }
       entries.push({
@@ -277,12 +279,14 @@ export function PutAwayDialog({
       });
     }
 
-    setError(null);
+    error.clear();
     startTransition(async () => {
       if (entries.length > 0) {
-        const result = await putAwayItemsAction(listId, entries);
+        const result = await guardRequest(() => putAwayItemsAction(listId, entries), {
+          error: dict.saveFailedToast,
+        });
         if (result.error) {
-          setError(result.error);
+          error.show(result.error);
           return;
         }
         const putAway = result.putAway ?? 0;
@@ -293,7 +297,7 @@ export function PutAwayDialog({
         // Rows whose unit turned out not to convert were left waiting: stay
         // open so their questions (on the refreshed rows) can be answered.
         if (result.uncounted && result.uncounted.length > 0) {
-          setError(t.unitQuestionsLeft);
+          error.show(t.unitQuestionsLeft);
           return;
         }
       }
@@ -544,7 +548,7 @@ export function PutAwayDialog({
             {format(plural(movingCount, dict.carryOver.label), { count: movingCount, list: carryOverListName })}
           </label>
         )}
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        <DialogFormError state={error.state} />
         <DialogFooter>
           {finishing ? (
             // Finishing without putting away is allowed, not lost: the rows

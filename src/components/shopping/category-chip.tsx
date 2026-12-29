@@ -22,6 +22,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { setShoppingListItemCategoryAction } from "@/app/dashboard/shopping-list/item-actions";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
+import { undoToastAction } from "@/components/shared/undo-toast-action";
 import { format } from "@/lib/i18n/format";
 import { cn } from "@/lib/utils";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
@@ -45,6 +47,7 @@ export function CategoryChip({
   categories,
   disabled,
   dict,
+  saveFailedMessage,
 }: {
   itemId: string;
   itemName: string;
@@ -52,6 +55,7 @@ export function CategoryChip({
   categories: string[];
   disabled?: boolean;
   dict: Dictionary["shoppingList"]["categoryChip"];
+  saveFailedMessage: string;
 }) {
   const [isPending, startTransition] = useTransition();
   const [newOpen, setNewOpen] = useState(false);
@@ -61,22 +65,20 @@ export function CategoryChip({
   // page's household-wide list somehow didn't include it.
   const options = categories.includes(category) ? categories : [...categories, category].sort();
 
-  const apply = (next: string, previous: string) => {
+  const apply = (next: string, previous: string, onSaved?: () => void) => {
     startTransition(async () => {
-      const result = await setShoppingListItemCategoryAction(itemId, next);
-      if (result.error) {
-        toast.error(result.error);
-        return;
-      }
+      const result = await settleOptimisticAction(
+        () => setShoppingListItemCategoryAction(itemId, next),
+        saveFailedMessage,
+      );
+      if (!result) return;
+      onSaved?.();
       toast.success(format(dict.movedToast, { name: itemName, category: next }), {
-        action: {
+        action: undoToastAction({
           label: dict.undo,
-          onClick: () =>
-            startTransition(async () => {
-              const undo = await setShoppingListItemCategoryAction(itemId, previous);
-              if (undo.error) toast.error(undo.error);
-            }),
-        },
+          undo: () => setShoppingListItemCategoryAction(itemId, previous),
+          failedMessage: saveFailedMessage,
+        }),
       });
     });
   };
@@ -84,9 +86,13 @@ export function CategoryChip({
   const submitNew = () => {
     const trimmed = newValue.trim();
     if (!trimmed) return;
-    setNewOpen(false);
-    setNewValue("");
-    if (trimmed !== category) apply(trimmed, category);
+    // Open until it's saved, so a failed save keeps what was typed (UX-234).
+    const close = () => {
+      setNewOpen(false);
+      setNewValue("");
+    };
+    if (trimmed === category) close();
+    else apply(trimmed, category, close);
   };
 
   return (
@@ -155,7 +161,7 @@ export function CategoryChip({
               <Button type="button" variant="outline" onClick={() => setNewOpen(false)}>
                 {dict.cancel}
               </Button>
-              <Button type="submit" disabled={!newValue.trim()}>
+              <Button type="submit" disabled={isPending || !newValue.trim()}>
                 {dict.save}
               </Button>
             </DialogFooter>

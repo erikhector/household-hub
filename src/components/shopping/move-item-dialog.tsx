@@ -13,6 +13,10 @@ import {
   DialogTitle,
   type DialogHandle,
 } from "@/components/ui/dialog";
+import { guardRequest } from "@/components/shared/guard-request";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
+import { undoToastAction } from "@/components/shared/undo-toast-action";
+import { DialogFormError, useDialogError } from "@/components/shared/use-dialog-form-action";
 import {
   moveShoppingListItemAction,
   undoMergedShoppingListMoveAction,
@@ -35,49 +39,58 @@ export function MoveItemDialog({
   targets,
   dict,
   undoLabel,
+  saveFailedMessage,
   handle,
 }: {
   item: { id: string; name: string } | null;
   targets: MoveTarget[];
   dict: ShoppingListDict["moveItem"];
   undoLabel: string;
+  saveFailedMessage: string;
   handle: DialogHandle;
 }) {
   const [open, setOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const error = useDialogError(open);
   const [movingTo, setMovingTo] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
   function move(target: MoveTarget) {
     if (!item) return;
-    setError(null);
+    const attempt = error.attempt();
     setMovingTo(target.id);
     startTransition(async () => {
-      const result = await moveShoppingListItemAction(item.id, target.id);
+      const result = await guardRequest(() => moveShoppingListItemAction(item.id, target.id), {
+        error: saveFailedMessage,
+      });
       setMovingTo(null);
       // Said inside the sheet, which stays open: "already there in another
       // unit" is answered by picking another list or editing the row first.
       if (result.error) {
-        setError(result.error);
+        attempt.fail(result.error);
         return;
       }
-      setOpen(false);
+      if (attempt.shown()) setOpen(false);
       const sourceListId = result.sourceListId ?? "";
       const merged = result.merged;
       toast.success(format(merged ? dict.mergedToast : dict.movedToast, { name: item.name, list: result.listName ?? target.name }), {
-        action: {
-          label: undoLabel,
-          onClick: () => {
-            // A plain move goes back the same way it came; a merge has to
-            // split the quantity off the row it joined.
-            const undo = merged
-              ? undoMergedShoppingListMoveAction({ ...merged, sourceListId })
-              : moveShoppingListItemAction(item.id, sourceListId);
-            void undo.then((undone) => {
-              if (undone.error) toast.error(undone.error);
-            });
-          },
-        },
+        // A plain move goes back the same way it came; a merge has to split
+        // the quantity off the row it joined. Doing that twice would take it
+        // off twice, so when its answer is lost there is no second Undo, only
+        // a message to check both lists (UX-234).
+        action: merged
+          ? {
+              label: undoLabel,
+              onClick: () =>
+                void settleOptimisticAction(
+                  () => undoMergedShoppingListMoveAction({ ...merged, sourceListId }),
+                  dict.undoUnconfirmed,
+                ),
+            }
+          : undoToastAction({
+              label: undoLabel,
+              undo: () => moveShoppingListItemAction(item.id, sourceListId),
+              failedMessage: saveFailedMessage,
+            }),
       });
     });
   }
@@ -88,7 +101,7 @@ export function MoveItemDialog({
       onOpenChange={(next) => {
         // The dialog stays mounted while closed, so the last row's error
         // must not greet the next one.
-        if (next) setError(null);
+        if (next) error.clear();
         setOpen(next);
       }}
       handle={handle}
@@ -114,11 +127,7 @@ export function MoveItemDialog({
             </Button>
           ))}
         </div>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        <DialogFormError state={error.state} />
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setOpen(false)}>
             {dict.cancel}

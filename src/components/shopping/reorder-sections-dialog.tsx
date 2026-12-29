@@ -14,6 +14,7 @@ import {
   type DialogHandle,
 } from "@/components/ui/dialog";
 import { saveCategoryOrderAction } from "@/app/dashboard/shopping-list/store-order-actions";
+import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { format } from "@/lib/i18n/format";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 
@@ -32,11 +33,13 @@ export type ReorderSection = { key: string; label: string };
 export function ReorderSectionsDialog({
   sections,
   dict,
+  saveFailedMessage,
   handle,
 }: {
   /** In current walk order; "Other" is left out, it always sorts last. */
   sections: ReorderSection[];
   dict: Dictionary["shoppingList"]["reorderSections"];
+  saveFailedMessage: string;
   handle: DialogHandle;
 }) {
   const [open, setOpen] = useState(false);
@@ -61,11 +64,11 @@ export function ReorderSectionsDialog({
 
   const save = () =>
     startTransition(async () => {
-      const result = await saveCategoryOrderAction(draft.map((section) => section.key));
-      if (result.error) {
-        toast.error(result.error);
-        return;
-      }
+      const result = await settleOptimisticAction(
+        () => saveCategoryOrderAction(draft.map((section) => section.key)),
+        saveFailedMessage,
+      );
+      if (!result) return;
       toast.success(dict.savedToast);
       setOpen(false);
     });

@@ -7,6 +7,7 @@ const { toast, archive, unarchive } = vi.hoisted(() => ({
 }));
 
 vi.mock("sonner", () => ({ toast }));
+vi.mock("next/navigation", () => ({ unstable_rethrow: () => {} }));
 vi.mock("@/app/dashboard/shopping-list/list-actions", () => ({
   archiveShoppingListAction: archive,
   unarchiveShoppingListAction: unarchive,
@@ -14,7 +15,7 @@ vi.mock("@/app/dashboard/shopping-list/list-actions", () => ({
 
 import { archiveListWithUndo } from "./archive-list";
 
-const dict = { listArchivedToast: "List archived", undo: "Undo" };
+const dict = { listArchivedToast: "List archived", undo: "Undo", saveFailedToast: "Check your connection" };
 
 describe("archiveListWithUndo", () => {
   beforeEach(() => {
@@ -42,6 +43,27 @@ describe("archiveListWithUndo", () => {
 
     expect(toast.error).toHaveBeenCalledWith("Nope");
     expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("says to check the connection when the archive never arrives", async () => {
+    archive.mockRejectedValue(new TypeError("Failed to fetch"));
+    await archiveListWithUndo("list-1", dict);
+
+    expect(toast.error).toHaveBeenCalledWith("Check your connection");
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("offers the Undo again when its unarchive never arrives", async () => {
+    archive.mockResolvedValue({});
+    unarchive.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce({});
+    await archiveListWithUndo("list-1", dict);
+
+    toast.mock.calls[0][1].action.onClick();
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    const [message, options] = toast.error.mock.calls[0];
+    expect(message).toBe("Check your connection");
+    options.action.onClick();
+    expect(unarchive).toHaveBeenCalledTimes(2);
   });
 
   it("toasts the error when the Undo's unarchive fails", async () => {
