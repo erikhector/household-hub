@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import bcrypt from "bcryptjs";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { format, plural } from "@/lib/i18n/format";
@@ -126,6 +126,20 @@ async function expectNoCrash(page: Page) {
 
 const toastWith = (page: Page, text: string) => page.locator("[data-sonner-toast]").filter({ hasText: text });
 
+/** In the viewport and with nothing over it: a line behind a sheet's sticky
+ * footer counts as in the viewport. */
+async function expectInView(line: Locator) {
+  await expect(line).toBeInViewport({ ratio: 1 });
+  await expect
+    .poll(() =>
+      line.evaluate((el) => {
+        const { left, width, top, bottom } = el.getBoundingClientRect();
+        return [top + 1, bottom - 1].every((y) => el.contains(document.elementFromPoint(left + width / 2, y)));
+      }),
+    )
+    .toBe(true);
+}
+
 /** Does `act` with every request dropped, checks that `message` shows in
  * `where` (a toast by default) and that the page is still there, then lets
  * requests through again. */
@@ -136,7 +150,7 @@ async function dropped(page: Page, act: () => Promise<void>, message: string, wh
   await expect.poll(() => connection.dropped()).toBe(1);
   const shown = where ? where.getByRole("alert").filter({ hasText: message }) : toastWith(page, message).first();
   await expect(shown).toBeVisible();
-  if (where) await expect(shown).toBeInViewport({ ratio: 1 });
+  if (where) await expectInView(shown);
   await expectNoCrash(page);
   if (process.env.E2E_SCREENSHOT_DIR) {
     const { project, title, line } = test.info();
@@ -331,7 +345,7 @@ test("Add item with only the answer lost says the same, and the item is there af
   const { dialog, submit, expectKept } = await fillAddItem(page, name);
   const connection = await dropServerActions(page, "response");
   await submit.click();
-  await expect(dialog.getByRole("alert").filter({ hasText: unconfirmed })).toBeInViewport({ ratio: 1 });
+  await expectInView(dialog.getByRole("alert").filter({ hasText: unconfirmed }));
   expect(connection.dropped()).toBe(1);
   await expectKept();
   await connection.restore();
@@ -561,10 +575,11 @@ test("Scan's new-barcode question stays open when its answer didn't get through"
   expect(await amountOf(known)).toBe(5);
 });
 
-test("the shelf scan's photo and its save both say when they didn't get through", async ({ page, isMobile }) => {
+type ScannedRow = { name: string; quantity: number; matchedItemId?: string; matchedItemName?: string };
+
+/** Opens the shelf scan with the AI's answer to a photo faked as `items`. */
+async function openShelfScan(page: Page, isMobile: boolean, items: ScannedRow[]) {
   const s = t.aiShelfScan;
-  await seedItem(unique("Rice"));
-  const name = unique("Chickpeas");
   await page.route(
     (url) => url.pathname === "/dashboard/inventory",
     async (route) => {
@@ -572,7 +587,7 @@ test("the shelf scan's photo and its save both say when they didn't get through"
       await route.fulfill({
         status: 200,
         contentType: "text/x-component",
-        body: `0:{"a":"$@1","f":"","b":"e2e"}\n1:${JSON.stringify({ items: [{ name, quantity: 2 }] })}\n`,
+        body: `0:{"a":"$@1","f":"","b":"e2e"}\n1:${JSON.stringify({ items })}\n`,
       });
     },
   );
@@ -587,33 +602,73 @@ test("the shelf scan's photo and its save both say when they didn't get through"
     page
       .locator('input[type="file"][accept="image/*"]:not([capture])')
       .setInputFiles({ name: "shelf.png", mimeType: "image/png", buffer: png });
+  return { dialog, pickPhoto };
+}
 
-  let connection = await dropServerActions(page);
-  await pickPhoto();
-  await expect(dialog.getByText(s.requestFailedError)).toBeVisible();
-  await connection.restore();
-  await pickPhoto();
-  await expect(dialog.getByRole("listitem")).toHaveCount(1);
+// Ten rows, so the review scrolls and its button is far from its top.
+const scannedShelf = (): ScannedRow[] => Array.from({ length: 10 }, () => ({ name: unique("Chickpeas"), quantity: 2 }));
 
-  const add = dialog.getByRole("button", { name: format(plural(1, t.bulkScan.addAllButton), { count: 1 }), exact: true });
-  connection = await dropServerActions(page);
-  await add.click();
-  await expect(dialog.getByText(notSaved)).toBeVisible();
+test("the shelf scan's photo and its save both say when they didn't get through", async ({ page, isMobile }) => {
+  await seedItem(unique("Rice"));
+  const shelf = scannedShelf();
+  const { dialog, pickPhoto } = await openShelfScan(page, isMobile, shelf);
+
+  await dropped(page, pickPhoto, t.aiShelfScan.requestFailedError, dialog);
+  await pickPhoto();
+  await expect(dialog.getByRole("listitem")).toHaveCount(10);
+
+  const add = dialog.getByRole("button", { name: format(plural(10, t.bulkScan.addAllButton), { count: 10 }), exact: true });
+  await add.scrollIntoViewIfNeeded();
+  await dropped(page, () => add.click(), notSaved);
+  await expect(toastWith(page, notSaved)).toBeInViewport({ ratio: 1 });
   await expect(add).toBeEnabled();
-  await expectNoCrash(page);
-  await connection.restore();
   await add.click();
   await expect(dialog).toHaveCount(0);
-  expect(await amountOf(name)).toBe(2);
+  expect(await amountOf(shelf[9].name)).toBe(2);
+});
+
+test("a shelf restock that half got through says so, and its retry saves only the rest", async ({ page, isMobile }) => {
+  const known = unique("Rice");
+  const id = await seedItem(known);
+  const shelf = scannedShelf();
+  const { dialog, pickPhoto } = await openShelfScan(page, isMobile, [
+    { name: known, quantity: 6, matchedItemId: id, matchedItemName: known },
+    ...shelf,
+  ]);
+  await dialog.getByRole("button", { name: t.aiShelfScan.modeRestockLabel, exact: true }).click();
+  await pickPhoto();
+  const apply = (count: number) =>
+    dialog.getByRole("button", { name: format(plural(count, t.aiShelfScan.applyRestockButton), { count }), exact: true });
+  await apply(11).scrollIntoViewIfNeeded();
+
+  // Only the request with the new items is lost.
+  const loseNewItems = (route: Route) =>
+    (route.request().postData() ?? "").includes(shelf[0].name) ? route.abort("connectionfailed") : route.fallback();
+  await page.route("**/*", loseNewItems);
+  await apply(11).click();
+  await expect(toastWith(page, notSaved)).toBeInViewport({ ratio: 1 });
+  await expect(toastWith(page, notSaved)).toHaveAttribute("data-front", "true");
+  await page.unroute("**/*", loseNewItems);
+  await expect(dialog.getByRole("listitem")).toHaveCount(10);
+  expect(await amountOf(known)).toBe(6);
+
+  await apply(10).click();
+  await expect(dialog).toHaveCount(0);
+  expect((await savedItems()).map((item) => item.name).sort()).toEqual([known, ...shelf.map((row) => row.name)].sort());
 });
 
 test("the catalog's Not duplicates, merge preview and merge can each be retried", async ({ page }) => {
   const tag = uniqueTag();
-  const [keeper, merged] = [`${tag} egg`, `${tag} eggs`];
+  const keeper = `${tag} egg`;
+  // Enough of them that the preview is taller than a phone's sheet.
+  const merged = ["eggs", "egg.", "egg!", "eggs.", "eggs!", "egg?"].map((word) => `${tag} ${word}`);
   await seedItem(keeper, { quantity: 6 });
-  await seedItem(merged, { quantity: 0 });
+  for (const name of merged) await seedItem(name, { quantity: 0 });
   const pair = page.getByRole("listitem", { name: keeper, exact: true });
-  const merge = pair.getByRole("button", { name: `Merge into ${keeper}`, exact: true });
+  const merge = pair.getByRole("button", {
+    name: format(plural(merged.length, t.catalog.mergeButton), { count: merged.length, name: keeper }),
+    exact: true,
+  });
   await open(page, "/dashboard/inventory/items?filter=duplicates", merge);
 
   const notDuplicates = pair.getByRole("button", { name: t.catalog.notDuplicates, exact: true });
@@ -634,7 +689,7 @@ test("the catalog's Not duplicates, merge preview and merge can each be retried"
   await dropped(page, () => merge.click(), notSent, dialog);
   await expect(dialog.getByRole("button", { name: copy.cancel, exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: copy.tryAgain, exact: true }).click();
-  await expect(dialog.getByText(format(copy.deletes, { names: merged }))).toBeVisible();
+  for (const name of merged) await expect(dialog.getByRole("listitem").getByText(name, { exact: true })).toBeVisible();
 
   const confirm = dialog.getByRole("button", { name: copy.merge, exact: true });
   await dropped(page, () => confirm.click(), notSent, dialog);

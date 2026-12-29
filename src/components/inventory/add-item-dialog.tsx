@@ -82,7 +82,7 @@ export function ItemFormDialog({
   const formRef = useRef<HTMLFormElement>(null);
   const unitLabel = useUnitLabel();
   const [addingToExisting, startAddToExisting] = useTransition();
-  const [existingError, setExistingError] = useState<string | null>(null);
+  const [existingError, setExistingError] = useState<ActionState>({});
   const nameInputRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(item?.name ?? "");
   const [category, setCategory] = useState(item?.category ?? "");
@@ -177,7 +177,7 @@ export function ItemFormDialog({
       setNeverExpires(item?.shelfLifeDays === -1);
       setScannedBarcode(null);
       setSessionAddedCount(0);
-      setExistingError(null);
+      setExistingError({});
       setClientErrors({});
       kept.reset();
       clearError();
@@ -213,10 +213,10 @@ export function ItemFormDialog({
     const amount = amountInExistingUnit(typed, unit, duplicate.unit);
     if (amount === null) return;
     if (!Number.isFinite(amount) || amount <= 0) {
-      setExistingError(format(dict.duplicateAmountInvalid, { name: duplicate.name }));
+      setExistingError({ error: format(dict.duplicateAmountInvalid, { name: duplicate.name }) });
       return;
     }
-    setExistingError(null);
+    setExistingError({});
     const sentFrom = session.current;
     startAddToExisting(async () => {
       const result = await guardRequest(() => adjustQuantityAction(duplicate.id, amount), {
@@ -224,7 +224,7 @@ export function ItemFormDialog({
       });
       const stillOpen = session.current === sentFrom;
       if (result.error) {
-        if (stillOpen) setExistingError(result.error);
+        if (stillOpen) setExistingError({ error: result.error });
         else toast.error(result.error);
         return;
       }
@@ -311,11 +311,7 @@ export function ItemFormDialog({
                     stock: `${formatQuantity(duplicate.quantity)} ${unitLabel(duplicate.unit)}`,
                   })}
                 </p>
-                {existingError && (
-                  <p role="alert" className="text-destructive">
-                    {existingError}
-                  </p>
-                )}
+                <DialogFormError state={existingError} />
                 {unitsDiffer ? (
                   <p className="text-muted-foreground">
                     {format(dict.duplicateUnitsDiffer, {
@@ -451,13 +447,9 @@ export function ItemFormDialog({
               also where its conversions and recipes are. */}
           {mode === "edit" && item && (
             <div id="unit-note" className="-mt-2 flex flex-col gap-1">
-              {/* UX-128: the refusal sits right under the unit field, in view,
-                  not at the foot of the scrolling form. */}
-              {unitRefused && (
-                <p role="alert" className="text-sm text-destructive">
-                  {state.error}
-                </p>
-              )}
+              {/* UX-128: the refusal sits right under the unit field, not at
+                  the foot of the form, and scrolls into view there. */}
+              {unitRefused && <DialogFormError state={state} />}
               <Link
                 href={`/dashboard/inventory/items/${item.id}`}
                 className="touch-target w-fit text-xs text-primary underline-offset-4 hover:underline"

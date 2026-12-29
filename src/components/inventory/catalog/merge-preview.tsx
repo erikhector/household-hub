@@ -10,13 +10,14 @@ import { mergeInventoryItemsAction, previewMergeAction, type MergePreview } from
 import { mergeUnitFactor, planMerge } from "@/lib/inventory/merge";
 import { conversionSentence, factorFromSentence } from "@/lib/inventory/item-units";
 import { conversionLeadUnit } from "@/lib/recipes/unit-hints";
+import type { ActionState } from "@/lib/actions/auth";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import type { Locale } from "@/lib/i18n/locales";
 import { format, plural } from "@/lib/i18n/format";
 import { createMoneyFormat } from "@/lib/currency";
 import { useUnitLabel } from "@/components/units-provider";
 import { guardRequest } from "@/components/shared/guard-request";
-import { useOpenSession } from "@/components/shared/use-dialog-form-action";
+import { DialogFormError, useOpenSession } from "@/components/shared/use-dialog-form-action";
 import { PendingLabel } from "@/components/ui/pending-label";
 
 type CatalogDict = Dictionary["inventory"]["catalog"];
@@ -56,7 +57,7 @@ export function MergePreviewBody({
   const [result, setResult] = useState<PreviewResult | "loading" | "dropped">("loading");
   const [attempt, setAttempt] = useState(0);
   const [typed, setTyped] = useState<Record<string, string>>({});
-  const [mergeError, setMergeError] = useState<string | null>(null);
+  const [mergeError, setMergeError] = useState<ActionState>({});
   const [isPending, startTransition] = useTransition();
   const mergeKey = mergeIds.join(",");
   const session = useOpenSession(true);
@@ -143,7 +144,7 @@ export function MergePreviewBody({
 
   const handleMerge = () =>
     startTransition(async () => {
-      setMergeError(null);
+      setMergeError({});
       const sentFrom = session.current;
       const next = await guardRequest(
         () =>
@@ -155,7 +156,7 @@ export function MergePreviewBody({
       );
       if (next.error) {
         // Closed while it was on its way: no line left to show it in.
-        if (session.current === sentFrom) setMergeError(next.error);
+        if (session.current === sentFrom) setMergeError({ error: next.error });
         else toast.error(next.error);
         return;
       }
@@ -241,11 +242,7 @@ export function MergePreviewBody({
           ))}
         </ul>
       </section>
-      {mergeError && (
-        <p role="alert" className="text-sm text-destructive">
-          {mergeError}
-        </p>
-      )}
+      <DialogFormError state={mergeError} />
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onCancel}>
           {copy.cancel}

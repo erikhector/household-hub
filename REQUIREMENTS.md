@@ -5373,9 +5373,9 @@ what was typed still there (M8, M5).
   `errors.requestFailed` on the item page and in the catalog).
 - **Taps** go through `settleOptimisticAction`, an error toast: Mark as empty,
   Mark opened, Freeze, Add to shopping list, the bulk bar's Apply, the starter
-  kits, the quick row, "Paste a list", "Scan multiple", "Not duplicates" and
-  removing a learned name. Deleting a conversion toasts from its confirm
-  dialog, which stays open.
+  kits, the quick row, "Paste a list", "Scan multiple", the shelf scan's save,
+  "Not duplicates" and removing a learned name. Deleting a conversion toasts
+  from its confirm dialog, which stays open.
 - **Undo on a toast** (`undoToastAction`): the tap closes the toast, so the
   error toast carries the same Undo. This covers the three above and the
   auto-add toast wherever it shows, the shopping list included.
@@ -5386,10 +5386,16 @@ what was typed still there (M8, M5).
   also cancels React's form reset after a failure, which would untick "This
   item doesn't expire".
 - **Dialogs with an error line of their own** (Check stock, the merge, "Add to
-  existing", the shelf scan) use `guardRequest`, which answers a fallback when
-  the request is lost. The merge preview shows Cancel while it loads and Try
-  again when it's lost. A shelf restock saves in two requests, so if one is
-  lost only its rows stay for the retry (`saveShelfRestock`).
+  existing", the shelf scan's photo) use `guardRequest`, which answers a
+  fallback when the request is lost.
+- **A failed save is always in view** (M5): a phone's sheet can be taller than
+  the screen, with its button in a footer that sticks to the bottom, so an
+  error line is a `DialogFormError`, which scrolls to itself after each failed
+  attempt. The shelf scan's review can be 40 rows long, so it toasts instead,
+  like "Paste a list".
+- The merge preview shows Cancel while it loads and Try again when it's lost. A
+  shelf restock saves in two requests, so if one is lost only its rows stay for
+  the retry (`saveShelfRestock`).
 - **Barcode lookups** (`lookupBarcode`, in Add item's scanner, the shopping
   list's item form and "Scan multiple") carry on as if no product was found.
   Remembering the filters fails quietly.
