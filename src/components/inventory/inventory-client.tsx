@@ -41,6 +41,7 @@ import { setInventoryViewPrefsAction } from "@/lib/actions/preferences";
 import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
 import { format } from "@/lib/i18n/format";
 import { isOneOf } from "@/lib/is-one-of";
+import { nameMatchesSearch } from "@/lib/name-search";
 
 // Value lists for the filter selects. Typed against the unions so a typo
 // fails to compile, and used with isOneOf to narrow a Select's plain-string
@@ -148,9 +149,8 @@ export function InventoryClient({
   };
 
   const filtered = useMemo(() => {
-    const nameQuery = name.trim().toLowerCase();
     const result = items.filter((item) => {
-      if (nameQuery && !item.name.toLowerCase().includes(nameQuery)) return false;
+      if (!nameMatchesSearch(item.name, name)) return false;
       if (category !== ALL && item.category !== category) return false;
       if (location === UNASSIGNED && item.location) return false;
       if (location !== ALL && location !== UNASSIGNED && (item.location ?? "") !== location) return false;
