@@ -1613,28 +1613,6 @@ every lookup the old one did.
       dock row is disabled, so the second tap of a double tap can't land on
       the item that slides up under the finger (UX-78; the slot count is
       held so the dock doesn't change height).
-    - *Typing keeps the dock away (UX-235)*: on Android the keyboard shrinks
-      the page, which lifted the fixed dock over the price field and the add
-      line. On phones (any width below 640 px, and every touch screen above
-      it, since a phone held sideways is wider than that) the dock is now
-      hidden while a text field in `main` has focus (`useStepAside`
-      in `src/components/shopping/soft-keyboard.ts`). It is only made invisible, so the spacer and the list don't move, and
-      the stored `shopping.nextUpDock` choice isn't used. It returns
-      150–300 ms after the field is left, and never while a finger is down,
-      so a tap on the price's ✓ or ✕ or the add line's + lands before it's
-      back. Closing the keyboard without leaving the field (Android's Back;
-      the add line keeps focus after every add) brings it back too, unless it
-      would cover the field. When the keyboard opens, the price editor
-      scrolls just clear of the bottom bar and the add line to the top, with
-      its suggestions below (`useRevealAboveKeyboard`; an opening or closing
-      keyboard is a height change of 150 px or more at the same width), and
-      again each time an open keyboard grows, since some slide in over
-      several steps or add a suggestion strip. A
-      refused price puts focus back in its field, so its message isn't
-      covered either. iOS doesn't shrink the page and pans to the field
-      itself. Covered by `e2e/ux-235.mobile.spec.ts` (Pixel 7,
-      320 × 568 and two landscape phones, English and Swedish) and
-      `soft-keyboard.test.ts`.
     - *All done*: the cleared state shows the full ring with a tick and pops
       in (motion-safe). When ticked rows still wait to be put away it says
       how many and its primary action is "Put everything away" (UX-81),

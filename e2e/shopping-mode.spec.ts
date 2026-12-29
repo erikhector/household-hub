@@ -353,9 +353,6 @@ test("a row just added scrolls into view above the dock", async ({ page, isMobil
   await addBox.press("Enter");
   const row = page.getByRole("checkbox", { name: new RegExp(`^${added}\\b`) });
   await expect(row).toBeVisible();
-  // The dock steps aside while the add line is typed in (UX-235), so leave it.
-  await addBox.blur();
-  await expect(dock).toBeVisible();
   await expect
     .poll(
       async () => {

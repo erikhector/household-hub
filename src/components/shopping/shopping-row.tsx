@@ -18,7 +18,6 @@ import {
   updateShoppingListItemPriceAction,
 } from "@/app/dashboard/shopping-list/item-actions";
 import { changeShoppingListItemQuantityAction } from "@/app/dashboard/shopping-list/quantity-actions";
-import { revealAboveBottomBar, useRevealAboveKeyboard } from "@/components/shopping/soft-keyboard";
 import { RowQuantityStepper } from "@/components/shopping/row-quantity-stepper";
 import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { applyRowQuantityChange, type RowQuantityChange } from "@/lib/shopping/row-quantity-step";
@@ -481,24 +480,6 @@ function PriceTag({
   // lands behind the Next up dock on a phone, nor the browser's own bubble.
   const [error, setError] = useState<string | null>(null);
   const fieldId = `price-${useId()}`;
-  // UX-235: the field, its ✓ and ✕ scroll into what the keyboard leaves.
-  const formRef = useRef<HTMLFormElement>(null);
-  useRevealAboveKeyboard(formRef, revealAboveBottomBar);
-  // A refused price goes back to the field, so the next key fixes it and
-  // the Next up dock (away while a field is typed in) can't return on top
-  // of the message. After a save the field is disabled until the transition
-  // ends, so the focus waits for that.
-  const refocus = useRef(false);
-  const focusField = () => formRef.current?.querySelector("input")?.focus();
-  useEffect(() => {
-    if (isPending || !refocus.current) return;
-    refocus.current = false;
-    focusField();
-  }, [isPending, error]);
-  // The message adds a line under the field; bring that into view too.
-  useEffect(() => {
-    if (error && formRef.current) revealAboveBottomBar(formRef.current);
-  }, [error]);
 
   if (!editable) {
     return item.estimatedPrice != null ? (
@@ -541,13 +522,11 @@ function PriceTag({
     const price = parseMoney(draft);
     if (draft.trim() === "" || !Number.isFinite(price) || price < 0) {
       setError(dict.priceInvalid);
-      focusField();
       return;
     }
     startTransition(async () => {
       const result = await updateShoppingListItemPriceAction(item.id, price);
       if (result.error) {
-        refocus.current = true;
         setError(result.error);
         return;
       }
@@ -559,7 +538,6 @@ function PriceTag({
     // `noValidate`: the browser's pattern bubble speaks the browser's
     // language, not the app's, so save() does the checking (UX-202).
     <form
-      ref={formRef}
       noValidate
       className="flex shrink-0 flex-col gap-1"
       onSubmit={(e) => {
@@ -571,7 +549,6 @@ function PriceTag({
         <DecimalInput
           id={fieldId}
           autoFocus
-          enterKeyHint="done"
           value={draft}
           disabled={isPending}
           onChange={(e) => {

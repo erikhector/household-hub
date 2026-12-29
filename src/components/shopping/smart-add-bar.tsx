@@ -29,7 +29,6 @@ import {
   type SmartAddRow,
 } from "@/lib/shopping/smart-add-suggestions";
 import { normalizeVoiceTranscript, speechRecognitionLang } from "@/lib/shopping/voice-transcript";
-import { revealAtTop, useRevealAboveKeyboard } from "@/components/shopping/soft-keyboard";
 import { useSpeechRecognition } from "@/components/shopping/use-speech-recognition";
 import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
 import { useUnitLabel } from "@/components/units-provider";
@@ -89,10 +88,6 @@ export function SmartAddBar({
   const [isPending, startTransition] = useTransition();
   const inputRef = useRef<HTMLInputElement>(null);
   const listboxId = useId();
-  // UX-235: to the top of what the keyboard leaves, so the suggestions,
-  // which open downwards, have the rest of it.
-  const barRef = useRef<HTMLDivElement>(null);
-  useRevealAboveKeyboard(barRef, revealAtTop);
 
   // UX-41a: the command palette's "Add to shopping list" lands here with
   // `?add=1`: focus the bar so the user can type straight away, then strip
@@ -286,8 +281,8 @@ export function SmartAddBar({
     // always one tap away. Unlike the inventory search bar the bar is fully
     // opaque, as is the field inside it: translucent, the rows scrolling
     // underneath showed through the field over the placeholder (UX-82, M9).
-    <div ref={barRef} className="flex flex-col gap-1.5 max-sm:sticky max-sm:top-[var(--compact-title-overlap,0px)] max-sm:z-10 max-sm:-mx-4 max-sm:bg-background max-sm:px-4 max-sm:pt-1 max-sm:pb-2">
-      <div className="flex items-center gap-1.5 max-sm:gap-[8px]">
+    <div className="flex flex-col gap-1.5 max-sm:sticky max-sm:top-[var(--compact-title-overlap,0px)] max-sm:z-10 max-sm:-mx-4 max-sm:bg-background max-sm:px-4 max-sm:pt-1 max-sm:pb-2">
+      <div className="flex items-center gap-1.5">
         <div className="relative min-w-0 flex-1">
           <Input
             ref={inputRef}
