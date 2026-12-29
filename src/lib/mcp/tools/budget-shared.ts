@@ -128,6 +128,19 @@ export const transactionSearch = z
 export const TRANSACTION_LIST_HELP =
   "Pass an earlier from date for a longer period, and search to find a shop, a word or an amount. Returns the newest 500 matches; total and totalsByType (amounts summed per type) cover every match, so use them for sums, and truncated is true when older matches were left out. An EXPENSE with a negative amount is a refund, its splits negative too, and the sums net it out.";
 
+/** What both add tools say about a refund (GAP-111). */
+export const REFUND_ADD_HELP =
+  "Money back for something bought (a return, a price adjustment) is a refund, not income: set refund: true with the EXPENSE category the purchase was in, so that category's spending goes down.";
+
+/** The add tools' refund switch. The amount stays positive in the call, as
+ * it is typed in the app: the actions put the sign on. */
+export const refundFlag = z
+  .boolean()
+  .optional()
+  .describe(
+    "This is money back for a purchase. Keep the amount positive. Only for an EXPENSE category, and never with a plannedExpenseId.",
+  );
+
 /** What both update tools say about a refund (GAP-90). */
 export const REFUND_EDIT_HELP =
   "A refund (an EXPENSE with a negative amount) stays a refund: give its new amount as a positive number.";

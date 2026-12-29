@@ -358,15 +358,21 @@ describe("a repeated add_personal_transaction", () => {
     createdAt: minutesAgo(1),
     categoryId: "c1",
     plannedExpenseId: null,
+    type: "EXPENSE",
     amount: 120.5,
     date: new Date("2026-12-20T00:00:00Z"),
     description: "Lunch",
   };
+  // GAP-111: the same money coming back, stored negated.
+  const refundRow = { ...row, amount: -120.5 };
+  const refund = { ...args, refund: true };
 
   it.each([
     ["the same call", row, args],
     ["no description", { ...row, description: null }, { ...args, description: undefined }],
     ["the same planned bill", { ...row, plannedExpenseId: "p1" }, { ...args, plannedExpenseId: "p1" }],
+    ["refund: false spelled out", row, { ...args, refund: false }],
+    ["the same refund", refundRow, refund],
   ])("returns the first transaction for %s", async (_name, stored, repeat) => {
     mocks.transactionFindMany.mockImplementationOnce(storedRows([stored]) as never);
     const { data } = await call("add_personal_transaction", repeat);
@@ -383,11 +389,35 @@ describe("a repeated add_personal_transaction", () => {
     ["a planned bill", row, { ...args, plannedExpenseId: "p1" }],
     ["a row older than 5 minutes", { ...row, createdAt: minutesAgo(5.1) }, args],
     ["another member's row", { ...row, userId: "u2" }, args],
+    ["a refund of an equal purchase", row, refund],
+    ["a purchase equal to a refund", refundRow, args],
+    ["another refund amount", refundRow, { ...refund, amount: 120.51 }],
   ])("still logs it with %s", async (_name, stored, next) => {
     mocks.transactionFindMany.mockImplementationOnce(storedRows([stored]) as never);
     const { data } = await call("add_personal_transaction", next);
     expect(data).toEqual({ ok: true, id: "pt-new" });
     expect(mocks.createPersonalTransactionAction).toHaveBeenCalledOnce();
     expect(postedForm(mocks.createPersonalTransactionAction)).not.toHaveProperty("allowDuplicate");
+  });
+
+  it("logs a refund with a positive amount (GAP-111)", async () => {
+    await call("add_personal_transaction", refund);
+    expect(postedForm(mocks.createPersonalTransactionAction)).toEqual({
+      categoryId: "c1",
+      amount: "120.5",
+      date: "2026-12-20",
+      description: "Lunch ",
+      refund: "on",
+    });
+  });
+
+  it("relays the action's refusal of a refund on an income category, even next to an equal income", async () => {
+    mocks.transactionFindMany.mockImplementationOnce(storedRows([{ ...row, type: "INCOME" }]) as never);
+    mocks.createPersonalTransactionAction.mockResolvedValueOnce({
+      error: "Only an expense category can take a refund",
+    } as never);
+    const result = await call("add_personal_transaction", refund);
+    expect(result).toMatchObject({ isError: true, text: "Only an expense category can take a refund" });
+    expect(postedForm(mocks.createPersonalTransactionAction)).toMatchObject({ amount: "120.5", refund: "on" });
   });
 });

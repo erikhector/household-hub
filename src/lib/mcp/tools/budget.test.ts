@@ -217,6 +217,29 @@ describe("transactions", () => {
     expect(data).toEqual({ ok: true, id: "tx-new" });
   });
 
+  it("logs a refund with its amount and split as positive numbers (GAP-111)", async () => {
+    const { data } = await call("add_transaction", {
+      categoryId: "c1",
+      amount: 200,
+      refund: true,
+      splits: [
+        { memberId: "m1", share: 100, paid: 200 },
+        { memberId: "m2", share: 100 },
+      ],
+    });
+    expect(postedForm(mocks.createTransactionAction)).toEqual({
+      categoryId: "c1",
+      amount: "200",
+      refund: "on",
+      date: today(),
+      splitEnabled: "on",
+      splitMemberId: ["m1", "m2"],
+      splitAmount: ["100", "100"],
+      splitPaid: ["200", "0"],
+    });
+    expect(data).toEqual({ ok: true, id: "tx-new" });
+  });
+
   const stored = {
     categoryId: "c1",
     amount: 300,
@@ -587,6 +610,7 @@ describe("a repeated add_transaction", () => {
     createdAt: minutesAgo(1),
     categoryId: "c1",
     plannedExpenseId: null,
+    type: "EXPENSE",
     amount: 300.1,
     date: new Date("2026-12-20T00:00:00Z"),
     description: "Groceries",
@@ -596,6 +620,16 @@ describe("a repeated add_transaction", () => {
     ],
   };
   const unsplit = { categoryId: "c1", amount: 300.1, date: "2026-12-20", description: "Groceries" };
+  // GAP-111: the same money coming back, stored negated.
+  const refundRow = {
+    ...row,
+    amount: -300.1,
+    splits: [
+      { householdMemberId: "m1", amountOwed: -150.05, amountPaid: -300.1 },
+      { householdMemberId: "m2", amountOwed: -150.05, amountPaid: 0 },
+    ],
+  };
+  const refund = { ...args, refund: true };
 
   function store(...rows: Row[]) {
     mocks.transactionFindMany.mockImplementationOnce(storedRows(rows) as never);
@@ -615,6 +649,9 @@ describe("a repeated add_transaction", () => {
     ["no description", { ...row, description: null }, { ...args, description: undefined }],
     ["a blank description", { ...row, description: null }, { ...args, description: "  " }],
     ["the same planned bill", { ...row, plannedExpenseId: "p1" }, { ...args, plannedExpenseId: "p1" }],
+    ["refund: false spelled out", row, { ...args, refund: false }],
+    ["the same split refund", refundRow, refund],
+    ["the same refund without a split", { ...refundRow, splits: [] }, { ...unsplit, refund: true }],
   ])("returns the first transaction for %s", async (_name, stored, repeat) => {
     store(stored);
     const { data } = await call("add_transaction", repeat);
@@ -651,12 +688,32 @@ describe("a repeated add_transaction", () => {
     ["a row older than 5 minutes", { ...row, createdAt: minutesAgo(5.1) }, args],
     ["another member's row", { ...row, createdByUserId: "u2" }, args],
     ["another household's row", { ...row, householdId: "h2" }, args],
+    ["a refund of an equal purchase", row, refund],
+    ["a purchase equal to a refund", refundRow, args],
+    [
+      "a refund with other shares",
+      refundRow,
+      { ...refund, splits: [{ memberId: "m1", share: 200.1, paid: 300.1 }, { memberId: "m2", share: 100 }] },
+    ],
+    [
+      "a refund the other member received",
+      refundRow,
+      { ...refund, splits: [{ memberId: "m1", share: 150.05 }, { memberId: "m2", share: 150.05, paid: 300.1 }] },
+    ],
   ])("still logs it with %s", async (_name, stored, next) => {
     store(stored);
     const { data } = await call("add_transaction", next);
     expect(data).toEqual({ ok: true, id: "tx-new" });
     expect(mocks.createTransactionAction).toHaveBeenCalledOnce();
     expect(postedForm(mocks.createTransactionAction)).not.toHaveProperty("allowDuplicate");
+  });
+
+  it("relays the action's refusal of a refund on an income category, even next to an equal income", async () => {
+    store({ ...row, type: "INCOME", splits: [] });
+    mocks.createTransactionAction.mockResolvedValueOnce({ error: "Only an expense category can take a refund" } as never);
+    const result = await call("add_transaction", { ...unsplit, refund: true });
+    expect(result).toMatchObject({ isError: true, text: "Only an expense category can take a refund" });
+    expect(postedForm(mocks.createTransactionAction)).toMatchObject({ amount: "300.1", refund: "on" });
   });
 });
 

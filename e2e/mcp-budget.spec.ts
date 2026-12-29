@@ -232,6 +232,93 @@ test("an assistant that sends an expense twice logs it once, unless a second one
   }
 });
 
+test("an assistant logs a refund in both budgets, once per refund (GAP-111)", async ({ page }) => {
+  const token = await makeToken(E2E_USER.id);
+  const request = page.request;
+  let categoryId = "";
+  let incomeCategoryId = "";
+  let personalCategoryId = "";
+
+  try {
+    categoryId = (await callTool(request, token, "create_budget_category", { name: unique("Furniture"), type: "EXPENSE" })).id;
+    incomeCategoryId = (await callTool(request, token, "create_budget_category", { name: unique("Pay"), type: "INCOME" })).id;
+    personalCategoryId = (
+      await callTool(request, token, "create_personal_budget_category", { name: unique("Clothes"), type: "EXPENSE" })
+    ).id;
+    const date = "2031-05-18";
+    const split = [
+      { memberId: E2E_MEMBER, share: 100, paid: 200 },
+      { memberId: E2E_MEMBER_SV, share: 100 },
+    ];
+    for (const { add, list, purchase, splits } of [
+      {
+        add: "add_transaction",
+        list: "list_transactions",
+        purchase: { categoryId, amount: 200, date, description: "IKEA", splits: split },
+        splits: [
+          { memberId: E2E_MEMBER, share: -100, paid: -200 },
+          { memberId: E2E_MEMBER_SV, share: -100, paid: 0 },
+        ],
+      },
+      {
+        add: "add_personal_transaction",
+        list: "list_personal_transactions",
+        purchase: { categoryId: personalCategoryId, amount: 200, date, description: "IKEA" },
+        splits: null,
+      },
+    ]) {
+      // An equal purchase just before isn't what the refund repeats.
+      const bought = await callTool(request, token, add, purchase);
+      const refunded = await callTool(request, token, add, { ...purchase, refund: true });
+      expect(refunded.duplicate).toBeUndefined();
+      expect(refunded.id).not.toBe(bought.id);
+      expect(await callTool(request, token, add, { ...purchase, refund: true })).toEqual({
+        ok: true,
+        duplicate: true,
+        id: refunded.id,
+      });
+
+      const listed = await callTool(request, token, list, { from: date, to: date, categoryId: purchase.categoryId });
+      expect(listed).toMatchObject({ total: 2, totalsByType: { INCOME: 0, EXPENSE: 0, SAVINGS: 0 } });
+      const refund = listed.transactions.find((tx: { id: string }) => tx.id === refunded.id);
+      expect(refund).toMatchObject({ type: "EXPENSE", amount: -200, description: "IKEA" });
+      if (splits) {
+        expect(refund.splits).toHaveLength(splits.length);
+        expect(refund.splits).toEqual(expect.arrayContaining(splits));
+      }
+    }
+
+    // The same money received by the other member is a refund of its own.
+    const otherWay = await callTool(request, token, "add_transaction", {
+      categoryId,
+      amount: 200,
+      date,
+      description: "IKEA",
+      refund: true,
+      splits: [
+        { memberId: E2E_MEMBER, share: 100 },
+        { memberId: E2E_MEMBER_SV, share: 100, paid: 200 },
+      ],
+    });
+    expect(otherWay.duplicate).toBeUndefined();
+
+    // Income can't be refunded: the action's refusal comes back.
+    const refused = await rawCall(request, token, "add_transaction", { categoryId: incomeCategoryId, amount: 200, date, refund: true });
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0].text).toBe("Only an expense category can take a refund");
+  } finally {
+    await withDb(async (db) => {
+      const h = E2E_HOUSEHOLD.id;
+      const u = E2E_USER.id;
+      const shared = [categoryId, incomeCategoryId];
+      await db.query(`DELETE FROM "Transaction" WHERE "categoryId" = ANY($1) AND "householdId" = $2`, [shared, h]);
+      await db.query(`DELETE FROM "BudgetCategory" WHERE id = ANY($1) AND "householdId" = $2`, [shared, h]);
+      await db.query(`DELETE FROM "PersonalTransaction" WHERE "categoryId" = $1 AND "userId" = $2`, [personalCategoryId, u]);
+      await db.query(`DELETE FROM "PersonalBudgetCategory" WHERE id = $1 AND "userId" = $2`, [personalCategoryId, u]);
+    });
+  }
+});
+
 test("an assistant searches transactions and gets the sum of every match (GAP-105)", async ({ page }) => {
   const token = await makeToken(E2E_USER.id);
   const request = page.request;
