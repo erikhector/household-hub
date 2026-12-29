@@ -167,6 +167,132 @@ Parallel-safe except where noted.
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
 
+### UX
+
+- [ ] **UX-234. Keep the shopping list on screen when a save doesn't get through** (impact: high, effort: L) —
+      in a shop the phone often says it's online while requests don't
+      arrive. The offline queue (UX-36) only starts when `navigator.onLine`
+      is false, so then one dropped request replaces the list with "This
+      page hit a problem", and what was typed goes with it. UX-220, UX-222,
+      UX-225 and UX-231 (REQUIREMENTS.md, "Dropped requests in Inventory")
+      shipped the same fix elsewhere. Breaks M5 and M8.
+      Reproduced with `dropServerActions` on Pixel 7 and at 320 px: 21 of
+      the 22 actions tried ended on the error page (deleting a row toasts
+      as it should; ticks and the −/+ amount already use the helper):
+      - The add line: "milk, bread, 6 eggs" and Enter
+        (`src/components/shopping/smart-add-bar.tsx:134`).
+      - A row: Save price and Mark urgent (`shopping-row.tsx:528`, `:134`),
+        Save and Unlink in Edit (`shopping-item-form-dialog.tsx:243`,
+        `:277`), Move to list (`move-item-dialog.tsx:56`).
+      - The trip (`shopping-list-client.tsx`): Going shopping (`:337`),
+        completing the list (`:356`), "Add low-stock items" (`:322`),
+        Archive (`archive-list.ts:17`), Delete list (`:897`; its
+        `onConfirm` starts its own transition, so `ConfirmDialog` never
+        sees the failure), and Put away (`put-away-dialog.tsx:283`).
+      - Dialogs: Add item (`shopping-item-form-dialog.tsx:152`), Share
+        (`share-list-button.tsx:54`), Rename (`rename-list-dialog.tsx:42`),
+        Save as template (`list-templates.tsx:58`), Match all
+        (`resolve-mappings-dialog.tsx:131`), Reorder sections
+        (`reorder-sections-dialog.tsx:64`).
+      - The overview: New list (`shopping-lists-overview.tsx:95`), Use and
+        Delete template (`list-templates.tsx:135`, `:143`).
+      From the code, not driven, the same unguarded calls: "Put everything
+      away" (`shopping-list-client.tsx:418`), "Use learned order" (`:455`),
+      Unarchive (`:712`, `shopping-lists-overview.tsx:278`), "Start next
+      list" (`cleared-state.tsx:120`), the category chip
+      (`category-chip.tsx:66`), adding and dismissing a buy-again
+      suggestion (`repurchase-suggestions.tsx:59`, `:72`; a failure must
+      show the chip again), the add line's barcode scan
+      (`smart-add-bar.tsx:191`, `:203`), and every toast's Undo or Change
+      except the auto-add toast's, which UX-231 fixed.
+      Fix with the existing helpers: `settleOptimisticAction` for taps,
+      `guardFormAction` plus `useKeptFormValues` for forms. Dialogs stay
+      open with their values; Share shows its error line. The add line puts
+      the text back, as it does for a server error. A lost response looks
+      the same as a lost request, and a repeat of the add line tops up a
+      pending row ("Milk: 1 l → 3 l"), so don't resend or queue it
+      automatically. It, its barcode scan and the Add item form get a
+      message in `en.ts` and `sv.ts` that is true either way, e.g. "We
+      couldn't confirm that was added. Check the list before trying
+      again." New list, Use template and "Start next list" need one too,
+      e.g. "We couldn't confirm that was saved. Check your shopping lists
+      before trying again.": each call makes another list
+      (`createShoppingListAction`, `createListFromTemplateAction`), so a
+      retry after a lost response leaves two. The Undo of a move that
+      merged two rows (`undoMergedShoppingListMoveAction`) takes the
+      amount off twice if repeated, so its failure toast says to check
+      both lists and has no second Undo.
+      The rest keep `shoppingList.saveFailedToast`.
+      Acceptance: a new spec in `mobile` and `desktop` drops the request for
+      each reproduced action. Each time the page or dialog stays, typed
+      values are kept, a message shows, no button is left disabled, and
+      after `restore()` the same action works. With the `"response"` lost,
+      the add line, New list and Use template show their "couldn't confirm"
+      message, and after a reload the item is on the list and there is one
+      new list, not two.
+- [ ] **UX-235. Keep "Next up" off the field you're typing in** (impact: high, effort: S) —
+      with the phone keyboard open, the Next up dock covers the price field
+      being typed in, so you can't see the price you're entering. On
+      Android the keyboard shrinks the page (`interactiveWidget:
+      "resizes-content"`, `src/app/layout.tsx:88`), and the dock, fixed at
+      the bottom (`src/components/shopping/shopping-mode.tsx:242`), moves up
+      over the list. Measured on `/dashboard/shopping-list/[id]` with one
+      row in the dock and 290 px taken off the height for the keyboard: on
+      Pixel 7 and at 320 px the field was behind the dock for all five rows
+      tried, in both languages, and typing didn't bring it out. At 320 px
+      the add line was covered too and its suggestions were off screen, so
+      adding meant typing blind. Even without a keyboard, at 320 px a
+      three-line list name leaves the add line partly behind the dock.
+      Breaks M4 (the focused field is never hidden) and M9.
+      Fix: on phones, take the dock out of the way while a text field on
+      the page has focus, and bring it back on blur. Don't change the
+      stored `shopping.nextUpDock` choice. Tapping the price's ✓ or ✕, or
+      the add line's +, must still land on the first tap when the dock
+      returns. The price field should also scroll into view when the
+      keyboard opens.
+      Acceptance: a spec in `mobile`, also at 320 × 568, opens the price
+      editor on the first and the last row, then shrinks the viewport by
+      290 px: the field, ✓ and ✕ are each the topmost element at their
+      centre. The same holds for the add line and its first suggestion. After ✓ the
+      price is saved and the dock is back with its rows.
+- [ ] **UX-236. Write shopping amounts with a decimal comma in Swedish** (impact: med, effort: S) —
+      a Swedish user's list row says "× 1,5 kg" (UX-200), but the same item
+      says "× 1.5 kg" on the share page and in the put-away sheet, and a
+      row showing "≈ 1 249,50" opens its price editor with "1249.5".
+      Seen at 320 px and on Pixel 7, all widths affected. From the code,
+      also the Next up dock (and its button's spoken name), the printed
+      list, the Edit item and put-away quantity fields, the "Some bought
+      items have no price" amount, the add line's suggestions and
+      "Topped up" toast, the "The list said 1.5 l" toast, and the review
+      steps of a pasted list and of both receipt dialogs. Breaks Consistency.
+      `formatShoppingItemLabel` only uses the comma when it's given a
+      locale, and three callers leave it out:
+      `src/components/shopping/shopping-mode.tsx:299`,
+      `printable-list.tsx:44`, `shared-shopping-list-client.tsx:203`. Make
+      the parameter required so a new caller can't forget. The rest print a
+      raw number: `put-away-dialog.tsx:73` and `:383`,
+      `shopping-row.tsx:477` and `:506`,
+      `shopping-item-form-dialog.tsx:189` and `:229`,
+      `partial-price-dialog.tsx:81`, `uncounted-toast.ts:29`,
+      `import-list-dialog.tsx:89`, `register-receipt-dialog.tsx:175` and
+      `:177`, `receipt-scan-dialog.tsx:206`, `:241`, `:347` and `:351`, and
+      `formatQuantity` in `smart-add-bar.tsx:177` and `:382`.
+      Use `formatDecimal(value, locale, 10)`, as `formatShoppingItemLabel`
+      does. Its default of three significant digits is for computed
+      amounts: it would open 1249.5 as "1250" and ✓ would save that.
+      Where the code rounds to two decimals today (`toFixed(2)`,
+      `formatQuantity`, the partial price), round first and then format,
+      since the money fields refuse a third decimal. The fields already
+      accept a comma (UX-30).
+      Acceptance: a spec in `mobile` and `desktop`, as the Swedish user with
+      a "1,5 kg" item priced 24,50: the dock, the share page (with the
+      `locale` cookie set to `sv`), the put-away row and its quantity field
+      all read "1,5", the price editor opens with "24,5", and saving each
+      field unchanged leaves the stored numbers as they were. So does
+      opening and saving a price of 1249,50 (it opens as "1249,5") and an
+      amount of 1250 g. A pasted "1,5 l mjölk" reads "1,5" in its review.
+      In English they still read "1.5".
+
 ---
 
 ## Phase 2 — schema changes, one at a time
@@ -533,6 +659,104 @@ scoring outside the opt-in Acorn stash), and a Mealime import: it closed in
 October, reportedly without an export file. Three gaps were left, all found
 by reading our own code and all built: GAP-108 (see REQUIREMENTS.md,
 "Household notes board"), GAP-109 and GAP-110 ("MCP server").
+
+### 2026-12-29 scan
+
+Checked KitchenOwl's 2026 releases (from its GitHub releases page), plus
+Monarch Money, OurGroceries and Bring! from search summaries, without
+opening their sites. Most of it is already here: assistant tools
+("MCP server"), keeping the screen on while shopping, a household currency,
+recipes from a photo (GAP-54) and Bring!'s activity log (GAP-65). Not filed:
+location-based lists (PRODUCT.md, "Direction") and Monarch's emailed
+receipts (AUTO-13). Three gaps were left, one from our own refunds release
+and two from KitchenOwl's:
+
+- [ ] **GAP-111. Let an assistant log a refund** (impact: med, effort: S) —
+      the app can record a refund (GAP-90), but `add_transaction`
+      (`src/lib/mcp/tools/budget.ts:314`) and `add_personal_transaction`
+      (`src/lib/mcp/tools/personal-budget.ts:236`) can't: they take only a
+      positive amount and never send `refund`. Told "I got 200 kr back from
+      IKEA", an assistant can only log income, which is the mistake GAP-90
+      fixed. Add an optional `refund` boolean to both, passed on to the
+      existing actions, which already sign the amount and refuse a wrong
+      category or a bill payment. The amount and splits stay positive in the
+      call. The retry checks (`recentTransaction`, `recentPersonalTransaction`)
+      compare with stored rows, where a refund is negative, so match only
+      rows of the same kind (`isRefund`, which needs `type` added to both
+      selects) and compare amounts as typed, or a retried refund is logged
+      twice: `asTyped` (`src/lib/refund-calc.ts`) in `recentTransaction`, and
+      `Math.abs(row.amount)` in `recentPersonalTransaction`, whose rows have
+      no splits for `asTyped` to read (`update_personal_transaction` does the
+      same).
+      Signing the call's splits instead isn't enough: `sameSplit`
+      (`src/lib/mcp/tools/budget-shared.ts:214`) skips shares that aren't
+      above zero, so refunds split differently would look the same. Say in
+      both descriptions when to use it, and drop "They can't add one" from
+      REQUIREMENTS.md, "Refunds". Touches money: flag for careful review.
+      Acceptance: unit tests for both tools show that `refund: true` posts
+      `refund: "on"` with a positive amount, the same refund twice returns
+      `duplicate: true`, an equal purchase and refund are both logged, so are
+      two refunds split differently, and an income category returns the
+      action's error; `e2e/mcp-budget.spec.ts` adds a refund and sees it
+      listed as a negative `EXPENSE`.
+
+- [ ] **GAP-112. Find "Köttfärs" when someone types "kottfars"** (impact: med, effort: S) —
+      the budget search ignores accents
+      (`src/lib/budget-transaction-search.ts:10`), but the Inventory search
+      (`src/components/inventory/inventory-client.tsx:150`), the item catalog
+      (`src/components/inventory/catalog/item-catalog.tsx:57`) and the
+      Recipes tab (`src/app/dashboard/meal-planning/recipe-search.ts:12`,
+      shared with the assistant's `list_recipes`) only ignore case. On a
+      keyboard without å, ä and ö, or for "creme" against "Crème fraiche",
+      they say nothing matches, and the household adds or buys it again.
+      KitchenOwl's 0.8.1 release did this for its shopping items. Move the
+      match to one pure helper in `src/lib/` and use it in those three
+      places: the name contains the text ignoring case, or, when the typed
+      text has no accents itself, the name with its accents stripped does.
+      So "får" still doesn't find "Farinsocker". This differs on purpose
+      from Discover's rule (REQUIREMENTS.md, "Pantry matching uses both
+      languages"): `normalizeForSearch` (`src/lib/recipe-catalog/rank.ts:66`)
+      folds accents but not å/ä/ö, so "lok" must not find "lök". That
+      function also decides which ingredients count as in the pantry, where a
+      wrong match misleads, and Discover searches a large catalog. These
+      three filter the household's own names, where an extra hit costs less
+      than a miss. So don't reuse or change `normalizeForSearch`: Discover's
+      search, its tests in `rank.test.ts` and pantry matching stay as they
+      are. Record both rules and the reason in REQUIREMENTS.md, next to that
+      one, so they don't read as a contradiction. Leave the budget search's
+      behaviour, item matching and duplicate detection (`normalizeItemName`)
+      alone too. The searches Postgres runs
+      (command palette, planned meals, `list_inventory`) are out of scope.
+      Acceptance: unit tests for the helper cover "kottfars", "creme", "får"
+      against "Farinsocker" and a decomposed "ä"; an e2e test in `mobile` and
+      `desktop` finds a seeded "Köttfärs" item in Inventory and a recipe in
+      the Recipes tab by typing the name without its dots.
+
+- [ ] **GAP-113. Open a link written in a note** (impact: low, effort: S) —
+      a web address on the household notes board
+      (`src/components/household/household-notes.tsx:146`) or in a recipe's
+      notes, on the recipe sheet
+      (`src/components/meal-planning/recipe-manager.tsx:1001`) and on Cook
+      mode's first step
+      (`src/components/meal-planning/cook-mode-dialog.tsx:422`), is plain text,
+      so on a phone it has to be selected and copied by hand. KitchenOwl
+      opens addresses in item descriptions. Add one small component, used in
+      all three places (Cook mode's notes sit outside the step's button, so a
+      link works there), that splits text into plain parts and `http(s)://`
+      addresses, each address checked with `normalizeSourceUrl`
+      (`src/lib/recipe-source.ts`) and shown as the recipe source link is:
+      new tab, `rel="noopener
+      noreferrer"`, and an accessible name saying it opens in a new tab.
+      Punctuation after an address stays out of the link. Build React nodes,
+      never HTML strings, and don't fetch or preview the page. Shopping-line
+      notes stay plain: tapping one ticks the row. So do task notes, which
+      are cut to one line.
+      Acceptance: unit tests for the splitter cover two addresses in one
+      note, a trailing "." and ")", and `javascript:` left as text; an e2e
+      test in `mobile` and `desktop` adds a board note with an address, finds
+      the link by role with the right `href`, sees the line breaks kept and
+      no sideways scroll with a long address, and finds the link in a recipe's
+      notes on both the recipe sheet and Cook mode's first step.
 
 ## Needs a decision before building
 
