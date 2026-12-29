@@ -6,6 +6,7 @@ import { fail } from "@/lib/actions/errors";
 import { dayKey, todayKey } from "@/lib/mcp/context";
 import { fromActionResult, runTool, toFormData, toolError, toolOk } from "@/lib/mcp/result";
 import {
+  REFUND_ADD_HELP,
   REFUND_EDIT_HELP,
   TRANSACTION_LIST_HELP,
   allowDuplicate,
@@ -18,6 +19,7 @@ import {
   lightTransaction,
   newCategoryFormValues,
   paidSplit,
+  refundFlag,
   sameMoney,
   sameSplit,
   shareSplit,
@@ -113,12 +115,16 @@ async function budgetPeriod(startDayValue: number | null | undefined, date?: str
 }
 
 /** The transaction an add_transaction retry would repeat, if any: made by
- * this user, so another member's equal purchase never counts as one. */
+ * this user, so another member's equal purchase never counts as one. A
+ * refund is stored negated (GAP-90) but called with positive numbers, so rows
+ * are compared as they were typed, and only with a call of the same kind: an
+ * equal purchase and its refund are two transactions. */
 async function recentTransaction(input: {
   categoryId: string;
   amount: number;
   date: string;
   description?: string;
+  refund?: boolean;
   plannedExpenseId?: string;
   splits?: z.infer<typeof paidSplit>;
 }) {
@@ -134,13 +140,18 @@ async function recentTransaction(input: {
     orderBy: { createdAt: "desc" },
     select: {
       id: true,
+      type: true,
       amount: true,
       date: true,
       description: true,
       splits: { select: { householdMemberId: true, amountOwed: true, amountPaid: true } },
     },
   });
-  return recent.find((row) => sameMoney(row, input) && sameSplit(row.splits.map(splitOut), input.splits ?? []));
+  return recent.find((row) => {
+    if (isRefund(row) !== (input.refund ?? false)) return false;
+    const typed = asTyped(row);
+    return sameMoney(typed, input) && sameSplit(typed.splits.map((s) => splitOut(s)), input.splits ?? []);
+  });
 }
 
 /** The repayment a record_repayment retry would repeat, if any. */
@@ -313,12 +324,13 @@ export function registerBudgetTools(server: McpServer) {
     {
       title: "Log a budget transaction",
       description:
-        "Logs an expense, income or saving in the household budget: a categoryId from list_budget_categories (its type decides which), a positive amount, and the date (today when left out). Optionally split it between members, or pay a planned bill (plannedExpenseId from list_planned_bills). Safe to retry: an identical one you logged in the last 5 minutes is returned with duplicate: true and nothing is created. Set allowDuplicate only when the user means a second, equal one.",
+        `Logs an expense, income or saving in the household budget: a categoryId from list_budget_categories (its type decides which), a positive amount, and the date (today when left out). Optionally split it between members, or pay a planned bill (plannedExpenseId from list_planned_bills). ${REFUND_ADD_HELP} A split refund's shares are positive too, and paid is what each member got back. Safe to retry: an identical one you logged in the last 5 minutes is returned with duplicate: true and nothing is created. Set allowDuplicate only when the user means a second, equal one.`,
       inputSchema: {
         categoryId: z.string(),
         amount: z.number().positive(),
         date: dateKey.optional(),
         description: z.string().max(200).optional(),
+        refund: refundFlag,
         splits: paidSplit.optional(),
         plannedExpenseId: z.string().optional(),
         allowDuplicate,
@@ -336,6 +348,7 @@ export function registerBudgetTools(server: McpServer) {
             amount: input.amount,
             date,
             description: input.description,
+            refund: input.refund,
             plannedExpenseId: input.plannedExpenseId,
             ...splitFormValues(input.splits, { withPaid: true }),
           }),

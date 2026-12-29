@@ -4312,11 +4312,14 @@ limit.
   are of what went out before refunded categories below zero, and "less than
   usual" stops at 100%. The CSV exports keep the plain negative amount. A
   refund can't be split by category; log one per category instead.
-- **Assistants** see a refund as an `EXPENSE` with a negative amount.
-  `update_transaction` and `update_personal_transaction` take positive numbers
-  and keep it a refund. They can't add one.
+- **Assistants** see a refund as an `EXPENSE` with a negative amount. They log
+  one with `refund: true` on `add_transaction` or `add_personal_transaction`
+  (GAP-111), the amount and any split still positive, and the actions refuse
+  the same categories and bill payments. `update_transaction` and
+  `update_personal_transaction` take positive numbers and keep it a refund.
 
-Covered by `e2e/expense-refund.spec.ts`.
+Covered by `e2e/expense-refund.spec.ts`, and for assistants by
+`e2e/mcp-budget.spec.ts`.
 
 ### Split an expense by category (GAP-101)
 
@@ -10225,7 +10228,9 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
     bill and split for a transaction, and both members, amount and date for
     a repayment. Two splits are the same when every member's share and paid
     amount match, in any order; a member with neither is ignored, since the
-    action doesn't store them. Another member's equal purchase never
+    action doesn't store them. A refund (GAP-90) is compared as it was
+    typed, positive, and only matches another refund, so an equal purchase
+    and refund are both logged. Another member's equal purchase never
     matches. `allowDuplicate: true` skips the check, for when the user
     means a second one (two bus tickets). The guard is in the tools
     (`sameMoney` and `sameSplit` in `budget-shared.ts`), so the app's own

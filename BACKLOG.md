@@ -639,35 +639,6 @@ location-based lists (PRODUCT.md, "Direction") and Monarch's emailed
 receipts (AUTO-13). Three gaps were left, one from our own refunds release
 and two from KitchenOwl's:
 
-- [ ] **GAP-111. Let an assistant log a refund** (impact: med, effort: S) —
-      the app can record a refund (GAP-90), but `add_transaction`
-      (`src/lib/mcp/tools/budget.ts:314`) and `add_personal_transaction`
-      (`src/lib/mcp/tools/personal-budget.ts:236`) can't: they take only a
-      positive amount and never send `refund`. Told "I got 200 kr back from
-      IKEA", an assistant can only log income, which is the mistake GAP-90
-      fixed. Add an optional `refund` boolean to both, passed on to the
-      existing actions, which already sign the amount and refuse a wrong
-      category or a bill payment. The amount and splits stay positive in the
-      call. The retry checks (`recentTransaction`, `recentPersonalTransaction`)
-      compare with stored rows, where a refund is negative, so match only
-      rows of the same kind (`isRefund`, which needs `type` added to both
-      selects) and compare amounts as typed, or a retried refund is logged
-      twice: `asTyped` (`src/lib/refund-calc.ts`) in `recentTransaction`, and
-      `Math.abs(row.amount)` in `recentPersonalTransaction`, whose rows have
-      no splits for `asTyped` to read (`update_personal_transaction` does the
-      same).
-      Signing the call's splits instead isn't enough: `sameSplit`
-      (`src/lib/mcp/tools/budget-shared.ts:214`) skips shares that aren't
-      above zero, so refunds split differently would look the same. Say in
-      both descriptions when to use it, and drop "They can't add one" from
-      REQUIREMENTS.md, "Refunds". Touches money: flag for careful review.
-      Acceptance: unit tests for both tools show that `refund: true` posts
-      `refund: "on"` with a positive amount, the same refund twice returns
-      `duplicate: true`, an equal purchase and refund are both logged, so are
-      two refunds split differently, and an income category returns the
-      action's error; `e2e/mcp-budget.spec.ts` adds a refund and sees it
-      listed as a negative `EXPENSE`.
-
 - [ ] **GAP-113. Open a link written in a note** (impact: low, effort: S) —
       a web address on the household notes board
       (`src/components/household/household-notes.tsx:146`) or in a recipe's

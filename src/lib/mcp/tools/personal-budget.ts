@@ -7,6 +7,7 @@ import { getDictionary } from "@/lib/i18n/get-dictionary";
 import { dayKey, todayKey } from "@/lib/mcp/context";
 import { fromActionResult, runTool, toFormData, toolError, toolOk } from "@/lib/mcp/result";
 import {
+  REFUND_ADD_HELP,
   REFUND_EDIT_HELP,
   TRANSACTION_LIST_HELP,
   allowDuplicate,
@@ -18,6 +19,7 @@ import {
   frequency,
   lightTransaction,
   newCategoryFormValues,
+  refundFlag,
   sameMoney,
   transactionSearch,
   withinRetryWindow,
@@ -72,12 +74,15 @@ async function personalPosition(userId: string, date?: string) {
   return { start, end, position };
 }
 
-/** The transaction an add_personal_transaction retry would repeat, if any. */
+/** The transaction an add_personal_transaction retry would repeat, if any. A
+ * refund only matches a refund, by its amount as typed (see budget.ts's
+ * recentTransaction). */
 async function recentPersonalTransaction(input: {
   categoryId: string;
   amount: number;
   date: string;
   description?: string;
+  refund?: boolean;
   plannedExpenseId?: string;
 }) {
   const userId = await requireUserId();
@@ -89,9 +94,11 @@ async function recentPersonalTransaction(input: {
       plannedExpenseId: input.plannedExpenseId || null,
     },
     orderBy: { createdAt: "desc" },
-    select: { id: true, amount: true, date: true, description: true },
+    select: { id: true, type: true, amount: true, date: true, description: true },
   });
-  return recent.find((row) => sameMoney(row, input));
+  return recent.find(
+    (row) => isRefund(row) === (input.refund ?? false) && sameMoney({ ...row, amount: Math.abs(row.amount) }, input),
+  );
 }
 
 const PERSONAL = "Only you can see your personal budget; it isn't shared with the household.";
@@ -237,12 +244,13 @@ export function registerPersonalBudgetTools(server: McpServer) {
     {
       title: "Log a personal transaction",
       description:
-        "Logs an expense, income or saving in your personal budget: a categoryId from list_personal_budget_categories (its type decides which), a positive amount, and the date (today when left out). Optionally pay a personal planned bill (plannedExpenseId from list_personal_planned_bills). A cost shared with the household goes in the household budget instead (add_transaction with splits). Safe to retry: an identical one you logged in the last 5 minutes is returned with duplicate: true and nothing is created. Set allowDuplicate only when the user means a second, equal one.",
+        `Logs an expense, income or saving in your personal budget: a categoryId from list_personal_budget_categories (its type decides which), a positive amount, and the date (today when left out). Optionally pay a personal planned bill (plannedExpenseId from list_personal_planned_bills). ${REFUND_ADD_HELP} A cost shared with the household goes in the household budget instead (add_transaction with splits). Safe to retry: an identical one you logged in the last 5 minutes is returned with duplicate: true and nothing is created. Set allowDuplicate only when the user means a second, equal one.`,
       inputSchema: {
         categoryId: z.string(),
         amount: z.number().positive(),
         date: dateKey.optional(),
         description: z.string().max(200).optional(),
+        refund: refundFlag,
         plannedExpenseId: z.string().optional(),
         allowDuplicate,
       },
