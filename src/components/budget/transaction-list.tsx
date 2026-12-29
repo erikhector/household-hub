@@ -572,31 +572,37 @@ export function TransactionList({
             <ul className="list-bleed relative min-w-0 divide-y overflow-hidden rounded-lg border">
               {group.rows.map((item) =>
                 item.kind === "shared" ? (
-                  <li key={item.row.id} className="flex min-h-14 items-center gap-2 py-1.5 pl-3">
-                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  // Two badges leave no room beside them for who paid, so
+                  // that wraps to its own line. With the text zoomed the
+                  // amount does too: `basis-32` is what the left side needs
+                  // before it gives up the shared line (M9).
+                  <li key={item.row.id} className="flex min-h-14 flex-wrap items-center gap-x-2 py-1.5 pl-3">
+                    <span className="flex min-w-0 flex-1 basis-32 flex-col gap-0.5">
                       <span className="truncate font-medium" title={item.row.categoryName}>
                         {item.row.categoryName}
                       </span>
-                      <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                      <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
                         {refundBadge(item.row)}
                         <Badge variant="secondary" className="gap-1">
                           <Users className="size-3" />
                           {dict.shared?.sharedBadge}
                         </Badge>
-                        <span className="truncate">
+                        <span className="min-w-0 break-words">
                           {sharedRowDetail(item.row)}
                           {showHouseholdName ? ` · ${item.row.householdName}` : ""}
                         </span>
                       </span>
                     </span>
-                    <span className={"shrink-0 text-right " + amountColor(item.row)}>
-                      <span className="block text-xs text-muted-foreground">{dict.shared?.yourShare}</span>
-                      <span className="font-semibold tabular-nums">{amount(item.row)}</span>
+                    <span className="ml-auto flex shrink-0 items-center gap-2">
+                      <span className={"text-right " + amountColor(item.row)}>
+                        <span className="block text-xs text-muted-foreground">{dict.shared?.yourShare}</span>
+                        <span className="font-semibold tabular-nums">{amount(item.row)}</span>
+                      </span>
+                      {householdLink(
+                        item.row,
+                        "inline-flex size-11 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground",
+                      )}
                     </span>
-                    {householdLink(
-                      item.row,
-                      "inline-flex size-11 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground",
-                    )}
                   </li>
                 ) : (
                   <TransactionPhoneRow
@@ -682,16 +688,18 @@ function TransactionPhoneRow({
             <button
               type="button"
               data-swipe-edit
-              className="flex min-h-14 w-full min-w-0 items-center gap-3 px-3 py-1.5 text-left transition-colors outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset active:bg-muted"
+              className="flex min-h-14 w-full min-w-0 flex-wrap items-center gap-x-3 px-3 py-1.5 text-left transition-colors outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset active:bg-muted"
             >
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              {/* `basis-32`: as in the shared row, the amount takes its own
+                  line when zoomed text leaves too little beside it. */}
+              <span className="flex min-w-0 flex-1 basis-32 flex-col gap-0.5">
                 <span className="truncate font-medium">{title}</span>
                 <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground empty:hidden">
                   {row.description && <span className="min-w-0 truncate">{row.categoryName}</span>}
                   {badges}
                 </span>
               </span>
-              <span className={"shrink-0 font-semibold tabular-nums " + amountColor(row)}>{amount}</span>
+              <span className={"ml-auto shrink-0 font-semibold tabular-nums " + amountColor(row)}>{amount}</span>
             </button>
           }
         />

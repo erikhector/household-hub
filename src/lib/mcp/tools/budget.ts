@@ -26,7 +26,7 @@ import {
   transactionSearch,
   withinRetryWindow,
 } from "@/lib/mcp/tools/budget-shared";
-import { isRefund } from "@/lib/refund-calc";
+import { asTyped, isRefund } from "@/lib/refund-calc";
 import {
   addMonths,
   normalizeStartDay,
@@ -378,17 +378,14 @@ export function registerBudgetTools(server: McpServer) {
           },
         });
         if (!stored) return toolError((await fail("transactionNotFound")).error);
-        const splits =
-          input.splits ??
-          stored.splits.map((s) =>
-            splitOut({ ...s, amountOwed: Math.abs(s.amountOwed), amountPaid: Math.abs(s.amountPaid) }),
-          );
+        const typed = asTyped(stored);
+        const splits = input.splits ?? typed.splits.map((s) => splitOut(s));
         const result = await updateTransactionAction(
           {},
           toFormData({
             id: input.transactionId,
             categoryId: input.categoryId ?? stored.categoryId,
-            amount: input.amount ?? Math.abs(stored.amount),
+            amount: input.amount ?? typed.amount,
             refund: isRefund(stored),
             date: input.date ?? dayKey(stored.date),
             description: input.description === undefined ? stored.description : input.description,

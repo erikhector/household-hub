@@ -52,6 +52,7 @@ import { PendingLabel } from "@/components/ui/pending-label";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
 import { parseMoney } from "@/lib/decimal-input";
+import { asTyped } from "@/lib/refund-calc";
 import type { BudgetMoneyFormat } from "@/lib/currency";
 
 type RecurrenceFrequency = "WEEKLY" | "MONTHLY" | "YEARLY";
@@ -95,21 +96,6 @@ export type TransactionRow = {
   /** GAP-90: from canBeRefund (src/lib/refund-calc.ts), likewise. */
   canBeRefund: boolean;
 };
-
-/** GAP-90: the row as the form shows it. A refund is stored negative but
- * typed positive, shares and payments included; the switch says what it is. */
-function asTyped(row: TransactionRow): TransactionRow {
-  if (row.amount >= 0) return row;
-  return {
-    ...row,
-    amount: Math.abs(row.amount),
-    splits: row.splits.map((s) => ({
-      ...s,
-      amountOwed: Math.abs(s.amountOwed),
-      amountPaid: Math.abs(s.amountPaid ?? 0),
-    })),
-  };
-}
 
 function buildInitialSplitAmounts(
   transaction: TransactionRow | undefined,
@@ -277,6 +263,8 @@ export function TransactionDialog({
     action: TransactionFormAction;
   };
 }) {
+  // GAP-90: a refund is stored negative but typed positive; the switch says
+  // what it is.
   const transaction = useMemo(() => storedTransaction && asTyped(storedTransaction), [storedTransaction]);
   const savedAsRefund = !!storedTransaction && storedTransaction.amount < 0;
   const isEdit = !!transaction;

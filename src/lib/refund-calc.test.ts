@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canBeRefund, isRefund, refundRefusal, storedAmount } from "@/lib/refund-calc";
+import { asTyped, canBeRefund, isRefund, refundRefusal, storedAmount } from "@/lib/refund-calc";
 
 describe("isRefund", () => {
   it("is an expense below zero, and nothing else", () => {
@@ -15,6 +15,35 @@ describe("storedAmount", () => {
     expect(storedAmount(400, true)).toBe(-400);
     expect(storedAmount(400, false)).toBe(400);
     expect(Object.is(storedAmount(0, true), 0)).toBe(true);
+  });
+});
+
+describe("asTyped", () => {
+  it("turns a split refund's amount, shares and payments positive, and keeps the rest", () => {
+    const row = {
+      id: "t1",
+      amount: storedAmount(400, true),
+      splits: [
+        { householdMemberId: "m1", amountOwed: storedAmount(250, true), amountPaid: storedAmount(400, true) },
+        { householdMemberId: "m2", amountOwed: storedAmount(150, true), amountPaid: storedAmount(0, true) },
+      ],
+    };
+    const typed = asTyped(row);
+    expect(typed).toEqual({
+      id: "t1",
+      amount: 400,
+      splits: [
+        { householdMemberId: "m1", amountOwed: 250, amountPaid: 400 },
+        { householdMemberId: "m2", amountOwed: 150, amountPaid: 0 },
+      ],
+    });
+    expect(row.amount).toBe(-400);
+    expect(row.splits[0]).toMatchObject({ amountOwed: -250, amountPaid: -400 });
+  });
+
+  it("gives an ordinary row back unchanged", () => {
+    const row = { amount: 400, splits: [{ amountOwed: 250, amountPaid: 0 }, { amountOwed: 150, amountPaid: 400 }] };
+    expect(asTyped(row)).toBe(row);
   });
 });
 

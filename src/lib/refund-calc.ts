@@ -22,6 +22,25 @@ export function storedAmount(typed: number, refund: boolean): number {
   return refund ? 0 - typed : typed;
 }
 
+/** storedAmount's reverse, for editing a saved row: a refund's amount, shares
+ * and payments as they were typed, positive. Any other row comes back as it
+ * is. */
+export function asTyped<
+  S extends { amountOwed: number; amountPaid?: number },
+  T extends { amount: number; splits: S[] },
+>(row: T & { splits: S[] }): T {
+  if (row.amount >= 0) return row;
+  return {
+    ...row,
+    amount: Math.abs(row.amount),
+    splits: row.splits.map((s) => ({
+      ...s,
+      amountOwed: Math.abs(s.amountOwed),
+      amountPaid: Math.abs(s.amountPaid ?? 0),
+    })),
+  };
+}
+
 /** Whether a saved row could be turned into a refund. Not a payment for a
  * recurring item or a planned bill: the link says that amount paid it. */
 export function canBeRefund(row: { recurringTemplateId: string | null; plannedExpenseId: string | null }): boolean {

@@ -13,6 +13,7 @@ import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
 import { CategoryBreakdown, type CategoryTotal } from "@/components/budget/category-breakdown";
 import { BreakdownSwitch } from "@/components/budget/breakdown-switch";
 import { DonutChart, type DonutNote, type DonutNoteTone, type DonutSlice } from "@/components/charts/donut-chart";
+import { wentOutTotal } from "@/lib/budget/category-totals";
 import { limitProgress } from "@/lib/budget-category-limit";
 import { usualFor } from "@/lib/chart-calc";
 import { createBudgetMoneyFormat } from "@/lib/currency";
@@ -57,9 +58,8 @@ export function PeriodSummary({
 }) {
   const hrefFor = categoryHref ? (item: CategoryTotal) => categoryHref(item.id) : undefined;
   const numberFormat = createBudgetMoneyFormat(locale, currencyCode, hideAmounts);
-  // What went out, for every share below. Not `expense`: a category refunds
-  // took below zero (GAP-90) lowers that, and shares of it could pass 100%.
-  const wentOut = expenseByCategory.reduce((sum, item) => sum + Math.max(0, item.total), 0);
+  // Every share below is of this, not of `expense` (see wentOutTotal).
+  const wentOut = wentOutTotal(expenseByCategory);
   // The card's point in one line: what most of the money went on.
   const top = expenseByCategory.reduce<CategoryTotal | null>(
     (max, item) => (item.total > (max?.total ?? 0) ? item : max),

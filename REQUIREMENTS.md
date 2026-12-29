@@ -3747,10 +3747,10 @@ Component page function can't itself be unit-tested.
 - **Fallback estimate for categories without a recurring item**: for every
   `EXPENSE` category with at least one `isRecurring` transaction dated
   before the selected month and *no* active recurring item, check whether
-  it already has any transaction dated in that month. If not, the amount of
-  its most recent recurring transaction (by `date`) is treated as "expected
-  but not yet logged". Categories that do have a recurring item are
-  skipped here, so a bill is never counted twice. This is the original,
+  it already has any transaction other than a refund (GAP-90) dated in that
+  month. If not, the amount of its most recent recurring transaction (by
+  `date`) is treated as "expected but not yet logged". Categories that do
+  have a recurring item are skipped here, so a bill is never counted twice. This is the original,
   best-effort heuristic (it can't tell "not due yet" from "not entered"),
   kept so households that only ever ticked "this repeats" keep getting an
   estimate. Fed from a trailing 12-month window ending at the selected
@@ -4284,9 +4284,9 @@ limit.
   personal budget logs a shared refund the same way.
 - **How it's stored**: a negative `amount` on an ordinary `EXPENSE` row, no
   schema change, so every sum nets it out. `src/lib/refund-calc.ts` holds the
-  rules (`isRefund`, `storedAmount`, `canBeRefund`, `refundRefusal`) for both
-  budgets. Editing a refund shows it positive with the switch on, and saving
-  keeps it a refund.
+  rules (`isRefund`, `storedAmount` and its reverse `asTyped`, `canBeRefund`,
+  `refundRefusal`) for both budgets. Editing a refund shows it positive with
+  the switch on, and saving keeps it a refund.
 - **Refused by the actions**: a refund on an income or savings category, one
   that repeats, and a payment for a recurring item or a planned bill (the link
   says that amount paid it), where the switch isn't offered either.
@@ -5078,6 +5078,13 @@ swipe, opens the edit sheet and its Delete by clicking the row. On a touch
 screen wide enough for the table, its Edit and Delete sit 8 px apart (M3).
 `e2e/ux-223.spec.ts` runs in the `tablet` and `landscape` projects too and
 asserts it, with the ends of the band (640, 1023 and 1024 px).
+
+*Nothing cut off or covered (GAP-90, M9).* A compact row's second line wraps:
+on a shared refund, whose two badges fill it in Swedish, who received the
+money goes on a line of its own. With the text zoomed so far that the left
+side would get less than 8 rem, the amount moves below it.
+`e2e/expense-refund.spec.ts` checks both budgets in Swedish from 320 px and at
+200% text.
 
 **Controls wait for data (UX-171).** A control with nothing to act on is
 left out until there is something: the meal-plan search field stays hidden
