@@ -528,6 +528,12 @@ describe("generateFromLowStockAction", () => {
   });
 });
 
+function expectCompletionRevalidated() {
+  for (const path of ["/dashboard/shopping-list/list-1", "/dashboard/shopping-list", "/dashboard/budget"]) {
+    expect(revalidatePathMock).toHaveBeenCalledWith(path);
+  }
+}
+
 describe("completeShoppingListAction", () => {
   it("completes a list with unresolved (unlinked) items instead of refusing, and reports how many", async () => {
     shoppingListFindFirstMock.mockResolvedValue({
@@ -678,7 +684,7 @@ describe("completeShoppingListAction", () => {
 
   it("a second, overlapping complete logs no second expense and moves nothing", async () => {
     // Both calls read the list as ACTIVE; the other one's write landed first.
-    shoppingListFindFirstMock.mockResolvedValue({
+    const activeList = {
       id: "list-1",
       name: "This week",
       isDefault: true,
@@ -686,19 +692,42 @@ describe("completeShoppingListAction", () => {
         { id: "a", inventoryItemId: "inv-1", purchased: true, estimatedPrice: 20 },
         { id: "b", inventoryItemId: "inv-2", purchased: false, estimatedPrice: null },
       ],
-    });
+    };
+    shoppingListFindFirstMock.mockResolvedValueOnce(activeList).mockResolvedValueOnce({ status: "COMPLETED" });
     txShoppingListUpdateManyMock.mockResolvedValueOnce({ count: 0 });
 
     const result = await completeShoppingListAction("list-1", undefined, true);
 
-    expect(result).toEqual({});
+    expect(result).toEqual({ alreadyCompleted: true });
     expect(txShoppingListUpdateManyMock).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "list-1", status: "ACTIVE" } }),
     );
     expect(transactionCreateMock).not.toHaveBeenCalled();
     expect(getOrCreateDefaultShoppingListMock).not.toHaveBeenCalled();
     expect(txShoppingListItemUpdateManyMock).not.toHaveBeenCalled();
-    expect(revalidatePathMock).not.toHaveBeenCalled();
+    expectCompletionRevalidated();
+  });
+
+  it("completing again after the first answer was lost says so, logs nothing and refreshes the pages (UX-234)", async () => {
+    shoppingListFindFirstMock.mockResolvedValueOnce(null).mockResolvedValueOnce({ status: "COMPLETED" });
+
+    const result = await completeShoppingListAction("list-1", 60, true);
+
+    expect(result).toEqual({ alreadyCompleted: true });
+    expect(shoppingListFindFirstMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: { id: "list-1", householdId: "household-1" } }),
+    );
+    expect(transactionMock).not.toHaveBeenCalled();
+    expectCompletionRevalidated();
+  });
+
+  it("refuses an archived list, and one outside the caller's household, instead of passing for a completion", async () => {
+    shoppingListFindFirstMock.mockResolvedValueOnce(null).mockResolvedValueOnce({ status: "ARCHIVED" });
+    expect(await completeShoppingListAction("list-1")).toEqual({ error: "This list can't be edited right now" });
+
+    shoppingListFindFirstMock.mockResolvedValue(null);
+    expect(await completeShoppingListAction("someone-elses-list")).toEqual({ error: "List not found" });
+    expect(transactionMock).not.toHaveBeenCalled();
   });
 
   it("completing an ordinary named list doesn't create a default list", async () => {
@@ -898,6 +927,8 @@ describe("uncompleteShoppingListAction", () => {
     expect(result).toEqual({});
     expect(transactionMock).not.toHaveBeenCalled();
     expect(transactionDeleteManyMock).not.toHaveBeenCalled();
+    // A retry whose first answer was lost still shows the completed list.
+    expectCompletionRevalidated();
   });
 });
 

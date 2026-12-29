@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PendingLabel } from "@/components/ui/pending-label";
 import {
   Dialog,
   DialogContent,
@@ -162,7 +163,7 @@ export function CategoryChip({
                 {dict.cancel}
               </Button>
               <Button type="submit" disabled={isPending || !newValue.trim()}>
-                {dict.save}
+                <PendingLabel pending={isPending} busy={dict.saving} idle={dict.save} />
               </Button>
             </DialogFooter>
           </form>

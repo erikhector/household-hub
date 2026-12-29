@@ -353,6 +353,34 @@ export async function generateFromLowStockAction(
  * completion got there first (see the conditional write in it). */
 const ALREADY_COMPLETED = Symbol("already completed");
 
+/** The pages that show whether a list is completed, or the expense
+ * completing it logged. */
+function revalidateCompletion(householdId: string, listId: string) {
+  invalidateHome(householdId);
+  revalidatePath(`/dashboard/shopping-list/${listId}`);
+  revalidatePath("/dashboard/shopping-list");
+  revalidatePath("/dashboard/budget");
+}
+
+/**
+ * completeShoppingListAction's answer when the list isn't ACTIVE, so there
+ * was nothing to complete. Usually it's a retry after only the first
+ * attempt's answer was lost (UX-234): the list is completed and its expense
+ * logged, but this call has no transactionId to hand the toast's Undo. It
+ * says so, rather than passing for a fresh completion whose Undo would leave
+ * that expense behind for the next completion to double. The page that asked
+ * still shows the list as active, hence the refresh.
+ */
+async function answerNotActive(householdId: string, listId: string): Promise<{ alreadyCompleted?: true; error?: string }> {
+  const list = await prisma.shoppingList.findFirst({
+    where: { id: listId, householdId },
+    select: { status: true },
+  });
+  if (!list) return await fail("listNotFound");
+  revalidateCompletion(householdId, listId);
+  return list.status === "COMPLETED" ? { alreadyCompleted: true } : await fail("listNotEditable");
+}
+
 /**
  * AUTO-9: folds one finished trip's check-off sequence into the household's
  * learned store order (see store-order.ts for the EMA itself). Only rows
@@ -423,6 +451,9 @@ export async function completeShoppingListAction(
    * uncompleteShoppingListAction by the toast's "Undo" (AUTO-5) so it
    * removes exactly that row and nothing else. */
   transactionId?: string;
+  /** The list was completed before this call, which changed and logged
+   * nothing. No transactionId comes with it, so offer no Undo. */
+  alreadyCompleted?: boolean;
   error?: string;
 }> {
   const { household, userId } = await requireHousehold();
@@ -438,7 +469,7 @@ export async function completeShoppingListAction(
     // learning below — it's the category a row was grouped under.
     include: { items: { include: { inventoryItem: { select: { category: true } } } } },
   });
-  if (!list) return {};
+  if (!list) return answerNotActive(household.id, listId);
 
   const dict = await getDictionary();
 
@@ -524,8 +555,7 @@ export async function completeShoppingListAction(
   } catch (error) {
     return toFriendlyError(error);
   }
-  // Answered like a list that was no longer ACTIVE when first read.
-  if (expense === ALREADY_COMPLETED) return {};
+  if (expense === ALREADY_COMPLETED) return answerNotActive(household.id, list.id);
 
   await learnStoreOrder(household.id, household.categoryOrderLearned, list.items);
 
@@ -539,11 +569,8 @@ export async function completeShoppingListAction(
       ? format(plural(unresolvedCount, dict.shoppingList.unresolvedNotice), { count: unresolvedCount })
       : undefined;
 
-  invalidateHome(household.id);
-  revalidatePath(`/dashboard/shopping-list/${list.id}`);
-  revalidatePath("/dashboard/shopping-list");
+  revalidateCompletion(household.id, list.id);
   revalidatePath("/dashboard/inventory");
-  revalidatePath("/dashboard/budget");
   if (carriedOver) revalidatePath(`/dashboard/shopping-list/${carriedOver.listId}`);
 
   return { expenseLoggedMessage, unresolvedNotice, transactionId, carriedOver };
@@ -579,7 +606,12 @@ export async function uncompleteShoppingListAction(
     select: { id: true, status: true },
   });
   if (!list) return await fail("listNotFound");
-  if (list.status !== "COMPLETED") return {};
+  if (list.status !== "COMPLETED") {
+    // Also a retry after only the first Undo's answer was lost (UX-234): the
+    // page still shows the completed list, so it needs the reopened one.
+    revalidateCompletion(household.id, list.id);
+    return {};
+  }
 
   try {
     await prisma.$transaction(async (tx) => {
@@ -607,9 +639,6 @@ export async function uncompleteShoppingListAction(
     return toFriendlyError(error);
   }
 
-  invalidateHome(household.id);
-  revalidatePath(`/dashboard/shopping-list/${list.id}`);
-  revalidatePath("/dashboard/shopping-list");
-  revalidatePath("/dashboard/budget");
+  revalidateCompletion(household.id, list.id);
   return {};
 }

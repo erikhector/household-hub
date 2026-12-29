@@ -1238,6 +1238,8 @@ export const en = {
       pushBody: "{name} is going shopping, add anything you need to {list}",
     },
     completedToast: "List completed",
+    // UX-234: completing again after only the first answer was lost.
+    alreadyCompletedToast: "This list was already completed. Nothing more was logged to your budget.",
     undo: "Undo",
     clearedTitle: "All done",
     clearedDescription: "Everything on this list is checked off or gone.",
@@ -1428,6 +1430,7 @@ export const en = {
       newCategoryPlaceholder: "e.g. Snacks",
       cancel: "Cancel",
       save: "Save",
+      saving: "Saving…",
     },
     needsMappingBadge: "Needs mapping",
     addedBy: "Added by {name}",

@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import bcrypt from "bcryptjs";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { format, plural } from "@/lib/i18n/format";
@@ -193,6 +193,22 @@ async function dropped(
   await connection.restore();
 }
 
+/** Holds every request until `fail`, which drops them: a connection that
+ * hangs before it gives up. */
+async function hangServerActions(page: Page) {
+  let sent = 0;
+  let fail!: () => void;
+  const hang = new Promise<void>((resolve) => (fail = resolve));
+  const handler = async (route: Route) => {
+    if (!("next-action" in route.request().headers())) return route.fallback();
+    sent++;
+    await hang;
+    return route.abort("connectionfailed");
+  };
+  await page.route("**/*", handler);
+  return { sent: () => sent, fail, restore: () => page.unroute("**/*", handler) };
+}
+
 const addLine = (page: Page) => page.getByRole("combobox", { name: t.smartAdd.inputLabel });
 
 test("a dropped add line puts the text back, and the retry adds it once", async ({ page }) => {
@@ -301,20 +317,12 @@ test("an edit closed before its request fails says so in a toast", async ({ page
   const open = () => openEdit(page, name, isMobile);
   await open();
   const dialog = page.getByRole("dialog", { name: format(t.editItem.title, { name }) });
-  let sent = 0;
-  let fail!: () => void;
-  const hang = new Promise<void>((resolve) => (fail = resolve));
-  await page.route("**/*", async (route) => {
-    if (!("next-action" in route.request().headers())) return route.fallback();
-    sent++;
-    await hang;
-    return route.abort("connectionfailed");
-  });
+  const connection = await hangServerActions(page);
   await dialog.getByRole("button", { name: t.editItem.save, exact: true }).click();
-  await expect.poll(() => sent).toBe(1);
+  await expect.poll(connection.sent).toBe(1);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
-  fail();
+  connection.fail();
   await expect(toastWith(page, notSaved)).toBeVisible();
   await waitForDialogHistory(page);
   await open();
@@ -420,24 +428,78 @@ test("a dropped Complete list keeps the confirm and its choice, and a dropped Un
   expect(await statusOf()).toBe("ACTIVE");
 });
 
-test("a dropped completion with an amount to log keeps the amount typed", async ({ page }) => {
-  await seedRow(unique("Milk"), { bought: true, price: 20 });
-  await seedRow(unique("Bread"), { bought: true });
+/** What the household's budget holds, whatever the page shows. */
+const expenses = () =>
+  withDb(async (client) => {
+    const { rows } = await client.query<{ amount: number }>(
+      `SELECT amount FROM "Transaction" WHERE "householdId" = $1`,
+      [homeId],
+    );
+    return rows.map(({ amount }) => Number(amount));
+  });
+
+/** Finishes a trip with two bought rows, both put away and only one priced
+ * (20), so it asks for the amount to log. */
+async function openAmountToLog(page: Page) {
+  // Both in the pantry, or a notice about it covers the toast's Undo.
+  for (const [label, price] of [["Milk", 20], ["Bread", undefined]] as const) {
+    const name = unique(label);
+    await seedRow(name, { stockId: await seedStock(name), bought: true, price });
+  }
   await withDb((client) =>
     client.query(`UPDATE "ShoppingListItem" SET "putAwayAt" = now() WHERE "shoppingListId" = $1`, [listId]),
   );
   await openList(page);
   await main(page).getByRole("button", { name: t.shoppingMode.finishTrip, exact: true }).click();
   const dialog = page.getByRole("dialog", { name: t.partialPrice.title });
-  const amount = dialog.getByRole("textbox", { name: t.partialPrice.amountLabel });
+  return {
+    dialog,
+    amount: dialog.getByRole("textbox", { name: t.partialPrice.amountLabel }),
+    log: dialog.getByRole("button", { name: t.partialPrice.log, exact: true }),
+  };
+}
+
+test("a dropped completion with an amount to log keeps the amount typed", async ({ page }) => {
+  const { dialog, amount, log } = await openAmountToLog(page);
   await amount.fill("57");
-  const log = dialog.getByRole("button", { name: t.partialPrice.log, exact: true });
   await dropped(page, () => log.click(), notSaved, { where: dialog });
   await expect(amount).toHaveValue("57");
   await log.click();
   await expect(toastWith(page, t.completedToast)).toBeVisible();
   await expect(dialog).toHaveCount(0);
   expect(await statusOf()).toBe("COMPLETED");
+});
+
+test("completing again after only the answer was lost logs no second expense and offers no Undo", async ({ page }) => {
+  const { dialog, amount, log } = await openAmountToLog(page);
+  await amount.fill("57");
+  await dropped(page, () => log.click(), notSaved, { where: dialog, lose: "response" });
+  expect(await statusOf()).toBe("COMPLETED");
+
+  await amount.fill("60");
+  await log.click();
+  await expect(toastWith(page, t.alreadyCompletedToast)).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(main(page).getByText(t.statusCompleted, { exact: true })).toBeVisible();
+  await expect(toastWith(page, t.completedToast)).toHaveCount(0);
+  await expect(page.locator("[data-sonner-toast]").getByRole("button", { name: t.undo, exact: true })).toHaveCount(0);
+  expect(await expenses()).toEqual([57]);
+});
+
+test("a completion's Undo with only its answer lost brings the list back on the second tap", async ({ page }) => {
+  const { dialog, log } = await openAmountToLog(page);
+  await log.click();
+  await expect(toastWith(page, t.completedToast)).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await waitForDialogHistory(page);
+  expect(await expenses()).toEqual([20]);
+
+  await dropped(page, () => undoOn(page, t.completedToast).click(), notSaved, { lose: "response" });
+  await expect(addLine(page)).toHaveCount(0);
+  await undoOn(page, notSaved).click();
+  await expect(addLine(page)).toBeVisible();
+  expect(await statusOf()).toBe("ACTIVE");
+  expect(await expenses()).toEqual([]);
 });
 
 test("a dropped put-away keeps the dialog and its rows", async ({ page }) => {
@@ -763,7 +825,14 @@ test("a dropped new category keeps the name typed, and its dropped Undo can be r
   const field = dialog.getByRole("textbox", { name: t.categoryChip.newCategoryLabel });
   await field.fill("Chilled");
   const save = dialog.getByRole("button", { name: t.categoryChip.save, exact: true });
-  await dropped(page, () => save.click(), notSaved);
+  // The dialog stays open while the connection hangs, so Save says it's busy.
+  const connection = await hangServerActions(page);
+  await save.click();
+  await expect(dialog.getByRole("button", { name: t.categoryChip.saving, exact: true })).toBeDisabled();
+  connection.fail();
+  await expect(toastWith(page, notSaved)).toBeVisible();
+  await connection.restore();
+  await expectNoCrash(page);
   await expect(field).toHaveValue("Chilled");
   await save.click();
   const moved = format(t.categoryChip.movedToast, { name, category: "Chilled" });

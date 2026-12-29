@@ -1152,6 +1152,8 @@ export const sv = {
       pushBody: "{name} ska handla, lägg till det du behöver på {list}",
     },
     completedToast: "Listan är klarmarkerad",
+    // UX-234: completing again after only the first answer was lost.
+    alreadyCompletedToast: "Listan var redan klarmarkerad. Inget mer lades till i budgeten.",
     undo: "Ångra",
     clearedTitle: "Allt klart",
     clearedDescription: "Allt på listan är avbockat eller borttaget.",
@@ -1320,6 +1322,7 @@ export const sv = {
       newCategoryPlaceholder: "t.ex. Snacks",
       cancel: "Avbryt",
       save: "Spara",
+      saving: "Sparar…",
     },
     needsMappingBadge: "Behöver kopplas",
     addedBy: "Tillagd av {name}",

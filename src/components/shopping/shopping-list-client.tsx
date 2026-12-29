@@ -355,6 +355,12 @@ export function ShoppingListClient({
       { error: dict.saveFailedToast },
     );
     if (result.error) return { error: result.error };
+    // An earlier attempt got through and only its answer was lost, so this
+    // one has no expense id for an Undo to remove (UX-234).
+    if (result.alreadyCompleted) {
+      toast.info(dict.alreadyCompletedToast);
+      return {};
+    }
     const transactionId = result.transactionId;
     const carried = result.carriedOver;
     const movedMessage = carried
