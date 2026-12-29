@@ -110,6 +110,10 @@ export function rolloverStartMonth(monthStart: Date, createdAt: Date, startDay: 
  * half of true envelope budgeting (YNAB carries overspending forward as a
  * negative), matching the app's "suggest, don't gate" stance on money.
  *
+ * Refunds can take a month's spending below zero (GAP-90). That money goes
+ * back into the envelope, so a refund the month after the purchase carries
+ * the same as one in the same month.
+ *
  * Each month carries its own limit, so the fold itself handles a limit that
  * changes over time; the pages just don't have a limit history to feed it
  * (see computeCategoryRollover).
@@ -117,7 +121,7 @@ export function rolloverStartMonth(monthStart: Date, createdAt: Date, startDay: 
 export function carryForward(months: RolloverMonth[]): number {
   let balance = 0;
   for (const month of months) {
-    balance = Math.max(0, balance + month.limit - Math.max(month.spent, 0));
+    balance = Math.max(0, balance + month.limit - month.spent);
   }
   return roundToCents(balance);
 }

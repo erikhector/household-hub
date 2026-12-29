@@ -89,6 +89,11 @@ describe("vsUsual", () => {
     expect(vsUsual([500, 500, 530])).toEqual({ direction: "same", percent: 6 });
   });
 
+  it("never says more than 100% less, and skips earlier months refunds took below zero (GAP-90)", () => {
+    expect(vsUsual([400, -400])).toEqual({ direction: "less", percent: 100 });
+    expect(vsUsual([400, -400, 300])).toEqual({ direction: "less", percent: 25 });
+  });
+
   it("has nothing to say without earlier spending", () => {
     expect(vsUsual([0, 0, 0, 300])).toBeNull();
     expect(vsUsual([300])).toBeNull();

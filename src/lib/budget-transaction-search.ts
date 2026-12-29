@@ -29,8 +29,9 @@ export function normalizeSearchTerm(term: string | null | undefined): string {
  * Does a row match what the person typed? A case- and accent-insensitive
  * substring of the description or the category name, or, when the term is a
  * number, the amount equal to it ("340" and "340,50" alike; the amount is
- * compared to the cent, not as text, so "34" does not find 340). An empty
- * term matches everything.
+ * compared to the cent, not as text, so "34" does not find 340). A refund is
+ * stored negative but shown and typed without the sign, so size decides. An
+ * empty term matches everything.
  */
 export function transactionMatchesSearch(
   row: { description: string | null; categoryName: string; amount: number },
@@ -42,5 +43,5 @@ export function transactionMatchesSearch(
   if (fold(row.description ?? "").includes(needle)) return true;
   if (fold(row.categoryName).includes(needle)) return true;
   const amount = parseAmountTerm(trimmed);
-  return amount !== null && Math.round(row.amount * 100) === Math.round(amount * 100);
+  return amount !== null && Math.round(Math.abs(row.amount) * 100) === Math.round(amount * 100);
 }

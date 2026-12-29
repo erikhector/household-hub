@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { ChevronDown } from "lucide-react";
 import { canSplitByCategory } from "@/lib/category-split-calc";
+import { canBeRefund } from "@/lib/refund-calc";
 import { loadBudgetTabsData } from "@/lib/budget/load-budget-tabs-data";
 import { loadPriceInsights } from "@/lib/budget/load-price-insights";
 import { categoryTotals, pausedTemplateRows } from "@/lib/budget/category-totals";
@@ -295,6 +296,7 @@ async function BudgetTabsSection({
       amountPaid: s.amountPaid,
     })),
     canSplitByCategory: canSplitByCategory(t),
+    canBeRefund: canBeRefund(t),
   }));
 
   // --- Household expense splitting: "who owes whom" -----------------------

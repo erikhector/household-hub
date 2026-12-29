@@ -9,6 +9,7 @@ import type { ActionState } from "@/lib/actions/auth";
 import { fail, toFriendlyError, v, zodFail, type ErrorKey } from "@/lib/actions/errors";
 import { isPlannedExpenseTarget, isUniqueViolation } from "@/lib/prisma-errors";
 import { canSplitByCategory, divideExpense } from "@/lib/category-split-calc";
+import { refundRefusal, storedAmount } from "@/lib/refund-calc";
 import { repeatTemplateFields } from "@/lib/repeat-template";
 import { plannedItemType } from "@/lib/planned-expense-calc";
 import {
@@ -261,6 +262,9 @@ const transactionSchema = z.object({
   // UX-179: the "Repeats" switch — also creates a monthly recurring item
   // from a plain new transaction. See the household budget's schema.
   repeatsMonthly: z.boolean().optional(),
+  // GAP-90: "This is a refund". The amount above is still typed positive;
+  // storedAmount puts the sign on (src/lib/refund-calc.ts).
+  refund: z.boolean().optional(),
 });
 
 function parseTransactionFormData(formData: FormData) {
@@ -274,6 +278,7 @@ function parseTransactionFormData(formData: FormData) {
     recurringTemplateId: formData.get("recurringTemplateId") || undefined,
     plannedExpenseId: formData.get("plannedExpenseId") || undefined,
     repeatsMonthly: formData.get("repeatsMonthly") === "on",
+    refund: formData.get("refund") === "on",
   });
 }
 
@@ -355,6 +360,16 @@ export async function createPersonalTransactionAction(
   });
   if (!category) return fail("categoryNotFound");
 
+  const refund = parsed.data.refund ?? false;
+  const refused = refundRefusal({
+    refund,
+    categoryType: category.type,
+    repeats: parsed.data.isRecurring || (parsed.data.repeatsMonthly ?? false),
+    recurringTemplateId: parsed.data.recurringTemplateId,
+    plannedExpenseId: parsed.data.plannedExpenseId,
+  });
+  if (refused) return fail(refused);
+
   const recurringTemplate = await resolvePersonalRecurringTemplateId(
     userId,
     parsed.data.recurringTemplateId,
@@ -386,7 +401,7 @@ export async function createPersonalTransactionAction(
   const transactionData = {
     userId,
     categoryId: category.id,
-    amount: parsed.data.amount,
+    amount: storedAmount(parsed.data.amount, refund),
     // Derived from the category rather than taken as a separate field, so
     // a transaction can never disagree with its own category's type.
     type: category.type,
@@ -459,6 +474,7 @@ export async function updatePersonalTransactionAction(
     date: formData.get("date"),
     isRecurring: formData.get("isRecurring") === "on",
     recurrenceFrequency: formData.get("recurrenceFrequency") || undefined,
+    refund: formData.get("refund") === "on",
   });
   if (!parsed.success) {
     return zodFail(parsed.error);
@@ -474,7 +490,12 @@ export async function updatePersonalTransactionAction(
 
   const existing = await prisma.personalTransaction.findFirst({
     where: { id: parsed.data.id, userId },
-    select: { id: true, plannedExpense: { select: { category: { select: { type: true } } } } },
+    select: {
+      id: true,
+      recurringTemplateId: true,
+      plannedExpenseId: true,
+      plannedExpense: { select: { category: { select: { type: true } } } },
+    },
   });
   if (!existing) return fail("transactionNotFound");
   // Same rule as on create: a planned bill's payment stays an expense,
@@ -486,12 +507,22 @@ export async function updatePersonalTransactionAction(
     );
   }
 
+  const refund = parsed.data.refund ?? false;
+  const refused = refundRefusal({
+    refund,
+    categoryType: category.type,
+    repeats: parsed.data.isRecurring,
+    recurringTemplateId: existing.recurringTemplateId,
+    plannedExpenseId: existing.plannedExpenseId,
+  });
+  if (refused) return fail(refused);
+
   try {
     await prisma.personalTransaction.update({
       where: { id: existing.id },
       data: {
         categoryId: category.id,
-        amount: parsed.data.amount,
+        amount: storedAmount(parsed.data.amount, refund),
         type: category.type,
         description: parsed.data.description || null,
         date: new Date(parsed.data.date),

@@ -251,51 +251,6 @@ Parallel-safe except where noted.
       a real AI answer (Add item's scanner, "Scan multiple", the shelf-scan
       saves) may be covered by unit tests of their failure handling instead.
 
-### Budget
-
-- [ ] **GAP-90. Record a refund against an expense category** (impact: high, effort: M) —
-      return a 400 kr jacket and Squirrel has nowhere to put the money:
-      every expense must be above zero (`transactionSchema` in
-      `budget/transaction-actions.ts` and its twin in
-      `personal-budget/actions.ts`), and logged as income it inflates income
-      and Safe to spend while Clothes stays over its limit.
-      Add a "This is a refund" switch to Add/Edit expense on both budgets.
-      The amount is still typed as a positive number; the action stores it
-      negative on the `EXPENSE` row, so sums net it out. No migration. A
-      split refund stores the original shares negated (owed and paid), so
-      settle-up reverses who owes what. Refunds are for expense categories
-      only, and not for a row that pays a recurring item or a planned bill.
-      Most sums need no change, but some share code keeps only values above
-      zero and would silently drop a split refund: the split parser's last
-      filter (`transaction-actions.ts:169`), `mySplit.amountOwed <= 0` and
-      `amountPaid > 0` in `src/lib/personal-budget-position.ts:308` and
-      `:324`. There, zero means "not part of it" and a negative counts.
-      Rollover also ignores a refund that takes a month below zero:
-      `carryForward` (`src/lib/budget-rollover-calc.ts:120`) subtracts
-      `Math.max(month.spent, 0)`. Rule: the refund nets out there too, so
-      subtract `month.spent` as it is, and change the test that pins the old
-      rule ("ignores a negative spent figure" in
-      `budget-rollover-calc.test.ts`: limit 100, spent -50 then carries 150).
-      The outer clamp stays: an overspent month still carries 0, never a debt.
-      Check every other sign test, and charts, CSV export, "Split by
-      category", and the assistant tools that list or edit transactions, for
-      a negative expense. Letting an assistant add a refund is a later item.
-      Money code: flag for careful review.
-      Acceptance: unit tests show a refund lowers category spend and raises
-      Safe to spend by the same amount in a category without a limit; with a
-      500 limit and rollover on, 400 spent in one month and refunded the
-      next, with nothing else bought, carries 1,000 into the third month
-      (600 today); for a 50/50 split bill one member paid, refunding all of
-      it clears the other member's debt from it, refunding half of it halves
-      that debt, and each member's personal budget spending goes down by
-      their share of the refund; editing a refund keeps it a refund; a typed
-      negative amount is still refused. An e2e test on `mobile` and
-      `desktop` adds a refund, sees the category's spent amount drop and the
-      row shown as a "+" amount labelled "Refund", and still does after a
-      reload.
-      Decided 2026-12-28 by owner: option 1, a refund switch storing a
-      negative amount. See #1895.
-
 ---
 
 ## Phase 2 — schema changes, one at a time
@@ -544,7 +499,8 @@ suggestions, task rotation, loyalty cards (GAP-68), and chore points
 (REQUIREMENTS.md "Household tasks" rules them out). Two gaps were left:
 GAP-89 (tell the household you're going shopping), since built (see
 REQUIREMENTS.md, "Tell the household you're going shopping"), and
-refunds against an expense category: GAP-90, now under "Phase 1".
+refunds against an expense category (GAP-90), since built (see
+REQUIREMENTS.md, "Refunds").
 
 ### 2026-11-27 scan
 

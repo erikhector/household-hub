@@ -87,10 +87,11 @@ export function previousCutoff({
 export type Change = { direction: "more" | "less" | "same" | "new"; percent: number };
 
 /** How `current` compares with `previous`, in whole percent. Within ±5% is
- * "same"; something from nothing is "new" (no percentage to give). */
+ * "same"; something from nothing is "new" (no percentage to give). Never more
+ * than 100% less, which only refunds (GAP-90) could make it. */
 export function changeOf(current: number, previous: number): Change {
   if (previous === 0) return current === 0 ? { direction: "same", percent: 0 } : { direction: "new", percent: 0 };
-  const percent = Math.round(((current - previous) / Math.abs(previous)) * 100);
+  const percent = Math.max(-100, Math.round(((current - previous) / Math.abs(previous)) * 100));
   if (Math.abs(percent) < 5) return { direction: "same", percent: Math.abs(percent) };
   return { direction: percent > 0 ? "more" : "less", percent: Math.abs(percent) };
 }

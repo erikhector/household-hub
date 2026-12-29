@@ -22,7 +22,7 @@ describe("divideExpense", () => {
 });
 
 describe("canSplitByCategory", () => {
-  const plain = { type: "EXPENSE", isRecurring: false, recurringTemplateId: null, plannedExpenseId: null, splits: [] } as const;
+  const plain = { type: "EXPENSE", amount: 500, isRecurring: false, recurringTemplateId: null, plannedExpenseId: null, splits: [] } as const;
 
   it("allows an ordinary expense, with or without a list of shares", () => {
     expect(canSplitByCategory(plain)).toBe(true);
@@ -35,6 +35,7 @@ describe("canSplitByCategory", () => {
     ["a repeating expense with no link", { isRecurring: true }],
     ["a recurring item's payment", { recurringTemplateId: "t" }],
     ["a planned bill's payment", { plannedExpenseId: "p" }],
+    ["a refund (GAP-90)", { amount: -500 }],
     ["a shared expense", { splits: [{}] }],
   ])("refuses %s", (_name, change) => {
     expect(canSplitByCategory({ ...plain, ...change })).toBe(false);
