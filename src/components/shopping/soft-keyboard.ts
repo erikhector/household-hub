@@ -71,15 +71,35 @@ export function isTextField(el: Element | null): boolean {
   return el.tagName === "TEXTAREA" || (el as HTMLElement).isContentEditable === true;
 }
 
-/** Scrolls `ref` into view when the keyboard opens for a field inside it. */
-export function useRevealAboveKeyboard(ref: RefObject<HTMLElement | null>, block: ScrollLogicalPosition): void {
+/**
+ * Scrolls `el` up just clear of the bottom bar, if it isn't already. Never
+ * further than that: on a small phone the keyboard leaves about 110 px
+ * between the sticky add line and the bottom bar, and centring a field on
+ * the screen put half of it behind the add line.
+ */
+export function revealAboveBottomBar(el: HTMLElement): void {
+  const main = el.closest("main");
+  const before = main?.scrollTop ?? 0;
+  el.scrollIntoView({ block: "nearest" });
+  // "nearest" stops flush with the bar, which cuts off the focus ring. A
+  // scroll-margin can't add the gap: SwipeRow's overflow clips it.
+  if (main && main.scrollTop > before) main.scrollTop += 8;
+}
+
+/** Scrolls to the top of the page's scroller, for what opens downwards. */
+export function revealAtTop(el: HTMLElement): void {
+  el.scrollIntoView({ block: "start" });
+}
+
+/** Runs `reveal` on `ref` when the keyboard opens for a field inside it. */
+export function useRevealAboveKeyboard(ref: RefObject<HTMLElement | null>, reveal: (el: HTMLElement) => void): void {
   useEffect(
     () =>
       watchKeyboard((change) => {
         const el = ref.current;
-        if (change === "open" && el?.contains(document.activeElement)) el.scrollIntoView({ block });
+        if (change === "open" && el?.contains(document.activeElement)) reveal(el);
       }),
-    [ref, block],
+    [ref, reveal],
   );
 }
 

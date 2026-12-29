@@ -18,7 +18,7 @@ import {
   updateShoppingListItemPriceAction,
 } from "@/app/dashboard/shopping-list/item-actions";
 import { changeShoppingListItemQuantityAction } from "@/app/dashboard/shopping-list/quantity-actions";
-import { useRevealAboveKeyboard } from "@/components/shopping/soft-keyboard";
+import { revealAboveBottomBar, useRevealAboveKeyboard } from "@/components/shopping/soft-keyboard";
 import { RowQuantityStepper } from "@/components/shopping/row-quantity-stepper";
 import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { applyRowQuantityChange, type RowQuantityChange } from "@/lib/shopping/row-quantity-step";
@@ -483,7 +483,7 @@ function PriceTag({
   const fieldId = `price-${useId()}`;
   // UX-235: the field, its ✓ and ✕ scroll into what the keyboard leaves.
   const formRef = useRef<HTMLFormElement>(null);
-  useRevealAboveKeyboard(formRef, "center");
+  useRevealAboveKeyboard(formRef, revealAboveBottomBar);
   // A refused price goes back to the field, so the next key fixes it and
   // the Next up dock (away while a field is typed in) can't return on top
   // of the message. After a save the field is disabled until the transition
@@ -495,6 +495,10 @@ function PriceTag({
     refocus.current = false;
     focusField();
   }, [isPending, error]);
+  // The message adds a line under the field; bring that into view too.
+  useEffect(() => {
+    if (error && formRef.current) revealAboveBottomBar(formRef.current);
+  }, [error]);
 
   if (!editable) {
     return item.estimatedPrice != null ? (

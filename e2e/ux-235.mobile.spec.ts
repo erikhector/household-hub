@@ -89,15 +89,19 @@ test.afterAll(async () => {
 const setKeyboard = (page: Page, size: (typeof SIZES)[number], open: boolean) =>
   page.setViewportSize({ width: size.width, height: size.height - (open ? KEYBOARD : 0) });
 
-// Nothing lies over the middle of `target`: a finger there hits it.
+// Nothing lies over `target`, at its middle (where a finger lands) or its
+// top and bottom edges (so a field's text isn't half behind a sticky bar).
 async function expectOnTop(target: Locator, what: string) {
   await expect
     .poll(
       () =>
         target.evaluate((el) => {
           const box = el.getBoundingClientRect();
-          const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-          return el.contains(hit) ? "on top" : `covered by ${hit?.outerHTML.slice(0, 120) ?? "nothing (off screen)"}`;
+          for (const y of [box.y + box.height / 2, box.y + 2, box.bottom - 2]) {
+            const hit = document.elementFromPoint(box.x + box.width / 2, y);
+            if (!el.contains(hit)) return `covered by ${hit?.outerHTML.slice(0, 120) ?? "nothing (off screen)"}`;
+          }
+          return "on top";
         }),
       { message: what },
     )
@@ -152,15 +156,17 @@ for (const locale of LOCALES) {
           // ✕ lands on the first tap, and the dock is back.
           await tapMiddle(page, cancel);
           await expect(input).toHaveCount(0);
-          await expect(dockRows).toHaveCount(3);
+          await expect(dockRows.first()).toBeVisible();
           await setKeyboard(page, size, false);
+          await expect(dockRows).toHaveCount(3);
 
           // A refused price keeps its field and message in the clear.
           await openEditor();
           await input.fill("-1");
           await expectOnTop(save, "✓");
           await tapMiddle(page, save);
-          await expect(page.getByRole("main").getByText(t.invalid)).toBeVisible();
+          await expectOnTop(page.getByRole("main").getByText(t.invalid), "the error message");
+          await expectOnTop(input, "the price field with its error");
           await expect(input).toBeFocused();
           await expect(dock).toBeHidden();
 

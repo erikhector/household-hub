@@ -1622,7 +1622,7 @@ every lookup the old one did.
       back. Closing the keyboard without leaving the field (Android's Back;
       the add line keeps focus after every add) brings it back too, unless it
       would cover the field. When the keyboard opens, the price editor
-      scrolls to the middle of what's left and the add line to the top, with
+      scrolls just clear of the bottom bar and the add line to the top, with
       its suggestions below (`useRevealAboveKeyboard`; an opening or closing
       keyboard is a height change of 150 px or more at the same width). A
       refused price puts focus back in its field, so its message isn't

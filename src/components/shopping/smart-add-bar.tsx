@@ -29,7 +29,7 @@ import {
   type SmartAddRow,
 } from "@/lib/shopping/smart-add-suggestions";
 import { normalizeVoiceTranscript, speechRecognitionLang } from "@/lib/shopping/voice-transcript";
-import { useRevealAboveKeyboard } from "@/components/shopping/soft-keyboard";
+import { revealAtTop, useRevealAboveKeyboard } from "@/components/shopping/soft-keyboard";
 import { useSpeechRecognition } from "@/components/shopping/use-speech-recognition";
 import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
 import { useUnitLabel } from "@/components/units-provider";
@@ -92,7 +92,7 @@ export function SmartAddBar({
   // UX-235: to the top of what the keyboard leaves, so the suggestions,
   // which open downwards, have the rest of it.
   const barRef = useRef<HTMLDivElement>(null);
-  useRevealAboveKeyboard(barRef, "start");
+  useRevealAboveKeyboard(barRef, revealAtTop);
 
   // UX-41a: the command palette's "Add to shopping list" lands here with
   // `?add=1`: focus the bar so the user can type straight away, then strip
