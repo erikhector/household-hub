@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, StickyNote, Timer, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, wrappingButtonClass } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   createDialogHandle,
@@ -296,10 +296,10 @@ function CookModeContent({
               <div
                 key={index}
                 role="alert"
-                className="flex items-center gap-3 rounded-xl border border-primary bg-popover p-3 text-base font-medium shadow-popover"
+                className="flex flex-wrap items-center gap-3 rounded-xl border border-primary bg-popover p-3 text-base font-medium shadow-popover"
               >
                 <Timer aria-hidden className="size-5 shrink-0" />
-                <span className="min-w-0 flex-1 break-words">{format(dict.cookTimerDone, { step: index + 1 })}</span>
+                <span className="min-w-[min(8rem,100%)] flex-1 break-words">{format(dict.cookTimerDone, { step: index + 1 })}</span>
                 <Button
                   type="button"
                   variant="outline"
@@ -330,7 +330,7 @@ function CookModeContent({
                       aria-pressed={isGathered}
                       onClick={() => toggleIngredient(ingredient.id)}
                       className={cn(
-                        "flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-left focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none active:bg-muted",
+                        "flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-left large-text:max-sm:gap-[8px] large-text:max-sm:px-[4px] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none active:bg-muted",
                         isGathered && "opacity-50",
                       )}
                     >
@@ -384,13 +384,15 @@ function CookModeContent({
                   {/* The whole card is the tap target (M3); aria-pressed
                       carries the done state for screen readers, with the
                       dimming, strike-through and check as the visible cues
-                      (never colour alone, M5). */}
+                      (never colour alone, M5). At large text the number
+                      sits above the step, or a 320 px phone leaves the text
+                      two letters a line (UX-238, M9). */}
                   <button
                     type="button"
                     aria-pressed={isDone}
                     onClick={() => toggle(index)}
                     className={cn(
-                      "flex min-h-14 w-full items-start gap-3 rounded-xl border p-4 text-left text-xl leading-snug transition-opacity focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none active:bg-muted",
+                      "flex min-h-14 w-full items-start gap-3 rounded-xl border p-4 text-left text-xl leading-snug transition-opacity large-text:max-sm:flex-col large-text:max-sm:gap-[8px] large-text:max-sm:p-[12px] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none active:bg-muted",
                       isDone && "opacity-50",
                       isCurrent && "border-2 border-primary bg-muted/50",
                     )}
@@ -430,13 +432,15 @@ function CookModeContent({
                     </div>
                   )}
                   {seconds != null && (
-                    <div className="mt-2 flex flex-wrap items-center gap-2 pl-10">
+                    // M9: at large text the indent goes and the labels wrap,
+                    // so the timer stays inside a phone's width (UX-238).
+                    <div className="mt-2 flex flex-wrap items-center gap-2 pl-10 large-text:pl-0">
                       {endsAt != null ? (
                         <>
                           <span
                             role="timer"
                             aria-label={format(dict.cookTimerRemaining, { time: formatCountdown(remaining) })}
-                            className="inline-flex min-h-11 items-center gap-2 rounded-full border bg-muted px-4 text-lg font-medium tabular-nums"
+                            className="inline-flex min-h-11 items-center gap-2 rounded-full border bg-muted px-4 text-lg font-medium tabular-nums large-text:max-sm:gap-[8px] large-text:max-sm:px-[12px]"
                           >
                             <Timer aria-hidden className="size-5" />
                             {formatCountdown(remaining)}
@@ -444,7 +448,7 @@ function CookModeContent({
                           <Button
                             type="button"
                             variant="outline"
-                            className="min-h-11"
+                            className={cn(wrappingButtonClass, "min-h-11")}
                             onClick={() => stopTimer(index)}
                           >
                             <X aria-hidden />
@@ -455,7 +459,7 @@ function CookModeContent({
                         <Button
                           type="button"
                           variant="outline"
-                          className="min-h-11"
+                          className={cn(wrappingButtonClass, "min-h-11")}
                           onClick={() => startTimer(index, seconds)}
                         >
                           <Timer aria-hidden />

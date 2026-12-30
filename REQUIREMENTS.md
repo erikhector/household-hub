@@ -13563,6 +13563,16 @@ approximating them, so the email never disagrees with the app.
   and a second import would add every row twice. `e2e/ux-232.spec.ts` covers
   all four at the phone's own width and at 320 px, with the AI answer and
   the camera faked, and both kinds of lost import.
+  **Recipe form and Cook mode (UX-238)**: in the recipe form the import
+  address, name, ingredient unit and sub-recipe fields each keep a minimum
+  width in a wrapping row, so with too little room a field or its neighbour
+  drops to the next line instead of shrinking to nothing. The section
+  headers wrap too, and long button labels wrap inside their button. In
+  Cook mode the step timer's buttons wrap their label and lose their indent
+  above 150 %, and a finished timer's button drops below its message when
+  they don't fit side by side. On phones a step's number then sits above its
+  text, which keeps the card's full width. Covered in
+  `e2e/ux-238.mobile.spec.ts` at 200% text, 320 and 412 px wide, en and sv.
 - Form fields never go below 16 px on touch screens (UX-10, UX-8): iOS zooms
   the page when a smaller field is focused, at any width (an iPad, a phone in
   landscape). `Input`, `Combobox`/`Autocomplete` input groups
