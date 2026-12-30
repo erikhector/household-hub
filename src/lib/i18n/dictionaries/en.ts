@@ -3186,6 +3186,13 @@ export const en = {
     prepLoadingWeek: "Loading the week…",
     prepRetry: "Try again",
     prepConnectionError: "Couldn't reach the server. Check your connection and try again.",
+    // UX-237: for what a retry would add twice (a recipe, a meal, a cook, a
+    // new list). A lost request and a lost answer look the same, so these are
+    // true either way.
+    recipesUnconfirmed: "We couldn't confirm that was saved. Check your recipes before trying again.",
+    planUnconfirmed: "We couldn't confirm that was saved. Check the meal plan before trying again.",
+    newListUnconfirmed: "We couldn't confirm that was saved. Check your shopping lists before trying again.",
+    mealAlreadyCookedToast: "This meal was already marked as cooked, so nothing more was taken from your inventory.",
     prepPlanSubmit: "Plan portions",
     prepPlanning: "Planning…",
     prepPlannedToast: {

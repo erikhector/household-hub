@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarPlus } from "lucide-react";
 import { toast } from "sonner";
@@ -9,6 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
+import { DialogFormError, useDialogFormAction } from "@/components/shared/use-dialog-form-action";
+import { keepFormOnReset } from "@/components/shared/keep-form-on-reset";
 import {
   Dialog,
   DialogContent,
@@ -31,13 +33,10 @@ import { getWeekStart, parseDateKey, toDateKey } from "@/app/dashboard/meal-plan
 import { format } from "@/lib/i18n/format";
 import { MissingDietBadges } from "@/components/meal-planning/missing-diet-badges";
 import type { RecipeTag } from "@/lib/recipe-tags";
-import type { ActionState } from "@/lib/actions/auth";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import { PendingLabel } from "@/components/ui/pending-label";
 
 type MealPlanningDict = Dictionary["mealPlanning"];
-
-const initialState: ActionState = {};
 
 type MealTypeLabelKey = "mealTypeBreakfast" | "mealTypeLunch" | "mealTypeDinner" | "mealTypeSnack";
 
@@ -106,14 +105,6 @@ export function AddToPlanDialog({
   const setOpen = controlled ? controlled.onOpenChange : setOwnOpen;
   const [date, setDate] = useState(() => defaultDate ?? toDateKey(new Date()));
   const [mealType, setMealType] = useState<MealType>(defaultMealType ?? "DINNER");
-  // The recipe sheet keeps this dialog mounted between opens, so a course edited
-  // in the meantime would otherwise show the stale one. Re-read the default each
-  // time it opens (adjusting state during render, not in an effect).
-  const [wasOpen, setWasOpen] = useState(open);
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (open) setMealType(defaultMealType ?? "DINNER");
-  }
   const [portions, setPortions] = useState(String(defaultPortions));
 
   const weekStartKey = toDateKey(getWeekStart(parseDateKey(date)));
@@ -121,13 +112,9 @@ export function AddToPlanDialog({
   // (`noValidate`), not by the browser's own bubble.
   const req = useRequiredFields();
 
-  const [state, formAction, pending] = useActionState(async (
-    prevState: ActionState,
-    formData: FormData,
-  ) => {
+  const { state, formAction, pending, clearError } = useDialogFormAction(async (prevState, formData) => {
     const result = await addMealEntryAction(prevState, formData);
     if (!result.error) {
-      setOpen(false);
       if (weekStartKey === plannerWeekStartKey) {
         toast.success(format(dict.addedToPlanToast, { recipe: recipeName }));
       } else {
@@ -140,7 +127,26 @@ export function AddToPlanDialog({
       }
     }
     return result;
-  }, initialState);
+  }, {
+    open,
+    // UX-237: every call plans another meal, so a lost request asks to check
+    // the plan before trying again.
+    failedMessage: dict.planUnconfirmed,
+    onSaved: () => setOpen(false),
+  });
+
+  // The recipe sheet keeps this dialog mounted between opens, so a course edited
+  // in the meantime would otherwise show the stale one, and the last attempt's
+  // error would greet the next. Both start over each time it opens (adjusting
+  // state during render, not in an effect).
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setMealType(defaultMealType ?? "DINNER");
+      clearError();
+    }
+  }
 
   return (
     <Dialog open={open} onOpenChange={setOpen} handle={handle}>
@@ -169,6 +175,7 @@ export function AddToPlanDialog({
           onSubmit={(event) => {
             req.check(event, [{ name: "date", id: "add-to-plan-date", message: dict.dateRequired }]);
           }}
+          onReset={keepFormOnReset}
           onInput={req.onInput}
           noValidate
           className="flex flex-col gap-4"
@@ -228,7 +235,7 @@ export function AddToPlanDialog({
             />
           </div>
 
-          {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+          <DialogFormError state={state} />
           <DialogFooter>
             <Button type="submit" disabled={pending}>
               <PendingLabel pending={pending} busy={dict.adding} idle={dict.addToPlanSubmit} />

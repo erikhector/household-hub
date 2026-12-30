@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useTransition } from "react";
+import { useTransition } from "react";
 import { unstable_rethrow } from "next/navigation";
 import { CalendarPlus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -18,6 +18,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
+import { DialogFormError, useDialogFormAction } from "@/components/shared/use-dialog-form-action";
+import { keepFormOnReset } from "@/components/shared/keep-form-on-reset";
+import { undoToastAction } from "@/components/shared/undo-toast-action";
 import { PendingLabel } from "@/components/ui/pending-label";
 import { undoCopyWeekAction } from "@/app/dashboard/meal-planning/planner-actions";
 import {
@@ -28,7 +31,6 @@ import {
 } from "@/app/dashboard/meal-planning/template-actions";
 import { PLAN_TEMPLATE_NAME_MAX_LENGTH } from "@/app/dashboard/meal-planning/plan-template-calc";
 import type { PlanTemplateSummary } from "@/components/meal-planning/types";
-import type { ActionState } from "@/lib/actions/auth";
 import { format, plural } from "@/lib/i18n/format";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 
@@ -38,26 +40,25 @@ import type { Dictionary } from "@/lib/i18n/get-dictionary";
 
 type TemplatesDict = Dictionary["mealPlanning"]["templates"];
 
-const initialState: ActionState = {};
-
 /** "Save week as template": names the shown week's meals and stores them. */
 export function SaveWeekTemplateDialog({
   dict,
   weekStartKey,
+  connectionError,
   onClose,
 }: {
   dict: TemplatesDict;
   weekStartKey: string;
+  connectionError: string;
   onClose: () => void;
 }) {
-  const [state, formAction, pending] = useActionState(async (prevState: ActionState, formData: FormData) => {
+  const { state, formAction, pending } = useDialogFormAction(async (prevState, formData) => {
     const result = await saveWeekAsTemplateAction(prevState, formData);
     if (!result.error) {
-      onClose();
       toast.success(format(dict.savedToast, { name: String(formData.get("name") ?? "").trim() }));
     }
     return result;
-  }, initialState);
+  }, { open: true, failedMessage: connectionError, onSaved: onClose });
   // UX-183b: a missing name is worded under the field in the page's language
   // (`noValidate`), not by the browser's own bubble.
   const req = useRequiredFields();
@@ -79,6 +80,7 @@ export function SaveWeekTemplateDialog({
           onSubmit={(event) => {
             req.check(event, [{ name: "name", id: "plan-template-name", message: dict.nameRequired }]);
           }}
+          onReset={keepFormOnReset}
           onInput={req.onInput}
           noValidate
           className="flex flex-col gap-4"
@@ -99,7 +101,7 @@ export function SaveWeekTemplateDialog({
             />
             <FieldError fieldId="plan-template-name">{req.messageFor("name")}</FieldError>
           </div>
-          {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+          <DialogFormError state={state} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
               {dict.cancel}
@@ -160,15 +162,12 @@ function TemplateRow({
       }
       toast.success(format(plural(entryIds.length, dict.appliedToast), { count: entryIds.length }), {
         duration: 8000,
-        action: {
+        action: undoToastAction({
           label: dict.undo,
-          onClick: () => {
-            void undoCopyWeekAction(entryIds).then((undoResult) => {
-              if (undoResult.error) toast.error(undoResult.error);
-              else toast.success(dict.undoneToast);
-            });
-          },
-        },
+          undo: () => undoCopyWeekAction(entryIds),
+          undoneMessage: dict.undoneToast,
+          failedMessage: connectionError,
+        }),
       });
     });
 
@@ -191,14 +190,11 @@ function TemplateRow({
       const snapshot = result.snapshot;
       toast.success(format(dict.deletedToast, { name: template.name }), {
         action: snapshot
-          ? {
+          ? undoToastAction({
               label: dict.undo,
-              onClick: () =>
-                startRemove(async () => {
-                  const undo = await restoreMealPlanTemplateAction(snapshot);
-                  if (undo.error) toast.error(undo.error);
-                }),
-            }
+              undo: () => restoreMealPlanTemplateAction(snapshot),
+              failedMessage: connectionError,
+            })
           : undefined,
       });
     });

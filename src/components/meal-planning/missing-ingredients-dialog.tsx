@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useActionState, useEffect, useRef, useState, useTransition } from "react";
+import { Fragment, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -24,12 +24,12 @@ import {
 import {
   addMissingIngredientsToShoppingListAction,
   previewMissingIngredientsAction,
-  type AddMissingState,
   type MissingIngredientPreview,
   type MissingIngredientsInput,
 } from "@/app/dashboard/meal-planning/cooking-actions";
 import { addMissingToastText } from "@/components/meal-planning/add-missing-toast";
 import { PortionStepper } from "@/components/meal-planning/portion-stepper";
+import { PreviewError } from "@/components/meal-planning/preview-error";
 import { NEW_SHOPPING_LIST_SENTINEL } from "@/app/dashboard/meal-planning/meal-types";
 import { addDays, isDateKey, parseDateKey, toDateKey } from "@/app/dashboard/meal-planning/date-utils";
 import {
@@ -45,6 +45,9 @@ import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import { useUnitLabel } from "@/components/units-provider";
 import { PendingLabel } from "@/components/ui/pending-label";
 import { DecimalInput } from "@/components/shared/decimal-input";
+import { guardRequest } from "@/components/shared/guard-request";
+import { DialogFormError, useDialogFormAction } from "@/components/shared/use-dialog-form-action";
+import { keepFormOnReset } from "@/components/shared/keep-form-on-reset";
 import { parseDecimal } from "@/lib/decimal-input";
 import { convertQuantity } from "@/lib/units";
 
@@ -59,8 +62,6 @@ type ReviewItem = MissingIngredientPreview & {
   // rounded down to 0.
   quantity: string;
 };
-
-const initialState: AddMissingState = {};
 
 // GAP-32's range presets. "twoWeeks" is the visible week plus the one after
 // it (anchored on the planner's week like "This week", not on today), and
@@ -147,10 +148,7 @@ export function MissingIngredientsDialog({
     activeShoppingLists[0]?.id ?? NEW_SHOPPING_LIST_SENTINEL,
   );
 
-  const [state, formAction, pending] = useActionState(async (
-    prevState: AddMissingState,
-    formData: FormData,
-  ) => {
+  const { state, formAction, pending } = useDialogFormAction(async (prevState, formData) => {
     const result = await addMissingIngredientsToShoppingListAction(prevState, formData);
     if (!result.error) {
       const listName =
@@ -171,16 +169,28 @@ export function MissingIngredientsDialog({
             }
           : undefined,
       );
-      onClose();
     }
     return result;
-  }, initialState);
+  }, {
+    open: true,
+    // UX-237: on a list that exists a row is raised, never added twice, so
+    // the same tap can be repeated. A new list would be made again.
+    failedMessage:
+      targetListId === NEW_SHOPPING_LIST_SENTINEL ? dict.newListUnconfirmed : dict.prepConnectionError,
+    onSaved: onClose,
+  });
 
   function changeRange(nextPreset: RangePreset, nextFrom: string, nextThrough: string) {
     setPreset(nextPreset);
     setCustomFrom(nextFrom);
     setCustomThrough(nextThrough);
     loadPreview(rangeFor(nextPreset, weekStartKey, nextFrom, nextThrough));
+  }
+
+  function retryPreview() {
+    loadPreview(
+      recipe ? { recipeId: recipe.id, portions } : rangeFor(preset, weekStartKey, customFrom, customThrough),
+    );
   }
 
   function changePortions(next: number) {
@@ -197,7 +207,9 @@ export function MissingIngredientsDialog({
     // rather than sent — the server would only reject it the same way.
     if (!input) return;
     startPreviewTransition(async () => {
-      const result = await previewMissingIngredientsAction(input);
+      const result = await guardRequest(() => previewMissingIngredientsAction(input), {
+        error: dict.prepConnectionError,
+      });
       if (requestId !== latestPreviewRef.current) return;
       if ("error" in result) {
         setPreviewError(result.error);
@@ -356,10 +368,10 @@ export function MissingIngredientsDialog({
           <p className="text-sm text-destructive">
             {format(dict.missingIngredientsRangeInvalid, { max: MAX_MISSING_INGREDIENTS_RANGE_DAYS })}
           </p>
+        ) : !isPreviewPending && previewError ? (
+          <PreviewError message={previewError} retryLabel={dict.prepRetry} onRetry={retryPreview} />
         ) : isPreviewPending || items === null ? (
-          <p className="text-sm text-muted-foreground">
-            {previewError ?? dict.loadingMissingIngredients}
-          </p>
+          <p className="text-sm text-muted-foreground">{dict.loadingMissingIngredients}</p>
         ) : items.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             {recipe
@@ -369,7 +381,7 @@ export function MissingIngredientsDialog({
                 : dict.noMissingIngredientsInRange}
           </p>
         ) : (
-          <form action={formAction} className="flex flex-col gap-4">
+          <form action={formAction} onReset={keepFormOnReset} className="flex flex-col gap-4">
             <p className="text-xs font-medium uppercase text-muted-foreground">
               {format(plural(items.length, dict.missingIngredientCount), { count: items.length })}
             </p>
@@ -486,7 +498,7 @@ export function MissingIngredientsDialog({
               </div>
             )}
 
-            {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+            <DialogFormError state={state} />
             <DialogFooter>
               <Button type="submit" disabled={pending || includedCount === 0}>
                 <PendingLabel pending={pending} busy={dict.adding} idle={dict.addMissingIngredientsSubmit} />

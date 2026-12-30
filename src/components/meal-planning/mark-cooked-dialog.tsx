@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useRef, useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -40,11 +40,14 @@ import {
   type ReviewItem,
 } from "@/components/meal-planning/cooked-ingredients-checklist";
 import { NotCountedIngredients } from "@/components/meal-planning/not-counted-ingredients";
+import { PreviewError } from "@/components/meal-planning/preview-error";
 import { PendingLabel } from "@/components/ui/pending-label";
+import { guardRequest } from "@/components/shared/guard-request";
+import { DialogFormError, useDialogFormAction } from "@/components/shared/use-dialog-form-action";
+import { keepFormOnReset } from "@/components/shared/keep-form-on-reset";
+import { undoToastAction } from "@/components/shared/undo-toast-action";
 
 type MealPlanningDict = Dictionary["mealPlanning"];
-
-const initialState: ActionState = {};
 
 const mealTypeDictKey = {
   BREAKFAST: "mealTypeBreakfast",
@@ -125,10 +128,7 @@ export function MarkCookedDialog({
   // time the dialog opens.
   const cookedRef = useRef(false);
 
-  const [state, formAction, pending] = useActionState(async (
-    prevState: ActionState,
-    formData: FormData,
-  ) => {
+  const { state, formAction, pending, clearError } = useDialogFormAction(async (prevState, formData) => {
     // Recipe mode: this dialog already cooked once since it opened (a double
     // tap or a second Enter queued behind the first). useActionState runs
     // submits one after another, so the second sees this and does nothing,
@@ -144,24 +144,22 @@ export function MarkCookedDialog({
     const cookedEntryId = result.entryId;
     const entryCreated = result.entryCreated === true;
     if (!result.error && fromBatch && entry) {
-      setOpen(false);
       // No item rows on purpose, even if the entry was edited since the
       // dialog opened: nothing was deducted, so Undo must credit nothing back.
       toast.success(dict.prepEatenToast, {
         duration: 8000,
-        action: {
+        action: undoToastAction({
           label: dict.undoMarkCooked,
-          onClick: () => {
-            void undoMarkMealEntryCookedAction(entry.id, [], undefined).then((undoResult) => {
-              if (undoResult.error) toast.error(undoResult.error);
-              else toast.success(dict.prepEatenUndoneToast);
-            });
-          },
-        },
+          undo: () => undoMarkMealEntryCookedAction(entry.id, [], undefined),
+          undoneMessage: dict.prepEatenUndoneToast,
+          failedMessage: dict.prepConnectionError,
+        }),
       });
+    } else if (result.alreadyCooked) {
+      // UX-237: a retry after only the answer was lost. No Undo: what the
+      // first cook took isn't known here, so it would credit nothing back.
+      toast(dict.mealAlreadyCookedToast);
     } else if (!result.error) {
-      setOpen(false);
-
       // What the cook actually took off each item (stock stops at 0, so it
       // can be less than what was posted) and the fixes it saved with their
       // earlier values, so Undo credits back exactly that and puts the
@@ -196,33 +194,36 @@ export function MarkCookedDialog({
       const recipeId = entry?.recipeId;
       const planLeftovers =
         entry && onPlanLeftovers && leftovers && leftoverServings > 0 && recipeId
-          ? {
+          ? // Not an undo, but the same need: tapping it closes the toast,
+            // so a dropped request has to bring the button back.
+            undoToastAction({
               label: dict.planLeftoversAction,
-              onClick: () => {
+              undo: async () => {
                 const todayKey = toDateKey(new Date());
-                void suggestLeftoversDayAction(entry.date > todayKey ? entry.date : todayKey).then((suggestion) => {
-                  if ("error" in suggestion) toast.error(suggestion.error);
-                  else {
-                    onPlanLeftovers({
-                      recipeId,
-                      recipeName: entry.recipeName ?? "",
-                      batchId: leftovers.batchId,
-                      date: suggestion.date,
-                      servings: leftoverServings,
-                    });
-                  }
+                const suggestion = await suggestLeftoversDayAction(entry.date > todayKey ? entry.date : todayKey);
+                if ("error" in suggestion) return suggestion;
+                onPlanLeftovers({
+                  recipeId,
+                  recipeName: entry.recipeName ?? "",
+                  batchId: leftovers.batchId,
+                  date: suggestion.date,
+                  servings: leftoverServings,
                 });
+                return {};
               },
-            }
+              failedMessage: dict.prepConnectionError,
+            })
           : undefined;
 
       toast.success(message, {
         duration: 8000,
         cancel: planLeftovers,
-        action: {
+        // Every part is a no-op the second time, so a retry after half of it
+        // got through undoes only what's left.
+        action: undoToastAction({
           label: dict.undoMarkCooked,
-          onClick: () => {
-            void Promise.all([
+          undo: async () => {
+            const [undoResult, undoAutoAddResult] = await Promise.all([
               entry
                 ? undoMarkMealEntryCookedAction(entry.id, rows, leftovers, fixes)
                 : cookedEntryId
@@ -233,17 +234,23 @@ export function MarkCookedDialog({
               autoAdded.length > 0
                 ? undoAutoAddedItemsAction(autoAdded.map((added) => added.shoppingListItemId))
                 : Promise.resolve<ActionState>({}),
-            ]).then(([undoResult, undoAutoAddResult]) => {
-              const error = undoResult.error ?? undoAutoAddResult.error;
-              if (error) toast.error(error);
-              else toast.success(dict.mealCookedUndoneToast);
-            });
+            ]);
+            return { error: undoResult.error ?? undoAutoAddResult.error };
           },
-        },
+          undoneMessage: dict.mealCookedUndoneToast,
+          failedMessage: dict.prepConnectionError,
+        }),
       });
     }
     return result;
-  }, initialState);
+  }, {
+    open,
+    // UX-237: cooking a recipe again adds a second meal and takes the
+    // ingredients off twice, so a lost request asks to check the plan first.
+    // A planned meal is only ever cooked once (see `alreadyCooked`).
+    failedMessage: entry ? dict.prepConnectionError : dict.planUnconfirmed,
+    onSaved: () => setOpen(false),
+  });
 
   function handleOpenChange(next: boolean) {
     setOpen(next);
@@ -252,6 +259,7 @@ export function MarkCookedDialog({
       return;
     }
     cookedRef.current = false;
+    clearError();
 
     // Always recompute on open — inventory or the meal plan may have
     // changed since this was last shown (mirrors MissingIngredientsDialog).
@@ -277,9 +285,13 @@ export function MarkCookedDialog({
     setItems(null);
     setPreviewError(null);
     startPreviewTransition(async () => {
-      const result = entry
-        ? await previewCookedIngredientsAction(entry.id)
-        : await previewCookedRecipeAction({ recipeId: recipe.id, portions: forPortions });
+      const result = await guardRequest(
+        () =>
+          entry
+            ? previewCookedIngredientsAction(entry.id)
+            : previewCookedRecipeAction({ recipeId: recipe.id, portions: forPortions }),
+        { error: dict.prepConnectionError },
+      );
       if (requestId !== latestPreviewRef.current) return;
       if ("error" in result) {
         setPreviewError(result.error);
@@ -346,20 +358,22 @@ export function MarkCookedDialog({
         )}
 
         {fromBatch && entry ? (
-          <form action={formAction} className="flex flex-col gap-4">
+          <form action={formAction} onReset={keepFormOnReset} className="flex flex-col gap-4">
             <input type="hidden" name="entryId" value={entry.id} />
             <p className="text-sm text-muted-foreground">{dict.prepEatenDialogHint}</p>
-            {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+            <DialogFormError state={state} />
             <DialogFooter>
               <Button type="submit" disabled={pending}>
                 <PendingLabel pending={pending} busy={dict.markingCooked} idle={dict.prepEatenSubmit} />
               </Button>
             </DialogFooter>
           </form>
+        ) : !isPreviewPending && previewError ? (
+          <PreviewError message={previewError} retryLabel={dict.prepRetry} onRetry={() => loadPreview(portions)} />
         ) : isPreviewPending || items === null ? (
-          <p className="text-sm text-muted-foreground">{previewError ?? dict.loadingCookedIngredients}</p>
+          <p className="text-sm text-muted-foreground">{dict.loadingCookedIngredients}</p>
         ) : (
-          <form action={formAction} className="flex flex-col gap-4">
+          <form action={formAction} onReset={keepFormOnReset} className="flex flex-col gap-4">
             {entry ? (
               <>
                 <input type="hidden" name="entryId" value={entry.id} />
@@ -428,7 +442,7 @@ export function MarkCookedDialog({
               <p className="text-xs text-muted-foreground">{dict.leftoverServingsHint}</p>
             </div>
 
-            {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+            <DialogFormError state={state} />
             <DialogFooter>
               <Button type="submit" disabled={pending}>
                 <PendingLabel pending={pending} busy={dict.markingCooked} idle={dict.markCookedSubmit} />
