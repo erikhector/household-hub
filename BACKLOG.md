@@ -137,26 +137,6 @@ Parallel-safe except where noted.
 
 ### UX
 
-- [ ] **UX-238. Fix two layout breaks in recipes on phones** (impact: med, effort: S) —
-      both found on `/dashboard/meal-planning?tab=recipes`. Break M1 and M9.
-      - New recipe, Swedish: "Importera från ett foto" and "Klistra in ett
-        recept" are wider than their buttons, and at 320 px their text runs
-        over each other. The photo button's text also spills into its
-        padding at 360 and 375 px; both fit from 390 px. The row is
-        `flex-wrap`, but `flex-1` lets the buttons shrink below their text
-        instead of wrapping (`recipe-form-dialog.tsx:769`). The photo
-        button only shows with an AI key set.
-      - Cook mode: steps show in a strip under the bar with "Next step" and
-        "Close", at every phone width tried (320 to 412 px). The bar is
-        `sticky bottom-0` (`cook-mode-dialog.tsx:474`) and stops 32 px above
-        the screen's edge, short of the dialog's bottom padding.
-        `DialogFooter` (`src/components/ui/dialog.tsx:565`) already solves
-        this for other sheets by offsetting that padding.
-      Acceptance: on `mobile`, with the viewport set to 320, 360 and
-      412 px, in `en` and `sv`: neither import button in the New recipe form
-      has a `scrollWidth` larger than its `clientWidth`, and with Cook mode
-      scrolled to the top, the middle and the end, no step or ingredient is
-      visible below the bottom bar.
 - [ ] **UX-239. Write meal and recipe amounts with a decimal comma in Swedish** (impact: med, effort: M) —
       Swedish shows "2,5 dl" in a recipe and in Cook mode, but Mark as
       cooked opens the same amount as "2.5" (seen on Pixel 7 in `sv`).

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, StickyNote, Timer, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, wrappingButtonClass } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   createDialogHandle,
@@ -264,7 +264,9 @@ function CookModeContent({
       showCloseButton={false}
       // Fills the screen on every size: overrides the bottom-sheet / centred
       // modal geometry. The dialog stays the one scroll container.
-      className="inset-0 h-dvh max-h-none content-start gap-6 rounded-none p-4 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:inset-0 sm:h-dvh sm:max-h-none sm:w-full sm:max-w-none sm:translate-x-0 sm:translate-y-0 sm:rounded-none sm:p-8 sm:pb-8"
+      // No bottom padding on a phone: the bottom bar ends at the screen's
+      // edge and pads itself (UX-238).
+      className="inset-0 h-dvh max-h-none content-start gap-6 rounded-none p-4 pt-[max(1.25rem,env(safe-area-inset-top))] pb-0 sm:inset-0 sm:h-dvh sm:max-h-none sm:w-full sm:max-w-none sm:translate-x-0 sm:translate-y-0 sm:rounded-none sm:p-8 sm:pb-8"
     >
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
         <div>
@@ -294,10 +296,10 @@ function CookModeContent({
               <div
                 key={index}
                 role="alert"
-                className="flex items-center gap-3 rounded-xl border border-primary bg-popover p-3 text-base font-medium shadow-popover"
+                className="flex flex-wrap items-center gap-3 rounded-xl border border-primary bg-popover p-3 text-base font-medium shadow-popover"
               >
                 <Timer aria-hidden className="size-5 shrink-0" />
-                <span className="min-w-0 flex-1 break-words">{format(dict.cookTimerDone, { step: index + 1 })}</span>
+                <span className="min-w-[min(8rem,100%)] flex-1 break-words">{format(dict.cookTimerDone, { step: index + 1 })}</span>
                 <Button
                   type="button"
                   variant="outline"
@@ -328,7 +330,7 @@ function CookModeContent({
                       aria-pressed={isGathered}
                       onClick={() => toggleIngredient(ingredient.id)}
                       className={cn(
-                        "flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-left focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none active:bg-muted",
+                        "flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-left large-text:max-sm:gap-[8px] large-text:max-sm:px-[4px] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none active:bg-muted",
                         isGathered && "opacity-50",
                       )}
                     >
@@ -382,13 +384,15 @@ function CookModeContent({
                   {/* The whole card is the tap target (M3); aria-pressed
                       carries the done state for screen readers, with the
                       dimming, strike-through and check as the visible cues
-                      (never colour alone, M5). */}
+                      (never colour alone, M5). At large text the number
+                      sits above the step, or a 320 px phone leaves the text
+                      two letters a line (UX-238, M9). */}
                   <button
                     type="button"
                     aria-pressed={isDone}
                     onClick={() => toggle(index)}
                     className={cn(
-                      "flex min-h-14 w-full items-start gap-3 rounded-xl border p-4 text-left text-xl leading-snug transition-opacity focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none active:bg-muted",
+                      "flex min-h-14 w-full items-start gap-3 rounded-xl border p-4 text-left text-xl leading-snug transition-opacity large-text:max-sm:flex-col large-text:max-sm:gap-[8px] large-text:max-sm:p-[12px] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none active:bg-muted",
                       isDone && "opacity-50",
                       isCurrent && "border-2 border-primary bg-muted/50",
                     )}
@@ -428,13 +432,15 @@ function CookModeContent({
                     </div>
                   )}
                   {seconds != null && (
-                    <div className="mt-2 flex flex-wrap items-center gap-2 pl-10">
+                    // M9: at large text the indent goes and the labels wrap,
+                    // so the timer stays inside a phone's width (UX-238).
+                    <div className="mt-2 flex flex-wrap items-center gap-2 pl-10 large-text:pl-0">
                       {endsAt != null ? (
                         <>
                           <span
                             role="timer"
                             aria-label={format(dict.cookTimerRemaining, { time: formatCountdown(remaining) })}
-                            className="inline-flex min-h-11 items-center gap-2 rounded-full border bg-muted px-4 text-lg font-medium tabular-nums"
+                            className="inline-flex min-h-11 items-center gap-2 rounded-full border bg-muted px-4 text-lg font-medium tabular-nums large-text:max-sm:gap-[8px] large-text:max-sm:px-[12px]"
                           >
                             <Timer aria-hidden className="size-5" />
                             {formatCountdown(remaining)}
@@ -442,7 +448,7 @@ function CookModeContent({
                           <Button
                             type="button"
                             variant="outline"
-                            className="min-h-11"
+                            className={cn(wrappingButtonClass, "min-h-11")}
                             onClick={() => stopTimer(index)}
                           >
                             <X aria-hidden />
@@ -453,7 +459,7 @@ function CookModeContent({
                         <Button
                           type="button"
                           variant="outline"
-                          className="min-h-11"
+                          className={cn(wrappingButtonClass, "min-h-11")}
                           onClick={() => startTimer(index, seconds)}
                         >
                           <Timer aria-hidden />
@@ -470,19 +476,22 @@ function CookModeContent({
 
         {/* Sticky at the bottom of the scroller, where a thumb is (M2): the
             one way out stays reachable however long the recipe is, and clears
-            the home indicator (M9) because the bar pads itself by the inset. */}
-        <div className="sticky bottom-0 -mx-4 flex flex-col gap-2 bg-popover px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:-mx-8 sm:px-8">
+            the home indicator (M9) because the bar pads itself by the inset.
+            UX-238: sticky stops at the scroller's bottom padding, so with
+            `bottom-0` the steps showed in a strip under the bar. The negative
+            offset and margin cover that padding, as in DialogFooter. */}
+        <div className="sticky bottom-[calc(-1*max(1rem,env(safe-area-inset-bottom)))] -mx-4 -mb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col gap-2 bg-popover px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:-bottom-4 sm:-mb-4 sm:pb-2">
           {/* UX-94: the one primary action is whatever comes next. Mid-recipe
               it ticks the current step and moves on; after the last step it
               records the meal (a planned one, or today's from the recipe
               list). */}
           {current != null && (
-            <Button type="button" size="lg" className="h-auto min-h-14 w-full py-3 text-lg whitespace-normal" onClick={nextStep}>
+            <Button type="button" size="lg" className="h-auto min-h-14 w-full py-3 text-lg whitespace-normal max-sm:h-auto pointer-coarse:h-auto" onClick={nextStep}>
               {dict.cookNextStep}
             </Button>
           )}
           {current == null && onDone && (
-            <Button type="button" size="lg" className="h-auto min-h-14 w-full py-3 text-lg whitespace-normal" onClick={onDone}>
+            <Button type="button" size="lg" className="h-auto min-h-14 w-full py-3 text-lg whitespace-normal max-sm:h-auto pointer-coarse:h-auto" onClick={onDone}>
               <Check aria-hidden />
               {dict.cookDone}
             </Button>

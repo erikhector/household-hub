@@ -7268,6 +7268,10 @@ imported recipe" requirement.
   `photo.test.ts`, `recipe-photo-actions.test.ts`; e2e:
   `e2e/recipe-photo-import.spec.ts` (the action is mocked; Playwright's
   webServer sets a placeholder `GEMINI_API_KEY` so the button shows).
+  The button and "Paste a recipe" share a row where both labels fit and
+  stack where they don't (most phones); a label too long for
+  the row at 200% text wraps inside its button (UX-238,
+  `e2e/ux-238.mobile.spec.ts`).
 - **Paste a recipe (GAP-100)**: a "Paste a recipe" button beside "Import
   from a photo" (create and edit, always shown) opens a text box in the
   same import section for a recipe from a message, an email, a PDF or a
@@ -8717,6 +8721,10 @@ is a full-screen read view for cooking from a phone.
   denied it silently does nothing.
 - **Closing**: a full-width "Close" button at the bottom of the scroller
   (thumb zone) and Escape; the round close icon is dropped in favour of it.
+- **Bottom bar (UX-238)**: "Next step" and "Close" stick to the screen's
+  bottom edge on phones, padded by the safe area. The bar covers the
+  scroller's bottom padding, as `DialogFooter` does, so no step or
+  ingredient shows below it (`e2e/ux-238.mobile.spec.ts`).
 - **Progress, Next step and Done (UX-94)**: closing (the Close button,
   Escape, the back gesture or a swipe down) with a timer running or a step
   ticked asks "Stop cooking?" first ("Your timer will stop and your ticked
@@ -9075,6 +9083,8 @@ was typed still there and every button usable again (M5, M8).
 
 `e2e/ux-237.spec.ts` drops the request for each, in both languages, and only
 the answer for Create recipe, Add meal and Mark as cooked.
+`e2e/ux-237.mobile.spec.ts` checks that the recipe form's import error and its
+review's "Try again" fit at 320 px and at 200% text.
 
 ## Household tasks
 
@@ -13597,6 +13607,16 @@ approximating them, so the email never disagrees with the app.
   and a second import would add every row twice. `e2e/ux-232.spec.ts` covers
   all four at the phone's own width and at 320 px, with the AI answer and
   the camera faked, and both kinds of lost import.
+  **Recipe form and Cook mode (UX-238)**: in the recipe form the import
+  address, name, ingredient unit and sub-recipe fields each keep a minimum
+  width in a wrapping row, so with too little room a field or its neighbour
+  drops to the next line instead of shrinking to nothing. The section
+  headers wrap too, and long button labels wrap inside their button. In
+  Cook mode the step timer's buttons wrap their label and lose their indent
+  above 150 %, and a finished timer's button drops below its message when
+  they don't fit side by side. On phones a step's number then sits above its
+  text, which keeps the card's full width. Covered in
+  `e2e/ux-238.mobile.spec.ts` at 200% text, 320 and 412 px wide, en and sv.
 - Form fields never go below 16 px on touch screens (UX-10, UX-8): iOS zooms
   the page when a smaller field is focused, at any width (an iPad, a phone in
   landscape). `Input`, `Combobox`/`Autocomplete` input groups
