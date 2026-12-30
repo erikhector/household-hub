@@ -3,10 +3,11 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Camera, ClipboardPaste, FileText, Link2, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Button, wrappingButtonClass } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DecimalInput } from "@/components/shared/decimal-input";
 import { Label } from "@/components/ui/label";
+import { PendingLabel } from "@/components/ui/pending-label";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
 import { Textarea } from "@/components/ui/textarea";
@@ -75,6 +76,9 @@ import {
 type MealPlanningDict = Dictionary["mealPlanning"];
 
 const initialState: ActionState = {};
+// wrappingButtonClass for an `xs` button: same wrapping, but it keeps the
+// size's own 24 px floor with a mouse.
+const wrappingXsButtonClass = cn(wrappingButtonClass, "min-h-6 py-0.5");
 const initialImportState: ImportRecipeState = {};
 
 function rowsFromRecipe(recipe: RecipeDetail | undefined): IngredientRow[] {
@@ -749,7 +753,9 @@ export function RecipeFormDialog({
           className="flex flex-col gap-2 rounded-md border border-dashed p-3"
         >
           <Label htmlFor="recipe-import-url">{dict.importUrlLabel}</Label>
-          <div className="flex items-center gap-2">
+          {/* M9: this row and the ones below wrap when large text leaves a
+              field too narrow to read, instead of shrinking it (UX-238). */}
+          <div className="flex flex-wrap items-center gap-2">
             <Input
               autoComplete="off"
               enterKeyHint="go"
@@ -759,13 +765,17 @@ export function RecipeFormDialog({
               value={importUrl}
               onChange={(e) => setImportUrl(e.target.value)}
               placeholder={dict.importUrlPlaceholder}
-              className="min-w-0 flex-1"
+              className="min-w-[min(8rem,100%)] flex-1"
             />
-            <Button type="submit" variant="outline" disabled={importPending || !importUrl.trim()}>
+            <Button type="submit" variant="outline" className={wrappingButtonClass} disabled={importPending || !importUrl.trim()}>
               <Link2 className="size-3.5" />
               {importPending ? dict.importing : dict.importButton}
             </Button>
           </div>
+          {/* UX-238: flex-auto, not flex-1, so each button starts at its
+              label's width and the row wraps when both don't fit (most
+              phones). flex-1 starts at 0, where the button's min-w-11 lets
+              it shrink below its label instead. */}
           <div className="flex flex-wrap gap-2">
             {photoImportConfigured && (
               <>
@@ -785,12 +795,13 @@ export function RecipeFormDialog({
                 <Button
                   type="button"
                   variant="outline"
-                  className="flex-1"
+                  className={cn("flex-auto", wrappingButtonClass)}
                   disabled={photoPending}
                   onClick={() => photoInputRef.current?.click()}
                 >
                   <Camera className="size-3.5" />
-                  {photoPending ? dict.importPhotoReading : dict.importPhotoButton}
+                  {/* Keeps its width while reading, or the row could unwrap. */}
+                  <PendingLabel pending={photoPending} idle={dict.importPhotoButton} busy={dict.importPhotoReading} />
                 </Button>
               </>
             )}
@@ -798,7 +809,7 @@ export function RecipeFormDialog({
               ref={recipeTextButtonRef}
               type="button"
               variant="outline"
-              className="flex-1"
+              className={cn("flex-auto", wrappingButtonClass)}
               aria-expanded={recipeTextOpen}
               aria-controls="recipe-paste-text-panel"
               onClick={() => (recipeTextOpen ? closeRecipeText() : setRecipeTextOpen(true))}
@@ -834,7 +845,7 @@ export function RecipeFormDialog({
               <p id="recipe-paste-text-hint" className="text-xs text-muted-foreground">
                 {dict.pasteRecipeHint}
               </p>
-              <div className="flex justify-end gap-2">
+              <div className="flex flex-wrap justify-end gap-2">
                 <Button
                   type="button"
                   variant="ghost"
@@ -847,7 +858,7 @@ export function RecipeFormDialog({
                 </Button>
                 {/* Outline like the box's other imports: Save stays the
                     form's one primary action. */}
-                <Button type="button" variant="outline" onClick={applyRecipeText} disabled={!recipeText.trim()}>
+                <Button type="button" variant="outline" className={wrappingButtonClass} onClick={applyRecipeText} disabled={!recipeText.trim()}>
                   {dict.pasteRecipeApply}
                 </Button>
               </div>
@@ -915,8 +926,8 @@ export function RecipeFormDialog({
               fields are still part of the form that Save submits. */}
           <div hidden={step === "review"} className="flex flex-col gap-4">
 
-          <div className="flex gap-3">
-            <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <div className="flex flex-wrap gap-3">
+            <div className="flex min-w-[min(8rem,100%)] flex-1 flex-col gap-2">
               <Label htmlFor="recipe-name">{dict.recipeNameLabel}</Label>
               <Input
                 autoComplete="off"
@@ -954,13 +965,14 @@ export function RecipeFormDialog({
           <p className="-mt-2 text-xs text-muted-foreground">{dict.servingsHint}</p>
 
           <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <Label>{dict.ingredientsLabel}</Label>
               <Button
                 ref={pasteButtonRef}
                 type="button"
                 variant="outline"
                 size="xs"
+                className={wrappingXsButtonClass}
                 aria-expanded={pasteOpen}
                 aria-controls="recipe-paste-ingredients-panel"
                 onClick={() => (pasteOpen ? closePaste() : setPasteOpen(true))}
@@ -990,7 +1002,7 @@ export function RecipeFormDialog({
                 <p id="recipe-paste-ingredients-hint" className="text-xs text-muted-foreground">
                   {dict.pasteIngredientsHint}
                 </p>
-                <div className="flex justify-end gap-2">
+                <div className="flex flex-wrap justify-end gap-2">
                   <Button
                     type="button"
                     variant="ghost"
@@ -1001,7 +1013,7 @@ export function RecipeFormDialog({
                   >
                     {dict.pasteIngredientsCancel}
                   </Button>
-                  <Button type="button" onClick={applyPaste} disabled={!pasteText.trim()}>
+                  <Button type="button" className={wrappingButtonClass} onClick={applyPaste} disabled={!pasteText.trim()}>
                     {dict.pasteIngredientsAdd}
                   </Button>
                 </div>
@@ -1053,7 +1065,7 @@ export function RecipeFormDialog({
                     />
                     {/* UX-127: the shared unit combobox, so "dl" or "förp"
                         is picked rather than typed. */}
-                    <div className="w-28 shrink-0 max-sm:w-auto max-sm:min-w-0 max-sm:flex-1">
+                    <div className="w-28 shrink-0 max-sm:w-auto max-sm:min-w-[min(7rem,100%)] max-sm:flex-1">
                       <ComboField
                         id={`ingredient-unit-${row.uid}`}
                         name="ingredientUnit"
@@ -1087,19 +1099,20 @@ export function RecipeFormDialog({
             </div>
             {/* Under the last row, where the next ingredient goes, so a long
                 recipe never means scrolling back up for it. */}
-            <Button type="button" variant="outline" size="xs" className="self-start" onClick={addRow}>
+            <Button type="button" variant="outline" size="xs" className={cn("self-start", wrappingXsButtonClass)} onClick={addRow}>
               <Plus className="size-3" />
               {dict.addIngredient}
             </Button>
           </div>
 
           <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <Label>{dict.componentsLabel}</Label>
               <Button
                 type="button"
                 variant="outline"
                 size="xs"
+                className={wrappingXsButtonClass}
                 onClick={addComponentRow}
                 disabled={!hasAvailableComponentRecipe}
               >
@@ -1115,12 +1128,12 @@ export function RecipeFormDialog({
               {components.map((row) => {
                 const options = optionsForComponentRow(row);
                 return (
-                  <div key={row.uid} className="flex items-center gap-1.5">
+                  <div key={row.uid} className="flex flex-wrap items-center gap-1.5 max-sm:gap-2 pointer-coarse:gap-2">
                     <Select
                       value={row.componentRecipeId}
                       onValueChange={(v) => updateComponentRow(row.uid, "componentRecipeId", String(v))}
                     >
-                      <SelectTrigger className="min-w-0 flex-1">
+                      <SelectTrigger className="min-w-[min(8rem,100%)] flex-1">
                         <SelectValue>
                           {(v: string) => options.find((o) => o.id === v)?.name ?? v}
                         </SelectValue>
@@ -1306,7 +1319,7 @@ export function RecipeFormDialog({
                 type="button"
                 variant="outline"
                 size="xs"
-                className="self-start"
+                className={cn("self-start", wrappingXsButtonClass)}
                 onClick={() => setShowNutrition(true)}
               >
                 <Plus className="size-3" />
