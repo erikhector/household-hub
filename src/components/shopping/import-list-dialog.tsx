@@ -19,8 +19,8 @@ import {
 import { importShoppingListItemsAction } from "@/app/dashboard/shopping-list/item-actions";
 import { parsePastedList } from "@/lib/inventory/parse-pasted-list";
 import { parseImportCsv, type ImportCsvError } from "@/lib/inventory/parse-import-csv";
-import { format, plural } from "@/lib/i18n/format";
-import type { Dictionary } from "@/lib/i18n/get-dictionary";
+import { format, formatDecimal, plural } from "@/lib/i18n/format";
+import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
 import { parseDecimal } from "@/lib/decimal-input";
 
 type Row = { key: string; name: string; quantity: string; unit: string };
@@ -41,12 +41,14 @@ type PasteTab = "text" | "csv";
 export function ImportListDialog({
   listId,
   dict,
+  locale,
   trigger,
   handle,
   initialText = "",
 }: {
   listId: string;
   dict: Dictionary["shoppingList"]["importList"];
+  locale: Locale;
   /** Omit when opening through `handle` (e.g. from a menu item). */
   trigger?: ReactElement;
   handle?: DialogHandle;
@@ -86,7 +88,7 @@ export function ImportListDialog({
       parsed.map((item, i) => ({
         key: `${i}-${item.name}`,
         ...item,
-        quantity: String(item.quantity),
+        quantity: formatDecimal(item.quantity, locale, 10),
       })),
     );
     setStep("review");

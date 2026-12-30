@@ -205,7 +205,7 @@ export function ShoppingListClient({
     toggleItem,
     deleteItem,
     listRef,
-  } = useShoppingTicks({ list, defersToPutAway, dict, autoAddDict });
+  } = useShoppingTicks({ list, defersToPutAway, dict, locale, autoAddDict });
 
   const progress = shoppingProgress(items);
   // Ticked but not yet in inventory — the put-away dialog's rows. Offered on
@@ -440,7 +440,7 @@ export function ShoppingListClient({
       // Rows whose unit doesn't convert were left waiting rather than counted
       // wrong. The list still finishes (a completed list keeps offering
       // "Put away"), and the toast's action opens the sheet that asks.
-      showUncountedToast(result.uncounted, dict.putAway, unitLabel, () => setPutAwayMode("putAway"));
+      showUncountedToast(result.uncounted, dict.putAway, unitLabel, locale, () => setPutAwayMode("putAway"));
       if (isActive) {
         setCarryOver(false);
         completeList();
@@ -504,7 +504,7 @@ export function ShoppingListClient({
     // hide themselves (the menu's popup can still be fading out when the
     // print dialog snapshots the page).
     <div className="flex flex-col gap-6 print:block print:[&>:not([data-print-list])]:hidden">
-      <PrintableList name={list.name} groups={pendingGroups} dict={dict} />
+      <PrintableList name={list.name} groups={pendingGroups} dict={dict} locale={locale} />
       <Link
         href="/dashboard/shopping-list"
         className="touch-target inline-flex w-fit items-center gap-1.5 text-sm whitespace-nowrap text-muted-foreground hover:text-foreground"
@@ -577,6 +577,7 @@ export function ShoppingListClient({
               categories={categories}
               units={units}
               dict={dict.receiptScan}
+              locale={locale}
               // In put-away mode the receipt only priced the rows; the
               // stock still has to be confirmed, and now is when the bags
               // are on the counter. In ON_CHECK mode a row whose unit
@@ -584,7 +585,7 @@ export function ShoppingListClient({
               onApplied={(result) =>
                 defersToPutAway
                   ? setPutAwayMode("putAway")
-                  : showUncountedToast(result.uncounted, dict.putAway, unitLabel, () => setPutAwayMode("putAway"))
+                  : showUncountedToast(result.uncounted, dict.putAway, unitLabel, locale, () => setPutAwayMode("putAway"))
               }
             />
           )}
@@ -782,6 +783,7 @@ export function ShoppingListClient({
               inventoryItems={inventoryItems}
               aliases={aliases}
               dict={dict}
+              locale={locale}
               autoAddDict={autoAddDict}
             />
           )}
@@ -824,13 +826,14 @@ export function ShoppingListClient({
                 inventoryItems={inventoryItems}
                 units={units}
                 dict={dict}
+                locale={locale}
                 barcodeDict={barcodeDict}
                 handle={dialogs.addItem}
               />
             )}
           </LazyDialog>
           <LazyDialog loader={loadImportListDialog} handle={dialogs.importList}>
-            {(ImportListDialog) => <ImportListDialog listId={list.id} dict={dict.importList} handle={dialogs.importList} initialText={prefillText} />}
+            {(ImportListDialog) => <ImportListDialog listId={list.id} dict={dict.importList} locale={locale} handle={dialogs.importList} initialText={prefillText} />}
           </LazyDialog>
           <ShareListButton shoppingListId={list.id} dict={dict.shareLink} handle={dialogs.share} />
           {moveTargets.length > 0 && (
@@ -901,6 +904,7 @@ export function ShoppingListClient({
                 unpriced={boughtPriced.total - boughtPriced.priced}
                 total={boughtPriced.total}
                 dict={dict.partialPrice}
+                locale={locale}
                 pendingLabel={dict.confirmCompleteList.confirming}
                 onConfirm={complete}
               />
@@ -1100,6 +1104,7 @@ export function ShoppingListClient({
           next={canFinishFromDock ? null : nextUpItems}
           progress={progress}
           dict={dict.shoppingMode}
+          locale={locale}
           urgentLabel={dict.urgentBadge}
           onTick={toggleItem}
           finish={

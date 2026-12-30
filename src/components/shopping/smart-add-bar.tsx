@@ -18,10 +18,9 @@ import { BarcodeScannerButton } from "@/components/shared/barcode-scanner";
 import { guardRequest } from "@/components/shared/guard-request";
 import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { undoToastAction } from "@/components/shared/undo-toast-action";
-import { format, plural } from "@/lib/i18n/format";
+import { format, formatTwoDecimals, plural } from "@/lib/i18n/format";
 import { ADD_PARAM } from "@/components/dashboard/command-palette-commands";
 import { cn } from "@/lib/utils";
-import { formatQuantity } from "@/lib/format-quantity";
 import {
   parseSmartAddInput,
   rankSmartAddSuggestions,
@@ -185,7 +184,7 @@ export function SmartAddBar({
     // how much, "Milk: 1 l → 3 l", so the change is never silent.
     if (toppedUp.length > 0) {
       const amount = (quantity: number, unit: string) =>
-        format(dict.suggestionAmount, { quantity: formatQuantity(quantity), unit: unitLabel(unit, quantity) });
+        format(dict.suggestionAmount, { quantity: formatTwoDecimals(quantity, locale), unit: unitLabel(unit, quantity) });
       const items = toppedUp
         .map((row) =>
           format(dict.toppedUpItem, { name: row.name, from: amount(row.from, row.unit), to: amount(row.to, row.unit) }),
@@ -394,7 +393,7 @@ export function SmartAddBar({
                         </Badge>
                       )}
                       {format(dict.suggestionAmount, {
-                        quantity: formatQuantity(amount.quantity),
+                        quantity: formatTwoDecimals(amount.quantity, locale),
                         unit: unitLabel(amount.unit, amount.quantity),
                       })}
                     </span>

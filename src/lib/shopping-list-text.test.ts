@@ -67,7 +67,7 @@ describe("default amount (UX-86)", () => {
   });
 
   it("labels 1 pcs as just the name and anything else with its amount", () => {
-    const label = (name: string, quantity: number, unit: string) => formatShoppingItemLabel({ name, quantity, unit }, (u) => u);
+    const label = (name: string, quantity: number, unit: string) => formatShoppingItemLabel({ name, quantity, unit }, (u) => u, "en");
     expect(label("Bananas", 1, "pcs")).toBe("Bananas");
     expect(label("Milk", 2, "l")).toBe("Milk × 2 l");
     expect(label("Eggs", 2, "pcs")).toBe("Eggs × 2 pcs");

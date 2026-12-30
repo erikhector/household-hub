@@ -80,6 +80,7 @@ export function SharedShoppingListClient({
       key={item.id}
       token={token}
       item={item}
+      locale={locale}
       saveFailed={dict.saveFailedToast}
       urgentLabel={dict.urgentBadge}
       onToggled={handleToggled}
@@ -169,12 +170,14 @@ export function SharedShoppingListClient({
 function SharedRow({
   token,
   item,
+  locale,
   saveFailed,
   urgentLabel,
   onToggled,
 }: {
   token: string;
   item: SharedShoppingList["items"][number];
+  locale: Locale;
   saveFailed: string;
   urgentLabel: string;
   onToggled: (itemId: string) => void;
@@ -200,7 +203,7 @@ function SharedRow({
           a phone can't show. */}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className={`break-words ${purchased ? "text-muted-foreground line-through" : ""}`}>
-          {formatShoppingItemLabel(item, unitLabel)}
+          {formatShoppingItemLabel(item, unitLabel, locale)}
         </span>
         {item.note && (
           <span className="text-xs break-words whitespace-pre-line text-muted-foreground">{item.note}</span>
