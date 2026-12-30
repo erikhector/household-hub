@@ -10,6 +10,11 @@ import { Label } from "@/components/ui/label";
 import { PendingLabel } from "@/components/ui/pending-label";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
+import { guardFormAction } from "@/components/shared/guard-form-action";
+import { guardRequest } from "@/components/shared/guard-request";
+import { keepFormOnReset } from "@/components/shared/keep-form-on-reset";
+import { DialogFormError, useDialogError } from "@/components/shared/use-dialog-form-action";
+import { PreviewError } from "@/components/meal-planning/preview-error";
 import { Textarea } from "@/components/ui/textarea";
 import { ComboField } from "@/components/inventory/combo-field";
 import {
@@ -58,7 +63,6 @@ import { format, plural } from "@/lib/i18n/format";
 import { RECIPE_TAGS, type RecipeTag } from "@/lib/recipe-tags";
 import { MEAL_TYPES, type MealType } from "@/app/dashboard/meal-planning/meal-types";
 import { cn } from "@/lib/utils";
-import type { ActionState } from "@/lib/actions/auth";
 import { parseRecipeText } from "@/lib/recipe-import/parse-text";
 import type { FileRecipe } from "@/lib/recipe-import/parse-file";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
@@ -75,7 +79,6 @@ import {
 
 type MealPlanningDict = Dictionary["mealPlanning"];
 
-const initialState: ActionState = {};
 // wrappingButtonClass for an `xs` button: same wrapping, but it keeps the
 // size's own 24 px floor with a mouse.
 const wrappingXsButtonClass = cn(wrappingButtonClass, "min-h-6 py-0.5");
@@ -332,15 +335,13 @@ export function RecipeFormDialog({
   // new title, and a blocked Save focuses the first row that needs a choice.
   // Requested from the action (or a click), and carried out once React has
   // rendered the result. `id` makes a repeated request for the same target
-  // run again. A server error is focused from the action's result instead
-  // (below): it only renders once the action has returned, so a request
-  // made inside the action ran before the error existed.
+  // run again. A failed save's error line takes focus itself
+  // (DialogFormError).
   const formRef = useRef<HTMLFormElement>(null);
   // UX-183b: a missing name or portions count is worded under the field in
   // the page's language (`noValidate`), not by the browser's own bubble.
   const req = useRequiredFields();
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const errorRef = useRef<HTMLParagraphElement>(null);
   const [focusRequest, setFocusRequest] = useState<{ target: "title" | "invalid"; id: number } | null>(null);
   const requestFocus = (target: "title" | "invalid") =>
     setFocusRequest((current) => ({ target, id: (current?.id ?? 0) + 1 }));
@@ -365,10 +366,14 @@ export function RecipeFormDialog({
   const [checking, setChecking] = useState(false);
 
   const action = mode === "create" ? createRecipeAction : updateRecipeAction;
-  const [state, formAction, pending] = useActionState(async (
-    prevState: ActionState,
-    formData: FormData,
-  ) => {
+  // UX-237: what a lost save says. Creating again would make a second recipe,
+  // so that one asks to check the recipes first; an edit can be sent again.
+  const saveFailedMessage = mode === "create" ? dict.recipesUnconfirmed : dict.prepConnectionError;
+  const error = useDialogError(open);
+  const [, formAction, pending] = useActionState(async (_prevState: null, formData: FormData) => {
+    // A failure shows in the form, or as a toast once the form is closed. A
+    // form opened again since is left alone.
+    const { shown, fail } = error.attempt();
     // useActionState always runs the action from the latest committed
     // render, so `step`, `review` and `ingredients` here are current.
     const rows = ingredients;
@@ -376,33 +381,44 @@ export function RecipeFormDialog({
     let decided = review;
     if (step === "recipe") {
       setChecking(true);
-      const preview = await previewIngredientMatchesAction(
-        filledRows.map((row) => ({
-          name: row.name.trim(),
-          unit: row.unit.trim(),
-          linkedItemId: currentLink(row),
-          untracked: row.untracked && nameUnchanged(row),
-        })),
+      const preview = await guardRequest(
+        () =>
+          previewIngredientMatchesAction(
+            filledRows.map((row) => ({
+              name: row.name.trim(),
+              unit: row.unit.trim(),
+              linkedItemId: currentLink(row),
+              untracked: row.untracked && nameUnchanged(row),
+            })),
+          ),
+        // Nothing has been saved yet, so trying again is always safe.
+        { error: dict.prepConnectionError },
       );
       setChecking(false);
-      if ("error" in preview) return { error: preview.error };
+      if ("error" in preview) {
+        fail(preview.error);
+        return null;
+      }
       decided = buildReview(filledRows, preview, review);
       if (decided.rows.some((row) => row.needsReview)) {
+        if (!shown()) return null;
         setReview(decided);
         setReviewAttempted(false);
         setStep("review");
         requestFocus("title");
-        return {};
+        return null;
       }
     } else if (review?.rows.some((row) => reviewRowError(row, review.items, dict.ingredientReview))) {
       setReviewAttempted(true);
       requestFocus("invalid");
-      return {};
+      return null;
     }
     appendDecisions(formData, rows, decided);
 
-    const result = await action(prevState, formData);
-    if (!result.error) {
+    const result = await guardFormAction(action, saveFailedMessage)({}, formData);
+    if (result.error) {
+      fail(result.error);
+    } else {
       // Rows the save can actually link: a chosen item, or a new item with
       // a name (the server leaves anything else unlinked).
       const linked =
@@ -412,6 +428,7 @@ export function RecipeFormDialog({
       if (linked > 0) {
         toast.success(format(plural(linked, dict.ingredientReview.savedLinked), { count: linked }));
       }
+      if (!shown()) return null;
       setOpen(false);
       resetReview();
       if (mode === "create") {
@@ -436,14 +453,8 @@ export function RecipeFormDialog({
         if (result.createdId) onCreated?.(result.createdId);
       }
     }
-    return result;
-  }, initialState);
-
-  useEffect(() => {
-    if (!state.error) return;
-    errorRef.current?.scrollIntoView({ block: "center" });
-    errorRef.current?.focus();
-  }, [state]);
+    return null;
+  }, null);
 
   // Pre-fills the manual fields from a successful import, for the user to
   // review/edit before saving — never auto-saves. Mirrors the main form's
@@ -497,6 +508,9 @@ export function RecipeFormDialog({
       setTags((current) => new Set([...current, ...imported]));
     }
   };
+  // Bumped each time the dialog opens or closes, so an answer that comes back
+  // after that is dropped (the URL import, and "Review ingredient matches").
+  const loadId = useRef(0);
   // The URL import's result line, once a pasted text has filled in the form
   // instead: "This site doesn't allow imports" no longer describes it.
   const [importResultStale, setImportResultStale] = useState(false);
@@ -504,7 +518,10 @@ export function RecipeFormDialog({
     prevState: ImportRecipeState,
     formData: FormData,
   ) => {
-    const result = await importRecipeFromUrlAction(prevState, formData);
+    const opening = loadId.current;
+    const result = await guardFormAction(importRecipeFromUrlAction, dict.prepConnectionError)(prevState, formData);
+    // The form it was meant for has closed: nothing to fill in or to say.
+    if (opening !== loadId.current) return prevState;
     setImportResultStale(false);
     if (result.recipe) applyImportedRecipe(result.recipe);
     return result;
@@ -562,20 +579,23 @@ export function RecipeFormDialog({
   // normal save with these decisions, so a moved link is saved and learned
   // as in any edit, and an untouched row is saved as it was. `loadId`
   // drops a preview that returns after the dialog was closed or reopened.
-  const loadId = useRef(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const openAtReview = async (rows: IngredientRow[]) => {
     const id = ++loadId.current;
     const filledRows = rows.filter((row) => row.name.trim());
     setStep("review");
     setLoadError(null);
-    const preview = await previewIngredientMatchesAction(
-      filledRows.map((row) => ({
-        name: row.name.trim(),
-        unit: row.unit.trim(),
-        linkedItemId: row.linkedItemId,
-        untracked: row.untracked,
-      })),
+    const preview = await guardRequest(
+      () =>
+        previewIngredientMatchesAction(
+          filledRows.map((row) => ({
+            name: row.name.trim(),
+            unit: row.unit.trim(),
+            linkedItemId: row.linkedItemId,
+            untracked: row.untracked,
+          })),
+        ),
+      { error: dict.prepConnectionError },
     );
     if (id !== loadId.current) return;
     if ("error" in preview) {
@@ -595,6 +615,8 @@ export function RecipeFormDialog({
     loadId.current++;
     if (!next) prefillImportUrl.current = "";
     if (next) {
+      error.clear();
+      setImportResultStale(true);
       resetReview();
       setName(recipe?.name ?? "");
       setServings(String(recipe?.servings ?? 4));
@@ -864,7 +886,7 @@ export function RecipeFormDialog({
               </div>
             </div>
           )}
-          {!importResultStale && importState.error && <p className="text-sm text-destructive">{importState.error}</p>}
+          {!importResultStale && importState.error && <p role="alert" className="text-sm text-destructive">{importState.error}</p>}
           {/* Only a JSON-LD import is the site's own structured data; the
               Microdata and heading-heuristic fallbacks (GAP-31) are guesses,
               so they get a louder, explicit "review before saving" notice
@@ -899,6 +921,7 @@ export function RecipeFormDialog({
               { name: "servings", id: "recipe-servings", message: dict.servingsRequired, numeric: true },
             ]);
           }}
+          onReset={keepFormOnReset}
           onInput={req.onInput}
           noValidate
           className="flex flex-col gap-4"
@@ -916,10 +939,17 @@ export function RecipeFormDialog({
               expandMatched={startAtReview}
             />
           )}
-          {step === "review" && !review && (
-            <p role={loadError ? "alert" : "status"} className={loadError ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
-              {loadError ?? dict.ingredientReview.checking}
+          {step === "review" && !review && !loadError && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {dict.ingredientReview.checking}
             </p>
+          )}
+          {step === "review" && !review && loadError && (
+            <PreviewError
+              message={loadError}
+              retryLabel={dict.prepRetry}
+              onRetry={() => void openAtReview(rowsFromRecipe(recipe))}
+            />
           )}
 
           {/* Step 1 stays mounted (only hidden) while step 2 shows, so its
@@ -1383,11 +1413,7 @@ export function RecipeFormDialog({
 
           </div>
 
-          {state.error && (
-            <p ref={errorRef} tabIndex={-1} role="alert" className="text-sm text-destructive outline-none">
-              {state.error}
-            </p>
-          )}
+          <DialogFormError state={error.state} />
           <DialogFooter>
             {step === "review" && (
               <Button type="button" variant="outline" onClick={goBack} disabled={pending}>

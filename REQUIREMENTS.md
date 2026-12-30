@@ -7629,8 +7629,12 @@ actually used, once they've cooked it.
   (`updateMany` where `consumedAt` is still null) and deducts only if
   that claim won, so two cooks in flight at once (a double tap, an
   assistant's retry) take the ingredients off once; the loser rolls back
-  and gets the same empty answer as an already-cooked entry. Once set, `MealEntryRow` swaps the button for a static
-  "Cooked" checkmark. Only entries with a linked `recipeId` get the
+  and gets the same `alreadyCooked: true` as an already-cooked entry. The
+  dialog then says the meal was already marked as cooked and offers no Undo
+  (UX-237): this call doesn't know what the first one took, so undoing it
+  would credit nothing back. Both answers revalidate the planner, so a page
+  that still offered the button shows the meal as cooked. Once set,
+  `MealEntryRow` swaps the button for a static "Cooked" checkmark. Only entries with a linked `recipeId` get the
   button — a freeform entry has no ingredients to decrement.
 - **Preview**: opening the dialog calls `previewCookedIngredientsAction`
   (`src/app/dashboard/meal-planning/actions.ts`), which reuses the exact
@@ -9044,6 +9048,46 @@ custom one alike.
   (en and sv, desktop and mobile: add, reload, see it on the day and in
   the sheet and form, clear), `e2e/meal-text-carried.spec.ts` (GAP-99: a
   custom meal's note and ingredients through the tray and a template).
+
+### Dropped requests in Meal planning (UX-237)
+
+A request that never arrives leaves the planner, the Recipes tab or the open
+dialog on screen instead of reaching the dashboard error boundary, with what
+was typed still there and every button usable again (M5, M8).
+
+- **What it says.** Mostly `mealPlanning.prepConnectionError` ("Couldn't reach
+  the server. Check your connection and try again."). A lost request and a
+  lost answer look the same, so where a repeat would count twice the message
+  is true either way and asks to check first: `recipesUnconfirmed` for Create
+  recipe, Duplicate and the file import; `planUnconfirmed` for Add meal, Add
+  to plan and "I cooked this" (which would also take the ingredients off
+  twice); `newListUnconfirmed` for missing ingredients going to a new list.
+  Adding them to a list that exists only raises its rows, so that can simply
+  be repeated, and so can marking a planned meal as cooked (see "Mark meal as
+  cooked", Idempotency).
+- **Forms** (Add and Edit meal, Move, Add to plan, Mark as cooked, Add missing,
+  Save week as template) use `useDialogFormAction` and `keepFormOnReset`:
+  the dialog stays open with an error line scrolled into view, and opens clean
+  the next time. Closed before the save fails, it toasts instead.
+- **The recipe form** sends two requests per Save, the ingredient check and
+  then the save. A dropped check leaves "Checking ingredients…" and saves
+  nothing; a dropped save keeps the recipe and the match choices. The import
+  from a web address shows its own error line and keeps the address.
+- **What a dialog loads as it opens** (Mark as cooked, Add missing, "Review
+  ingredient matches") shows the error with "Try again" (`PreviewError`). The
+  file import offers "Try again" with the same file.
+- **Taps** (the star, Cook soon, Duplicate) go through
+  `settleOptimisticAction`.
+- **Toast buttons** (Undo of a cook, an eaten portion, a duplicate, a copied
+  week, "Fill empty days", an applied and a deleted template, and "Plan
+  leftovers") use `undoToastAction`: the error toast carries the same button.
+
+`e2e/ux-237.spec.ts` drops the request for each, in both languages, and only
+the answer for Create recipe, Add meal and Mark as cooked.
+`e2e/ux-237.mobile.spec.ts` checks that the recipe form's import error and its
+review's "Try again" fit at 320 px and at 200% text, and that a recipe row's
+star sits at least 8 px from the button that opens the recipe (M3)
+and the Recipes tab doesn't scroll sideways at 200% (its header buttons wrap).
 
 ## Household tasks
 
@@ -12844,13 +12888,16 @@ than trust training data). `src/app/manifest.ts` is the app's manifest
 - **`src/app/dashboard/error.tsx`** is a segment boundary below the dashboard
   layout: a feature crash replaces only the page content, so the sidebar or
   bottom bar stay usable. When `navigator.onLine` is false it says the page
-  needs a connection instead of "something went wrong".
+  needs a connection instead of "something went wrong". Its language is the
+  page's own (`getDocumentLocale()`), so an account set to Swedish on another
+  device gets it in Swedish (UX-237).
 - **Password change** form includes a hidden `autoComplete="username"` input
   holding the account email so password managers file the new password
   correctly.
 
-Covered by `e2e/ux-31.spec.ts` (the error boundary itself has no e2e: a
-render crash cannot be provoked from the UI).
+Covered by `e2e/ux-31.spec.ts`. The error boundary's language is covered by
+`e2e/ux-237.spec.ts`, which breaks `Intl.DateTimeFormat` in the page to make a
+render throw.
 
 ### Swipe row actions (UX-35)
 
@@ -13188,8 +13235,8 @@ approximating them, so the email never disagrees with the app.
   form, the display-name, new-email, Swish number and token-name forms on
   the Profile (UX-225), add/edit
   item (quantity, low-stock threshold, expiry, use-within). The budget
-  dialogs cancel the reset instead (`keepFormOnReset`, UX-222; see
-  "Dropped requests on the budget pages"). After a *successful* "save & add another", the
+  and meal-planning dialogs cancel the reset instead (`keepFormOnReset`, UX-222,
+  UX-237; see "Dropped requests on the budget pages"). After a *successful* "save & add another", the
   add-item dialog calls `kept.keep(["quantity", "lowStockThreshold"])`:
   those carry into the next item, while expiry and use-within go back to
   blank (so AUTO-7 can still estimate the next item's expiry). Covered by

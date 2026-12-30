@@ -6,7 +6,7 @@ import { SHARE_URL_PARAM } from "@/lib/share-target";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Bookmark, CalendarPlus, ChefHat, ChevronRight, Compass, CookingPot, Copy, CopyPlus, Layers, ListChecks, ListPlus, Loader2, Pencil, Plus, Star, Upload } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Button, wrappingButtonClass } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/search-input";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -15,6 +15,7 @@ import { RECIPE_TAGS, isRecipeTag, recipeMatchesTag, type RecipeTag } from "@/li
 import { LinkedText } from "@/components/shared/linked-text";
 import { useUndoableDelete } from "@/components/shared/use-undoable-delete";
 import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
+import { undoToastAction } from "@/components/shared/undo-toast-action";
 import {
   createDialogHandle,
   Dialog,
@@ -243,6 +244,7 @@ export function RecipeManager({
       type="button"
       variant="outline"
       aria-haspopup="dialog"
+      className={wrappingButtonClass}
       onClick={() => openLazyDialog(fileImportHandle)}
       {...preloadOnIntent(loadRecipeFileImportDialog)}
     >
@@ -321,9 +323,10 @@ export function RecipeManager({
         </div>
         {/* M2: on a phone the tab's one primary action floats in thumb
             reach above the bottom bar, like every other page's (UX-40);
-            from `sm` it stays here in the header. */}
+            from `sm` it stays here in the header. The buttons wrap, so at
+            200% text they don't push the page sideways (M9). */}
         {recipes.length > 0 && (
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {discoverButton(dict.discover.open)}
             {importFileButton}
             <PrimaryAction>{newRecipeButton}</PrimaryAction>
@@ -651,24 +654,24 @@ function RecipeRow({
   const handleDuplicate = () => {
     handleSheetOpenChange(false);
     startTransition(async () => {
-      const result = await duplicateRecipeAction(recipe.id);
-      if (result.error || !result.recipeId) {
-        toast.error(result.error ?? dict.duplicateRecipeFailedToast);
+      // UX-237: every call makes another copy, so a lost request asks to
+      // check the recipes before trying again.
+      const result = await settleOptimisticAction(() => duplicateRecipeAction(recipe.id), dict.recipesUnconfirmed);
+      if (!result) return;
+      if (!result.recipeId) {
+        toast.error(dict.duplicateRecipeFailedToast);
         return;
       }
       const copyId = result.recipeId;
       onDuplicated(copyId);
       toast.success(dict.duplicateRecipeToast, {
         duration: 8000,
-        action: {
+        action: undoToastAction({
           label: dict.duplicateRecipeUndo,
-          onClick: () => {
-            void deleteRecipeAction(copyId).then((undoResult) => {
-              if (undoResult.error) toast.error(undoResult.error);
-              else toast.success(dict.duplicateRecipeUndoneToast);
-            });
-          },
-        },
+          undo: () => deleteRecipeAction(copyId),
+          undoneMessage: dict.duplicateRecipeUndoneToast,
+          failedMessage: dict.prepConnectionError,
+        }),
       });
     });
   };
@@ -693,8 +696,7 @@ function RecipeRow({
   const handleToggleFavorite = () => {
     startFavoriteTransition(async () => {
       setOptimisticFavorite(!optimisticFavorite);
-      const result = await toggleRecipeFavoriteAction(recipe.id);
-      if (result.error) toast.error(result.error);
+      await settleOptimisticAction(() => toggleRecipeFavoriteAction(recipe.id), dict.prepConnectionError);
     });
   };
 
@@ -707,9 +709,7 @@ function RecipeRow({
     const adding = !optimisticCookSoon;
     startCookSoonTransition(async () => {
       setOptimisticCookSoon(adding);
-      const result = await toggleRecipeCookSoonAction(recipe.id);
-      if (result.error) toast.error(result.error);
-      else
+      if (await settleOptimisticAction(() => toggleRecipeCookSoonAction(recipe.id), dict.prepConnectionError))
         toast.success(format(adding ? dict.cookSoonAddedToast : dict.cookSoonRemovedToast, { name: recipe.name }));
     });
   };
@@ -802,7 +802,8 @@ function RecipeRow({
   const rowBusy = isPending || openingFromRow;
 
   return (
-    <div className="flex items-center gap-1 px-1 py-1">
+    // 8 px on touch, so a slip on the star doesn't open the sheet (M3).
+    <div className="flex items-center gap-1 px-1 py-1 max-sm:gap-2 pointer-coarse:gap-2">
       {openingFromRow && (
         <span role="status" className="sr-only">
           {dict.recipeTextLoading}

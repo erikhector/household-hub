@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { copyWeekAction, undoCopyWeekAction } from "@/app/dashboard/meal-planning/planner-actions";
 import { MEAL_TYPES, type MealType } from "@/app/dashboard/meal-planning/meal-types";
 import { addDays, toDateKey } from "@/app/dashboard/meal-planning/date-utils";
+import { undoToastAction } from "@/components/shared/undo-toast-action";
 import type { Weekday } from "@/lib/week-picks-spread";
 import { format, plural } from "@/lib/i18n/format";
 import type { MealPlanEntryData } from "@/components/meal-planning/types";
@@ -75,15 +76,12 @@ export function copyLastWeek(
     }
     toast.success(format(plural(entryIds.length, dict.copyLastWeekToast), { count: entryIds.length }), {
       duration: 8000,
-      action: {
+      action: undoToastAction({
         label: dict.copyLastWeekUndo,
-        onClick: () => {
-          void undoCopyWeekAction(entryIds).then((undoResult) => {
-            if (undoResult.error) toast.error(undoResult.error);
-            else toast.success(dict.copyLastWeekUndoneToast);
-          });
-        },
-      },
+        undo: () => undoCopyWeekAction(entryIds),
+        undoneMessage: dict.copyLastWeekUndoneToast,
+        failedMessage: dict.prepConnectionError,
+      }),
     });
   });
 }

@@ -6,6 +6,7 @@ import { Shuffle } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { PendingLabel } from "@/components/ui/pending-label";
+import { undoToastAction } from "@/components/shared/undo-toast-action";
 import {
   Dialog,
   DialogClose,
@@ -129,18 +130,13 @@ export function FillEmptyDaysDialog({
       }
       toast.success(format(plural(entryIds.length, dict.fillEmptyDaysToast), { count: entryIds.length }), {
         duration: 8000,
-        action: {
+        // No router.refresh(): the undo action revalidates the page.
+        action: undoToastAction({
           label: dict.fillEmptyDaysUndo,
-          onClick: () => {
-            void undoCopyWeekAction(entryIds).then((undoResult) => {
-              if (undoResult.error) toast.error(undoResult.error);
-              else {
-                // No router.refresh(): the undo action revalidated the page.
-                toast.success(dict.fillEmptyDaysUndoneToast);
-              }
-            });
-          },
-        },
+          undo: () => undoCopyWeekAction(entryIds),
+          undoneMessage: dict.fillEmptyDaysUndoneToast,
+          failedMessage: dict.prepConnectionError,
+        }),
       });
     });
   }
