@@ -638,6 +638,97 @@ and two from KitchenOwl's, all since built: GAP-111 (see REQUIREMENTS.md,
 "MCP server"), GAP-112 ("Pantry matching uses both languages") and GAP-113
 ("Household notes board").
 
+### 2026-12-30 scan
+
+Checked Mealie's (3.29 to 3.33), Tandoor's (2.7.3 to 2.7.12) and Grocy's
+(4.3 to 4.8.1) GitHub releases pages (Mealie's only down to 3.29), plus Bring!
+and the chore apps Tody, Sweepy and Nipto from search summaries, which showed
+nothing new and dated. Most of it is already here: Mealie's whole-week meals
+(Week picks) and meal-plan calendar feed ("Calendar feed"), and Grocy's list
+copying and accent-insensitive search (GAP-112)
+and "Assigned to" filter (the Mine filter, UX-106). Not filed: Mealie's
+"under 30 minutes" search, which needs a time on every recipe (the `quick` tag
+covers the common case), and chore points ("Household tasks" rules out scoring
+outside the opt-in Acorn stash). Two gaps were left:
+
+- [ ] **GAP-114. Date leftovers by the day the meal was cooked** (impact: high, effort: M) —
+      the morning after an unlogged dinner the app asks "Did you forget to
+      log {name}?" (`syncMealNotLoggedNotifications`,
+      `src/lib/notifications.ts:639`), but logging it then dates the
+      leftovers from the tap (`markMealEntryCookedAction`,
+      `src/app/dashboard/meal-planning/cooking-actions.ts:559` and `:586`).
+      Monday's chili logged on Wednesday says it was cooked on Wednesday and
+      is good until Saturday, not Thursday. The entry's `date` alone can't
+      settle it: Monday's chili may really have been cooked on Wednesday,
+      through the same dialog and action, and today that case is right.
+      Nothing edits a batch's dates afterwards, so the cook has to say which.
+      Mealie 3.33 lets you correct a recipe's last-made date, and Tandoor
+      lets you edit its cook log.
+      Dialog (`mark-cooked-dialog.tsx`): for a planned meal dated before
+      today (the user's own day), typing a leftovers count above 0 shows
+      "Cooked on" ("Lagad") under that field, with two radios: the planned
+      day ("Mon 28 Dec") and "Today" ("Idag"). It starts on the planned day,
+      or on today when the dialog was opened by Cook mode's "Done — mark as
+      cooked" (`meal-entry-row.tsx:368`; the row's own "Mark as cooked"
+      shares that dialog, so the row has to tell it which one opened it).
+      Without leftovers the day would change nothing, so it isn't asked. Nor
+      is it for a meal dated today or later, one eaten from a batch, or "I
+      cooked this" on a recipe, which is always today.
+      Action: `markMealEntryCookedAction` reads the choice as `cookDay`,
+      `planned` or `today`, never a date from the client, and rejects any
+      other value before writing. `planned` on an entry dated before today
+      sets the batch's `cookedAt` to the entry's `date` and its eat-by to
+      `defaultBatchExpiry` of that. `today`, no value, or an entry dated
+      today or later keeps today's behaviour. `consumedAt` stays the moment
+      of the tap: `cook_recipe`'s retry guard (`recentCook`) reads it.
+      Assistants: `cook_recipe` is given the day it was cooked, so
+      `markRecipeCookedTodayAction` always passes `planned`, and an earlier
+      `date` dates the leftovers. `cook_meal` gets an optional `cookDay`
+      that defaults to `planned`, as the dialog does; its description says to
+      pass `today` for a meal planned earlier but cooked today.
+      `record_prep`'s guard (`recentPrep`,
+      `src/lib/mcp/tools/meal-cooking.ts:444`) tells leftovers from a prep by
+      `consumedAt` equal to `cookedAt`; a batch dated to an earlier day falls
+      outside its five-minute window, so test that it isn't taken for a prep.
+      Not in scope: "Last cooked" (`recipe-cooked-stats.ts:17`) keeps reading
+      `consumedAt`. The chosen day is stored only on the leftovers batch, so
+      correcting it there needs a new column on the entry. No schema change
+      here.
+      Acceptance: unit tests for a meal planned two days ago with `planned`
+      (batch cooked that day, eat-by three days after it), with `today` and
+      with no value (cooked now, eat-by three days from now), an invalid
+      value (nothing written), today's and a future meal with `planned`
+      (cooked now), `cook_recipe` with an earlier `date`, and `cook_meal`
+      with and without `cookDay`. An e2e spec, on desktop and mobile, cooks
+      dinners planned two days ago with 2 portions left over: from "Mark as
+      cooked" the planned day is preselected and Meal prep shows an eat-by of
+      tomorrow; from Cook mode's Done, today is preselected and the eat-by is
+      three days from today; and today's dinner shows no "Cooked on".
+- [ ] **GAP-115. Show an American recipe in metric** (impact: med, effort: M) —
+      a recipe imported from a US site keeps its cups, ounces and pounds,
+      and "350°F" stays in the steps (nothing in `src/` handles Fahrenheit).
+      In Swedish "2 cups" becomes "2 koppar"
+      (`src/lib/i18n/dictionaries/sv.ts:17`), which isn't a kitchen measure
+      there, so the cook does sums at the stove. Mealie 3.29 converts a
+      recipe between metric and US units on the fly. Add a "Show in metric"
+      toggle ("Visa i metriska mått") to the recipe sheet
+      (`src/components/meal-planning/recipe-manager.tsx:881`) and Cook mode
+      (`cook-mode-dialog.tsx:348`), shown only when the recipe has something
+      to convert. Volumes (cup, fl oz, pint, quart, gallon) become dl or l,
+      and weights (oz, lb) g or kg, through the table in `src/lib/units.ts`,
+      rounded to amounts a kitchen can measure; spoons and counted units
+      stay, and volume never becomes weight. In the steps only temperatures
+      change ("350°F", "350 degrees F" to "175°C", nearest 5). Display only:
+      the saved recipe, the pantry, the shopping list and what a cook
+      deducts are untouched, and the choice isn't stored. The conversion is
+      a pure helper with its own tests. Step text without a clear F or
+      Fahrenheit is left alone.
+      Acceptance: helper tests for each unit, rounding, scaled portions and
+      temperatures in both spellings; an e2e spec opens a recipe with
+      "2 cups" and "350°F", turns the toggle on and sees dl and °C in the
+      sheet and in Cook mode, turns it off and sees the originals, and finds
+      no toggle on a metric recipe, on desktop and mobile, in `en` and `sv`.
+
 ## Needs a decision before building
 
 - [ ] **AUTO-13. Receipts that arrive by themselves** `[!]` needs a product
