@@ -154,20 +154,34 @@ Parallel-safe except where noted.
         confirming it (`:136`).
       - Move meal (`move-meal-dialog.tsx:91`).
       - Opening "Add missing ingredients" (`missing-ingredients-dialog.tsx:199`).
-      From the code, not driven, the same unguarded calls: the recipe save
-      itself, the import from a web address (`recipe-form-dialog.tsx:503`)
-      and "Review ingredient matches" (`:568`), Cook soon and Duplicate
-      (`recipe-manager.tsx:710`, `:654`), Add to plan
-      (`add-to-plan-dialog.tsx:128`), adding the missing ingredients
-      (`missing-ingredients-dialog.tsx:153`), importing from a file
-      (`recipe-file-import-dialog.tsx:70`, `:100`), and the toast buttons:
-      Undo and "Plan leftovers" after cooking (`mark-cooked-dialog.tsx:153`,
-      `:201`, `:225`), Undo of a duplicate (`recipe-manager.tsx:666`) and of
-      a copied week (`week-planner-helpers.ts:81`).
+      From the code, not driven, the same unguarded calls:
+      - Forms and dialogs: the recipe save itself (create and edit,
+        `recipe-form-dialog.tsx:396`), the import from a web address
+        (`:503`) and "Review ingredient matches" (`:568`), Edit meal (the
+        same action as Add meal), Add to plan (`add-to-plan-dialog.tsx:128`),
+        adding the missing ingredients (`missing-ingredients-dialog.tsx:153`),
+        importing from a file (`recipe-file-import-dialog.tsx:70`, `:100`)
+        and saving a week as a template (`plan-template-dialogs.tsx:54`),
+        which loses the typed name.
+      - Taps: Cook soon and Duplicate (`recipe-manager.tsx:710`, `:654`).
+      - Toast buttons: Undo and "Plan leftovers" after cooking
+        (`mark-cooked-dialog.tsx:153`, `:201`, `:225`), and Undo of a
+        duplicate (`recipe-manager.tsx:666`), a copied week
+        (`week-planner-helpers.ts:81`), "Fill empty days"
+        (`fill-empty-days-dialog.tsx:135`), an applied template
+        (`plan-template-dialogs.tsx:166`) and a deleted one (`:198`). All
+        but the last have a `.then` with no rejection handler, so they fail
+        with no message rather than with the error page.
+      With the reproduced ones, that is every unguarded Server Action call
+      in `src/components/meal-planning/` on 2026-12-30, and the scope of
+      this item. The rest there (week picks, bulk edit, meal prep, photo
+      import, Discover, search, deletes) already catch a dropped request.
       Fix with the existing helpers: `settleOptimisticAction` for taps,
-      `useDialogFormAction` or `guardFormAction` for forms. Dialogs stay
-      open with their values; one that couldn't load its preview shows the
-      error with "Try again". A lost response looks the same as a lost
+      `useDialogFormAction` or `guardFormAction` for forms,
+      `undoToastAction` for Undo. Dialogs stay open with their values; one
+      that couldn't load its preview shows the error with "Try again". The
+      recipe form must also leave its "Checking ingredients…" state, which
+      a throw skips today (`recipe-form-dialog.tsx:374`). A lost response looks the same as a lost
       request, so check what a second attempt does before offering one:
       where it would add a second recipe or meal, or take ingredients off
       twice, use a message that is true either way ("We couldn't confirm
@@ -177,8 +191,8 @@ Parallel-safe except where noted.
       gets the error page in English. `getDocumentLocale()`
       (`src/lib/i18n/client-locale.ts`) covers that case.
       Acceptance: an e2e spec on `desktop` and `mobile`, `en` and `sv`,
-      drops the request for each action above: the error page never shows,
-      an error is on screen, a dialog that was open still has what was
+      drops the request for each action above, reproduced or not, toast
+      buttons included: the error page never shows, an error is on screen, a dialog that was open still has what was
       typed, and once the connection is back the same action goes through
       without retyping. With the response lost instead, creating a recipe
       and adding a meal say it couldn't be confirmed.
@@ -202,7 +216,7 @@ Parallel-safe except where noted.
       has a `scrollWidth` larger than its `clientWidth`, and with Cook mode
       scrolled to the top, the middle and the end, no step or ingredient is
       visible below the bottom bar.
-- [ ] **UX-239. Write meal and recipe amounts with a decimal comma in Swedish** (impact: med, effort: S) —
+- [ ] **UX-239. Write meal and recipe amounts with a decimal comma in Swedish** (impact: med, effort: M) —
       Swedish shows "2,5 dl" in a recipe and in Cook mode, but Mark as
       cooked opens the same amount as "2.5" (seen on Pixel 7 in `sv`).
       UX-236 fixed this for shopping (REQUIREMENTS.md, "Shopping writes
@@ -210,21 +224,39 @@ Parallel-safe except where noted.
       Seen: the amount field in Mark as cooked, which Record prep shares
       (`src/components/meal-planning/cooked-ingredients-checklist.tsx:16`).
       From the code, the same raw number:
-      - that list's "in stock" amount and "Recipe needs …" note (`:51`,
-        `:107`), and its "Not counted" rows
-        (`not-counted-ingredients.tsx:94`);
+      - that list's "in stock" amount, "Recipe needs …" note and
+        "Remember: 1 dl = 0.5 …" line (`:51`, `:107`, `:122`), and its "Not
+        counted" rows (`not-counted-ingredients.tsx:94`);
       - Add missing ingredients: the field and the "already on the list"
         text (`missing-ingredients-dialog.tsx:212`, `:240`);
       - the recipe form: ingredient and sub-recipe amounts when editing
         (`recipe-form-dialog.tsx:85`, `:173`), after an import (`:476`) and
-        after pasting (`recipe-ingredient-rows.ts:78`).
+        after pasting (`recipe-ingredient-rows.ts:78`);
+      - the recipe form's protein, carbs and fat per serving
+        (`recipe-form-dialog.tsx:296`, `:299`, `:302`, and again on reopen
+        at `:611`, `:614`, `:616`), and the same three in the recipe's
+        nutrition line (`recipe-manager.tsx:562`, `:565`, `:568`);
+      - the recipe form's ingredient review: the suggested conversion and
+        "in this recipe only" amount (`roundHint` in
+        `src/lib/recipes/unit-choice.ts:43`, used at `:89` and `:90`).
+      That is every place in Meal planning that writes a decimal as the raw
+      number. Calories, servings and portions are whole numbers, and the
+      planner's weekly nutrition recap rounds its totals to whole grams, so
+      those need no change.
       Use `formatDecimal(value, locale, 10)`, as UX-236 does for
       quantities, so a field saved as it opened leaves the stored number
-      alone. The fields already read both a comma and a dot.
+      alone. The "already on the list" text rounds to two decimals today,
+      so it takes `formatTwoDecimals`. The fields already read both a comma
+      and a dot; the hidden `rememberFactor` input keeps the plain number.
       Acceptance: on `desktop` and `mobile` in `sv`, a recipe with 2.5 dl
-      of a linked ingredient shows "2,5" in Mark as cooked, Record prep,
-      Add missing ingredients and Edit recipe; saving Edit recipe unchanged
-      keeps 2.5 in the database; `en` still shows "2.5".
+      of a linked ingredient and 12.5 g of protein shows "2,5" in Mark as
+      cooked, Record prep, Add missing ingredients and Edit recipe, and
+      "12,5" in Edit recipe and the recipe's nutrition line; saving Edit
+      recipe unchanged keeps 2.5 and 12.5 in the database. A linked item
+      whose unit the recipe's can't convert to shows a comma in the
+      "Remember: 1 dl = …" line of Mark as cooked, and ticking it saves the
+      right factor; a suggested conversion in the ingredient review shows
+      one too. `en` still shows a dot in all of these.
 
 ---
 
