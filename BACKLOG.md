@@ -137,6 +137,95 @@ Parallel-safe except where noted.
 
 ### UX
 
+- [ ] **UX-237. Keep a typed recipe or meal when a save doesn't get through** (impact: high, effort: L) —
+      in Meal planning one dropped request replaces the page with "This
+      page hit a problem", and a recipe someone just typed in goes with it.
+      Tasks, budgets, inventory, profile and shopping already handle this
+      (UX-222, UX-225, UX-231, UX-234); here only some dialogs do. Breaks
+      M5 and M8.
+      Reproduced with `dropServerActions` on Pixel 7, `/dashboard/meal-planning`;
+      each of these ended on the error page:
+      - Create recipe (`src/components/meal-planning/recipe-form-dialog.tsx:375`,
+        the ingredient check that runs before the save).
+      - The recipe star (`recipe-manager.tsx:696`).
+      - Add meal with a custom meal (`meal-entry-dialog.tsx`, its
+        `useActionState` action).
+      - Mark as cooked: opening it (`mark-cooked-dialog.tsx:279`) and
+        confirming it (`:136`).
+      - Move meal (`move-meal-dialog.tsx:91`).
+      - Opening "Add missing ingredients" (`missing-ingredients-dialog.tsx:199`).
+      From the code, not driven, the same unguarded calls: the recipe save
+      itself, the import from a web address (`recipe-form-dialog.tsx:503`)
+      and "Review ingredient matches" (`:568`), Cook soon and Duplicate
+      (`recipe-manager.tsx:710`, `:654`), Add to plan
+      (`add-to-plan-dialog.tsx:128`), adding the missing ingredients
+      (`missing-ingredients-dialog.tsx:153`), importing from a file
+      (`recipe-file-import-dialog.tsx:70`, `:100`), and the toast buttons:
+      Undo and "Plan leftovers" after cooking (`mark-cooked-dialog.tsx:153`,
+      `:201`, `:225`), Undo of a duplicate (`recipe-manager.tsx:666`) and of
+      a copied week (`week-planner-helpers.ts:81`).
+      Fix with the existing helpers: `settleOptimisticAction` for taps,
+      `useDialogFormAction` or `guardFormAction` for forms. Dialogs stay
+      open with their values; one that couldn't load its preview shows the
+      error with "Try again". A lost response looks the same as a lost
+      request, so check what a second attempt does before offering one:
+      where it would add a second recipe or meal, or take ingredients off
+      twice, use a message that is true either way ("We couldn't confirm
+      that was saved. Check … before trying again."), as UX-234 did.
+      Also: `src/app/dashboard/error.tsx:66` picks its language from the
+      cookie alone, so a Swedish account on a device without that cookie
+      gets the error page in English. `getDocumentLocale()`
+      (`src/lib/i18n/client-locale.ts`) covers that case.
+      Acceptance: an e2e spec on `desktop` and `mobile`, `en` and `sv`,
+      drops the request for each action above: the error page never shows,
+      an error is on screen, a dialog that was open still has what was
+      typed, and once the connection is back the same action goes through
+      without retyping. With the response lost instead, creating a recipe
+      and adding a meal say it couldn't be confirmed.
+- [ ] **UX-238. Fix two layout breaks in recipes on phones** (impact: med, effort: S) —
+      both found on `/dashboard/meal-planning?tab=recipes`. Break M1 and M9.
+      - New recipe, Swedish: "Importera från ett foto" and "Klistra in ett
+        recept" are wider than their buttons, and at 320 px their text runs
+        over each other. The photo button's text also spills into its
+        padding at 360 and 375 px; both fit from 390 px. The row is
+        `flex-wrap`, but `flex-1` lets the buttons shrink below their text
+        instead of wrapping (`recipe-form-dialog.tsx:769`). The photo
+        button only shows with an AI key set.
+      - Cook mode: steps show in a strip under the bar with "Next step" and
+        "Close", at every phone width tried (320 to 412 px). The bar is
+        `sticky bottom-0` (`cook-mode-dialog.tsx:474`) and stops 32 px above
+        the screen's edge, short of the dialog's bottom padding.
+        `DialogFooter` (`src/components/ui/dialog.tsx:565`) already solves
+        this for other sheets by offsetting that padding.
+      Acceptance: on `mobile`, with the viewport set to 320, 360 and
+      412 px, in `en` and `sv`: neither import button in the New recipe form
+      has a `scrollWidth` larger than its `clientWidth`, and with Cook mode
+      scrolled to the top, the middle and the end, no step or ingredient is
+      visible below the bottom bar.
+- [ ] **UX-239. Write meal and recipe amounts with a decimal comma in Swedish** (impact: med, effort: S) —
+      Swedish shows "2,5 dl" in a recipe and in Cook mode, but Mark as
+      cooked opens the same amount as "2.5" (seen on Pixel 7 in `sv`).
+      UX-236 fixed this for shopping (REQUIREMENTS.md, "Shopping writes
+      them the same way"). Breaks Consistency.
+      Seen: the amount field in Mark as cooked, which Record prep shares
+      (`src/components/meal-planning/cooked-ingredients-checklist.tsx:16`).
+      From the code, the same raw number:
+      - that list's "in stock" amount and "Recipe needs …" note (`:51`,
+        `:107`), and its "Not counted" rows
+        (`not-counted-ingredients.tsx:94`);
+      - Add missing ingredients: the field and the "already on the list"
+        text (`missing-ingredients-dialog.tsx:212`, `:240`);
+      - the recipe form: ingredient and sub-recipe amounts when editing
+        (`recipe-form-dialog.tsx:85`, `:173`), after an import (`:476`) and
+        after pasting (`recipe-ingredient-rows.ts:78`).
+      Use `formatDecimal(value, locale, 10)`, as UX-236 does for
+      quantities, so a field saved as it opened leaves the stored number
+      alone. The fields already read both a comma and a dot.
+      Acceptance: on `desktop` and `mobile` in `sv`, a recipe with 2.5 dl
+      of a linked ingredient shows "2,5" in Mark as cooked, Record prep,
+      Add missing ingredients and Edit recipe; saving Edit recipe unchanged
+      keeps 2.5 in the database; `en` still shows "2.5".
+
 ---
 
 ## Phase 2 — schema changes, one at a time
