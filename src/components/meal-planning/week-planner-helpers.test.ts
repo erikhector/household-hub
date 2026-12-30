@@ -81,6 +81,19 @@ describe("copyLastWeek", () => {
     toast.success.mock.calls[0][1].action.onClick();
     await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith("Too late"));
   });
+
+  it("keeps the Undo on the error toast when its request never arrives (UX-237)", async () => {
+    copyWeekAction.mockResolvedValue({ entryIds: ["a"] });
+    undoCopyWeekAction.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValue({});
+    copyLastWeek(dict, "2031-03-10", "2031-03-03", run);
+    await vi.waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    toast.success.mock.calls[0][1].action.onClick();
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    const [message, options] = toast.error.mock.calls[0];
+    expect(message).toBe(dict.prepConnectionError);
+    options.action.onClick();
+    await vi.waitFor(() => expect(toast.success).toHaveBeenLastCalledWith(dict.copyLastWeekUndoneToast));
+  });
 });
 
 describe("formatWeekRange", () => {

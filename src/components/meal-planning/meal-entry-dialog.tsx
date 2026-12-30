@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -42,16 +42,15 @@ import { ChipScroller } from "@/components/meal-planning/chip-scroller";
 import { PickChip } from "@/components/meal-planning/week-picks-tray";
 import type { MealPlanEntryData, PreparedBatchData, RecipeData, WeekPickData } from "@/components/meal-planning/types";
 import { format } from "@/lib/i18n/format";
-import type { ActionState } from "@/lib/actions/auth";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import { PendingLabel } from "@/components/ui/pending-label";
 import { MAX_FREEFORM_INGREDIENTS_LENGTH } from "@/app/dashboard/meal-planning/custom-meal-ingredients";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
+import { DialogFormError, useDialogFormAction } from "@/components/shared/use-dialog-form-action";
+import { keepFormOnReset } from "@/components/shared/keep-form-on-reset";
 
 type MealPlanningDict = Dictionary["mealPlanning"];
-
-const initialState: ActionState = {};
 
 // GAP-49: the third source in the dish select, next to "Custom meal" and the
 // recipes. Client-only: picking it posts `preparedBatchId`, never this value.
@@ -151,12 +150,13 @@ export function MealEntryDialog(props: CreateProps | EditProps) {
   const prepPortionsValue = chosenBatch ? Math.min(prepPortions, chosenBatch.remainingPortions) : 1;
 
   const action = isEdit ? updateMealEntryAction : addMealEntryAction;
-  const [state, formAction, pending] = useActionState(async (
-    prevState: ActionState,
-    formData: FormData,
-  ) => {
-    const result = await action(prevState, formData);
-    if (!result.error) {
+  const { state, formAction, pending, clearError } = useDialogFormAction(action, {
+    open,
+    // UX-237: a second Add plans a second meal (and takes a batch's portions
+    // twice), so a lost request asks to check the plan first. An edit can be
+    // sent again as it is.
+    failedMessage: isEdit ? dict.prepConnectionError : dict.planUnconfirmed,
+    onSaved: () => {
       setOpen(false);
       if (!isEdit) {
         setRecipeChoice(initialChoice);
@@ -164,9 +164,8 @@ export function MealEntryDialog(props: CreateProps | EditProps) {
         setBatchId(null);
         setPrepPortions(1);
       }
-    }
-    return result;
-  }, initialState);
+    },
+  });
 
   // The two fixed sources, then favourites and recently cooked (UX-96).
   const pickerItems: { id: string; label: string }[] = [
@@ -202,6 +201,7 @@ export function MealEntryDialog(props: CreateProps | EditProps) {
         setOpen(next);
         setRecipeQuery("");
         req.clear();
+        if (next) clearError();
       }}
       handle={props.handle}>
       <DialogContent
@@ -225,6 +225,7 @@ export function MealEntryDialog(props: CreateProps | EditProps) {
             if (choice !== CUSTOM_RECIPE_SENTINEL) return;
             req.check(event, [{ name: "freeformName", id: "freeformName", message: dict.customMealNameRequired }]);
           }}
+          onReset={keepFormOnReset}
           onInput={req.onInput}
           noValidate={choice === CUSTOM_RECIPE_SENTINEL}
           className="flex flex-col gap-4"
@@ -423,7 +424,7 @@ export function MealEntryDialog(props: CreateProps | EditProps) {
             </div>
           )}
 
-          {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+          <DialogFormError state={state} />
           <DialogFooter>
             <Button type="submit" disabled={pending}>
               <PendingLabel

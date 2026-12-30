@@ -2996,6 +2996,10 @@ export const sv = {
     prepLoadingWeek: "Laddar veckan…",
     prepRetry: "Försök igen",
     prepConnectionError: "Kunde inte nå servern. Kontrollera anslutningen och försök igen.",
+    recipesUnconfirmed: "Vi kunde inte bekräfta att det sparades. Kolla dina recept innan du försöker igen.",
+    planUnconfirmed: "Vi kunde inte bekräfta att det sparades. Kolla måltidsplanen innan du försöker igen.",
+    newListUnconfirmed: "Vi kunde inte bekräfta att det sparades. Kolla dina inköpslistor innan du försöker igen.",
+    mealAlreadyCookedToast: "Måltiden var redan markerad som lagad, så inget mer drogs från lagret.",
     prepPlanSubmit: "Planera portioner",
     prepPlanning: "Planerar…",
     prepPlannedToast: {

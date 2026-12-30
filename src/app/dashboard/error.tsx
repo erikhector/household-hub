@@ -5,7 +5,7 @@ import Link from "next/link";
 import { RotateCw, TriangleAlert, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { getClientLocale } from "@/lib/i18n/client-locale";
+import { getDocumentLocale } from "@/lib/i18n/client-locale";
 import { logger } from "@/lib/logger";
 import { captureClientException } from "@/lib/sentry-client";
 
@@ -63,7 +63,9 @@ export default function DashboardError({
     () => navigator.onLine,
     () => true,
   );
-  const copy = COPY[getClientLocale()];
+  // From `<html lang>`, not the cookie: an account whose language was set on
+  // another device has no cookie here yet (UX-237).
+  const copy = COPY[getDocumentLocale()];
   const Icon = online ? TriangleAlert : WifiOff;
 
   return (

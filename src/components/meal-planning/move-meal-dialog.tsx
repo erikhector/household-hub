@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
+import { DialogFormError, useDialogFormAction } from "@/components/shared/use-dialog-form-action";
+import { keepFormOnReset } from "@/components/shared/keep-form-on-reset";
 import {
   Dialog,
   DialogContent,
@@ -28,13 +30,10 @@ import { MEAL_TYPES, type MealType } from "@/app/dashboard/meal-planning/meal-ty
 import { getWeekStart, parseDateKey, toDateKey } from "@/app/dashboard/meal-planning/date-utils";
 import { format } from "@/lib/i18n/format";
 import type { MealPlanEntryData } from "@/components/meal-planning/types";
-import type { ActionState } from "@/lib/actions/auth";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import { PendingLabel } from "@/components/ui/pending-label";
 
 type MealPlanningDict = Dictionary["mealPlanning"];
-
-const initialState: ActionState = {};
 
 type MealTypeLabelKey = "mealTypeBreakfast" | "mealTypeLunch" | "mealTypeDinner" | "mealTypeSnack";
 
@@ -74,23 +73,9 @@ export function MoveMealDialog({
 
   const weekStartKey = toDateKey(getWeekStart(parseDateKey(date)));
 
-  // Re-seed from the entry every time the dialog opens, so a cancelled
-  // half-edit doesn't linger as the "current" day the next time.
-  function handleOpenChange(next: boolean) {
-    if (next) {
-      setDate(entry.date);
-      setMealType(entry.mealType);
-    }
-    setOpen(next);
-  }
-
-  const [state, formAction, pending] = useActionState(async (
-    prevState: ActionState,
-    formData: FormData,
-  ) => {
+  const { state, formAction, pending, clearError } = useDialogFormAction(async (prevState, formData) => {
     const result = await moveMealEntryAction(prevState, formData);
     if (!result.error) {
-      setOpen(false);
       if (weekStartKey === plannerWeekStartKey) {
         toast.success(format(dict.mealMovedToast, { meal: label }));
       } else {
@@ -103,7 +88,18 @@ export function MoveMealDialog({
       }
     }
     return result;
-  }, initialState);
+  }, { open, failedMessage: dict.prepConnectionError, onSaved: () => setOpen(false) });
+
+  // Re-seed from the entry every time the dialog opens, so a cancelled
+  // half-edit doesn't linger as the "current" day the next time.
+  function handleOpenChange(next: boolean) {
+    if (next) {
+      setDate(entry.date);
+      setMealType(entry.mealType);
+      clearError();
+    }
+    setOpen(next);
+  }
 
   const dateInputId = `move-meal-date-${entry.id}`;
   // UX-183b: a missing date is worded under the field in the page's language
@@ -122,6 +118,7 @@ export function MoveMealDialog({
           onSubmit={(event) => {
             req.check(event, [{ name: "date", id: dateInputId, message: dict.dateRequired }]);
           }}
+          onReset={keepFormOnReset}
           onInput={req.onInput}
           noValidate
           className="flex flex-col gap-4"
@@ -162,7 +159,7 @@ export function MoveMealDialog({
             </Select>
           </div>
 
-          {state.error && <p className="text-sm text-destructive">{state.error}</p>}
+          <DialogFormError state={state} />
           <DialogFooter>
             <Button type="submit" disabled={pending}>
               <PendingLabel pending={pending} busy={dict.moving} idle={dict.moveMealSubmit} />
