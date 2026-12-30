@@ -1646,8 +1646,11 @@ every lookup the old one did.
       keyboard is a height change of 150 px or more at the same width), and
       again each time an open keyboard grows, since some slide in over
       several steps or add a suggestion strip. A
-      refused price puts focus back in its field, so its message isn't
-      covered either. iOS doesn't shrink the page and pans to the field
+      refused price, or one whose save didn't get through, puts focus back in
+      its field, so its message isn't covered either. If the shopper has moved
+      on to another text field by then (a save can fail seconds later), focus
+      and scroll stay where they're typing, and the message waits under the
+      price. iOS doesn't shrink the page and pans to the field
       itself. Covered by `e2e/ux-235.mobile.spec.ts` (Pixel 7,
       320 × 568 and two landscape phones, English and Swedish) and
       `soft-keyboard.test.ts`.

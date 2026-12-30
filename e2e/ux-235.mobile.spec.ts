@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { en } from "@/lib/i18n/dictionaries/en";
 import { uniqueId, uniqueTag, withDb } from "./db";
 import { E2E_HOUSEHOLD, STORAGE_STATE, STORAGE_STATE_SV } from "./seed";
 import { E2E_WORKER } from "./seed-data";
@@ -274,4 +275,91 @@ test.describe("a keyboard that opens in steps", () => {
       }
     });
   }
+});
+
+// A save on a bad connection can fail seconds after ✓, when the shopper is
+// already typing the next item. The rest of the word used to go into the
+// price. The service worker is blocked so the save can't slip past
+// page.route().
+test.describe("a price save that fails late", () => {
+  test.use({ serviceWorkers: "block" });
+  test.beforeEach(async ({ context, baseURL }) => {
+    await dismissCookieNotice(context, baseURL!);
+  });
+  const t = T.en;
+
+  /** Taps ✓ on a price of 12 for `name` with the save held, and returns what
+   * makes it fail and waits until the row has dealt with that. */
+  async function saveHeld(page: Page, path: string, name: string) {
+    let fail!: () => void;
+    const gate = new Promise<void>((resolve) => (fail = resolve));
+    let held = 0;
+    await page.route(
+      (url) => url.pathname === path,
+      async (route) => {
+        const request = route.request();
+        if (request.method() !== "POST" || !("next-action" in request.headers())) return route.fallback();
+        held++;
+        await gate;
+        await route.abort("connectionfailed");
+      },
+    );
+    const input = page.getByRole("textbox", { name: `${t.price} ${name}` });
+    await input.fill("12");
+    await tapMiddle(page, page.getByRole("button", { name: t.save }));
+    await expect.poll(() => held).toBe(1);
+    await expect(input).toBeDisabled();
+    return async () => {
+      fail();
+      await expect(page.getByRole("main").getByText(en.shoppingList.saveFailedToast)).toBeAttached();
+      await expect(input).toBeEnabled();
+      // Two frames, so a focus or scroll that follows the failure has happened.
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    };
+  }
+
+  // Upright the add line is sticky. Held sideways it isn't, so there showing
+  // the last row's message would scroll it off the screen.
+  for (const size of [SIZES[0], SIZES[2]]) {
+    test(`leaves the add line alone while it's typed in (${size.width} px)`, async ({ page }) => {
+      const { path, names } = await seedList(uniqueTag());
+      const name = names[names.length - 1];
+      await page.setViewportSize({ width: size.width, height: size.height });
+      await gotoRevealed(page, path);
+      await tapAddPrice(page, t, name);
+      const price = page.getByRole("textbox", { name: `${t.price} ${name}` });
+      await expect(price).toBeFocused();
+      await setKeyboard(page, size, true);
+      await expectOnTop(page.getByRole("button", { name: t.save }), "✓");
+      const failSave = await saveHeld(page, path, name);
+
+      const add = page.getByRole("combobox", { name: t.add });
+      await add.tap();
+      await expect(add).toBeFocused();
+      await page.keyboard.type("mil");
+      await failSave();
+      await page.keyboard.type("34");
+
+      await expect(add).toHaveValue("mil34");
+      await expect(add).toBeFocused();
+      await expect(price).toHaveValue("12");
+      await expectOnTop(add, "the add line");
+    });
+  }
+
+  test("goes back to the price when nothing else is typed in", async ({ page }) => {
+    const { path, names } = await seedList(uniqueTag());
+    await gotoRevealed(page, path);
+    await tapAddPrice(page, t, names[0]);
+    const price = page.getByRole("textbox", { name: `${t.price} ${names[0]}` });
+    await expect(price).toBeFocused();
+    await setKeyboard(page, SIZES[0], true);
+    await expectOnTop(page.getByRole("button", { name: t.save }), "✓");
+    const failSave = await saveHeld(page, path, names[0]);
+    await failSave();
+    await expect(price).toBeFocused();
+    await expect(price).toHaveValue("12");
+    await expect(page.getByRole("region", { name: t.dock })).toBeHidden();
+    await expectOnTop(page.getByRole("main").getByText(en.shoppingList.saveFailedToast), "the error message");
+  });
 });
