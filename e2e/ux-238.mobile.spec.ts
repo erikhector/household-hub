@@ -3,7 +3,7 @@ import { en } from "@/lib/i18n/dictionaries/en";
 import { sv } from "@/lib/i18n/dictionaries/sv";
 import { uniqueId, uniqueTag, withDb } from "./db";
 import { E2E_HOUSEHOLD, STORAGE_STATE, STORAGE_STATE_SV } from "./seed";
-import { dismissCookieNotice, expectHydrated, expectRouterPatched, gotoRevealed, LOCALES, openRowSheet } from "./ui";
+import { dismissCookieNotice, expectHydrated, expectRouterPatched, expectTargetsApart, gotoRevealed, LOCALES, openRowSheet } from "./ui";
 
 // UX-238 (DESIGN.md M1, M9): two recipe layouts that broke on phones. The
 // import buttons shrank below their Swedish labels instead of wrapping, and
@@ -166,6 +166,18 @@ for (const locale of LOCALES) {
       // Everything the form can show at once, so no row goes unmeasured.
       for (const name of [dict.pasteRecipe, dict.pasteIngredients, dict.addComponent, dict.addNutritionInfo]) {
         await dialog.getByRole("button", { name, exact: true }).click();
+      }
+
+      // M3: at normal text, a slip between a sub-recipe's controls must not
+      // reach Remove.
+      const subRecipe = dialog.locator("div").filter({
+        has: page.locator("[data-slot=select-trigger]"),
+        hasNot: page.locator("label"),
+      }).last();
+      await expect(subRecipe.getByRole("button", { name: dict.removeComponentAriaLabel, exact: true })).toBeVisible();
+      for (const width of WIDTHS) {
+        await page.setViewportSize({ width, height: HEIGHT });
+        await expectTargetsApart(subRecipe);
       }
       await doubleText(page);
 

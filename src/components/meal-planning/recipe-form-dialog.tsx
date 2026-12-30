@@ -1128,7 +1128,7 @@ export function RecipeFormDialog({
               {components.map((row) => {
                 const options = optionsForComponentRow(row);
                 return (
-                  <div key={row.uid} className="flex flex-wrap items-center gap-1.5">
+                  <div key={row.uid} className="flex flex-wrap items-center gap-1.5 max-sm:gap-2 pointer-coarse:gap-2">
                     <Select
                       value={row.componentRecipeId}
                       onValueChange={(v) => updateComponentRow(row.uid, "componentRecipeId", String(v))}
