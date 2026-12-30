@@ -57,7 +57,7 @@ import { findInventoryMatches } from "@/lib/item-matching";
 import { isAutoAccepted, matchReceiptLines } from "@/lib/shopping/receipt-match";
 import type { ItemAliasLike } from "@/lib/item-alias";
 import { HOUSEHOLD_BASE_CURRENCY, SUPPORTED_CURRENCIES } from "@/lib/currency";
-import { datedName, format, plural } from "@/lib/i18n/format";
+import { datedName, format, formatDecimal, formatTwoDecimals, plural } from "@/lib/i18n/format";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import type { Locale } from "@/lib/i18n/locales";
 import { parseDecimal, parseMoney } from "@/lib/decimal-input";
@@ -172,9 +172,9 @@ export function RegisterReceiptDialog({
       return {
         key: `${index}-${line.name}`,
         name: line.name,
-        quantity: String(line.quantity),
+        quantity: formatDecimal(line.quantity, locale, 10),
         unit: "pcs",
-        price: line.price.toFixed(2),
+        price: formatTwoDecimals(line.price, locale),
         mode: match.matchId ? "existing" : "new",
         matchId: match.matchId ?? "",
         category: "",

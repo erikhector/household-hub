@@ -407,6 +407,7 @@ export default async function DashboardOverviewPage(props: PageProps<"/dashboard
                       comboboxClear: sl.comboboxClear,
                       comboboxShowSuggestions: sl.comboboxShowSuggestions,
                     }}
+                    locale={locale}
                     barcodeDict={dict.barcodeScanner}
                   />
                 )

@@ -2,8 +2,8 @@
 
 import { toast } from "sonner";
 import type { UncountedArrival } from "@/app/dashboard/shopping-list/purchase-actions";
-import { format, plural } from "@/lib/i18n/format";
-import type { Dictionary } from "@/lib/i18n/get-dictionary";
+import { format, formatDecimal, plural } from "@/lib/i18n/format";
+import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
 
 // "Milk wasn't counted · The list said 2 l, your inventory counts pcs · Put
 // away": a tick in an ON_CHECK household, or "Put everything away", met a
@@ -18,6 +18,7 @@ export function showUncountedToast(
   uncounted: UncountedArrival[] | undefined,
   dict: Dictionary["shoppingList"]["putAway"],
   unitLabel: (unit: string, quantity?: number) => string,
+  locale: Locale,
   openPutAway: () => void,
 ) {
   if (!uncounted || uncounted.length === 0) return;
@@ -26,7 +27,7 @@ export function showUncountedToast(
   const description =
     uncounted.length === 1
       ? format(dict.uncountedDescription, {
-          quantity: String(first.quantity),
+          quantity: formatDecimal(first.quantity, locale, 10),
           unit: unitLabel(first.unit, first.quantity),
           stockUnit: unitLabel(first.stockUnit),
         })

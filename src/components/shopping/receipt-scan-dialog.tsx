@@ -56,8 +56,8 @@ import { useReceiptScan } from "@/components/shopping/use-receipt-scan";
 import { isAutoAccepted, matchReceiptLines } from "@/lib/shopping/receipt-match";
 import type { ItemAliasLike } from "@/lib/item-alias";
 import { HOUSEHOLD_BASE_CURRENCY, SUPPORTED_CURRENCIES } from "@/lib/currency";
-import { format, plural } from "@/lib/i18n/format";
-import type { Dictionary } from "@/lib/i18n/get-dictionary";
+import { format, formatDecimal, formatTwoDecimals, plural } from "@/lib/i18n/format";
+import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
 import { parseDecimal, parseMoney } from "@/lib/decimal-input";
 
 /** `barcode` is the linked inventory item's (AUTO-6), for exact matching,
@@ -109,6 +109,7 @@ export function ReceiptScanDialog({
   categories,
   units,
   dict,
+  locale,
   onApplied,
   aliases = [],
   defaultMenuOpen = false,
@@ -122,6 +123,7 @@ export function ReceiptScanDialog({
   categories: string[];
   units: string[];
   dict: Dictionary["shoppingList"]["receiptScan"];
+  locale: Locale;
   /** Runs after a successful apply — the list page uses it to offer the
    * put-away dialog when the receipt only priced the rows, or (ON_CHECK)
    * to say which rows weren't counted because their unit doesn't convert. */
@@ -203,7 +205,7 @@ export function ReceiptScanDialog({
         key: `${index}-${line.name}`,
         name: line.name,
         quantity: line.quantity,
-        price: line.price.toFixed(2),
+        price: formatTwoDecimals(line.price, locale),
         matchId: match.matchId ?? SKIP_VALUE,
         autoAccepted: isAutoAccepted(match),
         byBarcode: match.confidence === "barcode",
@@ -238,7 +240,7 @@ export function ReceiptScanDialog({
   function openNewItemDraft(row: ReviewRow) {
     setAddError(null);
     setNewItemDraftKey(row.key);
-    setNewItemDraft({ name: row.name, quantity: String(row.quantity), unit: "pcs", category: "" });
+    setNewItemDraft({ name: row.name, quantity: formatDecimal(row.quantity, locale, 10), unit: "pcs", category: "" });
   }
 
   function updateNewItemDraft(patch: Partial<NewItemDraft>) {
@@ -308,7 +310,7 @@ export function ReceiptScanDialog({
         applyReceiptScanAction(listId, currency, matches, store),
       );
       if (!result) return;
-      const amountLabel = new Intl.NumberFormat(undefined, {
+      const amountLabel = new Intl.NumberFormat(locale, {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       }).format(result.totalAmount ?? 0);
@@ -328,7 +330,7 @@ export function ReceiptScanDialog({
   const reviewRows = rows.filter((row) => !row.autoAccepted);
 
   // "3 × 15,00": the quantity and what one costs, so a misread count shows.
-  const unitPriceFormat = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const unitPriceFormat = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   function renderRow(row: ReviewRow) {
     const isUnmatched = row.matchId === SKIP_VALUE;
@@ -345,10 +347,10 @@ export function ReceiptScanDialog({
               <p className="text-xs text-muted-foreground">
                 {parseMoney(row.price) > 0
                   ? format(dict.qtyAtUnitPrice, {
-                      qty: row.quantity,
+                      qty: formatDecimal(row.quantity, locale, 10),
                       unitPrice: unitPriceFormat.format(parseMoney(row.price) / row.quantity),
                     })
-                  : format(dict.qtyLabel, { qty: row.quantity })}
+                  : format(dict.qtyLabel, { qty: formatDecimal(row.quantity, locale, 10) })}
               </p>
             )}
             {row.byBarcode && <p className="text-xs text-muted-foreground">{dict.matchedByBarcode}</p>}

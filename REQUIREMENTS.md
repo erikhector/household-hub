@@ -492,6 +492,22 @@ locale-specific URLs) — it's a considered tradeoff, not an oversight.
     whose typed price or quantity doesn't read instead of leaving it out
     of the total; only a line with no price is skipped.
   - The stock check reads its count with `parseDecimal` too.
+  - *Shopping writes them the same way (UX-236)*: a Swedish viewer reads
+    "1,5" in every shopping amount and pre-filled field, not only on the
+    list row (UX-200): the Next up dock (and its button's spoken name), the
+    printed list, the share page, the put-away sheet, the Edit item dialog,
+    the inline price editor, the "Some bought items have no price" amount,
+    the add line's suggestions and "Topped up" toast, the "The list said
+    1,5 l" toast, and the review steps of a pasted list and of both receipt
+    dialogs. `formatShoppingItemLabel` requires a locale so that a new
+    caller can't leave it out. Quantities go through
+    `formatDecimal(value, locale, 10)`, since its default of three
+    significant digits would open 1249.5 as "1250" and save that. Prices,
+    and the add line's amounts, go through `formatTwoDecimals`, which rounds
+    to two decimals first, because the money fields refuse a third; a
+    trailing zero isn't written, so 24.50 opens as "24,5". A field saved as
+    it opened leaves the stored number alone. Covered by `e2e/ux-236.spec.ts`
+    and, for the receipts, `e2e/receipt-scan-dropped.spec.ts`.
   - A text field has no `min`/`max`/`step`, so every range rule is the
     action's Zod schema (all of them already checked it).
   - Whole-number fields (portions, servings, leftover portions,

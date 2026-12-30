@@ -1,6 +1,7 @@
 "use client";
 
 import { formatShoppingItemLabel } from "@/lib/shopping-list-text";
+import type { Locale } from "@/lib/i18n/locales";
 import { useUnitLabel } from "@/components/units-provider";
 import type { ShoppingModeGroup } from "@/lib/shopping/shopping-mode-grouping";
 import type { ShoppingListDict, ShoppingListItemRow } from "@/components/shopping/shopping-list-types";
@@ -21,10 +22,12 @@ export function PrintableList({
   name,
   groups,
   dict,
+  locale,
 }: {
   name: string;
   groups: ShoppingModeGroup<ShoppingListItemRow>[];
   dict: ShoppingListDict;
+  locale: Locale;
 }) {
   const unitLabel = useUnitLabel();
   return (
@@ -41,7 +44,7 @@ export function PrintableList({
                 <li key={item.id} className="flex items-baseline gap-3 text-2xl leading-snug">
                   <span aria-hidden className="inline-block size-5 shrink-0 translate-y-0.5 border-2 border-black" />
                   <span>
-                    {formatShoppingItemLabel(item, unitLabel)}
+                    {formatShoppingItemLabel(item, unitLabel, locale)}
                   </span>
                 </li>
               ))}

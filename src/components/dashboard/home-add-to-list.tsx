@@ -21,7 +21,7 @@ import { createDialogHandle } from "@/components/ui/dialog";
 import { LazyDialog, openLazyDialog, preloadOnIntent } from "@/components/ui/lazy-dialog";
 import { loadShoppingItemFormDialog } from "@/components/shopping/lazy-dialogs";
 import type { ShoppingItemFormDialogDict } from "@/components/shopping/shopping-item-form-dialog";
-import type { Dictionary } from "@/lib/i18n/get-dictionary";
+import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
 
 export function HomeAddToList({
   label,
@@ -29,6 +29,7 @@ export function HomeAddToList({
   inventoryItems,
   units,
   dict,
+  locale,
   barcodeDict,
 }: {
   label: string;
@@ -37,6 +38,7 @@ export function HomeAddToList({
   inventoryItems: { id: string; name: string; category: string; unit: string }[];
   units: string[];
   dict: ShoppingItemFormDialogDict;
+  locale: Locale;
   barcodeDict: Dictionary["barcodeScanner"];
 }) {
   const [handle] = useState(() => createDialogHandle());
@@ -60,6 +62,7 @@ export function HomeAddToList({
             inventoryItems={inventoryItems}
             units={units}
             dict={dict}
+            locale={locale}
             barcodeDict={barcodeDict}
             handle={handle}
           />

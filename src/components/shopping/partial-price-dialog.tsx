@@ -14,8 +14,8 @@ import {
 import { DecimalInput } from "@/components/shared/decimal-input";
 import { PendingLabel } from "@/components/ui/pending-label";
 import { DialogFormError, useDialogError } from "@/components/shared/use-dialog-form-action";
-import { format, plural } from "@/lib/i18n/format";
-import type { Dictionary } from "@/lib/i18n/get-dictionary";
+import { format, formatTwoDecimals, plural } from "@/lib/i18n/format";
+import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
 import { parseMoney } from "@/lib/decimal-input";
 
 /**
@@ -39,6 +39,7 @@ export function PartialPriceDialog({
   unpriced,
   total,
   dict,
+  locale,
   pendingLabel,
   onConfirm,
 }: {
@@ -48,6 +49,7 @@ export function PartialPriceDialog({
   unpriced: number;
   total: number;
   dict: Dictionary["shoppingList"]["partialPrice"];
+  locale: Locale;
   pendingLabel: string;
   /** Completes the list; `null` = without logging anything. */
   onConfirm: (amount: number | null) => Promise<{ error?: string }>;
@@ -84,6 +86,7 @@ export function PartialPriceDialog({
         <PartialPriceForm
           suggested={suggested}
           dict={dict}
+          locale={locale}
           pending={pending}
           pendingLabel={pendingLabel}
           error={error.state}
@@ -97,6 +100,7 @@ export function PartialPriceDialog({
 function PartialPriceForm({
   suggested,
   dict,
+  locale,
   pending,
   pendingLabel,
   error,
@@ -104,13 +108,14 @@ function PartialPriceForm({
 }: {
   suggested: number;
   dict: Dictionary["shoppingList"]["partialPrice"];
+  locale: Locale;
   pending: boolean;
   pendingLabel: string;
   error: { error?: string };
   onConfirm: (amount: number | null) => void;
 }) {
   // Rounded so a float sum like 24.900000000000002 doesn't land in the field.
-  const [value, setValue] = useState(String(Math.round(suggested * 100) / 100));
+  const [value, setValue] = useState(formatTwoDecimals(suggested, locale));
   const amount = parseMoney(value);
   const valid = value.trim() !== "" && Number.isFinite(amount) && amount >= 0 && amount <= 1_000_000;
 

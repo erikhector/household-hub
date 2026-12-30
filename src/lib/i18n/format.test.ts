@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { datedName, format, formatDecimal, plural } from "@/lib/i18n/format";
+import { parseMoney } from "@/lib/decimal-input";
+import { datedName, format, formatDecimal, formatTwoDecimals, plural } from "@/lib/i18n/format";
 
 describe("plural", () => {
   it("returns the singular form for a count of exactly 1", () => {
@@ -79,5 +80,23 @@ describe("formatDecimal", () => {
   it("never groups thousands, so the value can pre-fill an input", () => {
     expect(formatDecimal(1240, "en")).toBe("1240");
     expect(formatDecimal(2000, "sv")).toBe("2000");
+  });
+});
+
+describe("formatTwoDecimals (UX-236)", () => {
+  it("rounds to two decimals, never to significant digits", () => {
+    expect(formatTwoDecimals(24.500000000000004, "sv")).toBe("24,5");
+    expect(formatTwoDecimals(1249.5, "sv")).toBe("1249,5");
+    expect(formatTwoDecimals(1249.5, "en")).toBe("1249.5");
+    expect(formatTwoDecimals(12.3456, "sv")).toBe("12,35");
+    expect(formatTwoDecimals(20, "sv")).toBe("20");
+  });
+
+  it("pre-fills a money field with a price that reads back the same", () => {
+    for (const locale of ["en", "sv"]) {
+      for (const price of [0, 24.5, 1249.5, 1249.05, 99999.99]) {
+        expect(parseMoney(formatTwoDecimals(price, locale))).toBe(price);
+      }
+    }
   });
 });

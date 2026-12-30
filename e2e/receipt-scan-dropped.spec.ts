@@ -282,10 +282,21 @@ for (const locale of LOCALES) {
         await expect(dialog.getByText(t.analyzing)).toBeVisible();
         await expect(dialog.getByRole("button", { name: t.apply, exact: true })).toHaveCount(0);
 
-        await scans.answer(2, [{ name: second, quantity: 1, price: 20 }]);
-        await expect(dialog.getByRole("textbox", { name: t.priceLabel, exact: true })).toHaveValue("20.00");
-        if (receipt === "list") await expect(dialog.getByText(second)).toBeVisible();
-        else {
+        await scans.answer(2, [{ name: second, quantity: 1.5, price: 24.5 }]);
+        // The amounts are in the viewer's language (UX-236).
+        const n = (value: string) => (locale === "sv" ? value.replace(".", ",") : value);
+        await expect(dialog.getByRole("textbox", { name: t.priceLabel, exact: true })).toHaveValue(n("24.5"));
+        if (receipt === "list") {
+          await expect(dialog.getByText(second)).toBeVisible();
+          await expect(dialog.getByText(`${n("1.5")} × ${n("16.33")}`, { exact: true })).toBeVisible();
+          await dialog.getByTitle(format(dict.receiptScan.addAsNewItem, { name: second })).click();
+          await expect(
+            dialog.getByRole("textbox", { name: dict.receiptScan.newItemQuantityLabel, exact: true }),
+          ).toHaveValue(n("1.5"));
+        } else {
+          await expect(
+            dialog.getByRole("textbox", { name: dict.registerReceipt.quantityLabel, exact: true }),
+          ).toHaveValue(n("1.5"));
           await expect(
             dialog.getByRole("combobox", { name: dict.registerReceipt.itemNameLabel, exact: true }),
           ).toHaveValue(second);
