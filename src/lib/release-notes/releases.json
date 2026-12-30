@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.188.2",
+    "date": "2026-12-30",
+    "pr": 2591,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Amounts on your shopping list now use the decimal mark of your language everywhere, including the shared list, the put-away step and the price field.",
+      "sv": "Mängder och priser på inköpslistan skrivs nu med decimalkomma överallt på svenska, även på den delade listan, när du ställer in varorna och i prisfältet."
+    }
+  },
+  {
     "version": "0.188.1",
     "date": "2026-12-29",
     "pr": 2586,
