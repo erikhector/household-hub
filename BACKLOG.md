@@ -530,34 +530,59 @@ and "Assigned to" filter (the Mine filter, UX-106). Not filed: Mealie's
 covers the common case), and chore points ("Household tasks" rules out scoring
 outside the opt-in Acorn stash). Two gaps were left:
 
-- [ ] **GAP-114. Date a meal logged late by the day it was planned** (impact: high, effort: S) —
+- [ ] **GAP-114. Date leftovers by the day the meal was cooked** (impact: high, effort: M) —
       the morning after an unlogged dinner the app asks "Did you forget to
       log {name}?" (`syncMealNotLoggedNotifications`,
-      `src/lib/notifications.ts:639`), but logging it then stamps the cook
-      as now (`src/app/dashboard/meal-planning/cooking-actions.ts:559`). Its
-      leftovers get an eat-by date three days from the tap (line 586), so
-      Monday's chili logged on Wednesday reads as good until Saturday, not
-      Thursday, and the batch says it was cooked on Wednesday. "Last cooked"
-      is wrong the same way (`recipe-cooked-stats.ts:17`). An assistant's
-      `cook_recipe` with an earlier `date` goes through the same action.
+      `src/lib/notifications.ts:639`), but logging it then dates the
+      leftovers from the tap (`markMealEntryCookedAction`,
+      `src/app/dashboard/meal-planning/cooking-actions.ts:559` and `:586`).
+      Monday's chili logged on Wednesday says it was cooked on Wednesday and
+      is good until Saturday, not Thursday. The entry's `date` alone can't
+      settle it: Monday's chili may really have been cooked on Wednesday,
+      through the same dialog and action, and today that case is right.
+      Nothing edits a batch's dates afterwards, so the cook has to say which.
       Mealie 3.33 lets you correct a recipe's last-made date, and Tandoor
-      lets you edit its cook log; here the planned day is already known, so
-      nobody should have to correct it. Fix: when the entry's `date` is
-      before today (the user's own day), set the leftovers batch's
-      `cookedAt` and its eat-by from that date, and have
-      `getRecipeCookedStats` use the earlier of `date` and `consumedAt`.
-      Leave `consumedAt` as the moment of the tap: the assistant's
-      `cook_recipe` retry guard reads it. `record_prep`'s guard
-      (`recentPrep`, `src/lib/mcp/tools/meal-cooking.ts:444`) tells
-      leftovers from a prep by `consumedAt` equal to `cookedAt`; a
-      back-dated batch falls outside its five-minute window, so test that it
-      still isn't taken for a prep. A meal cooked today, or ahead of its
-      day, keeps today's behaviour. No schema change.
-      Acceptance: unit tests for a meal two days back (batch cooked that
-      day, eat-by three days after it), today's and a future one; an e2e
-      spec marks a dinner planned two days ago as cooked with 2 portions
-      left over, and Meal prep shows an eat-by of tomorrow, on desktop and
-      mobile.
+      lets you edit its cook log.
+      Dialog (`mark-cooked-dialog.tsx`): for a planned meal dated before
+      today (the user's own day), typing a leftovers count above 0 shows
+      "Cooked on" ("Lagad") under that field, with two radios: the planned
+      day ("Mon 28 Dec") and "Today" ("Idag"). It starts on the planned day,
+      or on today when the dialog was opened by Cook mode's "Done — mark as
+      cooked" (`meal-entry-row.tsx:368`; the row's own "Mark as cooked"
+      shares that dialog, so the row has to tell it which one opened it).
+      Without leftovers the day would change nothing, so it isn't asked. Nor
+      is it for a meal dated today or later, one eaten from a batch, or "I
+      cooked this" on a recipe, which is always today.
+      Action: `markMealEntryCookedAction` reads the choice as `cookDay`,
+      `planned` or `today`, never a date from the client, and rejects any
+      other value before writing. `planned` on an entry dated before today
+      sets the batch's `cookedAt` to the entry's `date` and its eat-by to
+      `defaultBatchExpiry` of that. `today`, no value, or an entry dated
+      today or later keeps today's behaviour. `consumedAt` stays the moment
+      of the tap: `cook_recipe`'s retry guard (`recentCook`) reads it.
+      Assistants: `cook_recipe` is given the day it was cooked, so
+      `markRecipeCookedTodayAction` always passes `planned`, and an earlier
+      `date` dates the leftovers. `cook_meal` gets an optional `cookDay`
+      that defaults to `planned`, as the dialog does; its description says to
+      pass `today` for a meal planned earlier but cooked today.
+      `record_prep`'s guard (`recentPrep`,
+      `src/lib/mcp/tools/meal-cooking.ts:444`) tells leftovers from a prep by
+      `consumedAt` equal to `cookedAt`; a batch dated to an earlier day falls
+      outside its five-minute window, so test that it isn't taken for a prep.
+      Not in scope: "Last cooked" (`recipe-cooked-stats.ts:17`) keeps reading
+      `consumedAt`. The chosen day is stored only on the leftovers batch, so
+      correcting it there needs a new column on the entry. No schema change
+      here.
+      Acceptance: unit tests for a meal planned two days ago with `planned`
+      (batch cooked that day, eat-by three days after it), with `today` and
+      with no value (cooked now, eat-by three days from now), an invalid
+      value (nothing written), today's and a future meal with `planned`
+      (cooked now), `cook_recipe` with an earlier `date`, and `cook_meal`
+      with and without `cookDay`. An e2e spec, on desktop and mobile, cooks
+      dinners planned two days ago with 2 portions left over: from "Mark as
+      cooked" the planned day is preselected and Meal prep shows an eat-by of
+      tomorrow; from Cook mode's Done, today is preselected and the eat-by is
+      three days from today; and today's dinner shows no "Cooked on".
 - [ ] **GAP-115. Show an American recipe in metric** (impact: med, effort: M) —
       a recipe imported from a US site keeps its cups, ounces and pounds,
       and "350°F" stays in the steps (nothing in `src/` handles Fahrenheit).
