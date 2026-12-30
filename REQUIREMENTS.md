@@ -7632,8 +7632,9 @@ actually used, once they've cooked it.
   and gets the same `alreadyCooked: true` as an already-cooked entry. The
   dialog then says the meal was already marked as cooked and offers no Undo
   (UX-237): this call doesn't know what the first one took, so undoing it
-  would credit nothing back. Once set, `MealEntryRow` swaps the button for a static
-  "Cooked" checkmark. Only entries with a linked `recipeId` get the
+  would credit nothing back. Both answers revalidate the planner, so a page
+  that still offered the button shows the meal as cooked. Once set,
+  `MealEntryRow` swaps the button for a static "Cooked" checkmark. Only entries with a linked `recipeId` get the
   button — a freeform entry has no ingredients to decrement.
 - **Preview**: opening the dialog calls `previewCookedIngredientsAction`
   (`src/app/dashboard/meal-planning/actions.ts`), which reuses the exact
@@ -9084,7 +9085,9 @@ was typed still there and every button usable again (M5, M8).
 `e2e/ux-237.spec.ts` drops the request for each, in both languages, and only
 the answer for Create recipe, Add meal and Mark as cooked.
 `e2e/ux-237.mobile.spec.ts` checks that the recipe form's import error and its
-review's "Try again" fit at 320 px and at 200% text.
+review's "Try again" fit at 320 px and at 200% text, and that a recipe row's
+star sits at least 8 px from the button that opens the recipe (M3)
+and the Recipes tab doesn't scroll sideways at 200% (its header buttons wrap).
 
 ## Household tasks
 

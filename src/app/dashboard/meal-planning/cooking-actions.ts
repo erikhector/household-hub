@@ -609,8 +609,12 @@ export async function markMealEntryCookedAction(
     });
   } catch (error) {
     // Lost the claim: another cook got there first, so this one is the
-    // same no-op an already-cooked entry gets above.
-    if (error instanceof AlreadyCookedError) return { alreadyCooked: true };
+    // same no-op an already-cooked entry gets above, and its page is just
+    // as likely to still show the meal as uncooked.
+    if (error instanceof AlreadyCookedError) {
+      revalidatePath(MEAL_PLANNING_PATH);
+      return { alreadyCooked: true };
+    }
     return toFriendlyError(error);
   }
 

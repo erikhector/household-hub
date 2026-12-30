@@ -6,7 +6,7 @@ import { SHARE_URL_PARAM } from "@/lib/share-target";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Bookmark, CalendarPlus, ChefHat, ChevronRight, Compass, CookingPot, Copy, CopyPlus, Layers, ListChecks, ListPlus, Loader2, Pencil, Plus, Star, Upload } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Button, wrappingButtonClass } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/search-input";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -244,6 +244,7 @@ export function RecipeManager({
       type="button"
       variant="outline"
       aria-haspopup="dialog"
+      className={wrappingButtonClass}
       onClick={() => openLazyDialog(fileImportHandle)}
       {...preloadOnIntent(loadRecipeFileImportDialog)}
     >
@@ -322,9 +323,10 @@ export function RecipeManager({
         </div>
         {/* M2: on a phone the tab's one primary action floats in thumb
             reach above the bottom bar, like every other page's (UX-40);
-            from `sm` it stays here in the header. */}
+            from `sm` it stays here in the header. The buttons wrap, so at
+            200% text they don't push the page sideways (M9). */}
         {recipes.length > 0 && (
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {discoverButton(dict.discover.open)}
             {importFileButton}
             <PrimaryAction>{newRecipeButton}</PrimaryAction>
@@ -800,7 +802,8 @@ function RecipeRow({
   const rowBusy = isPending || openingFromRow;
 
   return (
-    <div className="flex items-center gap-1 px-1 py-1">
+    // 8 px on touch, so a slip on the star doesn't open the sheet (M3).
+    <div className="flex items-center gap-1 px-1 py-1 max-sm:gap-2 pointer-coarse:gap-2">
       {openingFromRow && (
         <span role="status" className="sr-only">
           {dict.recipeTextLoading}

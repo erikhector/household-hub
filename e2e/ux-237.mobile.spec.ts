@@ -1,12 +1,14 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { sv } from "@/lib/i18n/dictionaries/sv";
+import { format } from "@/lib/i18n/format";
 import { unique, uniqueId, withDb } from "./db";
 import { E2E_HOUSEHOLD, STORAGE_STATE, STORAGE_STATE_SV } from "./seed";
 import {
   dismissCookieNotice,
   dropServerActions,
   expectHydrated,
+  expectNoHorizontalOverflow,
   expectRouterPatched,
   expectTargetsApart,
   LOCALES,
@@ -14,7 +16,8 @@ import {
 } from "./ui";
 
 // UX-237 (DESIGN.md M1, M3, M9): the recipe form's request errors and their
-// "Try again" fit the narrowest phone, at normal text and at 200%. What the
+// "Try again" fit the narrowest phone, at normal text and at 200%, and a
+// recipe row's star keeps its distance from the row's button. What the
 // requests themselves do is in ux-237.spec.ts.
 test.use({ serviceWorkers: "block", viewport: { width: 320, height: 839 } });
 
@@ -86,6 +89,21 @@ for (const locale of LOCALES) {
 
   test.describe(locale, () => {
     test.use({ storageState: locale === "sv" ? STORAGE_STATE_SV : STORAGE_STATE });
+
+    test("a recipe row's star sits clear of the button that opens the recipe", async ({ page }) => {
+      await page.goto("/dashboard/meal-planning?tab=recipes");
+      const star = page.getByRole("main").getByRole("button", { name: format(t.favoriteAriaLabel, { name: recipeName }), exact: true });
+      await expectHydrated(star);
+      const row = star.locator("..");
+      // The star and the opener, or there'd be nothing to measure.
+      await expect(row.getByRole("button")).toHaveCount(2);
+      // The whole list, so the rows above and below count too.
+      await expectTargetsApart(row.locator(".."));
+      await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+      await expect(page.locator("html")).toHaveAttribute("data-large-text", "", { timeout: 20_000 });
+      await expectTargetsApart(row.locator(".."));
+      await expectNoHorizontalOverflow(page);
+    });
 
     test("a dropped import's error fits under the import buttons", async ({ page }) => {
       await page.goto("/dashboard/meal-planning?tab=recipes");

@@ -1143,7 +1143,8 @@ describe("markMealEntryCookedAction → two cooks at once", () => {
     expect(inventoryItemUpdateMock).not.toHaveBeenCalled();
     expect(preparedBatchCreateMock).not.toHaveBeenCalled();
     expect(recipeUpdateManyMock).not.toHaveBeenCalled();
-    expect(revalidatePathMock).not.toHaveBeenCalled();
+    // The page that lost still shows the meal as uncooked.
+    expect(revalidatePathMock).toHaveBeenCalledWith("/dashboard/meal-planning");
   });
 });
 
