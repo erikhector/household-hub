@@ -4,7 +4,7 @@
 // i18n) is mocked — no database call is made. See REQUIREMENTS.md's
 // "Testing" section and the identical convention in
 // src/lib/actions/household.test.ts.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   requireHouseholdMock,
@@ -158,6 +158,9 @@ vi.mock("@/lib/notifications", () => ({
   recordOutOfStockTransition: vi.fn(),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: revalidatePathMock }));
+// GAP-114: whose "today" an earlier day is measured against.
+const { getTimeZoneMock } = vi.hoisted(() => ({ getTimeZoneMock: vi.fn(async () => "UTC") }));
+vi.mock("@/lib/get-time-zone", () => ({ getTimeZone: getTimeZoneMock }));
 vi.mock("@/lib/shopping/default-list", () => ({
   addToDefaultListOnLowStock: addToDefaultListOnLowStockMock,
   revalidateAutoAdded: vi.fn(),
@@ -1384,6 +1387,132 @@ describe("markMealEntryCookedAction → leftovers (GAP-8)", () => {
     expect(mealPlanEntryUpdateManyMock).toHaveBeenCalledWith({
       where: { id: "entry-1", consumedAt: null },
       data: { consumedAt: expect.any(Date) },
+    });
+  });
+});
+
+describe("markMealEntryCookedAction → the day it was cooked (GAP-114)", () => {
+  // Wednesday 30 Dec 2026, so the week, the month and the year all turn
+  // inside the leftovers' three days.
+  const now = new Date("2026-12-30T18:30:00.000Z");
+  const threeDaysOn = new Date("2027-01-02T18:30:00.000Z");
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now });
+    preparedBatchCreateMock.mockResolvedValue({ id: "batch-1" });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function plannedOn(day: string, extra: object = {}) {
+    mealPlanEntryFindFirstMock.mockResolvedValue({
+      id: "entry-1",
+      date: new Date(`${day}T00:00:00.000Z`),
+      recipeId: "recipe-1",
+      portions: 2,
+      consumedAt: null,
+      preparedBatchId: null,
+      recipe: { servings: 4 },
+      ...extra,
+    });
+  }
+  function cook(cookDay?: string) {
+    return markMealEntryCookedAction(
+      {},
+      formData({ entryId: "entry-1", leftoverServings: "2", ...(cookDay === undefined ? {} : { cookDay }) }),
+    );
+  }
+  const batchDates = () => {
+    const { cookedAt, expiryDate } = preparedBatchCreateMock.mock.calls[0][0].data;
+    return { cookedAt, expiryDate };
+  };
+
+  it("dates the leftovers by the planned day, and the cook itself by the tap", async () => {
+    plannedOn("2026-12-28");
+
+    expect(await cook("planned")).toEqual({ leftovers: { batchId: "batch-1" } });
+
+    expect(batchDates()).toEqual({
+      cookedAt: new Date("2026-12-28T00:00:00.000Z"),
+      expiryDate: new Date("2026-12-31T00:00:00.000Z"),
+    });
+    // cook_recipe's retry guard looks for a consumedAt minutes old.
+    expect(mealPlanEntryUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: "entry-1", consumedAt: null },
+      data: { consumedAt: now },
+    });
+  });
+
+  it.each([["today"], [undefined]])("dates them now for an earlier meal with cookDay %s", async (cookDay) => {
+    plannedOn("2026-12-28");
+
+    await cook(cookDay);
+
+    expect(batchDates()).toEqual({ cookedAt: now, expiryDate: threeDaysOn });
+  });
+
+  it.each([
+    ["today's", "2026-12-30"],
+    ["a future", "2027-01-01"],
+  ])("dates them now for %s meal with planned", async (_, day) => {
+    plannedOn(day);
+
+    await cook("planned");
+
+    expect(batchDates()).toEqual({ cookedAt: now, expiryDate: threeDaysOn });
+  });
+
+  it("goes by the user's own day, not the server's", async () => {
+    // 18:30 UTC on the 30th is already the 31st in Auckland…
+    getTimeZoneMock.mockResolvedValueOnce("Pacific/Auckland");
+    plannedOn("2026-12-30");
+    await cook("planned");
+    expect(batchDates().cookedAt).toEqual(new Date("2026-12-30T00:00:00.000Z"));
+
+    // …and at 02:00 UTC on the 31st it's still the 30th in New York.
+    preparedBatchCreateMock.mockClear();
+    const late = new Date("2026-12-31T02:00:00.000Z");
+    vi.setSystemTime(late);
+    getTimeZoneMock.mockResolvedValueOnce("America/New_York");
+    await cook("planned");
+    expect(batchDates().cookedAt).toEqual(late);
+  });
+
+  it("rejects any other value before writing anything", async () => {
+    plannedOn("2026-12-28");
+
+    for (const value of ["", "PLANNED", "yesterday", "2026-12-28"]) {
+      expect(await cook(value)).toEqual({ error: "Invalid value" });
+    }
+
+    expect(transactionMock).not.toHaveBeenCalled();
+  });
+
+  it("dates cook_recipe's leftovers by an earlier date, whatever the form says", async () => {
+    recipeFindFirstMock.mockResolvedValueOnce({ id: "recipe-1", servings: 4 });
+    mealPlanUpsertMock.mockResolvedValueOnce({ id: "plan-1" });
+    mealPlanEntryCreateMock.mockResolvedValueOnce({ id: "entry-1" });
+    plannedOn("2026-12-28");
+    // Nothing of it planned that day yet.
+    mealPlanEntryFindFirstMock.mockResolvedValueOnce(null);
+
+    const result = await markRecipeCookedTodayAction(
+      {},
+      formData({
+        recipeId: "recipe-1",
+        portions: "2",
+        date: "2026-12-28",
+        mealType: "DINNER",
+        leftoverServings: "2",
+        cookDay: "today",
+      }),
+    );
+
+    expect(result).toMatchObject({ entryId: "entry-1", leftovers: { batchId: "batch-1" } });
+    expect(batchDates()).toEqual({
+      cookedAt: new Date("2026-12-28T00:00:00.000Z"),
+      expiryDate: new Date("2026-12-31T00:00:00.000Z"),
     });
   });
 });
