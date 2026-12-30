@@ -137,39 +137,6 @@ Parallel-safe except where noted.
 
 ### UX
 
-- [ ] **UX-235. Keep "Next up" off the field you're typing in** (impact: high, effort: S) —
-      with the phone keyboard open, the Next up dock covers the price field
-      being typed in, so you can't see the price you're entering. On
-      Android the keyboard shrinks the page (`interactiveWidget:
-      "resizes-content"`, `src/app/layout.tsx:88`), and the dock, fixed at
-      the bottom (`src/components/shopping/shopping-mode.tsx:242`), moves up
-      over the list. Measured on `/dashboard/shopping-list/[id]` with one
-      row in the dock and 290 px taken off the height for the keyboard: on
-      Pixel 7 and at 320 px the field was behind the dock for all five rows
-      tried, in both languages, and typing didn't bring it out. At 320 px
-      the add line was covered too and its suggestions were off screen, so
-      adding meant typing blind. Even without a keyboard, at 320 px a
-      three-line list name leaves the add line partly behind the dock.
-      Breaks M4 (the focused field is never hidden) and M9.
-      Fix: on phones, take the dock out of the way while a text field on
-      the page has focus, and bring it back on blur. Don't change the
-      stored `shopping.nextUpDock` choice. Tapping the price's ✓ or ✕, or
-      the add line's +, must still land on the first tap when the dock
-      returns. The price field should also scroll into view when the
-      keyboard opens.
-      Acceptance: a spec in `mobile`, also at 320 × 568, opens the price
-      editor on the first and the last row, then shrinks the viewport by
-      290 px: the field, ✓ and ✕ are each the topmost element at their
-      centre. The same holds for the add line and its first suggestion. After ✓ the
-      price is saved and the dock is back with its rows.
-      Built once in #2573 and reverted: its `e2e/ux-235.mobile.spec.ts`
-      turned release PR #2578 red. Reuse that PR's code, but in the "price
-      can be seen, saved and cancelled over the keyboard" test wait for the
-      row's ⋯ menu to be gone (`await expect(page.getByRole("menuitem"))
-      .toHaveCount(0)`) before `expectTouchTargets`: the closing menu is
-      scaled down for 100 ms, so its 44 px items measure 42–43 px. Run the
-      spec several times (`--repeat-each`) before pushing.
-
 ---
 
 ## Phase 2 — schema changes, one at a time
