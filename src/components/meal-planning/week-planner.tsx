@@ -338,6 +338,7 @@ export function WeekPlanner({
             <SaveWeekTemplate
               dict={dict.templates}
               weekStartKey={weekStartKey}
+              connectionError={dict.prepConnectionError}
               onClose={() => setSaveTemplateOpen(false)}
             />
           )

@@ -1113,7 +1113,7 @@ describe("markMealEntryCookedAction → two cooks at once", () => {
         markMealEntryCookedAction({}, cookForm()),
       ]);
 
-      expect(results).toContainEqual({});
+      expect(results).toContainEqual({ alreadyCooked: true });
       expect(results).toContainEqual(
         expect.objectContaining({
           undo: { taken: [{ itemId: "inv-1", quantity: 3 }] },
@@ -1138,7 +1138,7 @@ describe("markMealEntryCookedAction → two cooks at once", () => {
     mealPlanEntryFindFirstMock.mockResolvedValue(uncooked);
     mealPlanEntryUpdateManyMock.mockResolvedValueOnce({ count: 0 });
 
-    expect(await markMealEntryCookedAction({}, cookForm())).toEqual({});
+    expect(await markMealEntryCookedAction({}, cookForm())).toEqual({ alreadyCooked: true });
     expect(inventoryItemFindManyMock).not.toHaveBeenCalled();
     expect(inventoryItemUpdateMock).not.toHaveBeenCalled();
     expect(preparedBatchCreateMock).not.toHaveBeenCalled();
@@ -1256,6 +1256,26 @@ describe("markMealEntryCookedAction → Cook soon shelf (GAP-51)", () => {
     await markMealEntryCookedAction({}, fd);
 
     expect(recipeUpdateManyMock).not.toHaveBeenCalled();
+  });
+
+  it("says a retried cook had already happened, and takes nothing off again (UX-237)", async () => {
+    mealPlanEntryFindFirstMock.mockResolvedValue({
+      id: "entry-1",
+      recipeId: "recipe-1",
+      portions: 2,
+      consumedAt: new Date(),
+      recipe: { servings: 2 },
+    });
+
+    const fd = new FormData();
+    fd.set("entryId", "entry-1");
+    fd.append("itemId", "inv-1");
+    fd.append("itemQuantity", "2");
+
+    expect(await markMealEntryCookedAction({}, fd)).toEqual({ alreadyCooked: true });
+    expect(inventoryItemUpdateMock).not.toHaveBeenCalled();
+    // The page that retried still shows the meal as uncooked.
+    expect(revalidatePathMock).toHaveBeenCalledWith("/dashboard/meal-planning");
   });
 });
 

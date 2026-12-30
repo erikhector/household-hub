@@ -15,6 +15,7 @@ import { RECIPE_TAGS, isRecipeTag, recipeMatchesTag, type RecipeTag } from "@/li
 import { LinkedText } from "@/components/shared/linked-text";
 import { useUndoableDelete } from "@/components/shared/use-undoable-delete";
 import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
+import { undoToastAction } from "@/components/shared/undo-toast-action";
 import {
   createDialogHandle,
   Dialog,
@@ -651,24 +652,24 @@ function RecipeRow({
   const handleDuplicate = () => {
     handleSheetOpenChange(false);
     startTransition(async () => {
-      const result = await duplicateRecipeAction(recipe.id);
-      if (result.error || !result.recipeId) {
-        toast.error(result.error ?? dict.duplicateRecipeFailedToast);
+      // UX-237: every call makes another copy, so a lost request asks to
+      // check the recipes before trying again.
+      const result = await settleOptimisticAction(() => duplicateRecipeAction(recipe.id), dict.recipesUnconfirmed);
+      if (!result) return;
+      if (!result.recipeId) {
+        toast.error(dict.duplicateRecipeFailedToast);
         return;
       }
       const copyId = result.recipeId;
       onDuplicated(copyId);
       toast.success(dict.duplicateRecipeToast, {
         duration: 8000,
-        action: {
+        action: undoToastAction({
           label: dict.duplicateRecipeUndo,
-          onClick: () => {
-            void deleteRecipeAction(copyId).then((undoResult) => {
-              if (undoResult.error) toast.error(undoResult.error);
-              else toast.success(dict.duplicateRecipeUndoneToast);
-            });
-          },
-        },
+          undo: () => deleteRecipeAction(copyId),
+          undoneMessage: dict.duplicateRecipeUndoneToast,
+          failedMessage: dict.prepConnectionError,
+        }),
       });
     });
   };
@@ -693,8 +694,7 @@ function RecipeRow({
   const handleToggleFavorite = () => {
     startFavoriteTransition(async () => {
       setOptimisticFavorite(!optimisticFavorite);
-      const result = await toggleRecipeFavoriteAction(recipe.id);
-      if (result.error) toast.error(result.error);
+      await settleOptimisticAction(() => toggleRecipeFavoriteAction(recipe.id), dict.prepConnectionError);
     });
   };
 
@@ -707,9 +707,7 @@ function RecipeRow({
     const adding = !optimisticCookSoon;
     startCookSoonTransition(async () => {
       setOptimisticCookSoon(adding);
-      const result = await toggleRecipeCookSoonAction(recipe.id);
-      if (result.error) toast.error(result.error);
-      else
+      if (await settleOptimisticAction(() => toggleRecipeCookSoonAction(recipe.id), dict.prepConnectionError))
         toast.success(format(adding ? dict.cookSoonAddedToast : dict.cookSoonRemovedToast, { name: recipe.name }));
     });
   };

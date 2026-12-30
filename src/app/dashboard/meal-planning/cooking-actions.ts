@@ -500,7 +500,17 @@ class AlreadyCookedError extends Error {}
 export async function markMealEntryCookedAction(
   _prevState: ActionState,
   formData: FormData,
-): Promise<ActionState & { autoAdded?: AutoAddedItem[]; leftovers?: LeftoversChange; undo?: CookedUndo }> {
+): Promise<
+  ActionState & {
+    autoAdded?: AutoAddedItem[];
+    leftovers?: LeftoversChange;
+    undo?: CookedUndo;
+    /** UX-237: this call cooked nothing, an earlier one had (a retry after
+     * its answer was lost). It knows nothing of what that one took, so the
+     * app offers no Undo: it would un-cook the meal and credit nothing. */
+    alreadyCooked?: true;
+  }
+> {
   const { household, userId } = await requireHousehold();
 
   const entryId = String(formData.get("entryId") ?? "");
@@ -512,7 +522,11 @@ export async function markMealEntryCookedAction(
   // saves the work for the common, sequential case: two cooks in flight at
   // once both get past it, so the transaction below claims the entry
   // before it deducts anything.
-  if (entry.consumedAt) return {};
+  if (entry.consumedAt) {
+    // The page that asked may still show it as uncooked.
+    revalidatePath(MEAL_PLANNING_PATH);
+    return { alreadyCooked: true };
+  }
 
   // GAP-49: a meal eaten from a prepared batch was cooked at prep time —
   // its ingredients came out then, and its portions out of the batch when
@@ -596,7 +610,7 @@ export async function markMealEntryCookedAction(
   } catch (error) {
     // Lost the claim: another cook got there first, so this one is the
     // same no-op an already-cooked entry gets above.
-    if (error instanceof AlreadyCookedError) return {};
+    if (error instanceof AlreadyCookedError) return { alreadyCooked: true };
     return toFriendlyError(error);
   }
 
@@ -722,6 +736,7 @@ export async function markRecipeCookedTodayAction(
     autoAdded?: AutoAddedItem[];
     leftovers?: LeftoversChange;
     undo?: CookedUndo;
+    alreadyCooked?: true;
     entryId?: string;
     entryCreated?: boolean;
   }

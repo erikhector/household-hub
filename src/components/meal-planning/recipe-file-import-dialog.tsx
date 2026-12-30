@@ -18,9 +18,12 @@ import {
   type DialogHandle,
 } from "@/components/ui/dialog";
 import { PendingLabel } from "@/components/ui/pending-label";
+import { guardRequest } from "@/components/shared/guard-request";
+import { DialogFormError, useDialogError } from "@/components/shared/use-dialog-form-action";
 import {
   importRecipesFromFileAction,
   previewRecipeFileAction,
+  type PreviewRecipeFileState,
   type RecipeFilePreviewRow,
 } from "@/app/dashboard/meal-planning/recipe-file-actions";
 import { format, plural } from "@/lib/i18n/format";
@@ -42,7 +45,10 @@ export function RecipeFileImportDialog({ dict, handle }: { dict: MealPlanningDic
   const [rows, setRows] = useState<RecipeFilePreviewRow[] | null>(null);
   const [skipped, setSkipped] = useState(0);
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [error, setError] = useState<string | null>(null);
+  const error = useDialogError(open);
+  // UX-237: the file never reached the server, so it can be sent again as it
+  // is ("Try again"), rather than picked again.
+  const [readDropped, setReadDropped] = useState(false);
   const [reading, startReading] = useTransition();
   const [importing, startImporting] = useTransition();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -52,7 +58,8 @@ export function RecipeFileImportDialog({ dict, handle }: { dict: MealPlanningDic
     setRows(null);
     setSkipped(0);
     setSelected(new Set());
-    setError(null);
+    error.clear();
+    setReadDropped(false);
   }
 
   // A closed dialog forgets the file, so reopening it starts clean.
@@ -64,12 +71,20 @@ export function RecipeFileImportDialog({ dict, handle }: { dict: MealPlanningDic
   function readFile(picked: File) {
     reset();
     setFile(picked);
+    const { shown } = error.attempt();
     startReading(async () => {
       const data = new FormData();
       data.set("file", picked);
-      const result = await previewRecipeFileAction({}, data);
+      const result = await guardRequest<PreviewRecipeFileState | null>(() => previewRecipeFileAction({}, data), null);
+      // Closed meanwhile: the file is forgotten, and nothing was being saved.
+      if (!shown()) return;
+      if (!result) {
+        error.show(dict.prepConnectionError);
+        setReadDropped(true);
+        return;
+      }
       if (result.error || !result.preview) {
-        setError(result.error ?? dict.importFileErrorUnsupported);
+        error.show(result.error ?? dict.importFileErrorUnsupported);
         setFile(null);
         // Lets the same file be picked again after fixing it.
         if (inputRef.current) inputRef.current.value = "";
@@ -92,18 +107,22 @@ export function RecipeFileImportDialog({ dict, handle }: { dict: MealPlanningDic
 
   function importSelected() {
     if (!file) return;
-    setError(null);
+    const { shown, fail } = error.attempt();
     startImporting(async () => {
       const data = new FormData();
       data.set("file", file);
       for (const index of selected) data.append("index", String(index));
-      const result = await importRecipesFromFileAction({}, data);
+      // Each import adds the recipes again, so a lost request asks to check
+      // them before trying again (UX-237).
+      const result = await guardRequest(() => importRecipesFromFileAction({}, data), {
+        error: dict.recipesUnconfirmed,
+      });
       if (result.error || !result.imported) {
-        setError(result.error ?? dict.importFileErrorNoneSelected);
+        fail(result.error ?? dict.importFileErrorNoneSelected);
         return;
       }
       toast.success(format(plural(result.imported, dict.importFileToast), { count: result.imported }));
-      handleOpenChange(false);
+      if (shown()) handleOpenChange(false);
       router.refresh();
     });
   }
@@ -177,10 +196,11 @@ export function RecipeFileImportDialog({ dict, handle }: { dict: MealPlanningDic
           </div>
         )}
 
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
+        <DialogFormError state={error.state} />
+        {readDropped && file && (
+          <Button type="button" variant="outline" className="self-start" onClick={() => readFile(file)}>
+            {dict.prepRetry}
+          </Button>
         )}
 
         {rows !== null && (
