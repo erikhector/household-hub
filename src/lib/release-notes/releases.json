@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.188.5",
+    "date": "2026-12-30",
+    "pr": 2612,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "If your connection drops while you're planning meals, Squirrel now tells you and keeps the recipe or meal you typed, so you can try again.",
+      "sv": "Om uppkopplingen bryts när du planerar måltider säger Squirrel nu till och behåller receptet eller måltiden du skrivit, så att du kan försöka igen."
+    }
+  },
+  {
     "version": "0.188.4",
     "date": "2026-12-30",
     "pr": 2608,
