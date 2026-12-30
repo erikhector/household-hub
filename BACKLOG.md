@@ -137,44 +137,6 @@ Parallel-safe except where noted.
 
 ### UX
 
-- [ ] **UX-236. Write shopping amounts with a decimal comma in Swedish** (impact: med, effort: S) —
-      a Swedish user's list row says "× 1,5 kg" (UX-200), but the same item
-      says "× 1.5 kg" on the share page and in the put-away sheet, and a
-      row showing "≈ 1 249,50" opens its price editor with "1249.5".
-      Seen at 320 px and on Pixel 7, all widths affected. From the code,
-      also the Next up dock (and its button's spoken name), the printed
-      list, the Edit item and put-away quantity fields, the "Some bought
-      items have no price" amount, the add line's suggestions and
-      "Topped up" toast, the "The list said 1.5 l" toast, and the review
-      steps of a pasted list and of both receipt dialogs. Breaks Consistency.
-      `formatShoppingItemLabel` only uses the comma when it's given a
-      locale, and three callers leave it out:
-      `src/components/shopping/shopping-mode.tsx:299`,
-      `printable-list.tsx:44`, `shared-shopping-list-client.tsx:203`. Make
-      the parameter required so a new caller can't forget. The rest print a
-      raw number: `put-away-dialog.tsx:73` and `:383`,
-      `shopping-row.tsx:477` and `:506`,
-      `shopping-item-form-dialog.tsx:189` and `:229`,
-      `partial-price-dialog.tsx:81`, `uncounted-toast.ts:29`,
-      `import-list-dialog.tsx:89`, `register-receipt-dialog.tsx:175` and
-      `:177`, `receipt-scan-dialog.tsx:206`, `:241`, `:347` and `:351`, and
-      `formatQuantity` in `smart-add-bar.tsx:177` and `:382`.
-      Use `formatDecimal(value, locale, 10)`, as `formatShoppingItemLabel`
-      does. Its default of three significant digits is for computed
-      amounts: it would open 1249.5 as "1250" and ✓ would save that.
-      Where the code rounds to two decimals today (`toFixed(2)`,
-      `formatQuantity`, the partial price), round first and then format,
-      since the money fields refuse a third decimal. The fields already
-      accept a comma (UX-30).
-      Acceptance: a spec in `mobile` and `desktop`, as the Swedish user with
-      a "1,5 kg" item priced 24,50: the dock, the share page (with the
-      `locale` cookie set to `sv`), the put-away row and its quantity field
-      all read "1,5", the price editor opens with "24,5", and saving each
-      field unchanged leaves the stored numbers as they were. So does
-      opening and saving a price of 1249,50 (it opens as "1249,5") and an
-      amount of 1250 g. A pasted "1,5 l mjölk" reads "1,5" in its review.
-      In English they still read "1.5".
-
 ---
 
 ## Phase 2 — schema changes, one at a time

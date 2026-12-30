@@ -25,7 +25,7 @@ import { undoToastAction } from "@/components/shared/undo-toast-action";
 import { DialogFormError, useDialogError, useDialogFormAction } from "@/components/shared/use-dialog-form-action";
 import { useKeptFormValues } from "@/components/shared/use-kept-form-values";
 import { findInventoryMatches } from "@/lib/item-matching";
-import { format } from "@/lib/i18n/format";
+import { format, formatDecimal } from "@/lib/i18n/format";
 import {
   addAdHocItemAction,
   createInventoryItemFromShoppingListItemAction,
@@ -102,6 +102,7 @@ export function ShoppingItemFormDialog({
   categories = [],
   units,
   dict,
+  locale,
   barcodeDict,
   handle,
 }: {
@@ -115,6 +116,7 @@ export function ShoppingItemFormDialog({
   categories?: string[];
   units: string[];
   dict: ShoppingItemFormDialogDict;
+  locale: string;
   /** Required in create mode. */
   barcodeDict?: Dictionary["barcodeScanner"];
   /** Open through this handle (the list's overflow menu, a row's edit
@@ -189,7 +191,7 @@ export function ShoppingItemFormDialog({
   });
 
   // --- edit-only state ---------------------------------------------------
-  const [quantity, setQuantity] = useState(String(item?.quantity ?? 1));
+  const [quantity, setQuantity] = useState(formatDecimal(item?.quantity ?? 1, locale, 10));
   // GAP-5: edit mode only. Create mode deliberately has no note field — the
   // "+" quick-add and the smart add line are about getting the item on the
   // list fast; a note is added afterward from here, on the row.
@@ -231,7 +233,7 @@ export function ShoppingItemFormDialog({
     }
     if (!item) return;
     setName(item.name);
-    setQuantity(String(item.quantity));
+    setQuantity(formatDecimal(item.quantity, locale, 10));
     setUnit(item.unit);
     setNote(item.note ?? "");
     setUrgent(item.urgent);

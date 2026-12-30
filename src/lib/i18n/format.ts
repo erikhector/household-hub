@@ -35,3 +35,14 @@ export function datedName(prefix: string, locale: string, date: Date = new Date(
 export function formatDecimal(value: number, locale: string, significantDigits = 3): string {
   return new Intl.NumberFormat(locale, { maximumSignificantDigits: significantDigits, useGrouping: false }).format(value);
 }
+
+/**
+ * formatDecimal for an amount with at most two decimals: a price, or a sum
+ * with float drift in it ("24,5" for 24.500000000000004). Rounded first,
+ * because the money fields it pre-fills refuse a third decimal
+ * (parseMoney), and not to three significant digits, which would open
+ * 1249.5 as "1250" (UX-236).
+ */
+export function formatTwoDecimals(value: number, locale: string): string {
+  return formatDecimal(Math.round(value * 100) / 100, locale, 10);
+}

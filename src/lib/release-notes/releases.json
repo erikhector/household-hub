@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.188.2",
+    "date": "2026-12-30",
+    "pr": 2591,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Amounts on your shopping list now use the decimal mark of your language everywhere, including the shared list, the put-away step and the price field.",
+      "sv": "Mängder och priser på inköpslistan skrivs nu med decimalkomma överallt på svenska, även på den delade listan, när du ställer in varorna och i prisfältet."
+    }
+  },
+  {
+    "version": "0.188.1",
+    "date": "2026-12-29",
+    "pr": 2586,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Shopping lists now stay on screen when the connection drops in the shop. What you typed is kept, and Squirrel tells you when something couldn't be saved.",
+      "sv": "Inköpslistan ligger nu kvar på skärmen när uppkopplingen sviktar i butiken. Det du har skrivit finns kvar, och Squirrel säger till när något inte kunde sparas."
+    }
+  },
+  {
     "version": "0.188.0",
     "date": "2026-12-29",
     "pr": 2583,
