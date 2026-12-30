@@ -517,6 +517,72 @@ and two from KitchenOwl's, all since built: GAP-111 (see REQUIREMENTS.md,
 "MCP server"), GAP-112 ("Pantry matching uses both languages") and GAP-113
 ("Household notes board").
 
+### 2026-12-30 scan
+
+Checked Mealie's (3.29 to 3.33), Tandoor's (2.7.3 to 2.7.12) and Grocy's
+(4.3 to 4.8.1) GitHub releases pages (Mealie's only down to 3.29), plus Bring!
+and the chore apps Tody, Sweepy and Nipto from search summaries, which showed
+nothing new and dated. Most of it is already here: Mealie's whole-week meals
+(Week picks) and meal-plan calendar feed ("Calendar feed"), and Grocy's list
+copying and accent-insensitive search (GAP-112)
+and "Assigned to" filter (the Mine filter, UX-106). Not filed: Mealie's
+"under 30 minutes" search, which needs a time on every recipe (the `quick` tag
+covers the common case), and chore points ("Household tasks" rules out scoring
+outside the opt-in Acorn stash). Two gaps were left:
+
+- [ ] **GAP-114. Date a meal logged late by the day it was planned** (impact: high, effort: S) —
+      the morning after an unlogged dinner the app asks "Did you forget to
+      log {name}?" (`syncMealNotLoggedNotifications`,
+      `src/lib/notifications.ts:639`), but logging it then stamps the cook
+      as now (`src/app/dashboard/meal-planning/cooking-actions.ts:559`). Its
+      leftovers get an eat-by date three days from the tap (line 586), so
+      Monday's chili logged on Wednesday reads as good until Saturday, not
+      Thursday, and the batch says it was cooked on Wednesday. "Last cooked"
+      is wrong the same way (`recipe-cooked-stats.ts:17`). An assistant's
+      `cook_recipe` with an earlier `date` goes through the same action.
+      Mealie 3.33 lets you correct a recipe's last-made date, and Tandoor
+      lets you edit its cook log; here the planned day is already known, so
+      nobody should have to correct it. Fix: when the entry's `date` is
+      before today (the user's own day), set the leftovers batch's
+      `cookedAt` and its eat-by from that date, and have
+      `getRecipeCookedStats` use the earlier of `date` and `consumedAt`.
+      Leave `consumedAt` as the moment of the tap: the assistant's
+      `cook_recipe` retry guard reads it. `record_prep`'s guard
+      (`recentPrep`, `src/lib/mcp/tools/meal-cooking.ts:444`) tells
+      leftovers from a prep by `consumedAt` equal to `cookedAt`; a
+      back-dated batch falls outside its five-minute window, so test that it
+      still isn't taken for a prep. A meal cooked today, or ahead of its
+      day, keeps today's behaviour. No schema change.
+      Acceptance: unit tests for a meal two days back (batch cooked that
+      day, eat-by three days after it), today's and a future one; an e2e
+      spec marks a dinner planned two days ago as cooked with 2 portions
+      left over, and Meal prep shows an eat-by of tomorrow, on desktop and
+      mobile.
+- [ ] **GAP-115. Show an American recipe in metric** (impact: med, effort: M) —
+      a recipe imported from a US site keeps its cups, ounces and pounds,
+      and "350°F" stays in the steps (nothing in `src/` handles Fahrenheit).
+      In Swedish "2 cups" becomes "2 koppar"
+      (`src/lib/i18n/dictionaries/sv.ts:17`), which isn't a kitchen measure
+      there, so the cook does sums at the stove. Mealie 3.29 converts a
+      recipe between metric and US units on the fly. Add a "Show in metric"
+      toggle ("Visa i metriska mått") to the recipe sheet
+      (`src/components/meal-planning/recipe-manager.tsx:881`) and Cook mode
+      (`cook-mode-dialog.tsx:348`), shown only when the recipe has something
+      to convert. Volumes (cup, fl oz, pint, quart, gallon) become dl or l,
+      and weights (oz, lb) g or kg, through the table in `src/lib/units.ts`,
+      rounded to amounts a kitchen can measure; spoons and counted units
+      stay, and volume never becomes weight. In the steps only temperatures
+      change ("350°F", "350 degrees F" to "175°C", nearest 5). Display only:
+      the saved recipe, the pantry, the shopping list and what a cook
+      deducts are untouched, and the choice isn't stored. The conversion is
+      a pure helper with its own tests. Step text without a clear F or
+      Fahrenheit is left alone.
+      Acceptance: helper tests for each unit, rounding, scaled portions and
+      temperatures in both spellings; an e2e spec opens a recipe with
+      "2 cups" and "350°F", turns the toggle on and sees dl and °C in the
+      sheet and in Cook mode, turns it off and sees the originals, and finds
+      no toggle on a metric recipe, on desktop and mobile, in `en` and `sv`.
+
 ## Needs a decision before building
 
 - [ ] **AUTO-13. Receipts that arrive by themselves** `[!]` needs a product
