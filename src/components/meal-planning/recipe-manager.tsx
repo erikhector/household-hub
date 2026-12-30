@@ -47,7 +47,7 @@ import {
   toggleRecipeCookSoonAction,
 } from "@/app/dashboard/meal-planning/recipe-actions";
 import { cn } from "@/lib/utils";
-import { format, plural } from "@/lib/i18n/format";
+import { format, formatDecimal, plural } from "@/lib/i18n/format";
 import type { ActiveShoppingListOption, RecipeData, UseItUpSuggestionData } from "@/components/meal-planning/types";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import type { Locale } from "@/lib/i18n/locales";
@@ -351,6 +351,7 @@ export function RecipeManager({
         {(RecipeForm) => (
           <RecipeForm
             dict={dict}
+            locale={locale}
             mode="create"
             allRecipes={recipes}
             ingredientNames={ingredientNames}
@@ -386,6 +387,7 @@ export function RecipeManager({
         {(RecipeForm) => (
           <RecipeForm
             dict={dict}
+            locale={locale}
             mode="create"
             allRecipes={recipes}
             ingredientNames={ingredientNames}
@@ -559,13 +561,13 @@ function RecipeRow({
       ? format(dict.nutritionCaloriesValue, { value: recipe.caloriesPerServing })
       : null,
     recipe.proteinGramsPerServing != null
-      ? format(dict.nutritionProteinValue, { value: recipe.proteinGramsPerServing })
+      ? format(dict.nutritionProteinValue, { value: formatDecimal(recipe.proteinGramsPerServing, locale, 10) })
       : null,
     recipe.carbsGramsPerServing != null
-      ? format(dict.nutritionCarbsValue, { value: recipe.carbsGramsPerServing })
+      ? format(dict.nutritionCarbsValue, { value: formatDecimal(recipe.carbsGramsPerServing, locale, 10) })
       : null,
     recipe.fatGramsPerServing != null
-      ? format(dict.nutritionFatValue, { value: recipe.fatGramsPerServing })
+      ? format(dict.nutritionFatValue, { value: formatDecimal(recipe.fatGramsPerServing, locale, 10) })
       : null,
   ].filter((part): part is string => part !== null);
   const nutritionSummary = nutritionParts.join(" · ");
@@ -1182,6 +1184,7 @@ function RecipeRow({
         {(MarkCooked) => (
           <MarkCooked
             dict={dict}
+            locale={locale}
             recipe={{ id: recipe.id, name: recipe.name, servings: recipe.servings, mealTypes: recipe.mealTypes }}
             handle={dialogs.cooked}
           />
@@ -1192,6 +1195,7 @@ function RecipeRow({
           missingOpen && (
             <MissingIngredients
               dict={dict}
+              locale={locale}
               recipe={{ id: recipe.id, name: recipe.name, servings: recipe.servings }}
               activeShoppingLists={activeShoppingLists}
               onClose={() => setMissingOpen(false)}
@@ -1204,6 +1208,7 @@ function RecipeRow({
           opened && (
             <RecipeForm
               dict={dict}
+              locale={locale}
               mode="edit"
               recipe={opened.recipe}
               allRecipes={allRecipes}
@@ -1222,6 +1227,7 @@ function RecipeRow({
             opened && (
               <RecipeForm
                 dict={dict}
+                locale={locale}
                 mode="edit"
                 recipe={opened.recipe}
                 allRecipes={allRecipes}

@@ -54,7 +54,7 @@ import {
   ingredientBaseName,
   ingredientNeedsReview,
 } from "@/lib/recipes/ingredient-match";
-import { format, plural } from "@/lib/i18n/format";
+import { format, formatDecimal, plural } from "@/lib/i18n/format";
 import { RECIPE_TAGS, type RecipeTag } from "@/lib/recipe-tags";
 import { MEAL_TYPES, type MealType } from "@/app/dashboard/meal-planning/meal-types";
 import { cn } from "@/lib/utils";
@@ -81,12 +81,12 @@ const initialState: ActionState = {};
 const wrappingXsButtonClass = cn(wrappingButtonClass, "min-h-6 py-0.5");
 const initialImportState: ImportRecipeState = {};
 
-function rowsFromRecipe(recipe: RecipeDetail | undefined): IngredientRow[] {
+function rowsFromRecipe(recipe: RecipeDetail | undefined, locale: string): IngredientRow[] {
   if (!recipe || recipe.ingredients.length === 0) return [blankRow()];
   return recipe.ingredients.map((ingredient) => ({
     uid: ingredient.id,
     name: ingredient.name,
-    quantity: String(ingredient.quantity),
+    quantity: formatDecimal(ingredient.quantity, locale, 10),
     unit: ingredient.unit,
     unitTouched: true,
     linkedItemId: ingredient.inventoryItemId,
@@ -145,7 +145,7 @@ function buildReview(
 // The per-row decision fields the save action reads, appended in the same
 // order as the ingredient inputs already in the form (blank rows included,
 // so the parallel arrays line up).
-function appendDecisions(formData: FormData, rows: IngredientRow[], review: ReviewState | null) {
+function appendDecisions(formData: FormData, rows: IngredientRow[], review: ReviewState | null, locale: string) {
   for (const row of rows) {
     formData.append("ingredientRawText", row.rawText);
     formData.append("ingredientNote", row.note);
@@ -157,7 +157,7 @@ function appendDecisions(formData: FormData, rows: IngredientRow[], review: Revi
     formData.append("ingredientNewCategory", isNew ? decided.newCategory.trim() : "");
     formData.append("ingredientNewUnit", isNew ? decided.newUnit.trim() : "");
     // MATCH-3: what to do about a unit the item can't convert.
-    const choice = decided && review && decided.mode !== "untracked" ? rowUnitChoice(decided, review.items) : null;
+    const choice = decided && review && decided.mode !== "untracked" ? rowUnitChoice(decided, review.items, locale) : null;
     formData.append("ingredientUnitAction", choice?.action ?? "");
     formData.append("ingredientUnitFactor", choice?.action === "remember" ? String(choice.factor ?? "") : "");
     formData.append(
@@ -169,12 +169,12 @@ function appendDecisions(formData: FormData, rows: IngredientRow[], review: Revi
 
 type ComponentRow = { uid: string; componentRecipeId: string; quantity: string };
 
-function componentRowsFromRecipe(recipe: RecipeDetail | undefined): ComponentRow[] {
+function componentRowsFromRecipe(recipe: RecipeDetail | undefined, locale: string): ComponentRow[] {
   if (!recipe) return [];
   return recipe.components.map((component) => ({
     uid: component.id,
     componentRecipeId: component.componentRecipeId,
-    quantity: String(component.quantity),
+    quantity: formatDecimal(component.quantity, locale, 10),
   }));
 }
 
@@ -187,6 +187,7 @@ const mealTypeDictKey = {
 
 export function RecipeFormDialog({
   dict,
+  locale,
   mode,
   recipe,
   allRecipes,
@@ -202,6 +203,7 @@ export function RecipeFormDialog({
   onDelete,
 }: {
   dict: MealPlanningDict;
+  locale: string;
   mode: "create" | "edit";
   /** Edit mode: the recipe as just read from the server, text included. A
    * save replaces every field, so it is never the page's own row, which has
@@ -246,8 +248,8 @@ export function RecipeFormDialog({
   const [instructions, setInstructions] = useState(recipe?.instructions ?? "");
   const [sourceUrl, setSourceUrl] = useState(recipe?.sourceUrl ?? "");
   const [notes, setNotes] = useState(recipe?.notes ?? "");
-  const [ingredients, setIngredients] = useState<IngredientRow[]>(() => rowsFromRecipe(recipe));
-  const [components, setComponents] = useState<ComponentRow[]>(() => componentRowsFromRecipe(recipe));
+  const [ingredients, setIngredients] = useState<IngredientRow[]>(() => rowsFromRecipe(recipe, locale));
+  const [components, setComponents] = useState<ComponentRow[]>(() => componentRowsFromRecipe(recipe, locale));
   // "Paste ingredients": an inline box in the ingredients section (not one
   // more dialog), whose lines become rows only when the user confirms.
   const [pasteOpen, setPasteOpen] = useState(false);
@@ -297,13 +299,13 @@ export function RecipeFormDialog({
     recipe?.caloriesPerServing != null ? String(recipe.caloriesPerServing) : "",
   );
   const [proteinGramsPerServing, setProteinGramsPerServing] = useState(
-    recipe?.proteinGramsPerServing != null ? String(recipe.proteinGramsPerServing) : "",
+    recipe?.proteinGramsPerServing != null ? formatDecimal(recipe.proteinGramsPerServing, locale, 10) : "",
   );
   const [carbsGramsPerServing, setCarbsGramsPerServing] = useState(
-    recipe?.carbsGramsPerServing != null ? String(recipe.carbsGramsPerServing) : "",
+    recipe?.carbsGramsPerServing != null ? formatDecimal(recipe.carbsGramsPerServing, locale, 10) : "",
   );
   const [fatGramsPerServing, setFatGramsPerServing] = useState(
-    recipe?.fatGramsPerServing != null ? String(recipe.fatGramsPerServing) : "",
+    recipe?.fatGramsPerServing != null ? formatDecimal(recipe.fatGramsPerServing, locale, 10) : "",
   );
 
   // Every other household recipe can be added as a sub-recipe — a brand-new
@@ -394,12 +396,12 @@ export function RecipeFormDialog({
         requestFocus("title");
         return {};
       }
-    } else if (review?.rows.some((row) => reviewRowError(row, review.items, dict.ingredientReview))) {
+    } else if (review?.rows.some((row) => reviewRowError(row, review.items, dict.ingredientReview, locale))) {
       setReviewAttempted(true);
       requestFocus("invalid");
       return {};
     }
-    appendDecisions(formData, rows, decided);
+    appendDecisions(formData, rows, decided, locale);
 
     const result = await action(prevState, formData);
     if (!result.error) {
@@ -477,7 +479,7 @@ export function RecipeFormDialog({
         recipe.ingredients.map((ingredient) => ({
           uid: newUid(),
           name: ingredient.name,
-          quantity: String(ingredient.quantity),
+          quantity: formatDecimal(ingredient.quantity, locale, 10),
           unit: ingredient.unit,
           unitTouched: true,
           linkedItemId: null,
@@ -601,27 +603,27 @@ export function RecipeFormDialog({
       setInstructions(recipe?.instructions ?? "");
       setSourceUrl(recipe?.sourceUrl ?? "");
       setNotes(recipe?.notes ?? "");
-      setIngredients(rowsFromRecipe(recipe));
+      setIngredients(rowsFromRecipe(recipe, locale));
       setPasteOpen(false);
       setPasteText("");
       closeRecipeText();
-      setComponents(componentRowsFromRecipe(recipe));
+      setComponents(componentRowsFromRecipe(recipe, locale));
       setTags(new Set(recipe?.tags ?? []));
       setMealTypes(new Set(recipe?.mealTypes ?? []));
       setImportUrl(prefillImportUrl.current);
       setShowNutrition(hasNutrition(recipe));
       setCaloriesPerServing(recipe?.caloriesPerServing != null ? String(recipe.caloriesPerServing) : "");
       setProteinGramsPerServing(
-        recipe?.proteinGramsPerServing != null ? String(recipe.proteinGramsPerServing) : "",
+        recipe?.proteinGramsPerServing != null ? formatDecimal(recipe.proteinGramsPerServing, locale, 10) : "",
       );
       setCarbsGramsPerServing(
-        recipe?.carbsGramsPerServing != null ? String(recipe.carbsGramsPerServing) : "",
+        recipe?.carbsGramsPerServing != null ? formatDecimal(recipe.carbsGramsPerServing, locale, 10) : "",
       );
-      setFatGramsPerServing(recipe?.fatGramsPerServing != null ? String(recipe.fatGramsPerServing) : "");
+      setFatGramsPerServing(recipe?.fatGramsPerServing != null ? formatDecimal(recipe.fatGramsPerServing, locale, 10) : "");
       // After the blank/edit seeding above, so it overrides those values in
       // the same batch. Create mode only: edit has its own recipe.
       if (mode === "create" && initialRecipe) applyImportedRecipe(initialRecipe);
-      if (startAtReview && recipe) void openAtReview(rowsFromRecipe(recipe));
+      if (startAtReview && recipe) void openAtReview(rowsFromRecipe(recipe, locale));
     }
   };
 
@@ -662,7 +664,7 @@ export function RecipeFormDialog({
     setPasteText("");
   };
   const applyPaste = () => {
-    const pasted = rowsFromPastedText(pasteText);
+    const pasted = rowsFromPastedText(pasteText, locale);
     if (pasted.length === 0) return;
     setIngredients((rows) => appendIngredientRows(rows, pasted));
     closePaste();
@@ -911,6 +913,7 @@ export function RecipeFormDialog({
             <IngredientReviewStep
               review={review}
               dict={dict}
+              locale={locale}
               attempted={reviewAttempted}
               onRowChange={updateReviewRow}
               expandMatched={startAtReview}

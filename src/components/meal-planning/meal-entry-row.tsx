@@ -374,7 +374,13 @@ export function MealEntryRow({
       {!cooked && entry.recipeId && (
         <LazyDialog loader={loadMarkCookedDialog} handle={dialogs.markCooked}>
           {(MarkCooked) => (
-            <MarkCooked dict={dict} entry={entry} onPlanLeftovers={onPlanLeftovers} handle={dialogs.markCooked} />
+            <MarkCooked
+              dict={dict}
+              locale={locale}
+              entry={entry}
+              onPlanLeftovers={onPlanLeftovers}
+              handle={dialogs.markCooked}
+            />
           )}
         </LazyDialog>
       )}
