@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.188.4",
+    "date": "2026-12-30",
+    "pr": 2608,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Recipes look right on small phones again: the import buttons in New recipe no longer squeeze their text, and steps no longer show below the buttons in Cook mode. Both also fit the screen when you use large text on your phone.",
+      "sv": "Recepten ser rätt ut på små telefoner igen: texten på importknapparna i Nytt recept trängs inte längre ihop, och stegen syns inte längre under knapparna i matlagningsläget. Båda får också plats på skärmen när du använder stor text i telefonen."
+    }
+  },
+  {
     "version": "0.188.3",
     "date": "2026-12-30",
     "pr": 2594,
