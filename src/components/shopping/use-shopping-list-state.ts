@@ -68,11 +68,13 @@ export function useShoppingTicks({
   list,
   defersToPutAway,
   dict,
+  locale,
   autoAddDict,
 }: {
   list: ShoppingListData;
   defersToPutAway: boolean;
   dict: ShoppingListDict;
+  locale: Locale;
   /** AUTO-8: un-checking a row can drop its item back into low stock and
    * onto "Next shop" — see showAutoAddedToast. */
   autoAddDict: Dictionary["inventory"]["autoAdd"];
@@ -225,7 +227,7 @@ export function useShoppingTicks({
       // toast's action opens the put-away sheet through the same
       // `?putAway=1` the reminder links to (usePutAwayDialog).
       if (result) {
-        showUncountedToast(result.uncounted, dict.putAway, unitLabel, () =>
+        showUncountedToast(result.uncounted, dict.putAway, unitLabel, locale, () =>
           router.replace(`${pathname}?putAway=1`, { scroll: false }),
         );
       }

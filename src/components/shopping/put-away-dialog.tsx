@@ -21,10 +21,10 @@ import type { ItemAliasLike } from "@/lib/item-alias";
 import { createItemResolver } from "@/lib/item-resolve";
 import { putAwayItemsAction, type PutAwayEntry } from "@/app/dashboard/shopping-list/purchase-actions";
 import { showAutoAddedToast } from "@/components/shopping/auto-added-toast";
-import { format, plural } from "@/lib/i18n/format";
+import { format, formatDecimal, plural } from "@/lib/i18n/format";
 import { guardRequest } from "@/components/shared/guard-request";
 import { DialogFormError, useDialogError } from "@/components/shared/use-dialog-form-action";
-import type { Dictionary } from "@/lib/i18n/get-dictionary";
+import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
 import { useUnitLabel } from "@/components/units-provider";
 import { PendingLabel } from "@/components/ui/pending-label";
 import { parseDecimal } from "@/lib/decimal-input";
@@ -66,13 +66,13 @@ type RowState = {
   linkItemId: string;
 };
 
-function initialRows(items: PutAwayItem[]): Record<string, RowState> {
+function initialRows(items: PutAwayItem[], locale: Locale): Record<string, RowState> {
   return Object.fromEntries(
     items.map((item) => [
       item.id,
       {
         choice: "putAway",
-        quantity: String(item.quantity),
+        quantity: formatDecimal(item.quantity, locale, 10),
         expiresAt: "",
         location: "",
         perUnit: "",
@@ -136,6 +136,7 @@ export function PutAwayDialog({
   inventoryItems,
   aliases,
   dict,
+  locale,
   autoAddDict,
 }: {
   open: boolean;
@@ -159,6 +160,7 @@ export function PutAwayDialog({
   /** MATCH-5: the household's learned names, for the picker's guess. */
   aliases: ItemAliasLike[];
   dict: Dictionary["shoppingList"];
+  locale: Locale;
   autoAddDict: Dictionary["inventory"]["autoAdd"];
 }) {
   const unitLabel = useUnitLabel();
@@ -166,7 +168,7 @@ export function PutAwayDialog({
   const [pending, startTransition] = useTransition();
   const error = useDialogError(open);
   const [carryOver, setCarryOver] = useState(true);
-  const [rows, setRows] = useState(() => initialRows(items));
+  const [rows, setRows] = useState(() => initialRows(items, locale));
   // UX-81: rows open collapsed to one line, since the defaults are right for
   // most of a trip; "Edit" reveals the choice and the stock fields.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -175,7 +177,7 @@ export function PutAwayDialog({
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      setRows(initialRows(items));
+      setRows(initialRows(items, locale));
       setExpanded(new Set());
       setForAll({ open: false, expiresAt: "", location: "" });
       error.clear();
@@ -202,10 +204,10 @@ export function PutAwayDialog({
 
   // Items that arrived while the dialog was open (someone else ticked more)
   // get a default row rather than being silently left out.
-  const rowFor = (item: PutAwayItem): RowState => rows[item.id] ?? initialRows([item])[item.id];
+  const rowFor = (item: PutAwayItem): RowState => rows[item.id] ?? initialRows([item], locale)[item.id];
 
   function update(item: PutAwayItem, patch: Partial<RowState>) {
-    setRows((prev) => ({ ...prev, [item.id]: { ...(prev[item.id] ?? initialRows([item])[item.id]), ...patch } }));
+    setRows((prev) => ({ ...prev, [item.id]: { ...(prev[item.id] ?? initialRows([item], locale)[item.id]), ...patch } }));
   }
 
   // Rows with no value of their own (or still the old "for all" value)
@@ -218,7 +220,7 @@ export function PutAwayDialog({
     setRows((prev) => {
       const next = { ...prev };
       for (const item of items) {
-        const row = next[item.id] ?? initialRows([item])[item.id];
+        const row = next[item.id] ?? initialRows([item], locale)[item.id];
         const unset = row[field] === "" && !(field === "location" && item.location);
         if (unset || (previous !== "" && row[field] === previous)) next[item.id] = { ...row, [field]: value };
       }
@@ -384,7 +386,7 @@ export function PutAwayDialog({
                     <p className="min-w-0 flex-1 text-sm font-medium break-words">
                       {item.name}
                       <span className="ml-2 font-normal text-muted-foreground tabular-nums">
-                        {format(t.rowQuantity, { quantity: row.quantity || String(item.quantity), unit: unitLabel(item.unit) })}
+                        {format(t.rowQuantity, { quantity: row.quantity || formatDecimal(item.quantity, locale, 10), unit: unitLabel(item.unit) })}
                       </span>
                       {item.estimatedPrice != null && (
                         <span className="ml-2 font-normal text-muted-foreground tabular-nums">

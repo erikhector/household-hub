@@ -21,7 +21,7 @@ import { RowQuantityStepper } from "@/components/shopping/row-quantity-stepper";
 import { guardRequest } from "@/components/shared/guard-request";
 import { settleOptimisticAction } from "@/components/shared/settle-optimistic-action";
 import { applyRowQuantityChange, type RowQuantityChange } from "@/lib/shopping/row-quantity-step";
-import { format, formatDecimal } from "@/lib/i18n/format";
+import { format, formatDecimal, formatTwoDecimals } from "@/lib/i18n/format";
 import { useTickFeedback } from "@/lib/tick-feedback";
 import { SwipeRow } from "@/components/shared/swipe-row";
 import { RowActionsMenu } from "@/components/shared/row-actions-menu";
@@ -337,7 +337,7 @@ export function ShoppingRow({
                 dict={dict.rowQuantity}
               />
             )}
-            <PriceTag item={item} editable={editable} isPending={isPending} startTransition={startTransition} numberFormat={numberFormat} dict={dict} hideAddOnPhone={priceInMenu} />
+            <PriceTag item={item} editable={editable} isPending={isPending} startTransition={startTransition} numberFormat={numberFormat} locale={locale} dict={dict} hideAddOnPhone={priceInMenu} />
             {editable && (
               <>
                 <ShoppingItemEditTriggers
@@ -356,6 +356,7 @@ export function ShoppingRow({
                       categories={categories}
                       units={units}
                       dict={dict}
+                      locale={locale}
                       handle={editHandle}
                     />
                   )}
@@ -462,6 +463,7 @@ function PriceTag({
   isPending,
   startTransition,
   numberFormat,
+  locale,
   dict,
   hideAddOnPhone = false,
 }: {
@@ -470,11 +472,12 @@ function PriceTag({
   isPending: boolean;
   startTransition: (fn: () => void) => void;
   numberFormat: Intl.NumberFormat;
+  locale: string;
   dict: ShoppingListDict;
   hideAddOnPhone?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(() => (item.estimatedPrice != null ? String(item.estimatedPrice) : ""));
+  const [draft, setDraft] = useState(() => (item.estimatedPrice != null ? formatTwoDecimals(item.estimatedPrice, locale) : ""));
   // UX-202: a bad price (or the server's refusal) shows under the field,
   // in the app's language, with the typed value kept — not as a toast that
   // lands behind the Next up dock on a phone, nor the browser's own bubble.
@@ -503,7 +506,7 @@ function PriceTag({
         data-price-edit
         disabled={isPending}
         onClick={() => {
-          setDraft(item.estimatedPrice != null ? String(item.estimatedPrice) : "");
+          setDraft(item.estimatedPrice != null ? formatTwoDecimals(item.estimatedPrice, locale) : "");
           setError(null);
           setEditing(true);
         }}

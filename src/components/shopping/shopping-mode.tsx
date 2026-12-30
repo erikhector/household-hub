@@ -10,7 +10,7 @@ import { ChevronDown, ChevronUp, Circle, CircleCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { format, plural } from "@/lib/i18n/format";
-import type { Dictionary } from "@/lib/i18n/get-dictionary";
+import type { Dictionary, Locale } from "@/lib/i18n/get-dictionary";
 import type { NextUp, ShoppingProgress } from "@/lib/shopping/shopping-progress";
 import { useUnitLabel } from "@/components/units-provider";
 import { formatShoppingItemLabel } from "@/lib/shopping-list-text";
@@ -120,6 +120,7 @@ export function NextUpDock<T extends DockItem>({
   next,
   progress,
   dict,
+  locale,
   urgentLabel,
   onTick,
   finish,
@@ -127,6 +128,7 @@ export function NextUpDock<T extends DockItem>({
   next: NextUp<T> | null;
   progress: ShoppingProgress;
   dict: ShoppingModeDict;
+  locale: Locale;
   /** GAP-86: the list row's "Urgent" badge text, repeated on the dock row. */
   urgentLabel: string;
   onTick: (item: T) => void;
@@ -296,7 +298,7 @@ export function NextUpDock<T extends DockItem>({
           )}
         >
           {rows.map(({ item, ticked }, index) => {
-            const text = formatShoppingItemLabel(item, unitLabel);
+            const text = formatShoppingItemLabel(item, unitLabel, locale);
             // GAP-86: a dock row is only ever pending, so the flag is current.
             const urgent = !!item.urgent;
             return (

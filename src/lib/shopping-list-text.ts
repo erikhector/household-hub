@@ -15,19 +15,19 @@ export function isDefaultAmount(quantity: number, unit: string): boolean {
 }
 
 /**
- * "Milk × 2 l", or just "Bananas" for the default 1 pcs. With a `locale`
- * the amount uses its decimal separator, so a Swedish row reads "mjölk ×
- * 1,5 l" the way it was typed (UX-200). Ungrouped, like the item page's
+ * "Milk × 2 l", or just "Bananas" for the default 1 pcs. The amount uses
+ * the locale's decimal separator, so a Swedish row reads "mjölk × 1,5 l"
+ * the way it was typed (UX-200). The locale is required so that no caller
+ * can leave it out and show "1.5" (UX-236). Ungrouped, like the item page's
  * amounts, so "1000 g" stays as entered.
  */
 export function formatShoppingItemLabel(
   item: { name: string; quantity: number; unit: string },
   unitLabel: (unit: string) => string,
-  locale?: string,
+  locale: string,
 ): string {
   if (isDefaultAmount(item.quantity, item.unit)) return item.name;
-  const amount = locale ? formatDecimal(item.quantity, locale, 10) : item.quantity;
-  return `${item.name} × ${amount} ${unitLabel(item.unit)}`;
+  return `${item.name} × ${formatDecimal(item.quantity, locale, 10)} ${unitLabel(item.unit)}`;
 }
 
 export type ShoppingListTextGroup = {
