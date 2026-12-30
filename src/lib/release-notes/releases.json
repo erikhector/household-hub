@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.188.3",
+    "date": "2026-12-30",
+    "pr": 2594,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "On phones, \"Next up\" now moves out of the way while you type a price or add an item to your shopping list, so you can always see what you're typing.",
+      "sv": "På mobilen flyttar sig \"Näst på tur\" nu undan när du skriver ett pris eller lägger till en vara på inköpslistan, så att du alltid ser vad du skriver."
+    }
+  },
+  {
     "version": "0.188.2",
     "date": "2026-12-30",
     "pr": 2591,
