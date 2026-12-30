@@ -7268,6 +7268,10 @@ imported recipe" requirement.
   `photo.test.ts`, `recipe-photo-actions.test.ts`; e2e:
   `e2e/recipe-photo-import.spec.ts` (the action is mocked; Playwright's
   webServer sets a placeholder `GEMINI_API_KEY` so the button shows).
+  The button and "Paste a recipe" share a row where both labels fit and
+  stack where they don't (most phones); a label too long for
+  the row at 200% text wraps inside its button (UX-238,
+  `e2e/ux-238.mobile.spec.ts`).
 - **Paste a recipe (GAP-100)**: a "Paste a recipe" button beside "Import
   from a photo" (create and edit, always shown) opens a text box in the
   same import section for a recipe from a message, an email, a PDF or a
@@ -8714,6 +8718,10 @@ is a full-screen read view for cooking from a phone.
   denied it silently does nothing.
 - **Closing**: a full-width "Close" button at the bottom of the scroller
   (thumb zone) and Escape; the round close icon is dropped in favour of it.
+- **Bottom bar (UX-238)**: "Next step" and "Close" stick to the screen's
+  bottom edge on phones, padded by the safe area. The bar covers the
+  scroller's bottom padding, as `DialogFooter` does, so no step or
+  ingredient shows below it (`e2e/ux-238.mobile.spec.ts`).
 - **Progress, Next step and Done (UX-94)**: closing (the Close button,
   Escape, the back gesture or a swipe down) with a timer running or a step
   ticked asks "Stop cooking?" first ("Your timer will stop and your ticked

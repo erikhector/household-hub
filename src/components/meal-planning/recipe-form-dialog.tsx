@@ -3,10 +3,11 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Camera, ClipboardPaste, FileText, Link2, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Button, wrappingButtonClass } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DecimalInput } from "@/components/shared/decimal-input";
 import { Label } from "@/components/ui/label";
+import { PendingLabel } from "@/components/ui/pending-label";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
 import { Textarea } from "@/components/ui/textarea";
@@ -766,6 +767,10 @@ export function RecipeFormDialog({
               {importPending ? dict.importing : dict.importButton}
             </Button>
           </div>
+          {/* UX-238: flex-auto, not flex-1, so each button starts at its
+              label's width and the row wraps when both don't fit (most
+              phones). flex-1 starts at 0, where the button's min-w-11 lets
+              it shrink below its label instead. */}
           <div className="flex flex-wrap gap-2">
             {photoImportConfigured && (
               <>
@@ -785,12 +790,13 @@ export function RecipeFormDialog({
                 <Button
                   type="button"
                   variant="outline"
-                  className="flex-1"
+                  className={cn("flex-auto", wrappingButtonClass)}
                   disabled={photoPending}
                   onClick={() => photoInputRef.current?.click()}
                 >
                   <Camera className="size-3.5" />
-                  {photoPending ? dict.importPhotoReading : dict.importPhotoButton}
+                  {/* Keeps its width while reading, or the row could unwrap. */}
+                  <PendingLabel pending={photoPending} idle={dict.importPhotoButton} busy={dict.importPhotoReading} />
                 </Button>
               </>
             )}
@@ -798,7 +804,7 @@ export function RecipeFormDialog({
               ref={recipeTextButtonRef}
               type="button"
               variant="outline"
-              className="flex-1"
+              className={cn("flex-auto", wrappingButtonClass)}
               aria-expanded={recipeTextOpen}
               aria-controls="recipe-paste-text-panel"
               onClick={() => (recipeTextOpen ? closeRecipeText() : setRecipeTextOpen(true))}

@@ -264,7 +264,9 @@ function CookModeContent({
       showCloseButton={false}
       // Fills the screen on every size: overrides the bottom-sheet / centred
       // modal geometry. The dialog stays the one scroll container.
-      className="inset-0 h-dvh max-h-none content-start gap-6 rounded-none p-4 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:inset-0 sm:h-dvh sm:max-h-none sm:w-full sm:max-w-none sm:translate-x-0 sm:translate-y-0 sm:rounded-none sm:p-8 sm:pb-8"
+      // No bottom padding on a phone: the bottom bar ends at the screen's
+      // edge and pads itself (UX-238).
+      className="inset-0 h-dvh max-h-none content-start gap-6 rounded-none p-4 pt-[max(1.25rem,env(safe-area-inset-top))] pb-0 sm:inset-0 sm:h-dvh sm:max-h-none sm:w-full sm:max-w-none sm:translate-x-0 sm:translate-y-0 sm:rounded-none sm:p-8 sm:pb-8"
     >
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
         <div>
@@ -470,19 +472,22 @@ function CookModeContent({
 
         {/* Sticky at the bottom of the scroller, where a thumb is (M2): the
             one way out stays reachable however long the recipe is, and clears
-            the home indicator (M9) because the bar pads itself by the inset. */}
-        <div className="sticky bottom-0 -mx-4 flex flex-col gap-2 bg-popover px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:-mx-8 sm:px-8">
+            the home indicator (M9) because the bar pads itself by the inset.
+            UX-238: sticky stops at the scroller's bottom padding, so with
+            `bottom-0` the steps showed in a strip under the bar. The negative
+            offset and margin cover that padding, as in DialogFooter. */}
+        <div className="sticky bottom-[calc(-1*max(1rem,env(safe-area-inset-bottom)))] -mx-4 -mb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col gap-2 bg-popover px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:-bottom-4 sm:-mb-4 sm:pb-2">
           {/* UX-94: the one primary action is whatever comes next. Mid-recipe
               it ticks the current step and moves on; after the last step it
               records the meal (a planned one, or today's from the recipe
               list). */}
           {current != null && (
-            <Button type="button" size="lg" className="h-auto min-h-14 w-full py-3 text-lg whitespace-normal" onClick={nextStep}>
+            <Button type="button" size="lg" className="h-auto min-h-14 w-full py-3 text-lg whitespace-normal max-sm:h-auto pointer-coarse:h-auto" onClick={nextStep}>
               {dict.cookNextStep}
             </Button>
           )}
           {current == null && onDone && (
-            <Button type="button" size="lg" className="h-auto min-h-14 w-full py-3 text-lg whitespace-normal" onClick={onDone}>
+            <Button type="button" size="lg" className="h-auto min-h-14 w-full py-3 text-lg whitespace-normal max-sm:h-auto pointer-coarse:h-auto" onClick={onDone}>
               <Check aria-hidden />
               {dict.cookDone}
             </Button>
