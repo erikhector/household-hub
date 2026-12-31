@@ -159,30 +159,6 @@ Parallel-safe except where noted.
       Acceptance: `npx playwright test e2e/receipt-scan-dropped.spec.ts
       --project=mobile --repeat-each=30` passes 30/30, and the cause is
       named in the PR.
-- [ ] **MAINT-147. Flaky: an invite email sent right after the link appears
-      does nothing** (medium, S) — `e2e/localised-errors.spec.ts:72`, "a
-      failed invite email says so in the user's language", on `desktop`.
-      Three desktop runs on eaecdf74 (release #2634, 2026-12-31): `en` and
-      `sv` both failed in the full local run, `sv` failed and passed on its
-      retry in GitHub shard 1/3, and a local re-run of the spec passed. Not
-      seen before UX-241 (#2624). Failing assertion: line 82, the
-      `emailNotConfigured` alert in the dialog isn't found after 5 s. The
-      page snapshot shows the link, the typed address and Send, but no error.
-      Likely cause, read from the code and not yet reproduced: in
-      `src/components/household/invite-button.tsx`, `loadLink` calls
-      `setReady(true)` after an `await` inside its transition, so the email
-      form can show while `isPending` is still true. Send is disabled until
-      that clears, and the browser ignores Enter in a form whose submit
-      button is disabled, so `handleSend` never runs. A person who presses
-      Enter that early sees nothing happen and has to press again. Fix the
-      app so an early submit isn't dropped, not the test: no longer wait,
-      skip, retry or looser assertion.
-      Acceptance: a forced reproduction fails before the fix and passes
-      after it. It has to widen the gap between `setReady(true)` and
-      `isPending` going false; delaying the `createInviteAction` response
-      does not, since the form only shows after it. `npx playwright test
-      e2e/localised-errors.spec.ts --project=desktop --repeat-each=30`
-      passes 30/30, and the cause is named in the PR.
 - [ ] **MAINT-148. Flaky: a due item's row is 68 px tall on Budget
       Overview** (low, S) — `e2e/budget-overview.spec.ts:26`, "Overview shows
       each number once and keeps due items to one line", on `mobile`. Failed

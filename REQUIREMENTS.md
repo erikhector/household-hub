@@ -759,6 +759,11 @@ says so and never offers one that is spoken for:
 - A mistyped address and any refusal from `sendInviteEmailAction` are worded
   under the email field (`FieldError`, `noValidate`, `aria-invalid`), which
   keeps what was typed.
+- The dialog is ready for the next step as soon as an action has answered
+  (MAINT-147). Making a link also refreshes the page behind the dialog, so
+  the pending flags are plain state: `useTransition` would stay pending until
+  that refresh had streamed in, and Enter does nothing in a form whose Send
+  button is still disabled.
 
 `e2e/invite-links.spec.ts` covers the dialog, with the email send answered in
 the browser so nothing is ever sent.
