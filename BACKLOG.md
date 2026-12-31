@@ -137,6 +137,95 @@ Parallel-safe except where noted.
 
 ### UX
 
+- [ ] **UX-240. Don't link a shopping item to an unrelated pantry item on Save** (impact: high, effort: S) —
+      editing anything on an unlinked shopping row also links it to
+      whatever pantry item sorts first. The next tick then adds stock to
+      the wrong item, and the link teaches "apples" as an alias, so later
+      adds link wrongly too. Breaks principle 5 (User control: automation
+      suggests, the user decides) and M5: nothing says a link was made.
+      Reproduced on Pixel 7 with the seeded list
+      (`/dashboard/shopping-list/[id]`): Apples › ⋯ › Edit opens with
+      "crème fraiche · Dairy & eggs" chosen under "Inventory link".
+      Changing the amount from 6 to 7 and saving linked Apples to crème
+      fraiche. Screenshots `dialogs-mobile-dashboard-shopping-list-id--6-Match-item.png`
+      and its `dialogs-desktop-…--8-` twin show the same preselection.
+      Cause: `src/components/shopping/shopping-item-form-dialog.tsx:219` and
+      `:241` fall back to `orderedItems[0]`, which is simply the first item
+      by name when `findInventoryMatches` (`:205`) finds nothing. `handleSave`
+      (`:271`) links whatever is selected. From the code, not run:
+      - "Unlink" sets the same fallback (`handleUnlink`), so Unlink then
+        Save links the row again.
+      - With an empty pantry `linkMode` starts as "new", so saving any edit
+        creates a pantry item nobody asked for.
+      Fix: link or create only what the person picked in this opening of
+      the sheet. Start the picker empty with a placeholder; real matches
+      may still be listed first as suggestions. Save must work with nothing
+      picked (it is disabled today when the picker is empty), leaving the
+      row unlinked.
+      Acceptance: an e2e spec on `desktop` and `mobile`: edit the amount of
+      an unlinked item that matches nothing, save, reload: the new amount
+      shows and the row still says "Match item". Unlink then Save stays
+      unlinked. With an empty pantry, an amount edit adds no pantry item.
+      Picking an item and saving still links it.
+- [ ] **UX-241. Give every invite its own working link** (impact: high, effort: S) —
+      an invite link works once, but "Invite member" keeps showing the same
+      one until the page is reloaded. Inviting two people in one visit
+      sends both the same link, and the second to use it gets "Invalid
+      invite". Breaks principle 7 (prevent errors) and M5: "Invite sent"
+      is shown for a link that will stop working.
+      Reproduced on `/dashboard/household`, Pixel 7 and 320 px:
+      - Open Invite member, close it, close that invite under "Pending
+        invites", open Invite member again: the closed link is offered, and
+        opening it shows "Invalid invite".
+      - The same after the invite has been used (set in the database while
+        the page stayed open). Sending it by email then toasts "This invite
+        link is invalid or has expired", with no way to get a new one from
+        the dialog.
+      Cause: `src/components/household/invite-button.tsx:52`
+      (`if (next && !link) createLink()`) never drops `link` and `token`.
+      After a successful send (`handleSend`) the same token stays for the
+      next address, from the code.
+      Fix: after a successful email, the next address gets its own invite,
+      and the dialog says the link shown is for one person. On reopening,
+      reuse the link only while it is still unused, unexpired and unsent;
+      otherwise make a new one. Don't make one on every opening: each adds
+      a row to "Pending invites".
+      In the same form, a mistyped address ("anna@") gets the browser's own
+      bubble, in the browser's language, and a server refusal is only a
+      toast behind which the field looks fine. Word both under the field
+      (`FieldError`, `noValidate`), as UX-183b did for the other household
+      forms; that slice missed this one.
+      Acceptance: an e2e spec on `desktop` and `mobile`: closing the
+      pending invite and reopening the dialog shows a different link, which
+      opens the join form. Reopening with the invite still unused shows the
+      same link and adds no pending invite. A unit or e2e check with email
+      stubbed shows two sends carry different tokens. In `en` and `sv`,
+      "anna@" shows a dictionary message under the field with
+      `aria-invalid`, and keeps what was typed.
+- [ ] **UX-242. Keep a repeating task's edit sheet usable on small phones** (impact: med, effort: S) —
+      its sticky footer stacks four full-width buttons (Save, Cancel,
+      Delete, Skip this time), so the form gets what is left. Breaks M6
+      (one task per screen), and M2: Delete sits 8 px above Skip, which
+      people use often.
+      Measured on `/dashboard/tasks`, opening an open repeating task: the
+      footer is 233 px tall. That is 48% of the 483 px sheet at 320×568,
+      and 55% of the 425 px sheet at 412×500 (about what a keyboard leaves
+      on a Pixel 7). A one-off task has three buttons, and Delete is last.
+      Cause: `src/components/tasks/task-form-dialog.tsx:617-667`. Skip was
+      added (GAP-60) ahead of Delete in a footer that is `flex-col-reverse`
+      on phones, so it landed under Delete, though the comment there still
+      says Delete is last.
+      Fix: on phones, keep only Save and Cancel in the sticky footer, side
+      by side or stacked. Put "Skip this time" and then Delete at the end
+      of the scrolling form, apart from each other. From `sm` the footer
+      stays as it is. Keep Skip's and Delete's hand-off to the row's own
+      buttons and their Undo toasts.
+      Acceptance: an e2e spec on `mobile`, also at 320×568, in `en` and
+      `sv`: with a repeating task's sheet open, the footer holds two
+      buttons and is under 130 px tall. "Skip this time" and Delete can be
+      scrolled to, are at least 44 px tall, are not next to Save, and
+      still show their Undo toasts. `task-skip.spec.ts` keeps passing.
+
 ---
 
 ## Phase 2 — schema changes, one at a time
