@@ -96,6 +96,8 @@ export function InviteButton({ dict }: { dict: Dictionary["household"]["invite"]
         setError(result.error);
       } else {
         setInvite(result);
+        // A refusal under the email field was about the old link.
+        setSendError(null);
         // Two links differ by a few characters in the middle of the field,
         // so the swap is said out loud (M5).
         toast.success(dict.newLinkReady);

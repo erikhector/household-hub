@@ -191,6 +191,31 @@ test("a New link that fails says so and keeps the link shown", async ({ page }) 
   await expect(dialog.getByRole("alert")).toHaveCount(0);
 });
 
+// The real action refuses the send before any email is attempted, because the
+// invite is gone.
+test("New link clears the old link's refusal from the email field", async ({ page }) => {
+  await gotoHousehold(page);
+  const { dialog, link, email } = await openInvite(page);
+  const first = await link.inputValue();
+  // Another member closes the invite while the dialog is open.
+  await withDb((c) =>
+    c.query(`DELETE FROM "Invitation" WHERE token = $1 AND "householdId" = $2`, [
+      hashToken(first.split("/").pop()!),
+      E2E_HOUSEHOLD.id,
+    ]),
+  );
+
+  await send(dialog, email, "anna@squirrel.test");
+  await expect(dialog.getByRole("alert")).toHaveText(en.errors.inviteLinkInvalid);
+  await expect(email).toHaveAttribute("aria-invalid", "true");
+
+  await dialog.getByRole("button", { name: t.newLink, exact: true }).click();
+  await expect(link).not.toHaveValue(first);
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await expect(email).not.toHaveAttribute("aria-invalid", "true");
+  await expect(email).toHaveValue("anna@squirrel.test");
+});
+
 // The e2e server has no Resend key, and the send is answered here at the
 // Server Action POST (as in recipe-photo-import.spec.ts), so no email is ever
 // sent. Creating a link still reaches the server.

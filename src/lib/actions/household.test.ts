@@ -1826,10 +1826,6 @@ describe("invite inviter name (UX-62)", () => {
   });
 });
 
-// SEC-16: like reset and verification tokens (SEC-8), an invite is stored
-// as sha256(token), so a read-only leak of the table can't be turned into
-// /join/<token> links. Only the link the inviter is shown carries the raw
-// token, and every lookup hashes what the URL or dialog sends back.
 // UX-241: the Invite dialog hands back the link it showed last. It gets the
 // same one while it still works, and a new invite once it doesn't.
 describe("createInviteAction with the dialog's last token (UX-241)", () => {
@@ -1888,6 +1884,10 @@ describe("createInviteAction with the dialog's last token (UX-241)", () => {
   });
 });
 
+// SEC-16: like reset and verification tokens (SEC-8), an invite is stored
+// as sha256(token), so a read-only leak of the table can't be turned into
+// /join/<token> links. Only the link the inviter is shown carries the raw
+// token, and every lookup hashes what the URL or dialog sends back.
 describe("invite tokens are stored hashed (SEC-16)", () => {
   it("createInviteAction stores a 64-character hex hash and returns the raw token", async () => {
     requireHouseholdMock.mockResolvedValue({ userId: "user-1", household: { id: "household-1", name: "The Hectors" } });
