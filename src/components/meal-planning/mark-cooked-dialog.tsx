@@ -20,10 +20,11 @@ import {
   undoMarkRecipeCookedTodayAction,
 } from "@/app/dashboard/meal-planning/cooking-actions";
 import { mealTypeForCook, type MealType } from "@/app/dashboard/meal-planning/meal-types";
-import { toLocalDateKey } from "@/lib/local-date";
+import { todayLocalDateKey, toLocalDateKey } from "@/lib/local-date";
 import { PortionStepper } from "@/components/meal-planning/portion-stepper";
 import { undoAutoAddedItemsAction } from "@/app/dashboard/shopping-list/item-actions";
 import { Input } from "@/components/ui/input";
+import { Radio } from "@/components/ui/radio";
 import { suggestLeftoversDayAction } from "@/app/dashboard/meal-planning/planner-actions";
 import { toDateKey } from "@/app/dashboard/meal-planning/date-utils";
 import { format, plural } from "@/lib/i18n/format";
@@ -87,6 +88,8 @@ export function MarkCookedDialog({
   entry,
   recipe,
   onPlanLeftovers,
+  plannedDayLabel,
+  cookedToday = false,
   handle,
   onDismissed,
 }: {
@@ -95,6 +98,13 @@ export function MarkCookedDialog({
   /** Planned meals only; the recipe sheet has no planner to plan them on
    * (the leftovers still land in Meal prep). */
   onPlanLeftovers?: (request: PlanLeftoversRequest) => void;
+  /** GAP-114: the meal's day ("Mon, Dec 28"), offered under "Cooked on" when
+   * a meal from an earlier day has leftovers. Left out by week picks' "Mark
+   * as cooked today", which has already said when. */
+  plannedDayLabel?: string;
+  /** Opened by Cook mode's Done: "Cooked on" starts on today, not the
+   * planned day. */
+  cookedToday?: boolean;
   /** Opened from the planner row's sheet, so no trigger of its own. */
   handle: DialogHandle;
   /** Week picks: closed without marking it cooked (Escape, the X, a swipe
@@ -120,6 +130,14 @@ export function MarkCookedDialog({
   // Controlled (like the quantity inputs) so a rejected submit doesn't wipe
   // what was typed — React resets an uncontrolled form after its action runs.
   const [leftoverServings, setLeftoverServings] = useState("");
+  // GAP-114: today on the user's own clock, taken when the dialog opens, and
+  // the "Cooked on" they picked (null until they do, so it follows whatever
+  // opened the dialog).
+  const [openedOn, setOpenedOn] = useState("");
+  const [pickedCookDay, setPickedCookDay] = useState<"planned" | "today" | null>(null);
+  const cookDay = pickedCookDay ?? (cookedToday ? "today" : "planned");
+  // Only leftovers carry the day, so without any it isn't asked.
+  const asksCookDay = !!entry && !!plannedDayLabel && entry.date < openedOn && Number(leftoverServings) > 0;
   // GAP-49: a meal planned from a meal-prep batch was cooked when the batch
   // was, so "Eaten" only marks it consumed: no ingredient checklist (the
   // batch's own ingredients came off at prep time) and no leftovers field.
@@ -264,6 +282,8 @@ export function MarkCookedDialog({
     // Always recompute on open — inventory or the meal plan may have
     // changed since this was last shown (mirrors MissingIngredientsDialog).
     setLeftoverServings("");
+    setOpenedOn(todayLocalDateKey());
+    setPickedCookDay(null);
     if (fromBatch) {
       setItems(null);
       setPreviewError(null);
@@ -441,6 +461,28 @@ export function MarkCookedDialog({
               />
               <p className="text-xs text-muted-foreground">{dict.leftoverServingsHint}</p>
             </div>
+
+            {asksCookDay && (
+              <fieldset className="flex flex-col gap-1">
+                <legend className="text-sm font-medium">{dict.cookedOnLabel}</legend>
+                <div className="flex flex-wrap gap-x-6 gap-y-2">
+                  {(["planned", "today"] as const).map((value) => (
+                    <label
+                      key={value}
+                      className="flex items-center gap-2 text-sm max-sm:min-h-11 pointer-coarse:min-h-11"
+                    >
+                      <Radio
+                        name="cookDay"
+                        value={value}
+                        checked={cookDay === value}
+                        onChange={() => setPickedCookDay(value)}
+                      />
+                      {value === "planned" ? plannedDayLabel : dict.cookedOnToday}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
 
             <DialogFormError state={state} />
             <DialogFooter>

@@ -45,6 +45,7 @@ import { findSessionMemberId } from "@/app/dashboard/meal-planning/prep-assign";
 import { clearCookSoon } from "@/app/dashboard/meal-planning/cook-soon";
 import { itemLineEstimate } from "@/lib/shopping/unit-price";
 import { invalidateHome } from "@/lib/household-cache";
+import { todayKey } from "@/lib/mcp/context";
 import { INTERACTIVE_TX_OPTIONS } from "@/lib/db-transaction";
 import { canonicalUnit, convertForItem } from "@/lib/units";
 import { normalizeDecimal } from "@/lib/decimal-input";
@@ -447,6 +448,7 @@ async function loadCookableEntry(entryId: string, householdId: string) {
     where: { id: entryId, mealPlan: { householdId } },
     select: {
       id: true,
+      date: true,
       recipeId: true,
       portions: true,
       consumedAt: true,
@@ -492,6 +494,10 @@ export async function previewCookedRecipeAction(
 // than what was posted) and the in-place fixes it saved, with their earlier
 // values (`fixes`, CookFixesUndo).
 export type CookedUndo = { taken: { itemId: string; quantity: number }[]; fixes?: CookFixesUndo };
+
+// GAP-114: which day a planned meal was cooked, its planned day or today.
+// Never a date: the day itself is read from the entry. Left out means today.
+const cookDaySchema = z.enum(["planned", "today"]).nullable();
 
 // Thrown inside markMealEntryCookedAction's transaction to roll it back
 // when another cook has already claimed the entry.
@@ -544,6 +550,17 @@ export async function markMealEntryCookedAction(
   }
   const leftoverServings = !fromBatch && parsedLeftovers.success ? parsedLeftovers.data : 0;
 
+  // GAP-114: a meal logged after its day dates its leftovers by the day it
+  // was planned for, when the cook says that's when it was made. Only a day
+  // before the user's own today counts: today's meal keeps the time of the
+  // tap, and nobody has cooked a future one on its day yet.
+  const parsedCookDay = cookDaySchema.safeParse(formData.get("cookDay"));
+  if (!parsedCookDay.success) return await fail("invalidValue");
+  const earlierCookDay =
+    parsedCookDay.data === "planned" && leftoverServings > 0 && toDateKey(entry.date) < (await todayKey())
+      ? entry.date
+      : null;
+
   const rows = fromBatch ? [] : parseCookedRows(formData);
   // The dialog's in-place fixes ("Same as…", "Don't track", "Remember"),
   // saved with the cook so the next one needs none of them.
@@ -569,7 +586,9 @@ export async function markMealEntryCookedAction(
       // One timestamp for the claim and any leftovers batch below: the
       // MCP record_prep retry guard (recentPrep) recognises a cook's
       // leftovers by exactly this match, so a real prep made seconds after
-      // a cook isn't mistaken for them.
+      // a cook isn't mistaken for them. (Leftovers dated to an earlier day
+      // are too old for that guard to look at.) Always the moment of the
+      // tap: cook_recipe's own retry guard (recentCook) reads consumedAt.
       const cookedAt = new Date();
       const claimed = await tx.mealPlanEntry.updateMany({
         where: { id: entry.id, consumedAt: null },
@@ -589,6 +608,7 @@ export async function markMealEntryCookedAction(
       // on the planner's batch list, instead of a "Leftovers: …" inventory
       // row nothing could plan from.
       if (leftoverServings > 0 && entry.recipeId) {
+        const batchCookedAt = earlierCookDay ?? cookedAt;
         const batch = await tx.preparedBatch.create({
           data: {
             householdId: household.id,
@@ -596,8 +616,8 @@ export async function markMealEntryCookedAction(
             cookedByMemberId: await findSessionMemberId(tx, household.id, userId),
             totalPortions: leftoverServings,
             remainingPortions: leftoverServings,
-            cookedAt,
-            expiryDate: defaultBatchExpiry(cookedAt),
+            cookedAt: batchCookedAt,
+            expiryDate: defaultBatchExpiry(batchCookedAt),
           },
           select: { id: true },
         });
@@ -805,6 +825,9 @@ export async function markRecipeCookedTodayAction(
   }
 
   formData.set("entryId", entryId);
+  // GAP-114: `date` is the day it was cooked (cook_recipe can name an
+  // earlier one), so any leftovers are dated by it. Today's keeps the tap.
+  formData.set("cookDay", "planned");
   const result = await markMealEntryCookedAction(prevState, formData);
   if (result.error) {
     // A planned meal stays planned: only a meal this cook created goes.

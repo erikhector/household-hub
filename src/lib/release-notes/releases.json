@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.189.0",
+    "date": "2026-12-31",
+    "pr": 2617,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "When you mark an earlier day's meal as cooked and have leftovers, you can now choose whether you cooked it on the planned day or today. The leftovers then get the right eat-by date in Meal prep.",
+      "sv": "När du markerar en måltid från en tidigare dag som lagad och har portioner över kan du nu välja om du lagade den på den planerade dagen eller idag. Då får resterna rätt ät senast-datum under Matlådor."
+    }
+  },
+  {
+    "version": "0.188.5",
+    "date": "2026-12-30",
+    "pr": 2612,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "If your connection drops while you're planning meals, Squirrel now tells you and keeps the recipe or meal you typed, so you can try again.",
+      "sv": "Om uppkopplingen bryts när du planerar måltider säger Squirrel nu till och behåller receptet eller måltiden du skrivit, så att du kan försöka igen."
+    }
+  },
+  {
     "version": "0.188.4",
     "date": "2026-12-30",
     "pr": 2608,
