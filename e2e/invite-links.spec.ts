@@ -278,6 +278,64 @@ test("two emails in one visit carry different links, and an emailed link isn't o
   expect(sent.map((s) => s.token)).not.toContain(reopened);
 });
 
+// MAINT-147. Creating a link revalidates the page, and the refreshed page
+// streams in after the action's own answer, in the same response. This keeps
+// back everything after the first action's answer, so the answer is in and the
+// refresh isn't: what a slow server does for a moment, held open.
+async function holdPageRefresh(page: Page) {
+  await page.addInitScript(() => {
+    const realFetch = window.fetch;
+    const released = new Promise<void>((resolve) => window.addEventListener("e2e-release-refresh", () => resolve()));
+    let first = true;
+    window.fetch = async (input, init) => {
+      const response = await realFetch(input, init);
+      if (!first || !new Headers(init?.headers).has("next-action")) return response;
+      first = false;
+      const text = await response.text();
+      // Row 0 names the row the answer is in: 0:{"a":"$@1",…} … 1:{"url":…}
+      const answerRow = text.match(/^0:\{"a":"\$@(\w+)"/m)?.[1];
+      const answerEnd = text.indexOf("\n", text.indexOf(`\n${answerRow}:`) + 1) + 1;
+      const encoder = new TextEncoder();
+      const body = new ReadableStream({
+        async start(controller) {
+          controller.enqueue(encoder.encode(text.slice(0, answerEnd)));
+          await released;
+          controller.enqueue(encoder.encode(text.slice(answerEnd)));
+          controller.close();
+        },
+      });
+      return new Response(body, { status: response.status, headers: response.headers });
+    };
+  });
+  return { release: () => page.evaluate(() => window.dispatchEvent(new Event("e2e-release-refresh"))) };
+}
+
+test("Enter sends the email while the page behind the dialog is still refreshing", async ({ page }) => {
+  const refresh = await holdPageRefresh(page);
+  await gotoHousehold(page);
+  const { sent } = await stubInviteEmails(page);
+  // The page is hidden from the accessibility tree while the dialog is open.
+  const pendingRows = page
+    .getByRole("main", { includeHidden: true })
+    .getByRole("button", { name: /^Close invite created by /, includeHidden: true });
+  await expect(pendingRows).toHaveCount(before.length);
+  const { dialog, link, email } = await openInvite(page);
+  const token = (await link.inputValue()).split("/").pop();
+
+  await email.fill("anna@squirrel.test");
+  await email.press("Enter");
+  await expect(page.getByText(format(t.sent, { email: "anna@squirrel.test" }))).toBeVisible();
+  expect(sent).toEqual([{ token, email: "anna@squirrel.test" }]);
+  // Ready for the next person too, not stuck on "Sending…".
+  await expect(email).toBeEditable();
+  await expect(dialog.getByRole("button", { name: t.newLink, exact: true })).toBeEnabled();
+  // All of that happened before the refresh landed.
+  await expect(pendingRows).toHaveCount(before.length);
+
+  await refresh.release();
+  await expect(pendingRows).toHaveCount(before.length + 1);
+});
+
 test("after a lost answer, only a retry to the same address reuses the link", async ({ page }) => {
   await gotoHousehold(page);
   const { sent, loseNextAnswer } = await stubInviteEmails(page);
