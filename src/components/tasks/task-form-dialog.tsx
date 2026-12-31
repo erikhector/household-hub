@@ -29,7 +29,7 @@
 import { useActionState, useEffect, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowDown, ArrowUp, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, wrappingButtonClass } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DecimalInput } from "@/components/shared/decimal-input";
 import { Textarea } from "@/components/ui/textarea";
@@ -647,10 +647,11 @@ export function TaskFormDialog({
               sticky footer is one short row and the fields keep the sheet
               (M6). Apart from each other, and Delete only as wide as its word
               on the left, over Cancel, so a slip near Save can't reach it
-              (M2). */}
+              (M2). Skip's label wraps: at 200% text the Swedish one is wider
+              than the phone (M9). */}
           {(skip || remove) && (
             <div className="flex flex-col gap-6 border-t pt-4 sm:hidden">
-              {skip && <Button {...skip} />}
+              {skip && <Button {...skip} className={wrappingButtonClass} />}
               {remove && <Button {...remove} className={cn(remove.className, "self-start")} />}
             </div>
           )}

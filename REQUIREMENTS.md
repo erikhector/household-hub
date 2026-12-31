@@ -9503,8 +9503,10 @@ this section still holds.
   On a phone the sheet's sticky footer holds only Cancel and Save, side by
   side, so a small screen keeps room for the form. "Skip this time" and then
   Delete sit at the end of the scrolling form, apart from each other, with
-  Delete on the left, clear of Save. From `sm` all four are in the footer,
-  which wraps when they don't fit (UX-242, `e2e/ux-242.mobile.spec.ts`).
+  Delete on the left, clear of Save. A "Skip this time" label too long for
+  one line at large text wraps inside its button. From `sm` all four are in
+  the footer, which wraps when they don't fit (UX-242,
+  `e2e/ux-242.mobile.spec.ts`).
   A long title is cut after two whole lines on a phone or any touch screen
   and after one with a mouse; the edit sheet has all of it. The clamp sits on
   a `span` inside the title button, never on the button, whose 44 px touch

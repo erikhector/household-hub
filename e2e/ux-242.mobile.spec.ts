@@ -123,6 +123,36 @@ for (const locale of LOCALES) {
       });
     }
 
+    // M9: the Swedish "Skip this time" is wider than a phone at 200% text, and
+    // ran out through both sides of its button. It wraps instead.
+    for (const width of [412, 320]) {
+      test(`button labels stay inside their buttons at 200% text, ${width} px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 800 });
+        await gotoRevealed(page, "/dashboard/tasks");
+        const sheet = await openSheet(page, title);
+        await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+        const { skip, delete: remove, cancel, save } = dict.editTask;
+        for (const name of [skip, remove, cancel, save]) {
+          const button = sheet.getByRole("button", { name, exact: true });
+          await button.scrollIntoViewIfNeeded();
+          // The text's own box: a centred label spills without widening its button.
+          const spill = await button.evaluate((el) => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const label = range.getBoundingClientRect();
+            const b = el.getBoundingClientRect();
+            return Math.max(b.left - label.left, label.right - b.right, b.top - label.top, label.bottom - b.bottom);
+          });
+          expect(spill, `"${name}" stays inside its button`).toBeLessThanOrEqual(0);
+          const b = await box(button);
+          expect(b.x, `"${name}" is on screen`).toBeGreaterThanOrEqual(0);
+          expect(b.right, `"${name}" is on screen`).toBeLessThanOrEqual(width);
+          expect(await laidOutHeight(button)).toBeGreaterThanOrEqual(44);
+        }
+        await expectNoHorizontalOverflow(page);
+      });
+    }
+
     test("from sm the footer still holds all four", async ({ page }) => {
       await page.setViewportSize({ width: 800, height: 900 });
       await gotoRevealed(page, "/dashboard/tasks");
