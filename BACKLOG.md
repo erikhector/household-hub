@@ -670,20 +670,32 @@ in logging what the household spends:
       a planned bill typed again each time. ezBookkeeping 1.6 repeats every N
       days, and our own tasks repeat every 3 months (GAP-84). Add "Every 3
       months" ("Var tredje månad") on both budgets, for templates and for a
-      transaction's "this repeats". It is a calendar quarter, treated the way
-      YEARLY treats its year: a "YYYY-Qn" period key, posted by a bill logged
-      anywhere in the quarter, a third of the amount in the monthly summary,
-      and unmoved by the budget month start day. Adds a migration (one value
-      on the `RecurrenceFrequency` enum), so build it under Phase 2's rules.
-      It changes money totals: careful review. Household events share that
-      enum (`prisma/schema.prisma:1989`) and don't offer the new value. The
-      assistant tools do (`src/lib/mcp/tools/budget-shared.ts:12`).
+      transaction's "this repeats". A quarter is three *budget months*: the
+      "YYYY-Qn" key is the quarter of `periodKeyOf(date, startDay)`, and the
+      bounds run from the start of its first budget month to the end of its
+      third (start day 25: Q4 is 25 Sep to 24 Dec; start day 1: the calendar
+      quarter). Don't copy YEARLY, which ignores the start day: the budget
+      pages read a status from the first day of the viewed period
+      (`src/app/dashboard/budget/page.tsx:365`,
+      `src/lib/personal-budget-position.ts:659`), so with day 25 October
+      would look for Q3 while a bill logged or marked handled on 3 Oct is
+      Q4, and stay Due. YEARLY has that mismatch each January; leave it as
+      it is here. The personal budget loads transactions to the end of the
+      calendar year (`personal-budget-position.ts:164`), which has to reach
+      the quarter's end too (day 25: Q1 starts in December). In the monthly
+      summary the bill counts as a third of its amount. Adds a migration (one
+      value on the `RecurrenceFrequency` enum), so build it under Phase 2's
+      rules. It changes money totals: careful review. Household events share
+      that enum (`prisma/schema.prisma:1989`) and don't offer the new value.
+      The assistant tools do (`src/lib/mcp/tools/budget-shared.ts:12`).
       Acceptance: calc tests in `src/lib/recurring-template-calc.test.ts` for
-      the key, the bounds across a year end, the monthly equivalent and the
-      ack window; Safe to spend tests for a quarterly bill due and paid; an
-      e2e spec adds a quarterly 900 bill, sees it due and 300 a month in the
-      fixed costs, logs it, and finds it no longer due after a reload, on
-      desktop and mobile.
+      the key and the bounds at start days 1 and 25, across a year end too,
+      the monthly equivalent and the ack window; a calc test at start day 25
+      where a bill logged on 3 Oct, and one marked handled that day, is no
+      longer due in the October period (25 Sep to 24 Oct); Safe to spend
+      tests for a quarterly bill due and paid; an e2e spec adds a quarterly
+      900 bill, sees it due and 300 a month in the fixed costs, logs it, and
+      finds it no longer due after a reload, on desktop and mobile.
 
 - [ ] **GAP-117. Share a receipt photo to Squirrel** (impact: med, effort: M) —
       the share sheet takes a link or text only
@@ -691,25 +703,43 @@ in logging what the household spends:
       photo or a screenshot of a digital receipt means opening Squirrel,
       finding "Register receipt" and picking the picture again.
       ezBookkeeping 1.4 takes shared images. Accept one image in the
-      manifest's `share_target` (which then has to be a multipart POST, so
-      links and text move with it and must land where they do now). The
-      service worker (`src/lib/service-worker.js`) answers the POST, keeps
-      the photo in its own cache and redirects to the shopping lists page,
-      where the receipt dialog
-      (`src/components/shopping/register-receipt-dialog.tsx:460`) shows the
-      photo with a "Read receipt" button. Nothing is sent to the scan until
-      that tap. The photo is deleted once it is read, dismissed or on logout,
-      and the cache is listed in `src/lib/cookie-inventory.ts` (careful
-      review). A POST the worker didn't answer gets a route handler that
-      still forwards links and text, and for a photo opens the page with a
-      message to pick it there. PDFs and recipe photos are out of scope, and
-      so are iPhones (Safari has no share target).
-      Acceptance: the tests for shared links and text pass with the new
-      method; an e2e spec posts an image to the share path, sees it in the
-      receipt dialog with no scan request sent, taps "Read receipt" and gets
-      the review rows, and finds the photo gone from the cache after closing;
-      a logged-out share reaches the dialog after login. Runs on `mobile`.
-      The share sheet itself needs an Android phone to check.
+      manifest's `share_target`, which then has to be a multipart POST. Point
+      it at a new route outside `/dashboard`, `/api/share-target`:
+      `src/proxy.ts` sends a logged-out `/dashboard` POST to the login page
+      and loses what was shared, but doesn't run on `/api`, so it needs no
+      change. `GET /dashboard/share` and its tests stay as they are, because
+      installed apps keep the old manifest until the browser refreshes it.
+      The service worker (`src/lib/service-worker.js`) answers the POST:
+      - **A link or text**: a 303 redirect to `/dashboard/share?url=…&text=…`,
+        so it lands where it does now, through login if needed.
+      - **A photo** (it wins if text comes with it): kept in the worker's own
+        cache, then a 303 redirect to the shopping lists page, where the
+        receipt dialog
+        (`src/components/shopping/register-receipt-dialog.tsx:460`) shows it
+        with a "Read receipt" button. Nothing is sent to the scan until that
+        tap. The photo is deleted once it is read, dismissed or on logout,
+        and the cache is listed in `src/lib/cookie-inventory.ts` (careful
+        review).
+
+      A POST the worker didn't answer reaches the route handler, logged in or
+      not. It stores nothing and needs no session: it sends a link or text on
+      with the same redirect, and for a photo, which is lost, redirects to the
+      shopping lists page with a message to pick it there (a photo over
+      Vercel's request size limit gets its error page instead). Both targets are
+      `/dashboard` GETs, so a logged-out visitor logs in and then lands there.
+      Use 303, not `NextResponse.redirect`'s default 307, which would repeat
+      the POST. PDFs and recipe photos are out of scope, and so are iPhones
+      (Safari has no share target).
+      Acceptance: the existing `GET /dashboard/share` tests pass unchanged;
+      the manifest test expects the new POST target; route tests for the POST
+      cover a link, text and a photo, each a 303 to the right GET URL without
+      a session; an e2e spec posts a link and text to the new path and lands
+      where the GET share does, posts an image, sees it in the receipt dialog
+      with no scan request sent, taps "Read receipt" and gets the review
+      rows, and finds the photo gone from the cache after closing; with the
+      worker running, a photo and a link shared while logged out each reach
+      their dialog after login. Runs on `mobile`. The share sheet itself
+      needs an Android phone to check.
 
 - [ ] **GAP-118. Log several expenses in a row** (impact: med, effort: S) —
       "Add transaction" closes after each save
