@@ -51,6 +51,9 @@ const box = async (target: Locator) => {
   return { ...b, right: b.x + b.width, bottom: b.y + b.height };
 };
 
+// A box's height is bottom minus top, which can round a hair under 44.
+const laidOutHeight = (target: Locator) => target.evaluate((el) => parseFloat(getComputedStyle(el).height));
+
 for (const locale of LOCALES) {
   const dict = DICTS[locale];
 
@@ -92,8 +95,8 @@ for (const locale of LOCALES) {
           box(footer),
           box(footer.getByRole("button", { name: dict.editTask.save, exact: true })),
         ]);
-        expect(skipBox.height).toBeGreaterThanOrEqual(44);
-        expect(removeBox.height).toBeGreaterThanOrEqual(44);
+        expect(await laidOutHeight(skip)).toBeGreaterThanOrEqual(44);
+        expect(await laidOutHeight(remove)).toBeGreaterThanOrEqual(44);
         expect(removeBox.y - skipBox.bottom, "Delete is apart from Skip").toBeGreaterThanOrEqual(24);
         expect(footerBox.y, "Delete is above the footer").toBeGreaterThanOrEqual(removeBox.bottom);
         expect(saveBox.y - removeBox.bottom, "Delete is apart from Save").toBeGreaterThanOrEqual(24);

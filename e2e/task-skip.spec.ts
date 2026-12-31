@@ -63,7 +63,9 @@ test("skipping a repeating task closes it without a completion, and Undo reopens
     await main.getByRole("button", { name: title, exact: true }).click();
     const skip = page.getByRole("dialog").getByRole("button", { name: "Skip this time", exact: true });
     await expect(skip).toBeVisible();
-    expect((await skip.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    // Its laid-out height: a box read while the sheet slides in can come
+    // back a rounding step under (43.99994).
+    expect(await skip.evaluate((el) => parseFloat(getComputedStyle(el).height))).toBeGreaterThanOrEqual(44);
     await skip.click();
   } else {
     // Named with the row's title, so it is unique per row.
