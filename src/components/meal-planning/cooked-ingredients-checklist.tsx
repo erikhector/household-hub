@@ -2,7 +2,7 @@
 
 import { Checkbox } from "@/components/ui/checkbox";
 import { DecimalInput } from "@/components/shared/decimal-input";
-import { format } from "@/lib/i18n/format";
+import { format, formatDecimal } from "@/lib/i18n/format";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import type { CookedIngredientData } from "@/components/meal-planning/types";
 import { useUnitLabel } from "@/components/units-provider";
@@ -12,8 +12,13 @@ type MealPlanningDict = Dictionary["mealPlanning"];
 
 export type ReviewItem = CookedIngredientData & { included: boolean; quantity: string; remember: boolean };
 
-export function toReviewItems(items: CookedIngredientData[]): ReviewItem[] {
-  return items.map((item) => ({ ...item, included: true, quantity: String(item.suggestedQuantity), remember: false }));
+export function toReviewItems(items: CookedIngredientData[], locale: string): ReviewItem[] {
+  return items.map((item) => ({
+    ...item,
+    included: true,
+    quantity: formatDecimal(item.suggestedQuantity, locale, 10),
+    remember: false,
+  }));
 }
 
 // The editable list of inventory items a cook will use up. Included rows emit
@@ -21,12 +26,14 @@ export function toReviewItems(items: CookedIngredientData[]): ReviewItem[] {
 // so it must sit inside the <form> of whichever dialog owns it.
 export function CookedIngredientsChecklist({
   dict,
+  locale,
   items,
   onToggle,
   onQuantityChange,
   onRememberChange,
 }: {
   dict: MealPlanningDict;
+  locale: string;
   items: ReviewItem[];
   onToggle: (key: string) => void;
   onQuantityChange: (key: string, quantity: string) => void;
@@ -38,8 +45,8 @@ export function CookedIngredientsChecklist({
   return (
     <div className="flex max-h-64 flex-col gap-1 overflow-y-auto">
       {items.map((item) => (
-        <div key={item.key} className="flex flex-col gap-1 rounded-md bg-muted px-2 py-1.5 text-sm">
-          <label className="flex items-center gap-2">
+        <div key={item.key} className="flex flex-col gap-1 rounded-md bg-muted px-2 py-1.5 text-sm max-sm:gap-2 pointer-coarse:gap-2">
+          <label className="flex items-center gap-2 max-sm:min-h-11 pointer-coarse:min-h-11">
             <Checkbox
               checked={item.included}
               onChange={() => onToggle(item.key)}
@@ -48,12 +55,16 @@ export function CookedIngredientsChecklist({
               {item.name}
             </span>
             <span className="shrink-0 text-xs text-muted-foreground">
-              {format(dict.onHandQuantityLabel, { quantity: item.onHandQuantity, unit: unitLabel(item.unit) })}
+              {format(dict.onHandQuantityLabel, {
+                quantity: formatDecimal(item.onHandQuantity, locale, 10),
+                unit: unitLabel(item.unit),
+              })}
             </span>
           </label>
           <div className="pl-6">
             <CookedQuantityLine
               dict={dict}
+              locale={locale}
               item={item}
               disabled={!item.included}
               onQuantityChange={(quantity) => onQuantityChange(item.key, quantity)}
@@ -76,12 +87,14 @@ export function CookedIngredientsChecklist({
  */
 export function CookedQuantityLine({
   dict,
+  locale,
   item,
   disabled,
   onQuantityChange,
   onRememberChange,
 }: {
   dict: MealPlanningDict;
+  locale: string;
   item: ReviewItem;
   disabled: boolean;
   onQuantityChange: (quantity: string) => void;
@@ -91,7 +104,7 @@ export function CookedQuantityLine({
   const factor =
     onRememberChange && item.rememberUnit ? rememberedFactor(item.quantity, item.requiredQuantity) : null;
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-1 max-sm:gap-2 pointer-coarse:gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <DecimalInput
           className="w-24"
@@ -104,7 +117,7 @@ export function CookedQuantityLine({
         {item.unitMismatch && (
           <span className="text-xs text-warning">
             {format(dict.cookedIngredientUnitMismatchNote, {
-              quantity: item.requiredQuantity,
+              quantity: formatDecimal(item.requiredQuantity, locale, 10),
               unit: unitLabel(item.requiredUnit, item.requiredQuantity),
             })}
           </span>
@@ -119,7 +132,7 @@ export function CookedQuantityLine({
           />
           {format(dict.cookedRememberConversion, {
             unit: unitLabel(item.rememberUnit, 1),
-            amount: factor,
+            amount: formatDecimal(factor, locale, 10),
             stockUnit: unitLabel(item.unit, factor),
           })}
         </label>

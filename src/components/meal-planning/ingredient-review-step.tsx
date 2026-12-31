@@ -77,10 +77,11 @@ export function reviewRowError(
   row: ReviewRow,
   items: IngredientPreviewItem[],
   dict: MealPlanningDict["ingredientReview"],
+  locale: string,
 ): string | null {
   if (row.mode === "existing" && !row.selectedId) return dict.existingSelectionRequired;
   if (row.mode === "new" && !row.newName.trim()) return dict.newNameRequired;
-  const choice = rowUnitChoice(row, items);
+  const choice = rowUnitChoice(row, items, locale);
   if (choice.action === "remember" && choice.factor === null) return dict.unitFactorError;
   if (choice.action === "override" && choice.overrideQuantity === null) return dict.overrideQuantityError;
   return null;
@@ -89,12 +90,14 @@ export function reviewRowError(
 export function IngredientReviewStep({
   review,
   dict,
+  locale,
   attempted,
   onRowChange,
   expandMatched = false,
 }: {
   review: ReviewState;
   dict: MealPlanningDict;
+  locale: string;
   /** Save was pressed once, so incomplete rows show why. */
   attempted: boolean;
   onRowChange: (uid: string, patch: Partial<ReviewRow>) => void;
@@ -113,7 +116,7 @@ export function IngredientReviewStep({
   const open = needsLook.filter((row) => row.status !== "confident");
   const leftOver = open.filter((row) => row.mode === "existing");
   const trackedRest = open.filter((row) => row.mode !== "untracked");
-  const errorCount = attempted ? review.rows.filter((row) => reviewRowError(row, review.items, t)).length : 0;
+  const errorCount = attempted ? review.rows.filter((row) => reviewRowError(row, review.items, t, locale)).length : 0;
 
   const renderRow = (row: ReviewRow) => (
     <ReviewRowCard
@@ -121,7 +124,8 @@ export function IngredientReviewStep({
       row={row}
       review={review}
       dict={dict}
-      error={attempted ? reviewRowError(row, review.items, t) : null}
+      locale={locale}
+      error={attempted ? reviewRowError(row, review.items, t, locale) : null}
       onChange={(patch) => onRowChange(row.uid, patch)}
     />
   );
@@ -149,7 +153,7 @@ export function IngredientReviewStep({
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-medium">{format(t.needsLook, { count: needsLook.length })}</h3>
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap gap-1 max-sm:gap-2 pointer-coarse:gap-2">
               {leftOver.length > 1 && (
                 <Button
                   type="button"
@@ -183,12 +187,14 @@ function ReviewRowCard({
   row,
   review,
   dict,
+  locale,
   error,
   onChange,
 }: {
   row: ReviewRow;
   review: ReviewState;
   dict: MealPlanningDict;
+  locale: string;
   error: string | null;
   onChange: (patch: Partial<ReviewRow>) => void;
 }) {
@@ -200,7 +206,7 @@ function ReviewRowCard({
   const candidateIds = new Set(row.candidateIds);
   const orderedItems = [...candidates, ...review.items.filter((item) => !candidateIds.has(item.id))];
 
-  const choice = rowUnitChoice(row, review.items);
+  const choice = rowUnitChoice(row, review.items, locale);
   const { pantryUnit, unitClass } = choice;
   // The default unit for a new item is our pick, not a mismatch the user
   // made, so it gets a neutral note instead of a warning.
@@ -226,7 +232,7 @@ function ReviewRowCard({
           <p className="text-sm font-medium break-words">{row.label}</p>
           {reason && <p className="text-xs text-muted-foreground">{reason}</p>}
         </div>
-        <div className="flex w-fit shrink-0 flex-wrap gap-1 rounded-lg bg-muted p-1">
+        <div className="flex w-fit shrink-0 flex-wrap gap-1 rounded-lg bg-muted p-1 max-sm:gap-2 pointer-coarse:gap-2">
           {review.items.length > 0 && (
             <Button
               type="button"
@@ -382,7 +388,7 @@ function UnitChoiceFields({
   );
 
   return (
-    <fieldset className="flex min-w-0 flex-col gap-1.5">
+    <fieldset className="flex min-w-0 flex-col gap-1.5 max-sm:gap-2 pointer-coarse:gap-2">
       <legend className="sr-only">{format(t.unitChoiceLabel, { name: row.name })}</legend>
       {option("remember", t.unitRemember)}
       {choice.action === "remember" && (

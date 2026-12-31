@@ -38,7 +38,7 @@ import {
   weekRange,
   type MissingIngredientsRange,
 } from "@/app/dashboard/meal-planning/missing-ingredients-range";
-import { format, plural } from "@/lib/i18n/format";
+import { format, formatDecimal, formatTwoDecimals, plural } from "@/lib/i18n/format";
 import { findSubstitutionKey, type SubstitutionKey } from "@/lib/inventory/substitutions";
 import type { ActiveShoppingListOption } from "@/components/meal-planning/types";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
@@ -49,7 +49,6 @@ import { guardRequest } from "@/components/shared/guard-request";
 import { DialogFormError, useDialogFormAction } from "@/components/shared/use-dialog-form-action";
 import { keepFormOnReset } from "@/components/shared/keep-form-on-reset";
 import { parseDecimal } from "@/lib/decimal-input";
-import { formatQuantity } from "@/lib/format-quantity";
 import { convertQuantity } from "@/lib/units";
 
 type MealPlanningDict = Dictionary["mealPlanning"];
@@ -107,12 +106,14 @@ const MAX_RECIPE_PORTIONS = 99;
 
 export function MissingIngredientsDialog({
   dict,
+  locale,
   weekStartKey: plannerWeekStartKey,
   recipe,
   activeShoppingLists,
   onClose,
 }: {
   dict: MealPlanningDict;
+  locale: string;
   activeShoppingLists: ActiveShoppingListOption[];
   // UX-21: opened from the planner's ⋯ menu, which can't host a Dialog (it
   // unmounts with the menu), so the planner mounts this only while it is
@@ -221,7 +222,7 @@ export function MissingIngredientsDialog({
             ...item,
             included: true,
             substitutionKey: findSubstitutionKey(item.name),
-            quantity: String(Math.round(item.missingQuantity * 1000) / 1000 || item.missingQuantity),
+            quantity: formatDecimal(Math.round(item.missingQuantity * 1000) / 1000 || item.missingQuantity, locale, 10),
           })),
         );
       }
@@ -249,7 +250,7 @@ export function MissingIngredientsDialog({
   }
 
   const amountText = (quantity: number, unit: string) =>
-    format(dict.missingIngredientAmount, { quantity: formatQuantity(quantity), unit: unitLabel(unit, quantity) });
+    format(dict.missingIngredientAmount, { quantity: formatTwoDecimals(quantity, locale), unit: unitLabel(unit, quantity) });
 
   // What the picked list already has pending for a row, and what adding
   // does to it: raise it to this amount when that's more (the action never

@@ -508,6 +508,17 @@ locale-specific URLs) — it's a considered tradeoff, not an oversight.
     trailing zero isn't written, so 24.50 opens as "24,5". A field saved as
     it opened leaves the stored number alone. Covered by `e2e/ux-236.spec.ts`
     and, for the receipts, `e2e/receipt-scan-dropped.spec.ts`.
+  - *So does Meal planning (UX-239)*: Mark as cooked and Record prep (the
+    amount field, "in stock", "Recipe needs …", "Remember: 1 dl = 0,5 st"
+    and the "Not counted" rows), Add missing ingredients (the field, and
+    the "On the list" line, which rounds to two decimals), the recipe form
+    (ingredient and sub-recipe amounts when editing, after an import and
+    after a paste, and protein, carbs and fat per serving), the recipe's
+    nutrition line, and the ingredient review's suggested conversion and
+    "In this recipe only" amount. The helpers that write them
+    (`toReviewItems`, `rowsFromPastedText`, `rowUnitChoice`) require a
+    locale. The hidden `rememberFactor` input keeps the plain number.
+    Covered by `e2e/ux-239.spec.ts`.
   - A text field has no `min`/`max`/`step`, so every range rule is the
     action's Zod schema (all of them already checked it).
   - Whole-number fields (portions, servings, leftover portions,

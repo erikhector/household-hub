@@ -84,6 +84,7 @@ const MAX_COOKED_PORTIONS = 99;
 
 export function MarkCookedDialog({
   dict,
+  locale,
   entry,
   recipe,
   onPlanLeftovers,
@@ -93,6 +94,7 @@ export function MarkCookedDialog({
   onDismissed,
 }: {
   dict: MealPlanningDict;
+  locale: string;
   /** Planned meals only; the recipe sheet has no planner to plan them on
    * (the leftovers still land in Meal prep). */
   onPlanLeftovers?: (request: PlanLeftoversRequest) => void;
@@ -314,7 +316,7 @@ export function MarkCookedDialog({
       if ("error" in result) {
         setPreviewError(result.error);
       } else {
-        setItems(toReviewItems(result.items));
+        setItems(toReviewItems(result.items, locale));
         setNotCounted({ id: requestId, rows: result.notCounted, pickerItems: result.pickerItems });
       }
     });
@@ -417,6 +419,7 @@ export function MarkCookedDialog({
               items.length > 0 && (
                 <CookedIngredientsChecklist
                   dict={dict}
+                  locale={locale}
                   items={items}
                   onToggle={toggleItem}
                   onQuantityChange={updateQuantity}
@@ -429,6 +432,7 @@ export function MarkCookedDialog({
               <NotCountedIngredients
                 key={notCounted.id}
                 dict={dict}
+                locale={locale}
                 rows={notCounted.rows}
                 pickerItems={notCounted.pickerItems}
               />

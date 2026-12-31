@@ -13,7 +13,7 @@ const fields = (rows: IngredientRow[]) =>
 
 describe("rowsFromPastedText", () => {
   it("turns each non-empty line into a row, skipping blank lines", () => {
-    const rows = rowsFromPastedText("2 dl mjölk\n\n   \n3 eggs\r\n");
+    const rows = rowsFromPastedText("2 dl mjölk\n\n   \n3 eggs\r\n", "en");
     expect(fields(rows)).toEqual([
       { name: "mjölk", quantity: "2", unit: "dl", note: "", unitTouched: true },
       { name: "eggs", quantity: "3", unit: "pcs", note: "", unitTouched: true },
@@ -21,25 +21,30 @@ describe("rowsFromPastedText", () => {
   });
 
   it("keeps the original line and gives every row its own uid", () => {
-    const rows = rowsFromPastedText("2 dl mjölk\n2 dl mjölk");
+    const rows = rowsFromPastedText("2 dl mjölk\n2 dl mjölk", "en");
     expect(rows[0].rawText).toBe("2 dl mjölk");
     expect(rows[0].uid).not.toBe(rows[1].uid);
     expect(rows[0].linkedItemId).toBeNull();
   });
 
   it("splits the prep note off the name", () => {
-    const [row] = rowsFromPastedText("1 gul lök, finhackad");
+    const [row] = rowsFromPastedText("1 gul lök, finhackad", "en");
     expect(row.name).toBe("gul lök");
     expect(row.note).toBe("finhackad");
   });
 
   it("rounds the quantity to two decimals", () => {
-    const [row] = rowsFromPastedText("1/3 dl grädde");
+    const [row] = rowsFromPastedText("1/3 dl grädde", "en");
     expect(row.quantity).toBe("0.33");
   });
 
+  it("writes the quantity in the viewer's decimal mark (UX-239)", () => {
+    expect(rowsFromPastedText("1/3 dl grädde\n2,5 dl mjölk", "sv").map((row) => row.quantity)).toEqual(["0,33", "2,5"]);
+    expect(rowsFromPastedText("2,5 dl mjölk", "en")[0].quantity).toBe("2.5");
+  });
+
   it("strips list bullets so the quantity is still read", () => {
-    expect(fields(rowsFromPastedText("- 2 dl mjölk\n• 1 lök\n* salt"))).toEqual([
+    expect(fields(rowsFromPastedText("- 2 dl mjölk\n• 1 lök\n* salt", "en"))).toEqual([
       { name: "mjölk", quantity: "2", unit: "dl", note: "", unitTouched: true },
       { name: "lök", quantity: "1", unit: "pcs", note: "", unitTouched: true },
       { name: "salt", quantity: "1", unit: "pcs", note: "", unitTouched: true },
@@ -47,20 +52,20 @@ describe("rowsFromPastedText", () => {
   });
 
   it("makes two rows of salt and pepper, like the importers", () => {
-    expect(rowsFromPastedText("salt och peppar").map((row) => row.name)).toEqual(["salt", "peppar"]);
+    expect(rowsFromPastedText("salt och peppar", "en").map((row) => row.name)).toEqual(["salt", "peppar"]);
   });
 
   it("clamps fields to what the save accepts", () => {
-    const [row] = rowsFromPastedText(`1 lök, ${"x".repeat(400)}`);
+    const [row] = rowsFromPastedText(`1 lök, ${"x".repeat(400)}`, "en");
     expect(row.note.length).toBe(MAX_NOTE_LENGTH);
     expect(row.rawText.length).toBe(300);
-    const [long] = rowsFromPastedText("y".repeat(200));
+    const [long] = rowsFromPastedText("y".repeat(200), "en");
     expect(long.name.length).toBe(120);
   });
 
   it("returns nothing for empty text", () => {
-    expect(rowsFromPastedText("")).toEqual([]);
-    expect(rowsFromPastedText(" \n - \n")).toEqual([]);
+    expect(rowsFromPastedText("", "en")).toEqual([]);
+    expect(rowsFromPastedText(" \n - \n", "en")).toEqual([]);
   });
 });
 

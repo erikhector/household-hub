@@ -301,6 +301,7 @@ export function WeekPlanner({
       )}
       <WeekPicksDialogs
         dict={dict}
+        locale={locale}
         weekRange={weekRange}
         weekStartKey={weekStartKey}
         recipes={recipes}
@@ -366,6 +367,7 @@ export function WeekPlanner({
           missingOpen && (
             <MissingIngredients
               dict={dict}
+              locale={locale}
               weekStartKey={weekStartKey}
               activeShoppingLists={activeShoppingLists}
               onClose={() => setMissingOpen(false)}
