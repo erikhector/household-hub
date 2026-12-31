@@ -53,6 +53,7 @@ import { AutoMatchedSection } from "@/components/shopping/auto-matched-section";
 import type { ReceiptLine } from "@/components/shopping/read-receipt-photo";
 import { ReceiptReviewError } from "@/components/shopping/receipt-review-error";
 import { useReceiptScan } from "@/components/shopping/use-receipt-scan";
+import { ACTIVE_MODE_CLASS } from "@/components/shopping/active-mode-class";
 import { findInventoryMatches } from "@/lib/item-matching";
 import { isAutoAccepted, matchReceiptLines } from "@/lib/shopping/receipt-match";
 import type { ItemAliasLike } from "@/lib/item-alias";
@@ -96,10 +97,6 @@ type ReviewRow = {
    * be dropped on Apply and picks the review step's subtitle. */
   typed?: boolean;
 };
-
-/** The chosen half of the "Use existing" / "Create new" switch: a card pill
- * lifted off the track, since a fill alone barely shows (DESIGN.md, Colour). */
-const ACTIVE_MODE_CLASS = "bg-card text-foreground shadow-raised ring-1 ring-foreground/10 hover:bg-card";
 
 export function RegisterReceiptDialog({
   inventoryItems,

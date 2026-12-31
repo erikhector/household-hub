@@ -3410,6 +3410,17 @@ top of it. No migration was needed.
   Larger text on a phone (200 %), "Match all" and × wrap onto their own
   row under the sentence, right-aligned, so the sentence keeps the
   note's full width (UX-186).
+- The row's edit sheet links only what the person picked in it (UX-240). On
+  an unlinked row the "Inventory link" picker starts empty ("Pick an item to
+  link"), with likely matches only listed first, and saving with nothing
+  picked keeps the row unlinked. "Unlink" empties the picker and takes
+  effect on Save, like every other field in the sheet, so Cancel keeps the
+  link and the row doesn't move to "Other" (which would close the sheet and
+  lose the other edits) while it is open. After "Change" the row keeps its
+  link until another item is picked. A pantry item is created only after
+  "Create a new item instead"; with an empty pantry that choice is an
+  unticked box, "Create an inventory item when I save". Covered by
+  `e2e/ux-240.spec.ts`.
 - Closing the receipt dialogs (`ReceiptScanDialog`, `RegisterReceiptDialog`)
   or the AI shelf scan while their review step is showing asks first
   ("Discard this review?", `DiscardReviewDialog`), whether by Cancel,
