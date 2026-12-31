@@ -61,6 +61,8 @@ import type { FileRecipe } from "@/lib/recipe-import/parse-file";
 import { formatRecipeText } from "@/lib/recipe-text";
 import { normalizeSourceUrl, sourceHost } from "@/lib/recipe-source";
 import { useUnitLabel } from "@/components/units-provider";
+import { hasFahrenheit, hasUsAmounts, toMetricAmount, withCelsius } from "@/lib/recipes/metric";
+import { MetricToggle } from "@/components/meal-planning/metric-toggle";
 import { itemPageHref } from "@/lib/inventory/item-page-origin";
 import { MascotEmptyState } from "@/components/brand/mascot-empty-state";
 
@@ -733,9 +735,19 @@ function RecipeRow({
     .filter(Boolean)
     .join(" · ");
 
+  // GAP-115: the sheet's "Show in metric". Off on every open (nothing is
+  // stored), but it outlives the close, so Cook carries on in the units the
+  // cook was just reading.
+  const [showMetric, setShowMetric] = useState(false);
+  const usAmounts = hasUsAmounts(recipe.ingredients);
+  const metricToggle = (
+    <MetricToggle label={dict.showInMetric} checked={showMetric} onChange={setShowMetric} className="mb-1 text-sm" />
+  );
+
   const [sheetOpen, setSheetOpen] = useState(false);
   function handleSheetOpenChange(next: boolean) {
     setSheetOpen(next);
+    if (next) setShowMetric(false);
     // Closed, by whatever means: a dialog still waiting for the recipe must
     // not open over what the user went on to.
     cancelOpen();
@@ -874,14 +886,16 @@ function RecipeRow({
           {recipe.ingredients.length > 0 && (
             <section className="flex flex-col gap-1">
               <h3 className="font-medium">{dict.ingredientsLabel}</h3>
+              {usAmounts && metricToggle}
               {/* UX-203: 8 px between rows on touch, so two linked
                   ingredients' 44 px rows don't sit edge to edge (M3). */}
               <ul className="flex flex-col gap-1 max-sm:gap-2 pointer-coarse:gap-2">
                 {recipe.ingredients.map((ingredient) => {
+                  const shown = (showMetric && toMetricAmount(ingredient.quantity, ingredient.unit)) || ingredient;
                   const quantity = (
                     <span className="shrink-0 text-muted-foreground tabular-nums">
-                      {formatCookQuantity(ingredient.quantity, 1, locale)}
-                      {ingredient.unit ? ` ${unitLabel(ingredient.unit, ingredient.quantity)}` : ""}
+                      {formatCookQuantity(shown.quantity, 1, locale)}
+                      {shown.unit ? ` ${unitLabel(shown.unit, shown.quantity)}` : ""}
                     </span>
                   );
                   /* MATCH-6: a linked ingredient opens its pantry item's
@@ -988,10 +1002,14 @@ function RecipeRow({
           {instructionSteps.length > 0 && (
             <section className="flex flex-col gap-1">
               <h3 className="font-medium">{dict.instructionsLabel}</h3>
+              {/* GAP-115: with no US amounts above, the switch sits by the
+                  temperatures it changes, and arrives with them instead of
+                  pushing the ingredients down (M8). */}
+              {!usAmounts && hasFahrenheit(instructionSteps) && metricToggle}
               <ol className="flex list-decimal flex-col gap-1 pl-5 marker:text-muted-foreground">
                 {instructionSteps.map((step, index) => (
                   <li key={index} className="break-words">
-                    {step}
+                    {showMetric ? withCelsius(step) : step}
                   </li>
                 ))}
               </ol>
@@ -1173,6 +1191,7 @@ function RecipeRow({
                 dict={dict}
                 locale={locale}
                 recipe={opened.recipe}
+                startInMetric={showMetric}
                 handle={dialogs.cook}
                 // Kitchen loop: finishing the steps ends in "I cooked this".
                 onDone={() => openLazyDialog(dialogs.cooked)}

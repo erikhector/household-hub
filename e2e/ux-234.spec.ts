@@ -173,9 +173,9 @@ async function dropped(
   page: Page,
   act: () => Promise<void>,
   message: string,
-  { where, lose = "request" }: { where?: Locator; lose?: "request" | "response" } = {},
+  { where, lose = "request", after = 0 }: { where?: Locator; lose?: "request" | "response"; after?: number } = {},
 ) {
-  const connection = await dropServerActions(page, lose);
+  const connection = await dropServerActions(page, lose, after);
   await act();
   // First, so an earlier toast with the same words can't stand in for this one.
   await expect.poll(() => connection.dropped()).toBe(1);
@@ -286,10 +286,6 @@ test("a dropped edit and a dropped unlink keep the dialog and its values", async
   await open();
   const dialog = page.getByRole("dialog", { name: format(t.editItem.title, { name }) });
 
-  const unlink = dialog.getByRole("button", { name: t.editItem.unlink, exact: true });
-  await dropped(page, () => unlink.click(), notSaved, { where: dialog });
-  await expect(unlink).toBeEnabled();
-
   const note = dialog.getByLabel(t.editItem.noteLabel);
   const quantity = dialog.getByLabel(t.editItem.quantityLabel, { exact: true });
   await note.fill("the blue one");
@@ -303,10 +299,18 @@ test("a dropped edit and a dropped unlink keep the dialog and its values", async
   await expect(dialog).toHaveCount(0);
   expect((await rowsOn())[0].quantity).toBe(3);
 
+  // Unlink is sent by Save, after the fields (UX-240). Losing only that
+  // request keeps the choice, so the same Save can be tapped again.
   await waitForDialogHistory(page);
   await open();
   await expect(dialog.getByRole("alert")).toHaveCount(0);
-  await unlink.click();
+  await dialog.getByRole("button", { name: t.editItem.unlink, exact: true }).click();
+  await quantity.fill("4");
+  await dropped(page, () => save.click(), notSaved, { where: dialog, after: 1 });
+  await expect(quantity).toHaveValue("4");
+  await expect(dialog.getByPlaceholder(t.editItem.existingItemPlaceholder)).toHaveValue("");
+  await save.click();
+  await expect(dialog).toHaveCount(0);
   await expect(main(page).getByRole("button", { name: t.matchItemButton, exact: true })).toBeVisible();
 });
 

@@ -1486,8 +1486,9 @@ export const en = {
       chooseExisting: "Use an existing item",
       createNew: "Create a new item instead",
       existingItemLabel: "Inventory item",
+      existingItemPlaceholder: "Pick an item to link",
       existingItemNoResults: "No matching items",
-      noInventoryItems: "No inventory items yet — this will create a new one.",
+      createWhenEmpty: "Create an inventory item when I save",
       newItemCategoryLabel: "Category",
       newItemCategoryPlaceholder: "e.g. Produce",
       save: "Save",
@@ -2888,6 +2889,8 @@ export const en = {
       confirm: "Stop cooking",
       confirming: "Stopping…",
     },
+    // GAP-115: cups, ounces and °F shown as dl, g and °C, in the sheet and Cook mode.
+    showInMetric: "Show in metric",
     // PERF-42: a recipe's text is read when a view that shows it opens.
     recipeTextLoading: "Loading instructions and notes…",
     recipeTextFailed: "Couldn't load the instructions and notes.",

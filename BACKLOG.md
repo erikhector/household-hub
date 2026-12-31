@@ -126,6 +126,77 @@ Parallel-safe except where noted.
       Acceptance: the cause is shown by a trace or a forced reproduction,
       the fix passes that reproduction, and no assertion is loosened. A
       green `--repeat-each=30` alone proves nothing: it already passes.
+- [ ] **MAINT-145. Flaky: the category list stays open over Save in "Add
+      planned income"** (medium, S) — `e2e/planned-income.spec.ts:77`, "adds
+      household planned income, counts it this month and marks it received
+      when logged", on `desktop`. Failed in one of three full `ci:local` runs
+      for #2630 at 1e63fce9 on 2026-12-31 (a diff that touches only the task
+      sheet) and passed in the other two. Failing step: line 105,
+      `dialog.getByRole("button", { name: "Save" }).click()`, times out after
+      30 s. The page snapshot shows why: the Category combobox is still
+      `expanded` and focused, with its one option listed, though line 100
+      clicked that option. The open list hides the rest of the dialog from
+      `getByRole`, so Save is never found. Not known: whether the click on
+      the option was lost, or the list closed and opened again. Find that
+      out first, since a person could meet it too. Fix the app or the test's
+      waiting: no skip, retry or looser assertion.
+      Acceptance: `npx playwright test e2e/planned-income.spec.ts
+      --project=desktop --repeat-each=30` passes 30/30, and the cause is
+      named in the PR.
+- [ ] **MAINT-146. Flaky: the "Discard this review?" sheet stays open after
+      Discard** (medium, S) — `e2e/receipt-scan-dropped.spec.ts:180`,
+      "Register receipt: a dropped scan offers typing, a dropped Apply keeps
+      the lines" (`en`), on `mobile`. Failed in one of three full `ci:local`
+      runs for #2630 at 1e63fce9 on 2026-12-31 (a diff that touches only the
+      task sheet) and passed in the other two. Failing assertion:
+      `waitForDialogHistory`, `e2e/ui.ts:287`, called from line 225:
+      `expect(page.getByRole("dialog")).toHaveCount(0)` still finds one after
+      5 s. The screenshot shows the discard sheet fully open over the
+      receipt sheet, though line 224 clicked Discard. Not known: whether the
+      tap was lost while the sheet slid in, or Discard ran and the sheet
+      stayed. Find that out first, since a person could meet it too. Fix the
+      app or the test's waiting: no skip, retry or looser assertion.
+      Acceptance: `npx playwright test e2e/receipt-scan-dropped.spec.ts
+      --project=mobile --repeat-each=30` passes 30/30, and the cause is
+      named in the PR.
+- [ ] **MAINT-147. Flaky: an invite email sent right after the link appears
+      does nothing** (medium, S) — `e2e/localised-errors.spec.ts:72`, "a
+      failed invite email says so in the user's language", on `desktop`.
+      Three desktop runs on eaecdf74 (release #2634, 2026-12-31): `en` and
+      `sv` both failed in the full local run, `sv` failed and passed on its
+      retry in GitHub shard 1/3, and a local re-run of the spec passed. Not
+      seen before UX-241 (#2624). Failing assertion: line 82, the
+      `emailNotConfigured` alert in the dialog isn't found after 5 s. The
+      page snapshot shows the link, the typed address and Send, but no error.
+      Likely cause, read from the code and not yet reproduced: in
+      `src/components/household/invite-button.tsx`, `loadLink` calls
+      `setReady(true)` after an `await` inside its transition, so the email
+      form can show while `isPending` is still true. Send is disabled until
+      that clears, and the browser ignores Enter in a form whose submit
+      button is disabled, so `handleSend` never runs. A person who presses
+      Enter that early sees nothing happen and has to press again. Fix the
+      app so an early submit isn't dropped, not the test: no longer wait,
+      skip, retry or looser assertion.
+      Acceptance: a forced reproduction fails before the fix and passes
+      after it. It has to widen the gap between `setReady(true)` and
+      `isPending` going false; delaying the `createInviteAction` response
+      does not, since the form only shows after it. `npx playwright test
+      e2e/localised-errors.spec.ts --project=desktop --repeat-each=30`
+      passes 30/30, and the cause is named in the PR.
+- [ ] **MAINT-148. Flaky: a due item's row is 68 px tall on Budget
+      Overview** (low, S) — `e2e/budget-overview.spec.ts:26`, "Overview shows
+      each number once and keeps due items to one line", on `mobile`. Failed
+      once and passed on its retry in the nightly run 52939384661 at
+      e387d835 on 2026-12-31; passed on `mobile` at eaecdf74, locally and on
+      GitHub. Failing assertion: line 57,
+      `expect(rowBox!.height).toBeLessThanOrEqual(64)`, received 68. Not
+      known: whether the row was measured before the page settled, or its
+      text sometimes wraps. Find that out first, since a person could meet
+      it too. Fix the app or the test's waiting: no skip, retry or looser
+      assertion.
+      Acceptance: `npx playwright test e2e/budget-overview.spec.ts
+      --project=mobile --repeat-each=30` passes 30/30, and the cause is
+      named in the PR.
 - [ ] **MAINT-12. ESLint 10** (low, S, own PR — touches `package.json`/lockfile) `[!]` —
       the rest of MAINT-12 is done (REQUIREMENTS.md, "Migration drift and
       tooling pins"). Waiting on `eslint-config-next`'s plugins:
@@ -136,37 +207,6 @@ Parallel-safe except where noted.
       and drop the `eslint` ignore in `.github/dependabot.yml`.
 
 ### UX
-
-- [ ] **UX-240. Don't link a shopping item to an unrelated pantry item on Save** (impact: high, effort: S) —
-      editing anything on an unlinked shopping row also links it to
-      whatever pantry item sorts first. The next tick then adds stock to
-      the wrong item, and the link teaches "apples" as an alias, so later
-      adds link wrongly too. Breaks principle 5 (User control: automation
-      suggests, the user decides) and M5: nothing says a link was made.
-      Reproduced on Pixel 7 with the seeded list
-      (`/dashboard/shopping-list/[id]`): Apples › ⋯ › Edit opens with
-      "crème fraiche · Dairy & eggs" chosen under "Inventory link".
-      Changing the amount from 6 to 7 and saving linked Apples to crème
-      fraiche. Screenshots `dialogs-mobile-dashboard-shopping-list-id--6-Match-item.png`
-      and its `dialogs-desktop-…--8-` twin show the same preselection.
-      Cause: `src/components/shopping/shopping-item-form-dialog.tsx:219` and
-      `:241` fall back to `orderedItems[0]`, which is simply the first item
-      by name when `findInventoryMatches` (`:205`) finds nothing. `handleSave`
-      (`:271`) links whatever is selected. From the code, not run:
-      - "Unlink" sets the same fallback (`handleUnlink`), so Unlink then
-        Save links the row again.
-      - With an empty pantry `linkMode` starts as "new", so saving any edit
-        creates a pantry item nobody asked for.
-      Fix: link or create only what the person picked in this opening of
-      the sheet. Start the picker empty with a placeholder; real matches
-      may still be listed first as suggestions. Save must work with nothing
-      picked (it is disabled today when the picker is empty), leaving the
-      row unlinked.
-      Acceptance: an e2e spec on `desktop` and `mobile`: edit the amount of
-      an unlinked item that matches nothing, save, reload: the new amount
-      shows and the row still says "Match item". Unlink then Save stays
-      unlinked. With an empty pantry, an amount edit adds no pantry item.
-      Picking an item and saving still links it.
 
 ---
 
@@ -559,32 +599,118 @@ copying and accent-insensitive search (GAP-112)
 and "Assigned to" filter (the Mine filter, UX-106). Not filed: Mealie's
 "under 30 minutes" search, which needs a time on every recipe (the `quick` tag
 covers the common case), and chore points ("Household tasks" rules out scoring
-outside the opt-in Acorn stash). Of the two gaps, one is left:
+outside the opt-in Acorn stash). Two gaps were
+left, both since built: GAP-114 and GAP-115 (see REQUIREMENTS.md, "Mark meal as
+cooked" and "Show in metric").
 
-- [ ] **GAP-115. Show an American recipe in metric** (impact: med, effort: M) —
-      a recipe imported from a US site keeps its cups, ounces and pounds,
-      and "350°F" stays in the steps (nothing in `src/` handles Fahrenheit).
-      In Swedish "2 cups" becomes "2 koppar"
-      (`src/lib/i18n/dictionaries/sv.ts:17`), which isn't a kitchen measure
-      there, so the cook does sums at the stove. Mealie 3.29 converts a
-      recipe between metric and US units on the fly. Add a "Show in metric"
-      toggle ("Visa i metriska mått") to the recipe sheet
-      (`src/components/meal-planning/recipe-manager.tsx:881`) and Cook mode
-      (`cook-mode-dialog.tsx:348`), shown only when the recipe has something
-      to convert. Volumes (cup, fl oz, pint, quart, gallon) become dl or l,
-      and weights (oz, lb) g or kg, through the table in `src/lib/units.ts`,
-      rounded to amounts a kitchen can measure; spoons and counted units
-      stay, and volume never becomes weight. In the steps only temperatures
-      change ("350°F", "350 degrees F" to "175°C", nearest 5). Display only:
-      the saved recipe, the pantry, the shopping list and what a cook
-      deducts are untouched, and the choice isn't stored. The conversion is
-      a pure helper with its own tests. Step text without a clear F or
-      Fahrenheit is left alone.
-      Acceptance: helper tests for each unit, rounding, scaled portions and
-      temperatures in both spellings; an e2e spec opens a recipe with
-      "2 cups" and "350°F", turns the toggle on and sees dl and °C in the
-      sheet and in Cook mode, turns it off and sees the originals, and finds
-      no toggle on a metric recipe, on desktop and mobile, in `en` and `sv`.
+### 2026-12-31 scan
+
+Checked ezBookkeeping's (1.4.0 to 2.2.0), Norish's (0.21 to 0.28),
+Donetick's (0.1.92 betas) and RecipeSage's (4.1.0 to 4.1.8) GitHub releases
+pages, plus Listonic, AnyList, Samsung Food and Actual Budget from search
+summaries, which showed nothing new and dated that we lack. Most of it is
+already here: recipes shared as text (GAP-43), pantry matching, and MCP
+tools. Not filed: Donetick's time away for a member (the question GAP-20
+already asks), and nutrition targets (a new area). Three gaps are left, all
+in logging what the household spends:
+
+- [ ] **GAP-116. Let a bill repeat every quarter** (impact: med, effort: M) —
+      a recurring item is weekly, monthly or yearly
+      (`src/app/dashboard/budget/recurring-actions.ts:24`,
+      `src/components/budget/recurring-template-dialog.tsx:64`), so a
+      quarterly water, waste or insurance bill has to be four yearly items or
+      a planned bill typed again each time. ezBookkeeping 1.6 repeats every N
+      days, and our own tasks repeat every 3 months (GAP-84). Add "Every 3
+      months" ("Var tredje månad") on both budgets, for templates and for a
+      transaction's "this repeats". A quarter is three *budget months*: the
+      "YYYY-Qn" key is the quarter of `periodKeyOf(date, startDay)`, and the
+      bounds run from the start of its first budget month to the end of its
+      third (start day 25: Q4 is 25 Sep to 24 Dec; start day 1: the calendar
+      quarter). Don't copy YEARLY, which ignores the start day: the budget
+      pages read a status from the first day of the viewed period
+      (`src/app/dashboard/budget/page.tsx:365`,
+      `src/lib/personal-budget-position.ts:659`), so with day 25 October
+      would look for Q3 while a bill logged or marked handled on 3 Oct is
+      Q4, and stay Due. YEARLY has that mismatch each January; leave it as
+      it is here. The personal budget loads transactions to the end of the
+      calendar year (`personal-budget-position.ts:164`), which has to reach
+      the quarter's end too (day 25: Q1 starts in December). In the monthly
+      summary the bill counts as a third of its amount. Adds a migration (one
+      value on the `RecurrenceFrequency` enum), so build it under Phase 2's
+      rules. It changes money totals: careful review. Household events share
+      that enum (`prisma/schema.prisma:1989`) and don't offer the new value.
+      The assistant tools do (`src/lib/mcp/tools/budget-shared.ts:12`).
+      Acceptance: calc tests in `src/lib/recurring-template-calc.test.ts` for
+      the key and the bounds at start days 1 and 25, across a year end too,
+      the monthly equivalent and the ack window; a calc test at start day 25
+      where a bill logged on 3 Oct, and one marked handled that day, is no
+      longer due in the October period (25 Sep to 24 Oct); Safe to spend
+      tests for a quarterly bill due and paid; an e2e spec adds a quarterly
+      900 bill, sees it due and 300 a month in the fixed costs, logs it, and
+      finds it no longer due after a reload, on desktop and mobile.
+
+- [ ] **GAP-117. Share a receipt photo to Squirrel** (impact: med, effort: M) —
+      the share sheet takes a link or text only
+      (`src/app/manifest.ts:26`, `src/lib/share-target.ts`), so a receipt
+      photo or a screenshot of a digital receipt means opening Squirrel,
+      finding "Register receipt" and picking the picture again.
+      ezBookkeeping 1.4 takes shared images. Accept one image in the
+      manifest's `share_target`, which then has to be a multipart POST. Point
+      it at a new route outside `/dashboard`, `/api/share-target`:
+      `src/proxy.ts` sends a logged-out `/dashboard` POST to the login page
+      and loses what was shared, but doesn't run on `/api`, so it needs no
+      change. `GET /dashboard/share` and its tests stay as they are, because
+      installed apps keep the old manifest until the browser refreshes it.
+      The service worker (`src/lib/service-worker.js`) answers the POST:
+      - **A link or text**: a 303 redirect to `/dashboard/share?url=…&text=…`,
+        so it lands where it does now, through login if needed.
+      - **A photo** (it wins if text comes with it): kept in the worker's own
+        cache, then a 303 redirect to the shopping lists page, where the
+        receipt dialog
+        (`src/components/shopping/register-receipt-dialog.tsx:460`) shows it
+        with a "Read receipt" button. Nothing is sent to the scan until that
+        tap. The photo is deleted once it is read, dismissed or on logout,
+        and the cache is listed in `src/lib/cookie-inventory.ts` (careful
+        review).
+
+      A POST the worker didn't answer reaches the route handler, logged in or
+      not. It stores nothing and needs no session: it sends a link or text on
+      with the same redirect, and for a photo, which is lost, redirects to the
+      shopping lists page with a message to pick it there (a photo over
+      Vercel's request size limit gets its error page instead). Both targets are
+      `/dashboard` GETs, so a logged-out visitor logs in and then lands there.
+      Use 303, not `NextResponse.redirect`'s default 307, which would repeat
+      the POST. PDFs and recipe photos are out of scope, and so are iPhones
+      (Safari has no share target).
+      Acceptance: the existing `GET /dashboard/share` tests pass unchanged;
+      the manifest test expects the new POST target; route tests for the POST
+      cover a link, text and a photo, each a 303 to the right GET URL without
+      a session; an e2e spec posts a link and text to the new path and lands
+      where the GET share does, posts an image, sees it in the receipt dialog
+      with no scan request sent, taps "Read receipt" and gets the review
+      rows, and finds the photo gone from the cache after closing; with the
+      worker running, a photo and a link shared while logged out each reach
+      their dialog after login. Runs on `mobile`. The share sheet itself
+      needs an Android phone to check.
+
+- [ ] **GAP-118. Log several expenses in a row** (impact: med, effort: S) —
+      "Add transaction" closes after each save
+      (`src/components/budget/transaction-dialog.tsx:762` has one button), so
+      catching up on a week of spending means opening it again for every row.
+      ezBookkeeping 1.4 added "Add Another", and our own Add item dialog has
+      "Save & add another"
+      (`src/components/inventory/add-item-dialog.tsx:528`). Add the same
+      button when creating a transaction on either budget, not on edit, on
+      paying a recurring item or planned bill, or while "Split with
+      household" is on. After a save the dialog stays open, keeps the date
+      and category, clears the amount, description, refund and repeat
+      switches and any split, puts focus on the amount, and says what was
+      saved. A failed save keeps everything typed. No schema change.
+      Acceptance: an e2e spec logs two expenses on an earlier date without
+      reopening the dialog, sees both rows on that date after a reload, and
+      finds no such button when editing, on both budgets, on desktop and
+      mobile, with the buttons reachable at 320 px (DESIGN.md's Mobile UX
+      rules).
 
 ## Needs a decision before building
 
