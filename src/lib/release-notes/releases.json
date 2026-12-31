@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.189.2",
+    "date": "2026-12-31",
+    "pr": 2634,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Every household invite now gets its own link. Tap \"New link\" in Invite member for each person you invite, or email them one after another and each gets a link that works.",
+      "sv": "Varje inbjudan till hushållet får nu en egen länk. Tryck på \"Ny länk\" under Bjud in medlem för varje person du bjuder in, eller mejla dem en i taget så får alla en länk som fungerar."
+    }
+  },
+  {
     "version": "0.189.1",
     "date": "2026-12-31",
     "pr": 2620,
