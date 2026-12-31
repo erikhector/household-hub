@@ -49,11 +49,20 @@ const NUMBER = String.raw`\d{1,4}(?:[.,]\d{1,2})?(?!\d)`;
 const DEGREE = String.raw`(?:\s*[°º˚]|[\s-]*(?:[Dd]egrees?|DEGREES?|deg\.?|grader))`;
 // Fahrenheit has to be said: a degree sign or word followed by F, the word
 // itself, or a bare capital F ("350F"), which only counts after three digits.
-const FAHRENHEIT_UNIT = String.raw`(?:${DEGREE}\s*[Ff]|${DEGREE}?\s*(?:[Ff]ahrenheit|FAHRENHEIT)|\s*℉|(?<bare>\s?F))(?![\p{L}\p{N}])`;
-// "350°F", or a range or choice whose unit is said once ("350–375°F").
+const fahrenheitUnit = (bare: string) =>
+  String.raw`(?:${DEGREE}\s*[Ff]|${DEGREE}?\s*(?:[Ff]ahrenheit|FAHRENHEIT)|\s*℉|(?<${bare}>\s?F))(?![\p{L}\p{N}])`;
+const SEPARATOR = String.raw`\s*(?:[-–—/]|\b(?:to|till|or|eller|and|och|up\s+to|upp\s+till)\b(?:\s+(?:up\s+to|upp\s+till|about|around|even|ca|cirka)\b)?)\s*`;
+// "350°F", or a range or choice, with the unit said once ("350–375°F") or
+// on both numbers ("350°F to 375°F"), read together so both ends agree.
 const FAHRENHEIT = new RegExp(
-  String.raw`(?<![\p{L}\p{N}.,])(?:(?<first>${NUMBER})${DEGREE}?(?<sep>\s*(?:[-–—/]|\b(?:to|till|or|eller|and|och)\b)\s*))?(?<last>${NUMBER})${FAHRENHEIT_UNIT}`,
+  String.raw`(?<![\p{L}\p{N}.,])(?:(?<first>${NUMBER})(?:(?<unit>${fahrenheitUnit("firstBare")})|${DEGREE})?(?<sep>${SEPARATOR}))?(?<last>${NUMBER})${fahrenheitUnit("bare")}`,
   "gu",
+);
+// The other end of a range that isn't clearly Fahrenheit ("350°F to 375",
+// "0°F to -10°F"). Converting this end alone would mix the units.
+const HALF_A_RANGE = new RegExp(
+  String.raw`^${SEPARATOR}(?:[-−]\d|${NUMBER}(?:${DEGREE}|\s*(?:$|[.,;:)])))`,
+  "u",
 );
 
 // A Celsius figure right beside it: the author already wrote both.
@@ -89,10 +98,12 @@ const TURN = String.raw`turn(?:ing|ed)?(?=[^.,;]*\s(?:up|down)\s)|vrid(?=[^.,;]*
 const CHANGE_VERB = String.raw`(?:reduc(?:e|es|ed|ing)|lower(?:s|ed|ing)?|decreas(?:e|es|ed|ing)|drop(?:s|ped|ping)?|rais(?:e|es|ed|ing)|increas(?:e|es|ed|ing)|add(?:s|ed|ing)?|${TURN}|sänk(?:a|er|t)?|höj(?:a|er|t)?|minska[rt]?|öka[rt]?)`;
 const HEAT_WORD = String.raw`(?:the|your|it|up|down|in|oven(?:['’]s)?|temperature|temp\.?|heat|setting|thermostat|upp|ner|ned|ugnen|ugnens|ugnsvärmen|ugnstemperaturen|värmen|temperaturen)`;
 
-// "by 25°F", whatever its size after a change verb. "Med" is also Swedish
-// for "with", so it needs the verb.
+// "by 25°F", also above the low numbers after a change verb. "Med" is also
+// Swedish for "with", so it needs the verb, in the same instruction ("höj
+// värmen och grädda med…" is two), and no noun after the number.
+const SAME_INSTRUCTION = String.raw`(?:(?!\s(?:and|then|before|while|when|until|och|sedan|så|innan|medan|när|tills)\s)[^.,;:()!?&])*`;
 const BY = words(String.raw`<<(?:by|within)\s+${UP_TO}${ABOUT}$`);
-const CHANGE_BY = words(String.raw`<<${CHANGE_VERB}>>[^.,;:()!?]*\s(?:by|med)\s+${UP_TO}${ABOUT}$`);
+const CHANGE_BY = words(String.raw`<<${CHANGE_VERB}>>${SAME_INSTRUCTION}\s(?<by>by|med)\s+${UP_TO}${ABOUT}$`);
 // "Reduce the oven temperature 25°F": only heat words in between, and the
 // clause goes on or ends after it. "Add 70°F water" is a temperature.
 const CHANGE_BARE = words(String.raw`<<${CHANGE_VERB}>>\s+(?:${HEAT_WORD}\s+)*${ABOUT}$`);
@@ -111,17 +122,23 @@ const COMPARED_LOOSELY = words(String.raw`^\s+(?:less|more(?!\s+or\s)|below|abov
 const AT = words(String.raw`<<(?:at|(?<!\b(?:up|upp|close)\s)(?:to|till)|below|under|above|vid)\s+${ABOUT}$`);
 const READS = words(String.raw`(?:<<(?:from|från|between|mellan|until|reach(?:es)?|reads?|registers?|hits?)\s+${ABOUT}|<<(?:room\s+temperature|rumstemperatur)[\s(,:]+${ABOUT})$`);
 const OR_BELOW = words(String.raw`^\s+(?:or|eller)\s+(?:below|under|colder|above|warmer|kallare|varmare)>>`);
-const CHANGE_TALK = words(String.raw`<<(?:${CHANGE_VERB}>>|adjust|vary|varies|chang|differ|subtract|cut>>|go\s+(?:up|down)>>|off>>|justera|ändra)`);
-// "Runs 25°F hot", "to 25°F under the usual".
-const OVEN_IS_OFF = words(String.raw`^\s+(?:too|off|out|hot|cold|under|over|fel)>>`);
+const CHANGE_TALK = words(String.raw`<<(?:${CHANGE_VERB}>>|adjust|vary|varies|chang|differ|ris(?:e|es|ing)>>|climb|fall|swing|fluctuat|subtract|cut>>|go\s+(?:up|down)>>|off>>|justera|ändra|varier|stig|sjunk)`);
+// "Runs 25°F hot", "to 25°F under the usual", "at 5°F per minute".
+const OVEN_IS_OFF = words(String.raw`^\s+(?:too|off|out|hot|cold|under|over|per|fel)>>`);
+
+type Reading = "temperature" | "difference" | null;
 
 /** Whether a Fahrenheit number is a temperature or a change of one, from the
  * words around it. Null when they don't settle it. */
-function readFahrenheit(value: number, before: string, after: string): "temperature" | "difference" | null {
+function readFahrenheit(value: number, before: string, after: string): Reading {
   const low = value <= MAX_BARE_DIFFERENCE;
   const isAt = AT.test(before);
   const isGiven = isAt || READS.test(before);
-  if (CHANGE_BY.test(before) || (low && BY.test(before))) return "difference";
+  const changeBy = CHANGE_BY.exec(before)?.groups!.by.toLowerCase();
+  if (changeBy === "by" || (changeBy === "med" && CLAUSE_GOES_ON.test(after))) {
+    return value < MIN_OVEN ? "difference" : null;
+  }
+  if (low && BY.test(before)) return "difference";
   if (value < MIN_OVEN) {
     if (COMPARED.test(after)) return low || !isGiven ? "difference" : null;
     if (COMPARED_LOOSELY.test(after)) return low && !isGiven ? "difference" : null;
@@ -141,6 +158,50 @@ const MINUS_BEFORE = /(?:^|[\s(])[-−]$/u;
 
 const nearestFive = (value: number) => Math.round(value / 5) * 5;
 
+const toCelsius = (value: number, reading: Reading) =>
+  reading === "difference" ? Math.max(5, nearestFive((value * 5) / 9)) : nearestFive(((value - 32) * 5) / 9);
+
+/** Two Fahrenheit numbers joined by a range or a choice. Both convert or
+ * neither does, so one range never shows two units. */
+function convertPair(
+  match: string,
+  { first, last, sep, bothUnits }: { first: number; last: number; sep: string; bothUnits: boolean },
+  before: string,
+  after: string,
+): string {
+  const high = Math.max(first, last);
+  const farApart = Math.min(first, last) < high * 0.6;
+
+  // Too far apart to be one range, the two may say different things:
+  // "raise it 25°F to 375°F", "at 350°F or 25°F lower".
+  if (farApart && high > MAX_BARE_DIFFERENCE && (bothUnits || last < first)) {
+    const start = readFahrenheit(first, before, match.slice(match.indexOf(sep)) + after);
+    const end = readFahrenheit(last, before + match.slice(0, match.indexOf(sep)) + sep, after);
+    if (start === null || end === null) return match;
+    // "by 50°F to 100°F": a range, or a change and its target?
+    if (start === "difference" && last < MIN_OVEN) return match;
+    return `${toCelsius(first, start)}°C${sep}${toCelsius(last, end)}°C`;
+  }
+
+  const reading = readFahrenheit(high, before, after);
+  // "At 40°F or 10°F lower" is a temperature and a change.
+  const isMixed = (AT.test(before) || READS.test(before)) && (COMPARED.test(after) || COMPARED_LOOSELY.test(after));
+  if (reading === null || isMixed) return match;
+  if (farApart && !bothUnits) {
+    if (reading === "temperature") {
+      // The first isn't a temperature on the same scale: "gas mark 4 or
+      // 350°F", "180/350°F". Convert the second alone when the text gives a
+      // choice; otherwise ("0 to 40°F", "25 or 50°F") leave it as written.
+      return last >= MIN_OVEN && /\/|or|eller/.test(sep) ? `${match.slice(0, match.indexOf(sep))}${sep}${toCelsius(last, reading)}°C` : match;
+    }
+    // "By 25 degrees to 150°F" may be a change and its target.
+    if (last > MAX_BARE_DIFFERENCE && /to|till/.test(sep)) return match;
+  }
+  const start = toCelsius(first, reading);
+  const end = toCelsius(last, reading);
+  return start === end ? `${end}°C` : `${start}${bothUnits ? "°C" : ""}${sep}${end}°C`;
+}
+
 /** A step with its Fahrenheit temperatures in Celsius, to the nearest 5.
  * Everything else in the text is left as written, and so is a temperature
  * with no clear F, already given in Celsius beside it, or low enough to be a
@@ -151,27 +212,17 @@ export function withCelsius(step: string): string {
     const offset = args.at(-3) as number;
     const before = step.slice(0, offset);
     const after = step.slice(offset + match.length);
-    if (CELSIUS_BEFORE.test(before) || CELSIUS_AFTER.test(after)) return match;
+    if (CELSIUS_BEFORE.test(before) || CELSIUS_AFTER.test(after) || HALF_A_RANGE.test(after)) return match;
 
     const last = Number(groups.last!.replace(",", "."));
     if (last < 100 && (groups.bare !== undefined || MINUS_BEFORE.test(before))) return match;
-    const reading = readFahrenheit(last, before, after);
-    if (reading === null) return match;
-    const isDifference = reading === "difference";
-    const celsius = (value: number) =>
-      isDifference ? Math.max(5, nearestFive((value * 5) / 9)) : nearestFive(((value - 32) * 5) / 9);
-
-    const end = celsius(last);
-    if (groups.first === undefined) return `${end}°C`;
-    const first = Number(groups.first.replace(",", "."));
-    // Far apart, the first number isn't a temperature on the same scale:
-    // "gas mark 4 or 350°F", "180/350°F". Convert the second alone when the
-    // text gives a choice; otherwise ("0 to 40°F") leave it all as written.
-    if (!isDifference && first < last * 0.6) {
-      return /\/|or|eller/.test(groups.sep!) ? `${match.slice(0, match.indexOf(groups.sep!))}${groups.sep}${end}°C` : match;
+    if (groups.first === undefined) {
+      const reading = readFahrenheit(last, before, after);
+      return reading === null ? match : `${toCelsius(last, reading)}°C`;
     }
-    const start = celsius(first);
-    return start === end ? `${end}°C` : `${start}${groups.sep}${end}°C`;
+    const first = Number(groups.first.replace(",", "."));
+    if (first < 100 && groups.firstBare !== undefined) return match;
+    return convertPair(match, { first, last, sep: groups.sep!, bothUnits: groups.unit !== undefined }, before, after);
   });
 }
 

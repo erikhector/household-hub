@@ -130,6 +130,10 @@ describe("withCelsius", () => {
     ["Reduce the heat 25-50°F", "Reduce the heat 15-30°C"],
     ["Lower the heat by 10 to 25°F", "Lower the heat by 5 to 15°C"],
     ["Lower the heat by between 25 and 50°F", "Lower the heat by between 15 and 30°C"],
+    ["Reduce the oven temperature by 25°F to 50°F", "Reduce the oven temperature by 15°C to 30°C"],
+    ["Reduce the heat 25°F or 50°F", "Reduce the heat 15°C or 30°C"],
+    ["Bake at 350°F or 25°F lower in a fan oven", "Bake at 175°C or 15°C lower in a fan oven"],
+    ["Sänk värmen med 25°F till 50°F", "Sänk värmen med 15°C till 30°C"],
     ["Sänk värmen 25°F", "Sänk värmen 15°C"],
     ["Höj ugnstemperaturen med 50°F", "Höj ugnstemperaturen med 30°C"],
     ["Minska värmen med upp till 25°F", "Minska värmen med upp till 15°C"],
@@ -151,6 +155,16 @@ describe("withCelsius", () => {
     ["Reduce the oven from 400 to 350°F", "Reduce the oven from 205 to 175°C"],
     ["Add the yeast to 110°F water", "Add the yeast to 45°C water"],
     ["Add 110°F water", "Add 45°C water"],
+    // An unrelated change verb in the instruction before.
+    ["Höj värmen och grädda i ugn med 350°F", "Höj värmen och grädda i ugn med 175°C"],
+    ["Minska farten och blanda med 110°F vatten", "Minska farten och blanda med 45°C vatten"],
+    ["Höj värmen sedan grädda i ugn med 350°F", "Höj värmen sedan grädda i ugn med 175°C"],
+    ["Öka mängden med 110°F vatten", "Öka mängden med 45°C vatten"],
+    ["Reduce the speed then bake at 350°F", "Reduce the speed then bake at 175°C"],
+    // The unit on both ends.
+    ["Store between 35°F and 40°F", "Store between 0°C and 5°C"],
+    ["Rise at 70°F to 80°F", "Rise at 20°C to 25°C"],
+    ["Cool from 375°F to 70°F", "Cool from 190°C to 20°C"],
     // Low, but plainly a temperature.
     ["Let it rise at 75°F", "Let it rise at 25°C"],
     ["Chill until it reaches 40°F", "Chill until it reaches 5°C"],
@@ -181,7 +195,19 @@ describe("withCelsius", () => {
     "Add 70°F water",
     "Lower the eggs into 40°F water",
     "Blanda med 70°F vatten",
+    // Both ends or neither.
+    "The temperature will rise 5°F to 10°F as it rests",
+    "The temperature will rise from 5 to 10°F",
+    "Water should be 70°F to 75°F",
+    "Drop the temperature from 75°F to 40°F",
+    "Freeze at 0°F to -10°F",
+    "Bake at 350°F to 375 degrees",
+    "Chill at 40°F or 10°F lower",
+    "Chill at 25 or 50°F",
+    "Bake at 350°F to 375°F (175-190°C)",
     // The change, or the new temperature?
+    "Reduce the heat by 50°F to 100°F",
+    "Reduce the heat by 25 degrees to 325°F",
     "Reduce the heat 150°F",
     // No clear F.
     "Bake at 350 for 30 minutes",

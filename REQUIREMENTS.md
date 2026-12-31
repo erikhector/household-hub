@@ -8807,9 +8807,13 @@ Cook mode converts them for reading.
   converted as a difference, without the 32-degree offset. A number of 75 or
   less converts only when the words around it say it's a change or a
   temperature ("to 40°F", "reaches 40°F"). Otherwise it is left as written
-  ("runs 25°F hot"), and so are "reduce the heat 150°F" (by or to?), a
-  temperature without a clear F or with its Celsius already beside it
-  ("350°F (175°C)"), and every amount written into a step.
+  ("runs 25°F hot"). A range with °F on both numbers is read once, so both
+  ends convert or neither does ("store between 35°F and 40°F"), unless the
+  two are far apart and say different things ("raise it 25°F to 375°F", a
+  change and its target). Also left as written are "reduce the heat 150°F"
+  (by or to?), "by 50°F to 100°F" (a range or a target?), a temperature
+  without a clear F or with its Celsius already beside it ("350°F (175°C)"),
+  and every amount written into a step.
 - **Display only**: the saved recipe, "Copy as text", the pantry, the
   shopping list and what cooking deducts keep the recipe's own units.
 - **Not stored**: component state, off every time a sheet opens. Cook mode
