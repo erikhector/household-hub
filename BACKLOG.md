@@ -170,15 +170,19 @@ Parallel-safe except where noted.
       page snapshot shows the link, the typed address and Send, but no error.
       Likely cause, read from the code and not yet reproduced: in
       `src/components/household/invite-button.tsx`, `loadLink` calls
-      `setReady(true)` inside its transition, so the email form can show
-      while `isPending` is still true, and `handleSend` then returns without
-      a word. A person who presses Enter that early sees nothing happen
-      and has to press again. Fix the app so an early submit isn't dropped,
-      not the test: no longer wait, skip, retry or looser assertion.
-      Acceptance: a forced reproduction (a delayed `createInviteAction`
-      response, say) fails before the fix and passes after it, `npx
-      playwright test e2e/localised-errors.spec.ts --project=desktop
-      --repeat-each=30` passes 30/30, and the cause is named in the PR.
+      `setReady(true)` after an `await` inside its transition, so the email
+      form can show while `isPending` is still true. Send is disabled until
+      that clears, and the browser ignores Enter in a form whose submit
+      button is disabled, so `handleSend` never runs. A person who presses
+      Enter that early sees nothing happen and has to press again. Fix the
+      app so an early submit isn't dropped, not the test: no longer wait,
+      skip, retry or looser assertion.
+      Acceptance: a forced reproduction fails before the fix and passes
+      after it. It has to widen the gap between `setReady(true)` and
+      `isPending` going false; delaying the `createInviteAction` response
+      does not, since the form only shows after it. `npx playwright test
+      e2e/localised-errors.spec.ts --project=desktop --repeat-each=30`
+      passes 30/30, and the cause is named in the PR.
 - [ ] **MAINT-148. Flaky: a due item's row is 68 px tall on Budget
       Overview** (low, S) — `e2e/budget-overview.spec.ts:26`, "Overview shows
       each number once and keeps due items to one line", on `mobile`. Failed
