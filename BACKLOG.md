@@ -167,48 +167,6 @@ Parallel-safe except where noted.
       shows and the row still says "Match item". Unlink then Save stays
       unlinked. With an empty pantry, an amount edit adds no pantry item.
       Picking an item and saving still links it.
-- [ ] **UX-241. Give every invite its own working link** (impact: high, effort: S) —
-      an invite link works once, but "Invite member" keeps showing the same
-      one until the page is reloaded. Inviting two people in one visit
-      sends both the same link, and the second to use it gets "Invalid
-      invite". Breaks principle 7 (prevent errors) and M5: "Invite sent"
-      is shown for a link that will stop working.
-      Reproduced on `/dashboard/household`, Pixel 7 and 320 px:
-      - Open Invite member, close it, close that invite under "Pending
-        invites", open Invite member again: the closed link is offered, and
-        opening it shows "Invalid invite".
-      - The same after the invite has been used (set in the database while
-        the page stayed open). Sending it by email then toasts "This invite
-        link is invalid or has expired", with no way to get a new one from
-        the dialog.
-      Cause: `src/components/household/invite-button.tsx:52`
-      (`if (next && !link) createLink()`) never drops `link` and `token`.
-      After a successful send (`handleSend`) the same token stays for the
-      next address, from the code. Copy and Share leave no trace either, so
-      the dialog can't tell that a link has already been given to someone.
-      Fix: the dialog says the link shown is for one person, and a visible
-      "New link" ("Ny länk") button beside Copy and Share gets one for the
-      next person: it calls `createInviteAction` and swaps both `link` and
-      `token`, so the email form uses the new one too. It is disabled while
-      it runs, and if it fails the old link stays. Links already handed out
-      keep working. After a successful email, the next address gets its own
-      invite without pressing it. On reopening, reuse the link only while it
-      is still unused, unexpired and not emailed; otherwise make a new one.
-      Don't make one on every opening: each adds a row to "Pending invites".
-      In the same form, a mistyped address ("anna@") gets the browser's own
-      bubble, in the browser's language, and a server refusal is only a
-      toast behind which the field looks fine. Word both under the field
-      (`FieldError`, `noValidate`), as UX-183b did for the other household
-      forms; that slice missed this one.
-      Acceptance: an e2e spec on `desktop` and `mobile`: closing the
-      pending invite and reopening the dialog shows a different link, which
-      opens the join form. Reopening with the invite still unused shows the
-      same link and adds no pending invite. After Copy, "New link" shows a
-      different link, both links open the join form, and exactly one pending
-      invite is added. A unit or e2e check with email
-      stubbed shows two sends carry different tokens. In `en` and `sv`,
-      "anna@" shows a dictionary message under the field with
-      `aria-invalid`, and keeps what was typed.
 - [ ] **UX-242. Keep a repeating task's edit sheet usable on small phones** (impact: med, effort: S) —
       its sticky footer stacks four full-width buttons (Save, Cancel,
       Delete, Skip this time), so the form gets what is left. Breaks M6

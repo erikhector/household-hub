@@ -40,13 +40,38 @@ const INVITE_TTL_DAYS = 7;
 // file shouldn't pick up a dependency on auth.ts's internals.
 const EMAIL_VERIFICATION_TOKEN_TTL_MS = 36 * 60 * 60 * 1000;
 
-export async function createInviteAction(): Promise<{ url?: string; token?: string; error?: string }> {
+// Gives the Invite dialog a link to show. `reuseToken` is the one it showed
+// last (UX-241): handed back as is while it can still be used, so reopening
+// the dialog doesn't add a row to "Pending invites" each time, and replaced by
+// a new invite once it has been used, closed or has expired. Without it the
+// answer is always a new invite.
+export async function createInviteAction(
+  reuseToken?: string,
+): Promise<{ url?: string; token?: string; error?: string }> {
   const { household, userId } = await requireHousehold();
+
+  const reuse = z.string().min(1).safeParse(reuseToken);
+  if (reuse.success) {
+    try {
+      const usable = await prisma.invitation.findFirst({
+        where: {
+          token: hashToken(reuse.data),
+          householdId: household.id,
+          acceptedAt: null,
+          expiresAt: { gt: new Date() },
+        },
+        select: { id: true },
+      });
+      if (usable) return { url: `/join/${reuse.data}`, token: reuse.data };
+    } catch (error) {
+      return toFriendlyError(error);
+    }
+  }
 
   // SEC-16: like reset and verification tokens (SEC-8), only sha256(token)
   // is stored. The raw token lives in this return value alone: InviteButton
-  // shows the link once and hands it back to sendInviteEmailAction, so
-  // nothing ever needs to read it from the table again.
+  // shows the link and hands the token back to sendInviteEmailAction (and
+  // here, as `reuseToken`), so nothing ever needs to read it from the table again.
   const token = randomUUID();
   try {
     await prisma.invitation.create({
