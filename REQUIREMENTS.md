@@ -8802,10 +8802,14 @@ Cook mode converts them for reading.
   viewer's decimal mark (`formatCookQuantity`).
 - **Temperatures** (`withCelsius`): "350°F", "350 degrees F", "350
   Fahrenheit" and a bare "350F" (three digits or more) become °C to the
-  nearest 5, ranges included ("350-375°F" to "175-190°C"). "Lower by 25°F" is
-  converted as a difference. A temperature without a clear F, or with its
-  Celsius already beside it ("350°F (175°C)"), is left as written, and so is
-  every amount written into a step.
+  nearest 5, ranges included ("350-375°F" to "175-190°C"). A change of
+  temperature ("lower by 25°F", "reduce the heat 25°F", "25°F lower") is
+  converted as a difference, without the 32-degree offset. A number of 75 or
+  less converts only when the words around it say it's a change or a
+  temperature ("to 40°F", "reaches 40°F"). Otherwise it is left as written
+  ("runs 25°F hot"), and so are "reduce the heat 150°F" (by or to?), a
+  temperature without a clear F or with its Celsius already beside it
+  ("350°F (175°C)"), and every amount written into a step.
 - **Display only**: the saved recipe, "Copy as text", the pantry, the
   shopping list and what cooking deducts keep the recipe's own units.
 - **Not stored**: component state, off every time a sheet opens. Cook mode

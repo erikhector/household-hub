@@ -104,12 +104,85 @@ describe("withCelsius", () => {
     ["Lower the heat by 25°F", "Lower the heat by 15°C"],
     ["Bake 25 degrees F lower", "Bake 15°C lower"],
     ["Stay within 5°F", "Stay within 5°C"],
-    ["En ugn med 350°F", "En ugn med 175°C"],
+    ["Stay within 5°F of 165°F", "Stay within 5°C of 75°C"],
+    // The change verb alone says it, with or without "by".
+    ["Reduce the oven temperature 25°F and bake 10 minutes more", "Reduce the oven temperature 15°C and bake 10 minutes more"],
+    ["Lower the heat 25 degrees F for a glass pan", "Lower the heat 15°C for a glass pan"],
+    ["Raise the oven temperature 50°F", "Raise the oven temperature 30°C"],
+    ["Decrease oven temp about 25°F.", "Decrease oven temp about 15°C."],
+    ["Increase the heat another 25°F, then bake", "Increase the heat another 15°C, then bake"],
+    ["Turn the oven down 25°F", "Turn the oven down 15°C"],
+    ["Turn up the heat 50°F", "Turn up the heat 30°C"],
+    ["Add 25°F for a metal pan", "Add 15°C for a metal pan"],
+    ["Raise the heat in 25°F increments", "Raise the heat in 15°C increments"],
+    ["Reduce heat 25°F every 10 minutes", "Reduce heat 15°C every 10 minutes"],
+    ["Bake at 400°F, then reduce the heat 25°F", "Bake at 205°C, then reduce the heat 15°C"],
+    ["Raise the oven temperature 25°F to 375°F", "Raise the oven temperature 15°C to 190°C"],
+    ["Reduce the heat from 375°F by 25°F", "Reduce the heat from 190°C by 15°C"],
+    ["Reduce heat by up to 25°F", "Reduce heat by up to 15°C"],
+    ["Reduce the heat by at least 25°F", "Reduce the heat by at least 15°C"],
+    // Past the size a bare number is trusted at, "by" still says it.
+    ["Reduce the oven temperature by 100°F", "Reduce the oven temperature by 55°C"],
+    ["Bake 100°F lower", "Bake 55°C lower"],
+    ["Set the oven 25°F below the usual", "Set the oven 15°C below the usual"],
+    ["A 25°F drop is fine", "A 15°C drop is fine"],
+    // Both ends of a range are differences, however far apart.
+    ["Reduce the heat 25-50°F", "Reduce the heat 15-30°C"],
+    ["Lower the heat by 10 to 25°F", "Lower the heat by 5 to 15°C"],
+    ["Lower the heat by between 25 and 50°F", "Lower the heat by between 15 and 30°C"],
+    ["Sänk värmen 25°F", "Sänk värmen 15°C"],
+    ["Höj ugnstemperaturen med 50°F", "Höj ugnstemperaturen med 30°C"],
+    ["Minska värmen med upp till 25°F", "Minska värmen med upp till 15°C"],
   ])("converts a difference without the offset: %s", (step, expected) => {
     expect(withCelsius(step)).toBe(expected);
   });
 
   it.each([
+    ["En ugn med 350°F", "En ugn med 175°C"],
+    // A change verb with the new temperature, not the size of the change.
+    ["Reduce the heat to 325°F", "Reduce the heat to 165°C"],
+    ["Reduce the heat to 40°F", "Reduce the heat to 5°C"],
+    ["Lower the temperature to about 70°F", "Lower the temperature to about 20°C"],
+    ["Raise the dough's temperature to 75°F", "Raise the dough's temperature to 25°C"],
+    ["Sänk temperaturen till 40°F", "Sänk temperaturen till 5°C"],
+    ["Reduce the heat and hold at 70°F", "Reduce the heat and hold at 20°C"],
+    ["Lower the heat, 325°F, and bake", "Lower the heat, 165°C, and bake"],
+    ["Reduce oven temperature 325°F", "Reduce oven temperature 165°C"],
+    ["Reduce the oven from 400 to 350°F", "Reduce the oven from 205 to 175°C"],
+    ["Add the yeast to 110°F water", "Add the yeast to 45°C water"],
+    ["Add 110°F water", "Add 45°C water"],
+    // Low, but plainly a temperature.
+    ["Let it rise at 75°F", "Let it rise at 25°C"],
+    ["Chill until it reaches 40°F", "Chill until it reaches 5°C"],
+    ["Refrigerate (40°F or below)", "Refrigerate (5°C or below)"],
+    ["Bring to room temperature (70°F)", "Bring to room temperature (20°C)"],
+    ["Store between 35 and 40°F", "Store between 0 and 5°C"],
+    ["When the oil is at 165°F lower the heat", "When the oil is at 75°C lower the heat"],
+    ["When it hits 165°F increase the heat", "When it hits 75°C increase the heat"],
+    ["When the milk is 165°F lower the heat", "When the milk is 75°C lower the heat"],
+    ["Pour the 110°F milk over", "Pour the 45°C milk over"],
+    ["Cook until it reads 165°F more or less", "Cook until it reads 75°C more or less"],
+  ])("converts a temperature with the offset: %s", (step, expected) => {
+    expect(withCelsius(step)).toBe(expected);
+  });
+
+  it.each([
+    // A low number the text doesn't say is a temperature or a difference.
+    "Ovens can run 25°F hot",
+    "Your oven may be as much as 50°F off",
+    "Bake with a tolerance of ±25°F",
+    "Adjust the oven from 25 to 50°F",
+    "Reduce the heat up to 25°F",
+    "Set the oven to 25°F below the usual",
+    "Keep at 40°F more than 2 hours",
+    "Bake at 100°F lower",
+    "Set the oven to 25°F under the usual",
+    "Reduce 40°F stock",
+    "Add 70°F water",
+    "Lower the eggs into 40°F water",
+    "Blanda med 70°F vatten",
+    // The change, or the new temperature?
+    "Reduce the heat 150°F",
     // No clear F.
     "Bake at 350 for 30 minutes",
     "Bake at 350° for 30 minutes",

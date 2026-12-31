@@ -64,11 +64,77 @@ const CELSIUS_AFTER = new RegExp(
   "u",
 );
 
-// "Lower the heat by 25°F" is a difference, without the 32-degree offset.
-// Capped, because "med" is also Swedish for "with".
-const DIFFERENCE_BEFORE = /(?<!\p{L})(?:by|within|med)\s+(?:(?:about|another|ca|cirka)\s+)?$/iu;
-const DIFFERENCE_AFTER = /^\s+(?:lower|higher|less|more|hotter|cooler|lägre|högre)(?!\p{L})/iu;
-const MAX_DIFFERENCE = 75;
+// "Lower the heat by 25°F" is a difference, without the 32-degree offset, and
+// mixing the two up gives a sub-zero oven. High numbers are temperatures
+// unless the text says otherwise. A low one can be either, so it converts
+// only when the words around it say which, and is left as written if not.
+const MAX_BARE_DIFFERENCE = 75;
+// No oven change is this big, and few cooking temperatures are this low.
+const MIN_OVEN = 200;
+
+/** A pattern where << and >> are the start and end of a word: \b is ASCII
+ * only and would split "höj". */
+const words = (pattern: string) =>
+  new RegExp(
+    pattern.replaceAll("<<", String.raw`(?<![\p{L}\p{N}])`).replaceAll(">>", String.raw`(?![\p{L}\p{N}])`),
+    "iu",
+  );
+
+// "by about 25°F", "at least 40°F". "Up to" is only safe after "by":
+// "raise the heat up to 50°F" can mean either.
+const ABOUT = String.raw`(?:(?:about|around|roughly|approximately|only|just|another|an\s+(?:additional|extra)|a\s+further|at\s+(?:least|most)|no\s+more\s+than|as\s+much\s+as|between|ca\.?|cirka|ungefär|ytterligare|minst|högst|mellan)\s+)*`;
+const UP_TO = String.raw`(?:(?:up\s+to|upp\s+till)\s+)?`;
+
+const TURN = String.raw`turn(?:ing|ed)?(?=[^.,;]*\s(?:up|down)\s)|vrid(?=[^.,;]*\s(?:upp|ner|ned)\s)`;
+const CHANGE_VERB = String.raw`(?:reduc(?:e|es|ed|ing)|lower(?:s|ed|ing)?|decreas(?:e|es|ed|ing)|drop(?:s|ped|ping)?|rais(?:e|es|ed|ing)|increas(?:e|es|ed|ing)|add(?:s|ed|ing)?|${TURN}|sänk(?:a|er|t)?|höj(?:a|er|t)?|minska[rt]?|öka[rt]?)`;
+const HEAT_WORD = String.raw`(?:the|your|it|up|down|in|oven(?:['’]s)?|temperature|temp\.?|heat|setting|thermostat|upp|ner|ned|ugnen|ugnens|ugnsvärmen|ugnstemperaturen|värmen|temperaturen)`;
+
+// "by 25°F", whatever its size after a change verb. "Med" is also Swedish
+// for "with", so it needs the verb.
+const BY = words(String.raw`<<(?:by|within)\s+${UP_TO}${ABOUT}$`);
+const CHANGE_BY = words(String.raw`<<${CHANGE_VERB}>>[^.,;:()!?]*\s(?:by|med)\s+${UP_TO}${ABOUT}$`);
+// "Reduce the oven temperature 25°F": only heat words in between, and the
+// clause goes on or ends after it. "Add 70°F water" is a temperature.
+const CHANGE_BARE = words(String.raw`<<${CHANGE_VERB}>>\s+(?:${HEAT_WORD}\s+)*${ABOUT}$`);
+const CLAUSE_GOES_ON = words(
+  String.raw`^\s*(?:$|[.,;:!?()–—]|(?:and|or|for|if|when|while|after|during|until|then|to|from|every|per|each|halfway|again|increments|intervals|steps|och|eller|för|om|när|medan|efter|tills|sedan|till|från|var|varje)>>)`,
+);
+// "Bake 25°F lower", but not "at 165°F lower the heat". "25°F more" and "a
+// 25°F drop" only when nothing makes the number a temperature ("at 40°F more
+// than 2 hours").
+const NOT_AN_ORDER = String.raw`(?!\s+(?:the\s+(?:heat|oven|temperature)|heat|oven|temperature|rack|shelf))`;
+const COMPARED = words(String.raw`^\s+(?:lower|higher|hotter|cooler|lägre|högre)>>${NOT_AN_ORDER}`);
+const COMPARED_LOOSELY = words(String.raw`^\s+(?:less|more(?!\s+or\s)|below|above|drop|reduction|decrease|increase|difference)>>${NOT_AN_ORDER}`);
+
+// What makes a low number a temperature: "to 40°F", "below 40°F", or, with
+// no talk of a change in the clause, "reaches 40°F" and "from 40°F".
+const AT = words(String.raw`<<(?:at|(?<!\b(?:up|upp|close)\s)(?:to|till)|below|under|above|vid)\s+${ABOUT}$`);
+const READS = words(String.raw`(?:<<(?:from|från|between|mellan|until|reach(?:es)?|reads?|registers?|hits?)\s+${ABOUT}|<<(?:room\s+temperature|rumstemperatur)[\s(,:]+${ABOUT})$`);
+const OR_BELOW = words(String.raw`^\s+(?:or|eller)\s+(?:below|under|colder|above|warmer|kallare|varmare)>>`);
+const CHANGE_TALK = words(String.raw`<<(?:${CHANGE_VERB}>>|adjust|vary|varies|chang|differ|subtract|cut>>|go\s+(?:up|down)>>|off>>|justera|ändra)`);
+// "Runs 25°F hot", "to 25°F under the usual".
+const OVEN_IS_OFF = words(String.raw`^\s+(?:too|off|out|hot|cold|under|over|fel)>>`);
+
+/** Whether a Fahrenheit number is a temperature or a change of one, from the
+ * words around it. Null when they don't settle it. */
+function readFahrenheit(value: number, before: string, after: string): "temperature" | "difference" | null {
+  const low = value <= MAX_BARE_DIFFERENCE;
+  const isAt = AT.test(before);
+  const isGiven = isAt || READS.test(before);
+  if (CHANGE_BY.test(before) || (low && BY.test(before))) return "difference";
+  if (value < MIN_OVEN) {
+    if (COMPARED.test(after)) return low || !isGiven ? "difference" : null;
+    if (COMPARED_LOOSELY.test(after)) return low && !isGiven ? "difference" : null;
+    // "Reduce the heat 150°F" may mean "to".
+    if (CHANGE_BARE.test(before) && CLAUSE_GOES_ON.test(after)) return low ? "difference" : null;
+  }
+  if (!low) return "temperature";
+  if (OVEN_IS_OFF.test(after)) return null;
+  if (isAt) return "temperature";
+  const clause = before.split(/[.;:!?]\s/).at(-1)!;
+  return !CHANGE_TALK.test(clause) && (READS.test(before) || OR_BELOW.test(after)) ? "temperature" : null;
+}
+
 // "-10°F" is a freezer's; "Oven -350°F" is a dash. Below freezing is no
 // cooking temperature, so it stays as written.
 const MINUS_BEFORE = /(?:^|[\s(])[-−]$/u;
@@ -77,7 +143,8 @@ const nearestFive = (value: number) => Math.round(value / 5) * 5;
 
 /** A step with its Fahrenheit temperatures in Celsius, to the nearest 5.
  * Everything else in the text is left as written, and so is a temperature
- * with no clear F or already given in Celsius beside it. */
+ * with no clear F, already given in Celsius beside it, or low enough to be a
+ * change of temperature when the text doesn't say which it is. */
 export function withCelsius(step: string): string {
   return step.replace(FAHRENHEIT, (match, ...args) => {
     const groups = args.at(-1) as Record<string, string | undefined>;
@@ -88,7 +155,9 @@ export function withCelsius(step: string): string {
 
     const last = Number(groups.last!.replace(",", "."));
     if (last < 100 && (groups.bare !== undefined || MINUS_BEFORE.test(before))) return match;
-    const isDifference = last <= MAX_DIFFERENCE && (DIFFERENCE_BEFORE.test(before) || DIFFERENCE_AFTER.test(after));
+    const reading = readFahrenheit(last, before, after);
+    if (reading === null) return match;
+    const isDifference = reading === "difference";
     const celsius = (value: number) =>
       isDifference ? Math.max(5, nearestFive((value * 5) / 9)) : nearestFive(((value - 32) * 5) / 9);
 
@@ -98,7 +167,7 @@ export function withCelsius(step: string): string {
     // Far apart, the first number isn't a temperature on the same scale:
     // "gas mark 4 or 350°F", "180/350°F". Convert the second alone when the
     // text gives a choice; otherwise ("0 to 40°F") leave it all as written.
-    if (first < last * 0.6) {
+    if (!isDifference && first < last * 0.6) {
       return /\/|or|eller/.test(groups.sep!) ? `${match.slice(0, match.indexOf(groups.sep!))}${groups.sep}${end}°C` : match;
     }
     const start = celsius(first);
