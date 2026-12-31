@@ -78,7 +78,10 @@ for (const [locale, storageState, t] of [
       await email.fill("someone@squirrel.test");
       await email.press("Enter");
 
-      await expect(page.locator("[data-sonner-toast]").getByText(t.errors.emailNotConfigured)).toBeVisible();
+      // UX-241: under the field, not in a toast.
+      await expect(page.getByRole("dialog").getByRole("alert").getByText(t.errors.emailNotConfigured)).toBeVisible();
+      await expect(email).toHaveAttribute("aria-invalid", "true");
+      await expect(email).toHaveValue("someone@squirrel.test");
     });
     // MAINT-7: the personal budget's actions follow the language too. Only
     // the server knows a name is taken, so the dialog shows the action's own

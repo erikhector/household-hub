@@ -1826,6 +1826,64 @@ describe("invite inviter name (UX-62)", () => {
   });
 });
 
+// UX-241: the Invite dialog hands back the link it showed last. It gets the
+// same one while it still works, and a new invite once it doesn't.
+describe("createInviteAction with the dialog's last token (UX-241)", () => {
+  beforeEach(() => {
+    requireHouseholdMock.mockResolvedValue({ userId: "user-1", household: { id: "household-1", name: "The Hectors" } });
+  });
+
+  it("returns the same link, adding no invite, while it is unused and unexpired in this household", async () => {
+    invitationFindFirstMock.mockResolvedValue({ id: "invite-1" });
+
+    const result = await createInviteAction("raw-invite-token");
+
+    expect(result).toEqual({ url: "/join/raw-invite-token", token: "raw-invite-token" });
+    expect(invitationFindFirstMock).toHaveBeenCalledWith({
+      where: {
+        token: hashToken("raw-invite-token"),
+        householdId: "household-1",
+        acceptedAt: null,
+        expiresAt: { gt: expect.any(Date) },
+      },
+      select: { id: true },
+    });
+    expect(invitationCreateMock).not.toHaveBeenCalled();
+  });
+
+  it("makes a new invite when the last one was used, closed, expired or another household's", async () => {
+    invitationFindFirstMock.mockResolvedValue(null);
+
+    const result = await createInviteAction("raw-invite-token");
+
+    expect(result.token).toBeDefined();
+    expect(result.token).not.toBe("raw-invite-token");
+    expect(result.url).toBe(`/join/${result.token}`);
+    expect(invitationCreateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("makes a different invite every time when no token is handed back, or not a string", async () => {
+    const first = await createInviteAction();
+    const second = await createInviteAction({ forged: true } as unknown as string);
+
+    expect(first.token).toBeDefined();
+    expect(second.token).toBeDefined();
+    expect(second.token).not.toBe(first.token);
+    expect(invitationFindFirstMock).not.toHaveBeenCalled();
+    expect(invitationCreateMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns a friendly error, and no invite, when the check fails", async () => {
+    invitationFindFirstMock.mockRejectedValueOnce(new Error("db down"));
+
+    const result = await createInviteAction("raw-invite-token");
+
+    expect(result.error).toBeDefined();
+    expect(result.token).toBeUndefined();
+    expect(invitationCreateMock).not.toHaveBeenCalled();
+  });
+});
+
 // SEC-16: like reset and verification tokens (SEC-8), an invite is stored
 // as sha256(token), so a read-only leak of the table can't be turned into
 // /join/<token> links. Only the link the inviter is shown carries the raw

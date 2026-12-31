@@ -572,7 +572,7 @@ locale-specific URLs) — it's a considered tradeoff, not an oversight.
   naming the household (no active-household cookie is written there: it
   would re-render the route and show "Invalid invite" for the used link).
   Anyone joining via invite becomes a
-  `CONTRIBUTOR` — invites can't grant ownership. The link is always shown
+  `CONTRIBUTOR` — invites can't grant ownership. The dialog shows the link
   on-screen for the inviter to copy and send manually; see "Invite email
   delivery" below for the additional option to have it emailed directly.
 - **Roles**: `OWNER` is whoever created the household (`signupAction` /
@@ -719,8 +719,8 @@ it shouldn't stop them removing someone). So a signed-in user with zero
 
 ### Invite email delivery
 
-`createInviteAction` (unchanged) still creates the `Invitation` and returns
-its `/join/[token]` URL for the always-shown on-screen copy link — email is
+`createInviteAction` creates the `Invitation` and returns
+its `/join/[token]` URL for the on-screen copy link — email is
 additive, not a replacement, and the link keeps working even if email
 sending fails or isn't configured. `sendInviteEmailAction(token, email)` is
 a separate action that re-validates the token belongs to the caller's
@@ -738,8 +738,32 @@ email is built server-side from request headers (`x-forwarded-host`/
 `host`, `x-forwarded-proto`), not a client-supplied origin, since a Server
 Action is a POST endpoint reachable by anyone, not just through the UI that
 renders it. `InviteButton` (`src/components/household/invite-button.tsx`)
-adds an email input + send button below the existing link/copy UI, reusing
-the same invitation token the link already points at. If creating the link fails (a returned error or a dropped request), the dialog shows the error with a "Try again" button; every attempt clears the previous error first, so a retry that works never shows the old failure above the link (UX-146). A dropped request on the email send, and on the member actions (remove, transfer ownership, leave in `member-list.tsx`), is caught and shown as an error toast (`invite.sendFailed`, `memberActions.removeFailed`, `transfer.failed`, `leave.failed`) instead of reaching the error boundary; the typed email stays in the field and the transfer dialog closes (UX-182). `sendInviteEmailAction`
+adds an email input + send button below the existing link/copy UI, sending
+the invitation the link on screen points at.
+
+**One link per person (UX-241).** A link lets one person in, so the dialog
+says so and never offers one that is spoken for:
+- "New link", beside Copy and Share, makes an invite for the next person and
+  swaps both the link and the token the email form uses. It is disabled while
+  it runs and toasts when the new link is there; if it fails, an error shows
+  under the link and the old one stays. Links already shared keep working.
+- After a successful email the link leaves the dialog, and the next address
+  gets an invite of its own when it is sent, without pressing "New link".
+  If the answer to a send is lost, the email may have gone out, so only a
+  retry to the same address reuses that link.
+- Reopening the dialog sends the last token back as
+  `createInviteAction(reuseToken)`, which returns the same link while the
+  invite is unused, unexpired and in the session's household, and makes a new
+  one otherwise. So reopening doesn't add a row to "Pending invites", and a
+  used or closed link is never shown (an emailed one isn't sent back at all).
+- A mistyped address and any refusal from `sendInviteEmailAction` are worded
+  under the email field (`FieldError`, `noValidate`, `aria-invalid`), which
+  keeps what was typed.
+
+`e2e/invite-links.spec.ts` covers the dialog, with the email send answered in
+the browser so nothing is ever sent.
+
+If creating the link fails (a returned error or a dropped request), the dialog shows the error with a "Try again" button; every attempt clears the previous error first, so a retry that works never shows the old failure above the link (UX-146). A dropped request on the email send, and on the member actions (remove, transfer ownership, leave in `member-list.tsx`), is caught and shown as an error toast (`invite.sendFailed`, `memberActions.removeFailed`, `transfer.failed`, `leave.failed`) instead of reaching the error boundary; the typed email stays in the field and the transfer dialog closes (UX-182). `sendInviteEmailAction`
 is rate-limited (`checkRateLimit`, 10/hour) keyed on the *sending* household
 member (`invite-email:<userId>`), returning `{ error }` past the limit —
 without it, any authenticated household member could trigger unlimited
@@ -13497,7 +13521,8 @@ approximating them, so the email never disagrees with the app.
   an hour, 36 hours for verification; users just request a new link).
   Invitation tokens are hashed the same way (SEC-16): `createInviteAction`
   writes `hashToken(raw)` and returns the raw token, which the invite dialog
-  shows once and hands back to `sendInviteEmailAction` for the email (the
+  shows and hands back to `sendInviteEmailAction` for the email, or to
+  `createInviteAction` to ask whether it still works (UX-241) (the
   pending-invites list and the data export never read the column).
   `getValidInvitation` and `sendInviteEmailAction` hash the token before the
   lookup, and the emailed URL is built from the raw token passed in. The
