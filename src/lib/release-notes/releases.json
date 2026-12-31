@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.189.1",
+    "date": "2026-12-31",
+    "pr": 2620,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Amounts in recipes, Mark as cooked, Record prep and Add missing ingredients now follow your language, so Swedish shows 2,5 instead of 2.5 everywhere.",
+      "sv": "Mängder i recept, Markera som lagad, Registrera matlådor och Lägg till saknade ingredienser skrivs nu med decimalkomma, alltså 2,5 i stället för 2.5."
+    }
+  },
+  {
     "version": "0.189.0",
     "date": "2026-12-31",
     "pr": 2617,
