@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.190.0",
+    "date": "2026-12-31",
+    "pr": 2641,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "Recipes with cups, ounces or Fahrenheit now have a \"Show in metric\" switch, on the recipe and in Cook mode. It shows dl, grams and °C while you cook and leaves the saved recipe as it is.\n\nEditing an item on your shopping list no longer links it to an unrelated pantry item. Saving an edit now only links or creates a pantry item if you choose one.\n\nEditing a repeating task on a small phone now leaves more room for the form. \"Skip this time\" and Delete have moved to the end of the form, away from Save.\n\nWhen you invite someone by email, pressing Enter right after the invite link appears now sends the email. Before, it could do nothing.",
+      "sv": "Recept med cups, ounces eller Fahrenheit har nu valet \"Visa i metriska mått\", både på receptet och i matlagningsläget. Det visar dl, gram och °C medan du lagar mat, och det sparade receptet ändras inte.\n\nNär du redigerar en vara på inköpslistan kopplas den inte längre till en orelaterad vara i lagret. När du sparar en ändring kopplas eller skapas en lagervara bara om du själv väljer det.\n\nNär du redigerar en återkommande uppgift på en liten telefon får formuläret nu mer plats. \"Hoppa över den här gången\" och Ta bort ligger sist i formuläret, en bit från Spara.\n\nNär du bjuder in någon via e-post skickas mejlet nu även om du trycker på Enter direkt när inbjudningslänken visas. Tidigare kunde det hända att ingenting skedde."
+    }
+  },
+  {
     "version": "0.189.2",
     "date": "2026-12-31",
     "pr": 2634,
