@@ -1375,8 +1375,9 @@ export const sv = {
       chooseExisting: "Använd en befintlig vara",
       createNew: "Skapa en ny vara istället",
       existingItemLabel: "Lagervara",
+      existingItemPlaceholder: "Välj en vara att koppla",
       existingItemNoResults: "Inga träffar",
-      noInventoryItems: "Inga lagervaror ännu — det här skapar en ny.",
+      createWhenEmpty: "Skapa en lagervara när jag sparar",
       newItemCategoryLabel: "Kategori",
       newItemCategoryPlaceholder: "t.ex. Frukt & grönt",
       save: "Spara",
@@ -2720,6 +2721,8 @@ export const sv = {
       confirm: "Sluta laga",
       confirming: "Slutar…",
     },
+    // GAP-115: cups, ounces and °F shown as dl, g and °C, in the sheet and Cook mode.
+    showInMetric: "Visa i metriska mått",
     // PERF-42: a recipe's text is read when a view that shows it opens.
     recipeTextLoading: "Laddar instruktioner och anteckningar…",
     recipeTextFailed: "Kunde inte ladda instruktionerna och anteckningarna.",

@@ -30,6 +30,8 @@ import type { RecipeDetail } from "@/components/meal-planning/types";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import type { Locale } from "@/lib/i18n/locales";
 import { useUnitLabel } from "@/components/units-provider";
+import { hasFahrenheit, hasUsAmounts, toMetricAmount, withCelsius } from "@/lib/recipes/metric";
+import { MetricToggle } from "@/components/meal-planning/metric-toggle";
 
 type MealPlanningDict = Dictionary["mealPlanning"];
 
@@ -59,6 +61,7 @@ export function CookModeDialog({
   recipe,
   portions = null,
   note = null,
+  startInMetric = false,
   handle,
   onDone,
 }: {
@@ -69,6 +72,8 @@ export function CookModeDialog({
   /** GAP-81: the planned meal's note ("double it for lunch boxes"), shown
    * under the title. The recipe list has no meal, so no note. */
   note?: string | null;
+  /** GAP-115: opened from a recipe's sheet that was showing metric. */
+  startInMetric?: boolean;
   /** Opened from the planner's and recipe list's row sheets (see
    * createDialogHandle), so it has no trigger of its own. */
   handle: DialogHandle;
@@ -118,6 +123,7 @@ export function CookModeDialog({
             recipe={recipe}
             portions={portions}
             note={note}
+            startInMetric={startInMetric}
             onProgress={onProgress}
             onDone={
               onDone
@@ -155,6 +161,7 @@ function CookModeContent({
   recipe,
   portions,
   note,
+  startInMetric,
   onProgress,
   onDone,
 }: {
@@ -163,6 +170,7 @@ function CookModeContent({
   recipe: RecipeDetail;
   portions: number | null;
   note: string | null;
+  startInMetric: boolean;
   onProgress: (doneSteps: number, runningTimers: number) => void;
   onDone?: () => void;
 }) {
@@ -258,6 +266,9 @@ function CookModeContent({
 
   const scale = cookScale(recipe.servings, portions);
   const shownPortions = portions ?? recipe.servings;
+  // GAP-115: like the ticks, component state only.
+  const [showMetric, setShowMetric] = useState(startInMetric);
+  const canShowMetric = hasUsAmounts(recipe.ingredients) || hasFahrenheit(steps);
 
   return (
     <DialogContent
@@ -284,6 +295,14 @@ function CookModeContent({
               <span className="sr-only">{dict.mealNoteHeading}</span>
               <span className="min-w-0">{note}</span>
             </p>
+          )}
+          {canShowMetric && (
+            <MetricToggle
+              label={dict.showInMetric}
+              checked={showMetric}
+              onChange={setShowMetric}
+              className="mt-2 text-base"
+            />
           )}
         </div>
 
@@ -321,6 +340,8 @@ function CookModeContent({
             <ul className="flex flex-col gap-2 text-base">
               {recipe.ingredients.map((ingredient) => {
                 const isGathered = gathered.has(ingredient.id);
+                const scaled = { quantity: ingredient.quantity * scale, unit: ingredient.unit };
+                const shown = (showMetric && toMetricAmount(scaled.quantity, scaled.unit)) || scaled;
                 return (
                   <li key={ingredient.id}>
                     {/* Whole row is the target (M3); aria-pressed plus the
@@ -346,8 +367,8 @@ function CookModeContent({
                       <span className={cn("min-w-0 break-words", isGathered && "line-through")}>
                         {ingredient.quantity > 0 && (
                           <span className="font-medium">
-                            {formatCookQuantity(ingredient.quantity, scale, locale)}
-                            {ingredient.unit ? ` ${unitLabel(ingredient.unit, ingredient.quantity * scale)}` : ""}{" "}
+                            {formatCookQuantity(shown.quantity, 1, locale)}
+                            {shown.unit ? ` ${unitLabel(shown.unit, shown.quantity)}` : ""}{" "}
                           </span>
                         )}
                         {ingredient.name}
@@ -414,7 +435,7 @@ function CookModeContent({
                           {dict.cookCurrentStep}
                         </span>
                       )}
-                      {step}
+                      {showMetric ? withCelsius(step) : step}
                     </span>
                   </button>
                   {/* GAP-70: the household's notes show once, on the first

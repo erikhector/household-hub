@@ -159,6 +159,20 @@ Parallel-safe except where noted.
       Acceptance: `npx playwright test e2e/receipt-scan-dropped.spec.ts
       --project=mobile --repeat-each=30` passes 30/30, and the cause is
       named in the PR.
+- [ ] **MAINT-148. Flaky: a due item's row is 68 px tall on Budget
+      Overview** (low, S) — `e2e/budget-overview.spec.ts:26`, "Overview shows
+      each number once and keeps due items to one line", on `mobile`. Failed
+      once and passed on its retry in the nightly run 52939384661 at
+      e387d835 on 2026-12-31; passed on `mobile` at eaecdf74, locally and on
+      GitHub. Failing assertion: line 57,
+      `expect(rowBox!.height).toBeLessThanOrEqual(64)`, received 68. Not
+      known: whether the row was measured before the page settled, or its
+      text sometimes wraps. Find that out first, since a person could meet
+      it too. Fix the app or the test's waiting: no skip, retry or looser
+      assertion.
+      Acceptance: `npx playwright test e2e/budget-overview.spec.ts
+      --project=mobile --repeat-each=30` passes 30/30, and the cause is
+      named in the PR.
 - [ ] **MAINT-12. ESLint 10** (low, S, own PR — touches `package.json`/lockfile) `[!]` —
       the rest of MAINT-12 is done (REQUIREMENTS.md, "Migration drift and
       tooling pins"). Waiting on `eslint-config-next`'s plugins:
@@ -169,60 +183,6 @@ Parallel-safe except where noted.
       and drop the `eslint` ignore in `.github/dependabot.yml`.
 
 ### UX
-
-- [ ] **UX-240. Don't link a shopping item to an unrelated pantry item on Save** (impact: high, effort: S) —
-      editing anything on an unlinked shopping row also links it to
-      whatever pantry item sorts first. The next tick then adds stock to
-      the wrong item, and the link teaches "apples" as an alias, so later
-      adds link wrongly too. Breaks principle 5 (User control: automation
-      suggests, the user decides) and M5: nothing says a link was made.
-      Reproduced on Pixel 7 with the seeded list
-      (`/dashboard/shopping-list/[id]`): Apples › ⋯ › Edit opens with
-      "crème fraiche · Dairy & eggs" chosen under "Inventory link".
-      Changing the amount from 6 to 7 and saving linked Apples to crème
-      fraiche. Screenshots `dialogs-mobile-dashboard-shopping-list-id--6-Match-item.png`
-      and its `dialogs-desktop-…--8-` twin show the same preselection.
-      Cause: `src/components/shopping/shopping-item-form-dialog.tsx:219` and
-      `:241` fall back to `orderedItems[0]`, which is simply the first item
-      by name when `findInventoryMatches` (`:205`) finds nothing. `handleSave`
-      (`:271`) links whatever is selected. From the code, not run:
-      - "Unlink" sets the same fallback (`handleUnlink`), so Unlink then
-        Save links the row again.
-      - With an empty pantry `linkMode` starts as "new", so saving any edit
-        creates a pantry item nobody asked for.
-      Fix: link or create only what the person picked in this opening of
-      the sheet. Start the picker empty with a placeholder; real matches
-      may still be listed first as suggestions. Save must work with nothing
-      picked (it is disabled today when the picker is empty), leaving the
-      row unlinked.
-      Acceptance: an e2e spec on `desktop` and `mobile`: edit the amount of
-      an unlinked item that matches nothing, save, reload: the new amount
-      shows and the row still says "Match item". Unlink then Save stays
-      unlinked. With an empty pantry, an amount edit adds no pantry item.
-      Picking an item and saving still links it.
-- [ ] **UX-242. Keep a repeating task's edit sheet usable on small phones** (impact: med, effort: S) —
-      its sticky footer stacks four full-width buttons (Save, Cancel,
-      Delete, Skip this time), so the form gets what is left. Breaks M6
-      (one task per screen), and M2: Delete sits 8 px above Skip, which
-      people use often.
-      Measured on `/dashboard/tasks`, opening an open repeating task: the
-      footer is 233 px tall. That is 48% of the 483 px sheet at 320×568,
-      and 55% of the 425 px sheet at 412×500 (about what a keyboard leaves
-      on a Pixel 7). A one-off task has three buttons, and Delete is last.
-      Cause: `src/components/tasks/task-form-dialog.tsx:617-667`. Skip was
-      added (GAP-60) ahead of Delete in a footer that is `flex-col-reverse`
-      on phones, so it landed under Delete, though the comment there still
-      says Delete is last.
-      Fix: on phones, keep only Save and Cancel in the sticky footer, side
-      by side or stacked. Put "Skip this time" and then Delete at the end
-      of the scrolling form, apart from each other. From `sm` the footer
-      stays as it is. Keep Skip's and Delete's hand-off to the row's own
-      buttons and their Undo toasts.
-      Acceptance: an e2e spec on `mobile`, also at 320×568, in `en` and
-      `sv`: with a repeating task's sheet open, the footer holds two
-      buttons and is under 130 px tall. "Skip this time" and Delete can be
-      scrolled to, are at least 44 px tall, are not next to Save, and
-      still show their Undo toasts. `task-skip.spec.ts` keeps passing.
 
 ---
 
@@ -615,32 +575,9 @@ copying and accent-insensitive search (GAP-112)
 and "Assigned to" filter (the Mine filter, UX-106). Not filed: Mealie's
 "under 30 minutes" search, which needs a time on every recipe (the `quick` tag
 covers the common case), and chore points ("Household tasks" rules out scoring
-outside the opt-in Acorn stash). Of the two gaps, one is left:
-
-- [ ] **GAP-115. Show an American recipe in metric** (impact: med, effort: M) —
-      a recipe imported from a US site keeps its cups, ounces and pounds,
-      and "350°F" stays in the steps (nothing in `src/` handles Fahrenheit).
-      In Swedish "2 cups" becomes "2 koppar"
-      (`src/lib/i18n/dictionaries/sv.ts:17`), which isn't a kitchen measure
-      there, so the cook does sums at the stove. Mealie 3.29 converts a
-      recipe between metric and US units on the fly. Add a "Show in metric"
-      toggle ("Visa i metriska mått") to the recipe sheet
-      (`src/components/meal-planning/recipe-manager.tsx:881`) and Cook mode
-      (`cook-mode-dialog.tsx:348`), shown only when the recipe has something
-      to convert. Volumes (cup, fl oz, pint, quart, gallon) become dl or l,
-      and weights (oz, lb) g or kg, through the table in `src/lib/units.ts`,
-      rounded to amounts a kitchen can measure; spoons and counted units
-      stay, and volume never becomes weight. In the steps only temperatures
-      change ("350°F", "350 degrees F" to "175°C", nearest 5). Display only:
-      the saved recipe, the pantry, the shopping list and what a cook
-      deducts are untouched, and the choice isn't stored. The conversion is
-      a pure helper with its own tests. Step text without a clear F or
-      Fahrenheit is left alone.
-      Acceptance: helper tests for each unit, rounding, scaled portions and
-      temperatures in both spellings; an e2e spec opens a recipe with
-      "2 cups" and "350°F", turns the toggle on and sees dl and °C in the
-      sheet and in Cook mode, turns it off and sees the originals, and finds
-      no toggle on a metric recipe, on desktop and mobile, in `en` and `sv`.
+outside the opt-in Acorn stash). Two gaps were
+left, both since built: GAP-114 and GAP-115 (see REQUIREMENTS.md, "Mark meal as
+cooked" and "Show in metric").
 
 ### 2026-12-31 scan
 

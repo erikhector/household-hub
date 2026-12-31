@@ -759,6 +759,11 @@ says so and never offers one that is spoken for:
 - A mistyped address and any refusal from `sendInviteEmailAction` are worded
   under the email field (`FieldError`, `noValidate`, `aria-invalid`), which
   keeps what was typed.
+- The dialog is ready for the next step as soon as an action has answered
+  (MAINT-147). Making a link also refreshes the page behind the dialog, so
+  the pending flags are plain state: `useTransition` would stay pending until
+  that refresh had streamed in, and Enter does nothing in a form whose Send
+  button is still disabled.
 
 `e2e/invite-links.spec.ts` covers the dialog, with the email send answered in
 the browser so nothing is ever sent.
@@ -3410,6 +3415,17 @@ top of it. No migration was needed.
   Larger text on a phone (200 %), "Match all" and × wrap onto their own
   row under the sentence, right-aligned, so the sentence keeps the
   note's full width (UX-186).
+- The row's edit sheet links only what the person picked in it (UX-240). On
+  an unlinked row the "Inventory link" picker starts empty ("Pick an item to
+  link"), with likely matches only listed first, and saving with nothing
+  picked keeps the row unlinked. "Unlink" empties the picker and takes
+  effect on Save, like every other field in the sheet, so Cancel keeps the
+  link and the row doesn't move to "Other" (which would close the sheet and
+  lose the other edits) while it is open. After "Change" the row keeps its
+  link until another item is picked. A pantry item is created only after
+  "Create a new item instead"; with an empty pantry that choice is an
+  unticked box, "Create an inventory item when I save". Covered by
+  `e2e/ux-240.spec.ts`.
 - Closing the receipt dialogs (`ReceiptScanDialog`, `RegisterReceiptDialog`)
   or the AI shelf scan while their review step is showing asks first
   ("Discard this review?", `DiscardReviewDialog`), whether by Cancel,
@@ -8803,6 +8819,50 @@ is a full-screen read view for cooking from a phone.
   with ingredient ticking, and Done from a planned meal opening the
   mark-as-cooked review.
 
+### Show in metric (GAP-115)
+
+A recipe imported from a US site keeps its cups, ounces and "350°F", which a
+metric kitchen has to work out at the stove. A "Show in metric" checkbox
+("Visa i metriska mått", `metric-toggle.tsx`) on the recipe's sheet and in
+Cook mode converts them for reading.
+
+- **Shown only when there is something to convert**: an ingredient in a US
+  unit, or a Fahrenheit temperature in the steps. In the sheet it sits above
+  the ingredients, or by the instructions when only the steps have something
+  (they load after the sheet opens, so nothing above them moves). In Cook
+  mode it's under the title.
+- **Amounts** (`toMetricAmount`, `src/lib/recipes/metric.ts`, through the
+  table in `src/lib/units.ts`): cup, fl oz, pint, quart and gallon become dl,
+  or l from 10 dl; oz and lb become g, or kg from 1000 g. Spoons, counted and
+  unknown units stay, and volume never becomes weight. Scaled portions are
+  converted after scaling, so they round once.
+- **Rounding**: volume to 0.05 dl (a teaspoon) under a quarter dl, 0.25 dl up
+  to 2 dl, 0.5 dl up to 10 dl, then 0.1 l. Weight to 1 g under 25 g, 5 g up
+  to 250 g, 10 g up to 1 kg, then 0.05 kg. Never down to zero. Shown with the
+  viewer's decimal mark (`formatCookQuantity`).
+- **Temperatures** (`withCelsius`): "350°F", "350 degrees F", "350
+  Fahrenheit" and a bare "350F" (three digits or more) become °C to the
+  nearest 5, ranges included ("350-375°F" to "175-190°C"). A change of
+  temperature ("lower by 25°F", "reduce the heat 25°F", "25°F lower") is
+  converted as a difference, without the 32-degree offset. A number of 75 or
+  less converts only when the words around it say it's a change or a
+  temperature ("to 40°F", "reaches 40°F"). Otherwise it is left as written
+  ("runs 25°F hot"). A range with °F on both numbers is read once, so both
+  ends convert or neither does ("store between 35°F and 40°F"), unless the
+  two are far apart and say different things ("raise it 25°F to 375°F", a
+  change and its target). Also left as written are "reduce the heat 150°F"
+  (by or to?), "by 50°F to 100°F" (a range or a target?), a temperature
+  without a clear F or with its Celsius already beside it ("350°F (175°C)"),
+  and every amount written into a step.
+- **Display only**: the saved recipe, "Copy as text", the pantry, the
+  shopping list and what cooking deducts keep the recipe's own units.
+- **Not stored**: component state, off every time a sheet opens. Cook mode
+  opened from the sheet starts in the units the sheet was showing; from the
+  planner it starts off.
+- **Tests**: `src/lib/recipes/metric.test.ts` (each unit, rounding, scaled
+  portions, temperatures); `e2e/recipe-metric.spec.ts` (both switches on and
+  off, steps only, no switch on a metric recipe; `en` and `sv`).
+
 ### Recipe text loads on open (PERF-42)
 
 The meal-planning page sends every recipe to all four tabs, on every load
@@ -9426,7 +9486,8 @@ this section still holds.
   and the write is a compare-and-set on `skippedUntil` so two members
   skipping at once skip once). The control is a "Skip {title} this time"
   icon button from `sm` up and a "Skip this time" button in the edit sheet
-  on a phone (the row stays one line, M6; the sheet button is 44 px). The
+  on a phone (the row stays one line, M6; the sheet button is 44 px and,
+  with Delete, ends the scrolling form: UX-106, below). The
   row moves to "Completed" at tap time with a "Skipped" line, "Next due
   {date}" and the unchanged "Last done by", and a "Skipped "{title}" this
   time" toast with Undo (`unskipTaskAction`, which restores the value the
@@ -9497,8 +9558,15 @@ this section still holds.
   the tooltip). Below `sm` the row carries neither Edit and Delete icons nor
   a ⋯: Edit and Delete are in the swipe tray, and the edit sheet (a tap on
   the title) has a quiet **Delete** button that closes the sheet and hands
-  over to the row's own trash button, so the same confirm dialog opens
+  over to the row's own trash button, so the same Undo toast shows
   (M7: the sheet is the visible path). From `sm` up the icons stay.
+  On a phone the sheet's sticky footer holds only Cancel and Save, side by
+  side, so a small screen keeps room for the form. "Skip this time" and then
+  Delete sit at the end of the scrolling form, apart from each other, with
+  Delete on the left, clear of Save. A "Skip this time" label too long for
+  one line at large text wraps inside its button. From `sm` all four are in
+  the footer, which wraps when they don't fit (UX-242,
+  `e2e/ux-242.mobile.spec.ts`).
   A long title is cut after two whole lines on a phone or any touch screen
   and after one with a mouse; the edit sheet has all of it. The clamp sits on
   a `span` inside the title button, never on the button, whose 44 px touch

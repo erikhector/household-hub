@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Link2, Loader2, Mail } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -41,10 +41,15 @@ export function InviteButton({ dict }: { dict: Dictionary["household"]["invite"]
   // link that was used or closed meanwhile is never on screen to be copied.
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
+  // MAINT-147: plain state, not useTransition. Creating a link revalidates the
+  // page behind the dialog, and a transition stays pending until that refresh
+  // has streamed in, after the link is already on screen. Send was disabled
+  // for that long, and the browser drops Enter in a form whose submit button
+  // is disabled. These two end when the action has answered.
+  const [isPending, setIsPending] = useState(false);
   const [email, setEmail] = useState("");
   const [sendError, setSendError] = useState<string | null>(null);
-  const [isSending, startSendTransition] = useTransition();
+  const [isSending, setIsSending] = useState(false);
   // UX-183b: a mistyped address is worded under the field in the page's
   // language (`noValidate`), not by the browser's own bubble.
   const req = useRequiredFields();
@@ -64,21 +69,21 @@ export function InviteButton({ dict }: { dict: Dictionary["household"]["invite"]
 
   // Also the "Try again" handler. The error is cleared up front so a retry
   // that works never shows the old failure above the new link.
-  function loadLink() {
+  async function loadLink() {
+    setIsPending(true);
     setReady(false);
     setError(null);
     setSendError(null);
     req.clear();
     const reuseToken = invite && !invite.maybeSentTo ? invite.token : undefined;
-    startTransition(async () => {
-      const result = await requestInvite(dict.createFailed, reuseToken);
-      if ("error" in result) {
-        setError(result.error);
-      } else {
-        setInvite(result);
-        setReady(true);
-      }
-    });
+    const result = await requestInvite(dict.createFailed, reuseToken);
+    if ("error" in result) {
+      setError(result.error);
+    } else {
+      setInvite(result);
+      setReady(true);
+    }
+    setIsPending(false);
   }
 
   function handleOpenChange(next: boolean) {
@@ -88,24 +93,24 @@ export function InviteButton({ dict }: { dict: Dictionary["household"]["invite"]
     if (next && !isPending && !isSending) loadLink();
   }
 
-  function handleNewLink() {
+  async function handleNewLink() {
+    setIsPending(true);
     setError(null);
-    startTransition(async () => {
-      const result = await requestInvite(dict.newLinkFailed);
-      if ("error" in result) {
-        setError(result.error);
-      } else {
-        setInvite(result);
-        // A refusal under the email field was about the old link.
-        setSendError(null);
-        // Two links differ by a few characters in the middle of the field,
-        // so the swap is said out loud (M5).
-        toast.success(dict.newLinkReady);
-      }
-    });
+    const result = await requestInvite(dict.newLinkFailed);
+    if ("error" in result) {
+      setError(result.error);
+    } else {
+      setInvite(result);
+      // A refusal under the email field was about the old link.
+      setSendError(null);
+      // Two links differ by a few characters in the middle of the field,
+      // so the swap is said out loud (M5).
+      toast.success(dict.newLinkReady);
+    }
+    setIsPending(false);
   }
 
-  function handleSend(event: FormEvent<HTMLFormElement>) {
+  async function handleSend(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     // Enter still submits while the field is read-only during a send.
     if (isSending || isPending) return;
@@ -119,35 +124,38 @@ export function InviteButton({ dict }: { dict: Dictionary["household"]["invite"]
       },
     ]);
     if (blocked) return;
-    const recipientEmail = email.trim();
-    startSendTransition(async () => {
-      let current = invite;
-      if (!current || (current.maybeSentTo && current.maybeSentTo !== recipientEmail)) {
-        const created = await requestInvite(dict.sendFailed);
-        if ("error" in created) {
-          setSendError(created.error);
-          return;
-        }
-        current = created;
-        setInvite(created);
+    setIsSending(true);
+    await sendInvite(email.trim());
+    setIsSending(false);
+  }
+
+  async function sendInvite(recipientEmail: string) {
+    let current = invite;
+    if (!current || (current.maybeSentTo && current.maybeSentTo !== recipientEmail)) {
+      const created = await requestInvite(dict.sendFailed);
+      if ("error" in created) {
+        setSendError(created.error);
+        return;
       }
-      // A dropped request throws: toast it and keep the typed address so
-      // the retry is one tap (UX-182).
-      try {
-        const result = await sendInviteEmailAction(current.token, recipientEmail);
-        if (result.error) {
-          setSendError(result.error);
-        } else {
-          toast.success(format(dict.sent, { email: recipientEmail }));
-          setEmail("");
-          setInvite(null);
-          setError(null);
-        }
-      } catch {
-        setInvite({ ...current, maybeSentTo: recipientEmail });
-        toast.error(dict.sendFailed);
+      current = created;
+      setInvite(created);
+    }
+    // A dropped request throws: toast it and keep the typed address so
+    // the retry is one tap (UX-182).
+    try {
+      const result = await sendInviteEmailAction(current.token, recipientEmail);
+      if (result.error) {
+        setSendError(result.error);
+      } else {
+        toast.success(format(dict.sent, { email: recipientEmail }));
+        setEmail("");
+        setInvite(null);
+        setError(null);
       }
-    });
+    } catch {
+      setInvite({ ...current, maybeSentTo: recipientEmail });
+      toast.error(dict.sendFailed);
+    }
   }
 
   return (
