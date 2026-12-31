@@ -357,8 +357,8 @@ export function EventFormDialog({
             </p>
           )}
           <DialogFooter>
-            {/* As on the task sheet: Delete last in the stacked footer, away
-                from Save and quiet, so Save stays the one primary. */}
+            {/* Delete last in the stacked footer, away from Save and quiet, so
+                Save stays the one primary. */}
             {mode === "edit" && onDelete && (
               <Button
                 type="button"

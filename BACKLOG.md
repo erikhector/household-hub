@@ -208,30 +208,6 @@ Parallel-safe except where noted.
 
 ### UX
 
-- [ ] **UX-242. Keep a repeating task's edit sheet usable on small phones** (impact: med, effort: S) —
-      its sticky footer stacks four full-width buttons (Save, Cancel,
-      Delete, Skip this time), so the form gets what is left. Breaks M6
-      (one task per screen), and M2: Delete sits 8 px above Skip, which
-      people use often.
-      Measured on `/dashboard/tasks`, opening an open repeating task: the
-      footer is 233 px tall. That is 48% of the 483 px sheet at 320×568,
-      and 55% of the 425 px sheet at 412×500 (about what a keyboard leaves
-      on a Pixel 7). A one-off task has three buttons, and Delete is last.
-      Cause: `src/components/tasks/task-form-dialog.tsx:617-667`. Skip was
-      added (GAP-60) ahead of Delete in a footer that is `flex-col-reverse`
-      on phones, so it landed under Delete, though the comment there still
-      says Delete is last.
-      Fix: on phones, keep only Save and Cancel in the sticky footer, side
-      by side or stacked. Put "Skip this time" and then Delete at the end
-      of the scrolling form, apart from each other. From `sm` the footer
-      stays as it is. Keep Skip's and Delete's hand-off to the row's own
-      buttons and their Undo toasts.
-      Acceptance: an e2e spec on `mobile`, also at 320×568, in `en` and
-      `sv`: with a repeating task's sheet open, the footer holds two
-      buttons and is under 130 px tall. "Skip this time" and Delete can be
-      scrolled to, are at least 44 px tall, are not next to Save, and
-      still show their Undo toasts. `task-skip.spec.ts` keeps passing.
-
 ---
 
 ## Phase 2 — schema changes, one at a time
