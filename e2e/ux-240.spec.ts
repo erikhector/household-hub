@@ -66,12 +66,12 @@ test.afterEach(async () => {
 });
 
 /** Puts one item in the pantry that has nothing to do with apples. */
-async function stockPantry({ linked = false, category = "Dairy & eggs" } = {}) {
+async function stockPantry({ linked = false } = {}) {
   await withDb(async (client) => {
     await client.query(
       `INSERT INTO "InventoryItem" (id, "householdId", name, category, quantity, unit, "updatedAt")
-       VALUES ($1, $2, $3, $4, 1, 'pcs', now())`,
-      [pantryId, homeId, PANTRY_NAME, category],
+       VALUES ($1, $2, $3, 'Dairy & eggs', 1, 'pcs', now())`,
+      [pantryId, homeId, PANTRY_NAME],
     );
     if (linked) {
       await client.query(`UPDATE "ShoppingListItem" SET "inventoryItemId" = $1 WHERE id = $2`, [pantryId, rowId]);
@@ -126,18 +126,36 @@ test("changing the amount of an unlinked item leaves it unlinked", async ({ page
 });
 
 test("Unlink, then Save, leaves the item unlinked", async ({ page }) => {
-  // Uncategorized, so unlinking leaves the row under "Other": a row that
-  // moves to another group remounts, which closes its sheet.
-  await stockPantry({ linked: true, category: "Uncategorized" });
+  // Linked to an item with a category, so unlinking moves the row to "Other".
+  // That remounts the row, so it must not happen while the sheet is open.
+  await stockPantry({ linked: true });
   const dialog = await openEdit(page);
+  await dialog.getByLabel("Note").fill("Green ones");
   await expect(dialog.getByText(`Linked to ${PANTRY_NAME}`)).toBeVisible();
   await dialog.getByRole("button", { name: "Unlink" }).click();
   await expect(picker(dialog)).toHaveValue("");
   await expect(dialog.getByText(/^Not linked yet/)).toBeVisible();
+  await expect(dialog.getByLabel("Note")).toHaveValue("Green ones");
 
   await saveAndReload(page, dialog);
   await expect(matchItem(page)).toBeVisible();
+  await expect(page.getByRole("main").getByText("Green ones")).toBeVisible();
   expect(await saved()).toEqual({ link: null, pantry: [PANTRY_NAME], aliases: 0 });
+});
+
+test("Unlink, then Cancel, keeps the link", async ({ page }) => {
+  await stockPantry({ linked: true });
+  const dialog = await openEdit(page);
+  await dialog.getByRole("button", { name: "Unlink" }).click();
+  await expect(picker(dialog)).toHaveValue("");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  await waitForDialogHistory(page);
+
+  await page.reload();
+  await expect(page.getByRole("checkbox", { name: /^Apples × 6\b/ })).toBeVisible();
+  await expect(matchItem(page)).toHaveCount(0);
+  expect((await saved()).link).toBe(pantryId);
 });
 
 test("picking an item and saving links it", async ({ page }) => {

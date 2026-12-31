@@ -223,6 +223,9 @@ export function ShoppingItemFormDialog({
     item?.inventoryItemId ? "linked" : "existing",
   );
   const [selectedId, setSelectedId] = useState(item?.inventoryItemId ?? "");
+  // "Unlink" waits for Save. Done at once, it moved the row to "Other", which
+  // remounts it, closing this sheet and losing the other unsaved edits.
+  const [unlinked, setUnlinked] = useState(false);
 
   const [newCategory, setNewCategory] = useState("");
 
@@ -245,6 +248,7 @@ export function ShoppingItemFormDialog({
     setUrgent(item.urgent);
     setLinkMode(item.inventoryItemId ? "linked" : "existing");
     setSelectedId(item.inventoryItemId ?? "");
+    setUnlinked(false);
     setNewCategory("");
     editError.clear();
   }
@@ -281,6 +285,8 @@ export function ShoppingItemFormDialog({
           () => createInventoryItemFromShoppingListItemAction(item.id, newCategory),
           requestFailed,
         );
+      } else if (unlinked && !selectedId) {
+        linkResult = await guardRequest(() => unlinkShoppingListItemAction(item.id), requestFailed);
       }
       if (linkResult.error) {
         attempt.fail(linkResult.error);
@@ -292,19 +298,9 @@ export function ShoppingItemFormDialog({
   }
 
   function handleUnlink() {
-    if (!item) return;
-    const attempt = editError.attempt();
-    startTransition(async () => {
-      const result = await guardRequest(() => unlinkShoppingListItemAction(item.id), {
-        error: dict.saveFailedToast,
-      });
-      if (result.error) {
-        attempt.fail(result.error);
-        return;
-      }
-      setLinkMode("existing");
-      setSelectedId("");
-    });
+    setUnlinked(true);
+    setLinkMode("existing");
+    setSelectedId("");
   }
 
   return (
@@ -491,7 +487,7 @@ export function ShoppingItemFormDialog({
                       {/* After "Change" the row is still linked, and stays so
                           unless another item is picked. */}
                       <p className="text-xs text-muted-foreground">
-                        {linkedItem
+                        {linkedItem && !unlinked
                           ? format(dict.editItem.linkedTo, { name: linkedItem.name })
                           : dict.editItem.notLinkedHint}
                       </p>
