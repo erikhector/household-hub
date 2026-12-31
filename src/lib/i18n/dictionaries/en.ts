@@ -2888,6 +2888,8 @@ export const en = {
       confirm: "Stop cooking",
       confirming: "Stopping…",
     },
+    // GAP-115: cups, ounces and °F shown as dl, g and °C, in the sheet and Cook mode.
+    showInMetric: "Show in metric",
     // PERF-42: a recipe's text is read when a view that shows it opens.
     recipeTextLoading: "Loading instructions and notes…",
     recipeTextFailed: "Couldn't load the instructions and notes.",
