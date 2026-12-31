@@ -609,6 +609,115 @@ outside the opt-in Acorn stash). Of the two gaps, one is left:
       sheet and in Cook mode, turns it off and sees the originals, and finds
       no toggle on a metric recipe, on desktop and mobile, in `en` and `sv`.
 
+### 2026-12-31 scan
+
+Checked ezBookkeeping's (1.4.0 to 2.2.0), Norish's (0.21 to 0.28),
+Donetick's (0.1.92 betas) and RecipeSage's (4.1.0 to 4.1.8) GitHub releases
+pages, plus Listonic, AnyList, Samsung Food and Actual Budget from search
+summaries, which showed nothing new and dated that we lack. Most of it is
+already here: recipes shared as text (GAP-43), pantry matching, and MCP
+tools. Not filed: Donetick's time away for a member (the question GAP-20
+already asks), and nutrition targets (a new area). Three gaps are left, all
+in logging what the household spends:
+
+- [ ] **GAP-116. Let a bill repeat every quarter** (impact: med, effort: M) —
+      a recurring item is weekly, monthly or yearly
+      (`src/app/dashboard/budget/recurring-actions.ts:24`,
+      `src/components/budget/recurring-template-dialog.tsx:64`), so a
+      quarterly water, waste or insurance bill has to be four yearly items or
+      a planned bill typed again each time. ezBookkeeping 1.6 repeats every N
+      days, and our own tasks repeat every 3 months (GAP-84). Add "Every 3
+      months" ("Var tredje månad") on both budgets, for templates and for a
+      transaction's "this repeats". A quarter is three *budget months*: the
+      "YYYY-Qn" key is the quarter of `periodKeyOf(date, startDay)`, and the
+      bounds run from the start of its first budget month to the end of its
+      third (start day 25: Q4 is 25 Sep to 24 Dec; start day 1: the calendar
+      quarter). Don't copy YEARLY, which ignores the start day: the budget
+      pages read a status from the first day of the viewed period
+      (`src/app/dashboard/budget/page.tsx:365`,
+      `src/lib/personal-budget-position.ts:659`), so with day 25 October
+      would look for Q3 while a bill logged or marked handled on 3 Oct is
+      Q4, and stay Due. YEARLY has that mismatch each January; leave it as
+      it is here. The personal budget loads transactions to the end of the
+      calendar year (`personal-budget-position.ts:164`), which has to reach
+      the quarter's end too (day 25: Q1 starts in December). In the monthly
+      summary the bill counts as a third of its amount. Adds a migration (one
+      value on the `RecurrenceFrequency` enum), so build it under Phase 2's
+      rules. It changes money totals: careful review. Household events share
+      that enum (`prisma/schema.prisma:1989`) and don't offer the new value.
+      The assistant tools do (`src/lib/mcp/tools/budget-shared.ts:12`).
+      Acceptance: calc tests in `src/lib/recurring-template-calc.test.ts` for
+      the key and the bounds at start days 1 and 25, across a year end too,
+      the monthly equivalent and the ack window; a calc test at start day 25
+      where a bill logged on 3 Oct, and one marked handled that day, is no
+      longer due in the October period (25 Sep to 24 Oct); Safe to spend
+      tests for a quarterly bill due and paid; an e2e spec adds a quarterly
+      900 bill, sees it due and 300 a month in the fixed costs, logs it, and
+      finds it no longer due after a reload, on desktop and mobile.
+
+- [ ] **GAP-117. Share a receipt photo to Squirrel** (impact: med, effort: M) —
+      the share sheet takes a link or text only
+      (`src/app/manifest.ts:26`, `src/lib/share-target.ts`), so a receipt
+      photo or a screenshot of a digital receipt means opening Squirrel,
+      finding "Register receipt" and picking the picture again.
+      ezBookkeeping 1.4 takes shared images. Accept one image in the
+      manifest's `share_target`, which then has to be a multipart POST. Point
+      it at a new route outside `/dashboard`, `/api/share-target`:
+      `src/proxy.ts` sends a logged-out `/dashboard` POST to the login page
+      and loses what was shared, but doesn't run on `/api`, so it needs no
+      change. `GET /dashboard/share` and its tests stay as they are, because
+      installed apps keep the old manifest until the browser refreshes it.
+      The service worker (`src/lib/service-worker.js`) answers the POST:
+      - **A link or text**: a 303 redirect to `/dashboard/share?url=…&text=…`,
+        so it lands where it does now, through login if needed.
+      - **A photo** (it wins if text comes with it): kept in the worker's own
+        cache, then a 303 redirect to the shopping lists page, where the
+        receipt dialog
+        (`src/components/shopping/register-receipt-dialog.tsx:460`) shows it
+        with a "Read receipt" button. Nothing is sent to the scan until that
+        tap. The photo is deleted once it is read, dismissed or on logout,
+        and the cache is listed in `src/lib/cookie-inventory.ts` (careful
+        review).
+
+      A POST the worker didn't answer reaches the route handler, logged in or
+      not. It stores nothing and needs no session: it sends a link or text on
+      with the same redirect, and for a photo, which is lost, redirects to the
+      shopping lists page with a message to pick it there (a photo over
+      Vercel's request size limit gets its error page instead). Both targets are
+      `/dashboard` GETs, so a logged-out visitor logs in and then lands there.
+      Use 303, not `NextResponse.redirect`'s default 307, which would repeat
+      the POST. PDFs and recipe photos are out of scope, and so are iPhones
+      (Safari has no share target).
+      Acceptance: the existing `GET /dashboard/share` tests pass unchanged;
+      the manifest test expects the new POST target; route tests for the POST
+      cover a link, text and a photo, each a 303 to the right GET URL without
+      a session; an e2e spec posts a link and text to the new path and lands
+      where the GET share does, posts an image, sees it in the receipt dialog
+      with no scan request sent, taps "Read receipt" and gets the review
+      rows, and finds the photo gone from the cache after closing; with the
+      worker running, a photo and a link shared while logged out each reach
+      their dialog after login. Runs on `mobile`. The share sheet itself
+      needs an Android phone to check.
+
+- [ ] **GAP-118. Log several expenses in a row** (impact: med, effort: S) —
+      "Add transaction" closes after each save
+      (`src/components/budget/transaction-dialog.tsx:762` has one button), so
+      catching up on a week of spending means opening it again for every row.
+      ezBookkeeping 1.4 added "Add Another", and our own Add item dialog has
+      "Save & add another"
+      (`src/components/inventory/add-item-dialog.tsx:528`). Add the same
+      button when creating a transaction on either budget, not on edit, on
+      paying a recurring item or planned bill, or while "Split with
+      household" is on. After a save the dialog stays open, keeps the date
+      and category, clears the amount, description, refund and repeat
+      switches and any split, puts focus on the amount, and says what was
+      saved. A failed save keeps everything typed. No schema change.
+      Acceptance: an e2e spec logs two expenses on an earlier date without
+      reopening the dialog, sees both rows on that date after a reload, and
+      finds no such button when editing, on both budgets, on desktop and
+      mobile, with the buttons reachable at 320 px (DESIGN.md's Mobile UX
+      rules).
+
 ## Needs a decision before building
 
 - [ ] **AUTO-13. Receipts that arrive by themselves** `[!]` needs a product
