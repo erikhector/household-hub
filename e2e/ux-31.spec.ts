@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { en } from "@/lib/i18n/dictionaries/en";
 import { withDb } from "./db";
 import { E2E_HOUSEHOLD, E2E_USER } from "./seed";
 import { E2E_ITEM, E2E_WORKER } from "./seed-data";
@@ -98,8 +99,9 @@ test("invite email is a form, so Enter submits it", async ({ page, context, base
   expect(await email.evaluate((el) => el.closest("form") !== null)).toBe(true);
   await email.fill("someone@squirrel.test");
   await email.press("Enter");
-  // Success or a delivery error: either way Enter did something (a toast).
-  await expect(page.locator("[data-sonner-toast]").first()).toBeVisible();
+  // The e2e server has no Resend key, so the submit is answered with the
+  // delivery error under the field (UX-241).
+  await expect(page.getByRole("dialog").getByRole("alert")).toHaveText(en.errors.emailNotConfigured);
 });
 
 test("password form carries a hidden username for password managers", async ({ page }) => {
