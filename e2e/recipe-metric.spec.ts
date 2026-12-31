@@ -87,7 +87,7 @@ for (const locale of LOCALES) {
           { name: "Butter", quantity: 4, unit: "oz" },
           { name: "Sugar", quantity: 2, unit: "tbsp" },
         ],
-        "Preheat the oven to 350°F\nStir in 2 cups of cornmeal\nBake at 350 degrees F",
+        "Preheat the oven to 350°F\nStir in 2 cups of water\nBake at 350 degrees F",
       );
       await page.goto(RECIPES_TAB);
       const sheet = await openRowSheet(page, recipe.name);
@@ -105,7 +105,7 @@ for (const locale of LOCALES) {
       await expect(row("Sugar")).toContainText(`2 ${spoon}`);
       await expect(row("Preheat")).toHaveText("Preheat the oven to 175°C");
       await expect(row("Bake at")).toHaveText("Bake at 175°C");
-      await expect(row("Stir in")).toHaveText("Stir in 2 cups of cornmeal");
+      await expect(row("Stir in")).toHaveText("Stir in 2 cups of water");
       await expectNoHorizontalOverflow(page);
       if (hasTouch) {
         await expectTouchTargets(page);
