@@ -9315,7 +9315,9 @@ this section still holds.
   covers picking a day, the Upcoming group, the edit dialog and the early
   tick.
   `task-anchor-day.spec.ts` covers the edit (it waits for the tick's
-  POST to answer before it reloads, since the tick is optimistic, MAINT-52). "Local" is the
+  POST to answer before it reloads, since the tick is optimistic, MAINT-52,
+  and expects the anchor on the weekday the dialog showed, which it keeps
+  when local midnight passes before Save, MAINT-149). "Local" is the
   visitor's browser zone: `TimeZoneCookie` (dashboard layout) keeps the
   `time_zone` cookie equal to it and refreshes once when it changes (on
   Home, Tasks and, since GAP-35, Calendar, the pages that read it);
