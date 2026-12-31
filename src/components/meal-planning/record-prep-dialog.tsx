@@ -61,12 +61,14 @@ function newDish(): DishRow {
 // the prep — so the household confirms every decrement before it happens.
 export function RecordPrepDialog({
   dict,
+  locale,
   recipes,
   maxDishes,
   onPlanPortions,
   handle,
 }: {
   dict: MealPlanningDict;
+  locale: string;
   recipes: RecipeData[];
   // MAX_PREP_DISHES, handed down by the page rather than imported here:
   // prepared-batch-calc.ts pulls in the server error helpers (Sentry, the
@@ -205,7 +207,7 @@ export function RecordPrepDialog({
         return;
       }
       if ("error" in result) setPreviewError(result.error);
-      else setItems(toReviewItems(result.items));
+      else setItems(toReviewItems(result.items, locale));
     });
   }
 
@@ -347,6 +349,7 @@ export function RecordPrepDialog({
             ) : (
               <CookedIngredientsChecklist
                 dict={dict}
+                locale={locale}
                 items={items}
                 onToggle={toggleItem}
                 onQuantityChange={updateQuantity}

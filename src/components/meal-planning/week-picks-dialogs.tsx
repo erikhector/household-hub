@@ -20,6 +20,7 @@ type Week = ReturnType<typeof buildWeek>;
 // use and is mounted only while open.
 export function WeekPicksDialogs({
   dict,
+  locale,
   weekRange,
   weekStartKey,
   recipes,
@@ -30,6 +31,7 @@ export function WeekPicksDialogs({
   onPlanLeftovers,
 }: {
   dict: MealPlanningDict;
+  locale: string;
   weekRange: string;
   weekStartKey: string;
   recipes: RecipeData[];
@@ -93,6 +95,7 @@ export function WeekPicksDialogs({
             <MarkCooked
               key={cookingEntry.id}
               dict={dict}
+              locale={locale}
               entry={cookingEntry}
               onPlanLeftovers={onPlanLeftovers}
               handle={cookHandle}

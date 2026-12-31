@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ItemCombobox } from "@/components/inventory/item-combobox";
-import { format } from "@/lib/i18n/format";
+import { format, formatDecimal } from "@/lib/i18n/format";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import type { CookPickerItemData, NotCountedIngredientData } from "@/components/meal-planning/types";
 import { useUnitLabel } from "@/components/units-provider";
@@ -37,10 +37,12 @@ type RowState = { choice: Choice; itemId: string; review: ReviewItem | null };
  */
 export function NotCountedIngredients({
   dict,
+  locale,
   rows,
   pickerItems,
 }: {
   dict: MealPlanningDict;
+  locale: string;
   rows: NotCountedIngredientData[];
   pickerItems: CookPickerItemData[];
 }) {
@@ -70,7 +72,7 @@ export function NotCountedIngredients({
         conversions: item.conversions,
       },
     ]);
-    const [review] = toReviewItems([data]);
+    const [review] = toReviewItems([data], locale);
     return { ...review, key: `link:${row.ingredientId}` };
   }
 
@@ -91,7 +93,7 @@ export function NotCountedIngredients({
             <p className="min-w-0 break-words font-medium">
               {row.name}
               <span className="ml-2 font-normal text-muted-foreground tabular-nums">
-                {row.quantity} {unitLabel(row.unit, row.quantity)}
+                {formatDecimal(row.quantity, locale, 10)} {unitLabel(row.unit, row.quantity)}
               </span>
             </p>
             <div role="radiogroup" aria-label={format(t.ariaLabel, { name: row.name })} className="flex flex-wrap gap-2">
@@ -132,6 +134,7 @@ export function NotCountedIngredients({
                     <input type="hidden" name="linkItemId" value={current.review.inventoryItemId} />
                     <CookedQuantityLine
                       dict={dict}
+                      locale={locale}
                       item={current.review}
                       disabled={false}
                       onQuantityChange={(quantity) => update(row, { review: { ...current.review!, quantity } })}

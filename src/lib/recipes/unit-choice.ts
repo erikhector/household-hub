@@ -4,6 +4,7 @@
 // Pure, so the review step and the save's FormData agree on it and it's
 // tested without a browser.
 
+import { formatDecimal } from "@/lib/i18n/format";
 import { classifyUnits, type ItemUnitConversionLike, type UnitClass } from "@/lib/units";
 import { conversionLeadUnit, unitConversionHint } from "@/lib/recipes/unit-hints";
 
@@ -38,10 +39,6 @@ export type UnitChoiceItem = {
   conversions?: readonly ItemUnitConversionLike[];
 };
 
-// Three significant digits: enough for a density or a piece weight, and
-// short enough to read ("0.15", "2000", "0.0167").
-const roundHint = (value: number) => String(Number(value.toPrecision(3)));
-
 function positiveNumber(value: string): number | null {
   const number = Number(value.trim().replace(",", "."));
   return value.trim() && Number.isFinite(number) && number > 0 ? number : null;
@@ -74,7 +71,11 @@ export type RowUnitChoice = {
  * kept from an earlier edit) always defaults to deciding when cooking, so
  * a save never stores a guessed conversion nobody looked at.
  */
-export function rowUnitChoice(row: UnitChoiceRow, items: readonly UnitChoiceItem[]): RowUnitChoice {
+export function rowUnitChoice(row: UnitChoiceRow, items: readonly UnitChoiceItem[], locale: string): RowUnitChoice {
+  // Three significant digits: enough for a density or a piece weight, and
+  // short enough to read ("0.15", "2000", "0.0167"), in the viewer's decimal
+  // mark (UX-239).
+  const roundHint = (value: number) => formatDecimal(value, locale);
   const item = row.mode === "existing" ? items.find((candidate) => candidate.id === row.selectedId) : undefined;
   const pantryUnit = row.mode === "existing" ? item?.unit : row.mode === "new" ? row.newUnit.trim() || undefined : undefined;
   const unitClass = pantryUnit ? classifyUnits(row.unit, pantryUnit, item?.conversions) : null;

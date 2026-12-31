@@ -115,6 +115,7 @@ export function PrepTab({
         {(RecordPrep) => (
           <RecordPrep
             dict={dict}
+            locale={locale}
             recipes={recipes}
             maxDishes={maxDishes}
             onPlanPortions={openPlanning}

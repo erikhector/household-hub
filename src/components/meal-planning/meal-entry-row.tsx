@@ -398,6 +398,7 @@ export function MealEntryRow({
           {(MarkCooked) => (
             <MarkCooked
               dict={dict}
+              locale={locale}
               entry={entry}
               onPlanLeftovers={onPlanLeftovers}
               plannedDayLabel={mealDayLabel(entry.date, locale)}

@@ -1,3 +1,4 @@
+import { formatTwoDecimals } from "@/lib/i18n/format";
 import { parseIngredientLine } from "@/lib/recipe-import/parse-ingredient";
 import { stripBullet } from "@/lib/recipe-import/parse-text";
 import { newUid } from "@/lib/uid";
@@ -65,7 +66,7 @@ export function blankRow(): IngredientRow {
  * to what the form and the save action accept, so one long line can't make
  * the whole save fail.
  */
-export function rowsFromPastedText(text: string): IngredientRow[] {
+export function rowsFromPastedText(text: string, locale: string): IngredientRow[] {
   return text
     .split(/\r?\n/)
     .map(stripBullet)
@@ -75,7 +76,7 @@ export function rowsFromPastedText(text: string): IngredientRow[] {
     .map((parsed) => ({
       ...blankRow(),
       name: parsed.name.trim().slice(0, MAX_NAME_LENGTH),
-      quantity: String(Math.round(parsed.quantity * 100) / 100),
+      quantity: formatTwoDecimals(parsed.quantity, locale),
       unit: (parsed.unit.trim() || "pcs").slice(0, MAX_UNIT_LENGTH),
       unitTouched: true,
       rawText: (parsed.rawText ?? "").slice(0, MAX_RAW_TEXT_LENGTH),

@@ -137,48 +137,6 @@ Parallel-safe except where noted.
 
 ### UX
 
-- [ ] **UX-239. Write meal and recipe amounts with a decimal comma in Swedish** (impact: med, effort: M) —
-      Swedish shows "2,5 dl" in a recipe and in Cook mode, but Mark as
-      cooked opens the same amount as "2.5" (seen on Pixel 7 in `sv`).
-      UX-236 fixed this for shopping (REQUIREMENTS.md, "Shopping writes
-      them the same way"). Breaks Consistency.
-      Seen: the amount field in Mark as cooked, which Record prep shares
-      (`src/components/meal-planning/cooked-ingredients-checklist.tsx:16`).
-      From the code, the same raw number:
-      - that list's "in stock" amount, "Recipe needs …" note and
-        "Remember: 1 dl = 0.5 …" line (`:51`, `:107`, `:122`), and its "Not
-        counted" rows (`not-counted-ingredients.tsx:94`);
-      - Add missing ingredients: the field and the "already on the list"
-        text (`missing-ingredients-dialog.tsx:212`, `:240`);
-      - the recipe form: ingredient and sub-recipe amounts when editing
-        (`recipe-form-dialog.tsx:85`, `:173`), after an import (`:476`) and
-        after pasting (`recipe-ingredient-rows.ts:78`);
-      - the recipe form's protein, carbs and fat per serving
-        (`recipe-form-dialog.tsx:296`, `:299`, `:302`, and again on reopen
-        at `:611`, `:614`, `:616`), and the same three in the recipe's
-        nutrition line (`recipe-manager.tsx:562`, `:565`, `:568`);
-      - the recipe form's ingredient review: the suggested conversion and
-        "in this recipe only" amount (`roundHint` in
-        `src/lib/recipes/unit-choice.ts:43`, used at `:89` and `:90`).
-      That is every place in Meal planning that writes a decimal as the raw
-      number. Calories, servings and portions are whole numbers, and the
-      planner's weekly nutrition recap rounds its totals to whole grams, so
-      those need no change.
-      Use `formatDecimal(value, locale, 10)`, as UX-236 does for
-      quantities, so a field saved as it opened leaves the stored number
-      alone. The "already on the list" text rounds to two decimals today,
-      so it takes `formatTwoDecimals`. The fields already read both a comma
-      and a dot; the hidden `rememberFactor` input keeps the plain number.
-      Acceptance: on `desktop` and `mobile` in `sv`, a recipe with 2.5 dl
-      of a linked ingredient and 12.5 g of protein shows "2,5" in Mark as
-      cooked, Record prep, Add missing ingredients and Edit recipe, and
-      "12,5" in Edit recipe and the recipe's nutrition line; saving Edit
-      recipe unchanged keeps 2.5 and 12.5 in the database. A linked item
-      whose unit the recipe's can't convert to shows a comma in the
-      "Remember: 1 dl = …" line of Mark as cooked, and ticking it saves the
-      right factor; a suggested conversion in the ingredient review shows
-      one too. `en` still shows a dot in all of these.
-
 ---
 
 ## Phase 2 — schema changes, one at a time
