@@ -24,6 +24,7 @@ import { guardRequest } from "@/components/shared/guard-request";
 import { undoToastAction } from "@/components/shared/undo-toast-action";
 import { DialogFormError, useDialogError, useDialogFormAction } from "@/components/shared/use-dialog-form-action";
 import { useKeptFormValues } from "@/components/shared/use-kept-form-values";
+import { ACTIVE_MODE_CLASS } from "@/components/shopping/active-mode-class";
 import { findInventoryMatches } from "@/lib/item-matching";
 import { format, formatDecimal } from "@/lib/i18n/format";
 import {
@@ -213,10 +214,15 @@ export function ShoppingItemFormDialog({
   const orderedItems = [...suggestions, ...otherItems];
   const linkedItem = inventoryItems.find((i) => i.id === item?.inventoryItemId) ?? null;
 
+  // UX-240: Save links or creates only what the person picked in this
+  // opening of the sheet, so an unlinked row starts with nothing picked and
+  // never in "new". A preselected item (once simply the first by name) got
+  // linked by any edit, and taught the household a wrong alias. Suggestions
+  // are only listed first.
   const [linkMode, setLinkMode] = useState<"linked" | "existing" | "new">(
-    item?.inventoryItemId ? "linked" : inventoryItems.length > 0 ? "existing" : "new",
+    item?.inventoryItemId ? "linked" : "existing",
   );
-  const [selectedId, setSelectedId] = useState(item?.inventoryItemId ?? orderedItems[0]?.id ?? "");
+  const [selectedId, setSelectedId] = useState(item?.inventoryItemId ?? "");
 
   const [newCategory, setNewCategory] = useState("");
 
@@ -237,8 +243,8 @@ export function ShoppingItemFormDialog({
     setUnit(item.unit);
     setNote(item.note ?? "");
     setUrgent(item.urgent);
-    setLinkMode(item.inventoryItemId ? "linked" : inventoryItems.length > 0 ? "existing" : "new");
-    setSelectedId(item.inventoryItemId ?? orderedItems[0]?.id ?? "");
+    setLinkMode(item.inventoryItemId ? "linked" : "existing");
+    setSelectedId(item.inventoryItemId ?? "");
     setNewCategory("");
     editError.clear();
   }
@@ -296,8 +302,8 @@ export function ShoppingItemFormDialog({
         attempt.fail(result.error);
         return;
       }
-      setLinkMode(inventoryItems.length > 0 ? "existing" : "new");
-      setSelectedId(orderedItems[0]?.id ?? "");
+      setLinkMode("existing");
+      setSelectedId("");
     });
   }
 
@@ -482,53 +488,71 @@ export function ShoppingItemFormDialog({
                     </div>
                   ) : (
                     <>
-                      <p className="text-xs text-muted-foreground">{dict.editItem.notLinkedHint}</p>
-                      {inventoryItems.length > 0 && (
-                        <div className="flex w-fit gap-1 rounded-lg bg-muted p-1">
+                      {/* After "Change" the row is still linked, and stays so
+                          unless another item is picked. */}
+                      <p className="text-xs text-muted-foreground">
+                        {linkedItem
+                          ? format(dict.editItem.linkedTo, { name: linkedItem.name })
+                          : dict.editItem.notLinkedHint}
+                      </p>
+                      {inventoryItems.length > 0 ? (
+                        <div className="flex w-fit flex-wrap gap-1 rounded-lg bg-muted p-1 max-sm:gap-2 pointer-coarse:gap-2">
                           <Button
                             type="button"
-                            variant={linkMode === "existing" ? "secondary" : "ghost"}
+                            variant="ghost"
                             size="sm"
+                            aria-pressed={linkMode === "existing"}
+                            className={linkMode === "existing" ? ACTIVE_MODE_CLASS : undefined}
                             onClick={() => setLinkMode("existing")}
                           >
                             {dict.editItem.chooseExisting}
                           </Button>
                           <Button
                             type="button"
-                            variant={linkMode === "new" ? "secondary" : "ghost"}
+                            variant="ghost"
                             size="sm"
+                            aria-pressed={linkMode === "new"}
+                            className={linkMode === "new" ? ACTIVE_MODE_CLASS : undefined}
                             onClick={() => setLinkMode("new")}
                           >
                             {dict.editItem.createNew}
                           </Button>
                         </div>
+                      ) : (
+                        // An empty pantry has nothing to pick from, so the one
+                        // choice left is a box to tick, off until asked for.
+                        <label className="flex min-h-11 cursor-pointer items-center gap-3 py-1">
+                          <Checkbox
+                            checked={linkMode === "new"}
+                            onChange={(e) => setLinkMode(e.target.checked ? "new" : "existing")}
+                          />
+                          <span className="min-w-0 text-sm">{dict.editItem.createWhenEmpty}</span>
+                        </label>
                       )}
-                      {linkMode === "existing" ? (
+                      {linkMode === "existing" && inventoryItems.length > 0 && (
                         <ItemCombobox
                           id="edit-item-link"
                           items={orderedItems.map((i) => ({ id: i.id, label: `${i.name} · ${i.category}` }))}
                           value={selectedId}
                           onValueChange={setSelectedId}
+                          placeholder={dict.editItem.existingItemPlaceholder}
                           ariaLabel={dict.editItem.existingItemLabel}
                           emptyMessage={dict.editItem.existingItemNoResults}
                         />
-                      ) : (
-                        <>
-                          {inventoryItems.length === 0 && (
-                            <p className="text-xs text-muted-foreground">{dict.editItem.noInventoryItems}</p>
-                          )}
-                          <ComboField
-                            id="edit-item-new-category"
-                            name="newCategory"
-                            items={categories}
-                            value={newCategory}
-                            onValueChange={setNewCategory}
-                            placeholder={dict.editItem.newItemCategoryPlaceholder}
-                            maxLength={60}
-                            label={dict.editItem.newItemCategoryLabel}
-                            dict={dict.editItem}
-                          />
-                        </>
+                      )}
+                      {linkMode === "new" && (
+                        <ComboField
+                          id="edit-item-new-category"
+                          name="newCategory"
+                          items={categories}
+                          value={newCategory}
+                          onValueChange={setNewCategory}
+                          placeholder={dict.editItem.newItemCategoryPlaceholder}
+                          maxLength={60}
+                          ariaLabel={dict.editItem.newItemCategoryLabel}
+                          label={dict.editItem.newItemCategoryLabel}
+                          dict={dict.editItem}
+                        />
                       )}
                     </>
                   )}
@@ -539,10 +563,7 @@ export function ShoppingItemFormDialog({
                   <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={editPending}>
                     {dict.editItem.cancel}
                   </Button>
-                  <Button
-                    type="submit"
-                    disabled={editPending || !name.trim() || (linkMode === "existing" && !selectedId)}
-                  >
+                  <Button type="submit" disabled={editPending || !name.trim()}>
                     {editPending ? dict.editItem.saving : dict.editItem.save}
                   </Button>
                 </DialogFooter>

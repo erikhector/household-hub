@@ -137,36 +137,6 @@ Parallel-safe except where noted.
 
 ### UX
 
-- [ ] **UX-240. Don't link a shopping item to an unrelated pantry item on Save** (impact: high, effort: S) —
-      editing anything on an unlinked shopping row also links it to
-      whatever pantry item sorts first. The next tick then adds stock to
-      the wrong item, and the link teaches "apples" as an alias, so later
-      adds link wrongly too. Breaks principle 5 (User control: automation
-      suggests, the user decides) and M5: nothing says a link was made.
-      Reproduced on Pixel 7 with the seeded list
-      (`/dashboard/shopping-list/[id]`): Apples › ⋯ › Edit opens with
-      "crème fraiche · Dairy & eggs" chosen under "Inventory link".
-      Changing the amount from 6 to 7 and saving linked Apples to crème
-      fraiche. Screenshots `dialogs-mobile-dashboard-shopping-list-id--6-Match-item.png`
-      and its `dialogs-desktop-…--8-` twin show the same preselection.
-      Cause: `src/components/shopping/shopping-item-form-dialog.tsx:219` and
-      `:241` fall back to `orderedItems[0]`, which is simply the first item
-      by name when `findInventoryMatches` (`:205`) finds nothing. `handleSave`
-      (`:271`) links whatever is selected. From the code, not run:
-      - "Unlink" sets the same fallback (`handleUnlink`), so Unlink then
-        Save links the row again.
-      - With an empty pantry `linkMode` starts as "new", so saving any edit
-        creates a pantry item nobody asked for.
-      Fix: link or create only what the person picked in this opening of
-      the sheet. Start the picker empty with a placeholder; real matches
-      may still be listed first as suggestions. Save must work with nothing
-      picked (it is disabled today when the picker is empty), leaving the
-      row unlinked.
-      Acceptance: an e2e spec on `desktop` and `mobile`: edit the amount of
-      an unlinked item that matches nothing, save, reload: the new amount
-      shows and the row still says "Match item". Unlink then Save stays
-      unlinked. With an empty pantry, an amount edit adds no pantry item.
-      Picking an item and saving still links it.
 - [ ] **UX-241. Give every invite its own working link** (impact: high, effort: S) —
       an invite link works once, but "Invite member" keeps showing the same
       one until the page is reloaded. Inviting two people in one visit
