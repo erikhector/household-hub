@@ -184,12 +184,17 @@ Parallel-safe except where noted.
       Cause: `src/components/household/invite-button.tsx:52`
       (`if (next && !link) createLink()`) never drops `link` and `token`.
       After a successful send (`handleSend`) the same token stays for the
-      next address, from the code.
-      Fix: after a successful email, the next address gets its own invite,
-      and the dialog says the link shown is for one person. On reopening,
-      reuse the link only while it is still unused, unexpired and unsent;
-      otherwise make a new one. Don't make one on every opening: each adds
-      a row to "Pending invites".
+      next address, from the code. Copy and Share leave no trace either, so
+      the dialog can't tell that a link has already been given to someone.
+      Fix: the dialog says the link shown is for one person, and a visible
+      "New link" ("Ny länk") button beside Copy and Share gets one for the
+      next person: it calls `createInviteAction` and swaps both `link` and
+      `token`, so the email form uses the new one too. It is disabled while
+      it runs, and if it fails the old link stays. Links already handed out
+      keep working. After a successful email, the next address gets its own
+      invite without pressing it. On reopening, reuse the link only while it
+      is still unused, unexpired and not emailed; otherwise make a new one.
+      Don't make one on every opening: each adds a row to "Pending invites".
       In the same form, a mistyped address ("anna@") gets the browser's own
       bubble, in the browser's language, and a server refusal is only a
       toast behind which the field looks fine. Word both under the field
@@ -198,7 +203,9 @@ Parallel-safe except where noted.
       Acceptance: an e2e spec on `desktop` and `mobile`: closing the
       pending invite and reopening the dialog shows a different link, which
       opens the join form. Reopening with the invite still unused shows the
-      same link and adds no pending invite. A unit or e2e check with email
+      same link and adds no pending invite. After Copy, "New link" shows a
+      different link, both links open the join form, and exactly one pending
+      invite is added. A unit or e2e check with email
       stubbed shows two sends carry different tokens. In `en` and `sv`,
       "anna@" shows a dictionary message under the field with
       `aria-invalid`, and keeps what was typed.
