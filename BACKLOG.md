@@ -528,32 +528,9 @@ copying and accent-insensitive search (GAP-112)
 and "Assigned to" filter (the Mine filter, UX-106). Not filed: Mealie's
 "under 30 minutes" search, which needs a time on every recipe (the `quick` tag
 covers the common case), and chore points ("Household tasks" rules out scoring
-outside the opt-in Acorn stash). Of the two gaps, one is left:
-
-- [ ] **GAP-115. Show an American recipe in metric** (impact: med, effort: M) —
-      a recipe imported from a US site keeps its cups, ounces and pounds,
-      and "350°F" stays in the steps (nothing in `src/` handles Fahrenheit).
-      In Swedish "2 cups" becomes "2 koppar"
-      (`src/lib/i18n/dictionaries/sv.ts:17`), which isn't a kitchen measure
-      there, so the cook does sums at the stove. Mealie 3.29 converts a
-      recipe between metric and US units on the fly. Add a "Show in metric"
-      toggle ("Visa i metriska mått") to the recipe sheet
-      (`src/components/meal-planning/recipe-manager.tsx:881`) and Cook mode
-      (`cook-mode-dialog.tsx:348`), shown only when the recipe has something
-      to convert. Volumes (cup, fl oz, pint, quart, gallon) become dl or l,
-      and weights (oz, lb) g or kg, through the table in `src/lib/units.ts`,
-      rounded to amounts a kitchen can measure; spoons and counted units
-      stay, and volume never becomes weight. In the steps only temperatures
-      change ("350°F", "350 degrees F" to "175°C", nearest 5). Display only:
-      the saved recipe, the pantry, the shopping list and what a cook
-      deducts are untouched, and the choice isn't stored. The conversion is
-      a pure helper with its own tests. Step text without a clear F or
-      Fahrenheit is left alone.
-      Acceptance: helper tests for each unit, rounding, scaled portions and
-      temperatures in both spellings; an e2e spec opens a recipe with
-      "2 cups" and "350°F", turns the toggle on and sees dl and °C in the
-      sheet and in Cook mode, turns it off and sees the originals, and finds
-      no toggle on a metric recipe, on desktop and mobile, in `en` and `sv`.
+outside the opt-in Acorn stash). Two gaps were
+left, both since built: GAP-114 and GAP-115 (see REQUIREMENTS.md, "Mark meal as
+cooked" and "Show in metric").
 
 ## Needs a decision before building
 
