@@ -9402,7 +9402,8 @@ this section still holds.
   and the write is a compare-and-set on `skippedUntil` so two members
   skipping at once skip once). The control is a "Skip {title} this time"
   icon button from `sm` up and a "Skip this time" button in the edit sheet
-  on a phone (the row stays one line, M6; the sheet button is 44 px). The
+  on a phone (the row stays one line, M6; the sheet button is 44 px and,
+  with Delete, ends the scrolling form: UX-106, below). The
   row moves to "Completed" at tap time with a "Skipped" line, "Next due
   {date}" and the unchanged "Last done by", and a "Skipped "{title}" this
   time" toast with Undo (`unskipTaskAction`, which restores the value the
@@ -9473,8 +9474,13 @@ this section still holds.
   the tooltip). Below `sm` the row carries neither Edit and Delete icons nor
   a ⋯: Edit and Delete are in the swipe tray, and the edit sheet (a tap on
   the title) has a quiet **Delete** button that closes the sheet and hands
-  over to the row's own trash button, so the same confirm dialog opens
+  over to the row's own trash button, so the same Undo toast shows
   (M7: the sheet is the visible path). From `sm` up the icons stay.
+  On a phone the sheet's sticky footer holds only Cancel and Save, side by
+  side, so a small screen keeps room for the form. "Skip this time" and then
+  Delete sit at the end of the scrolling form, apart from each other, with
+  Delete on the left, clear of Save. From `sm` all four are in the footer,
+  which wraps when they don't fit (UX-242, `e2e/ux-242.mobile.spec.ts`).
   A long title is cut after two whole lines on a phone or any touch screen
   and after one with a mouse; the edit sheet has all of it. The clamp sits on
   a `span` inside the title button, never on the button, whose 44 px touch

@@ -53,6 +53,7 @@ import { createTaskAction, updateTaskAction } from "@/app/dashboard/tasks/action
 import type { ActionState } from "@/lib/actions/auth";
 import { MIN_ROTATION_MEMBERS } from "@/lib/task-rotation";
 import { format } from "@/lib/i18n/format";
+import { cn } from "@/lib/utils";
 import {
   RECURRENCE_OPTION_DAYS,
   WEEKDAY_KEYS,
@@ -294,6 +295,34 @@ export function TaskFormDialog({
     errorRef.current?.scrollIntoView({ block: "center" });
     errorRef.current?.focus();
   }, [state]);
+
+  // The sheet's two hand-offs to the row's own buttons, shown in the footer
+  // from `sm` and at the end of the form on a phone. Each closes the sheet
+  // first, so it unmounts shut when the row goes.
+  const handOff = (run: () => void) => () => {
+    handleOpenChange(false);
+    requestAnimationFrame(run);
+  };
+  const skip = mode === "edit" &&
+    onSkip && {
+      type: "button" as const,
+      variant: "outline" as const,
+      disabled: pending,
+      onClick: handOff(onSkip),
+      children: dict.editTask.skip,
+    };
+  // UX-106 (M7): a phone row has no trash icon, so the sheet is the visible
+  // path to Delete (the swipe tray is the quick one). Quiet: Save stays the
+  // one primary action.
+  const remove = mode === "edit" &&
+    onDelete && {
+      type: "button" as const,
+      variant: "ghost" as const,
+      className: "text-destructive hover:text-destructive",
+      disabled: pending,
+      onClick: handOff(onDelete),
+      children: dict.editTask.delete,
+    };
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? openClean() : handleOpenChange(false))}>
@@ -614,53 +643,38 @@ export function TaskFormDialog({
               {error}
             </p>
           )}
-          <DialogFooter>
-            {/* UX-106 (M7): a phone row has no trash icon, so the sheet is
-                the visible path to Delete (the swipe tray is the quick one).
-                Last in the stacked footer, away from Save, and quiet: Save
-                stays the one primary action. The sheet closes first so it
-                unmounts shut when the row goes. */}
-            {mode === "edit" && onSkip && (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={pending}
-                onClick={() => {
-                  handleOpenChange(false);
-                  requestAnimationFrame(onSkip);
-                }}
-              >
-                {dict.editTask.skip}
-              </Button>
-            )}
-            {mode === "edit" && onDelete && (
-              <Button
-                type="button"
-                variant="ghost"
-                className="text-destructive hover:text-destructive sm:mr-auto"
-                disabled={pending}
-                onClick={() => {
-                  handleOpenChange(false);
-                  requestAnimationFrame(onDelete);
-                }}
-              >
-                {dict.editTask.delete}
-              </Button>
-            )}
+          {/* UX-242: the phone's Skip and Delete end the scrolling form, so the
+              sticky footer is one short row and the fields keep the sheet
+              (M6). Apart from each other, and Delete only as wide as its word
+              on the left, over Cancel, so a slip near Save can't reach it
+              (M2). */}
+          {(skip || remove) && (
+            <div className="flex flex-col gap-6 border-t pt-4 sm:hidden">
+              {skip && <Button {...skip} />}
+              {remove && <Button {...remove} className={cn(remove.className, "self-start")} />}
+            </div>
+          )}
+          {/* Wraps from `sm` when the four don't fit on one row (they don't in
+              Swedish), with Cancel and Save kept together. */}
+          <DialogFooter className="sm:flex-wrap">
+            {skip && <Button {...skip} className="max-sm:hidden" />}
+            {remove && <Button {...remove} className={cn(remove.className, "mr-auto max-sm:hidden")} />}
             {/* One footer for both modes (UX-24): Cancel beside the one
                 primary action. */}
-            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={pending}>
-              {dict.editTask.cancel}
-            </Button>
-            <Button type="submit" disabled={pending || lonelyRotation}>
-              {pending
-                ? mode === "create"
-                  ? dict.adding
-                  : dict.editTask.saving
-                : mode === "create"
-                  ? dict.add
-                  : dict.editTask.save}
-            </Button>
+            <div className="flex gap-2 max-sm:*:flex-1">
+              <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={pending}>
+                {dict.editTask.cancel}
+              </Button>
+              <Button type="submit" disabled={pending || lonelyRotation}>
+                {pending
+                  ? mode === "create"
+                    ? dict.adding
+                    : dict.editTask.saving
+                  : mode === "create"
+                    ? dict.add
+                    : dict.editTask.save}
+              </Button>
+            </div>
           </DialogFooter>
         </form>
       </DialogContent>
