@@ -508,6 +508,18 @@ describe("cook_meal", () => {
     expect(data).toMatchObject({ ok: true, deducted: [{ itemId: "i1", quantity: 2 }], leftoversBatchId: "b1" });
   });
 
+  it("says it was cooked on its planned day unless told today (GAP-114)", async () => {
+    m.markCooked.mockResolvedValue({});
+    await callParsed("cook_meal", { entryId: "e1", deductions: [], leftoverServings: 2 });
+    expect(postedForm(m.markCooked).get("cookDay")).toBe("planned");
+
+    m.markCooked.mockClear();
+    await callParsed("cook_meal", { entryId: "e1", deductions: [], leftoverServings: 2, cookDay: "today" });
+    expect(postedForm(m.markCooked).get("cookDay")).toBe("today");
+
+    await expect(callParsed("cook_meal", { entryId: "e1", cookDay: "2026-12-07" })).rejects.toThrow();
+  });
+
   it("takes off nothing for an empty list", async () => {
     m.markCooked.mockResolvedValue({});
     await call("cook_meal", { entryId: "e1", deductions: [] });
@@ -660,6 +672,25 @@ describe("record_prep", () => {
     expect(data.duplicate).toBeUndefined();
     const { where } = m.entryFindMany.mock.calls[0][0] as { where: { mealPlan: { householdId: string } } };
     expect(where.mealPlan.householdId).toBe("h1");
+  });
+
+  it("doesn't take leftovers dated to an earlier day for an earlier run of this prep (GAP-114)", async () => {
+    // Just logged with cookDay "planned": its cookedAt is the planned day,
+    // so no entry's consumedAt matches it. Only the query's window keeps it
+    // out, so this answers the query as the database would.
+    const twoDaysAgo = new Date(new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).setUTCHours(0, 0, 0, 0));
+    const leftovers = prepRow("b1", "r1", 6, "2026-12-12", twoDaysAgo);
+    m.batchFindMany.mockImplementationOnce(async (args) => {
+      const { gte } = (args as { where: { cookedAt: { gte: Date } } }).where.cookedAt;
+      return [leftovers].filter((batch) => batch.cookedAt >= gte);
+    });
+    m.entryFindMany.mockResolvedValueOnce([{ recipeId: "r1", consumedAt: new Date() }]);
+    m.previewPrep.mockResolvedValue({ items: [] });
+    m.recordPrep.mockResolvedValue({ undo: { batchIds: ["b9"], rows: [] }, portions: 6 });
+    const { data } = await call("record_prep", { dishes: [{ recipeId: "r1", portions: 6 }] });
+    expect(m.recordPrep).toHaveBeenCalledTimes(1);
+    expect(data).toMatchObject({ ok: true, batchIds: ["b9"] });
+    expect(data.duplicate).toBeUndefined();
   });
 
   it("still knows its own retry when a cook of the recipe came seconds before it", async () => {

@@ -32,11 +32,24 @@ import {
 import { useOpenWithRecipe } from "@/components/meal-planning/use-recipe-detail";
 import type { PlanLeftoversRequest } from "@/components/meal-planning/mark-cooked-dialog";
 import { mealTypeDictKey, type MealPlanningDict } from "@/components/meal-planning/week-planner-helpers";
+import { parseDateKey } from "@/app/dashboard/meal-planning/date-utils";
 import { deleteMealEntryAction } from "@/app/dashboard/meal-planning/planner-actions";
 import { unassignBatchPortionAction } from "@/app/dashboard/meal-planning/prep-actions";
 import { format, plural } from "@/lib/i18n/format";
 import type { MealPlanEntryData, RecipeData } from "@/components/meal-planning/types";
 import type { Locale } from "@/lib/i18n/locales";
+
+// "Mon, Dec 28", as the Prep tab writes a batch's days, but capitalised in
+// Swedish too since it stands alone as a choice. In UTC, as every plan day.
+function mealDayLabel(dateKey: string, locale: Locale): string {
+  const text = new Intl.DateTimeFormat(locale, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  }).format(parseDateKey(dateKey));
+  return text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
+}
 
 // One planned meal: a single tappable row (slot, name, portions, status)
 // that opens a sheet of labelled actions. It used to carry five unlabelled
@@ -108,6 +121,15 @@ export function MealEntryRow({
     edit: createDialogHandle(),
     move: createDialogHandle(),
   }));
+
+  // GAP-114: Cook mode's Done and the sheet's button open the same dialog,
+  // and only the first means it was cooked just now.
+  const [doneCooking, setDoneCooking] = useState(false);
+  function openMarkCooked(fromCookMode: boolean) {
+    setDoneCooking(fromCookMode);
+    if (fromCookMode) openLazyDialog(dialogs.markCooked);
+    else openFromSheet(dialogs.markCooked);
+  }
 
   // PERF-42: cook mode reads the recipe's steps before it opens. The sheet
   // stays up with the button pending until then; closing it calls that off.
@@ -256,7 +278,7 @@ export function MealEntryRow({
                 ingredients to take off, so they say why instead (D4 in
                 docs/archive/UX_AUDIT_IMPLEMENTATION_PLAN.md). */}
             {!cooked && entry.recipeId && (
-              <Button type="button" className="justify-start" onClick={() => openFromSheet(dialogs.markCooked)}>
+              <Button type="button" className="justify-start" onClick={() => openMarkCooked(false)}>
                 {prepped ? <Utensils className="size-4" /> : <ChefHat className="size-4" />}
                 {prepped ? dict.prepEatenAction : dict.markCookedAriaLabel}
               </Button>
@@ -365,7 +387,7 @@ export function MealEntryRow({
                 portions={entry.portions}
                 note={entry.note}
                 handle={dialogs.cook}
-                onDone={!cooked && entry.recipeId ? () => openLazyDialog(dialogs.markCooked) : undefined}
+                onDone={!cooked && entry.recipeId ? () => openMarkCooked(true) : undefined}
               />
             )
           }
@@ -374,7 +396,14 @@ export function MealEntryRow({
       {!cooked && entry.recipeId && (
         <LazyDialog loader={loadMarkCookedDialog} handle={dialogs.markCooked}>
           {(MarkCooked) => (
-            <MarkCooked dict={dict} entry={entry} onPlanLeftovers={onPlanLeftovers} handle={dialogs.markCooked} />
+            <MarkCooked
+              dict={dict}
+              entry={entry}
+              onPlanLeftovers={onPlanLeftovers}
+              plannedDayLabel={mealDayLabel(entry.date, locale)}
+              cookedToday={doneCooking}
+              handle={dialogs.markCooked}
+            />
           )}
         </LazyDialog>
       )}

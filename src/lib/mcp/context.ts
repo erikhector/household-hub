@@ -5,7 +5,8 @@ import { getTimeZone } from "@/lib/get-time-zone";
 // is scoped by `household.id` from requireHousehold(), never by an id the
 // assistant sent.
 
-/** Today's `YYYY-MM-DD` on the token maker's clock (AgentToken.timeZone). */
+/** Today's `YYYY-MM-DD` on the user's own clock: the token maker's
+ * (AgentToken.timeZone), or in the app the browser's time zone cookie. */
 export async function todayKey(): Promise<string> {
   const timeZone = await getTimeZone();
   // en-CA formats as YYYY-MM-DD.
