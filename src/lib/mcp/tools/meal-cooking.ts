@@ -186,9 +186,15 @@ export function registerCookingTools(server: McpServer) {
         entryId: z.string(),
         deductions: deductionsField,
         leftoverServings: z.number().int().min(0).max(100).optional(),
+        cookDay: z
+          .enum(["planned", "today"])
+          .optional()
+          .describe(
+            "The day it was cooked, which dates the leftovers. Defaults to planned, the day it's on the plan. Pass today for a meal planned for an earlier day but cooked today.",
+          ),
       },
     },
-    ({ entryId, deductions, leftoverServings }) =>
+    ({ entryId, deductions, leftoverServings, cookDay = "planned" }) =>
       runTool(async () => {
         let rows: Deduction[] | undefined = deductions;
         if (!rows) {
@@ -197,7 +203,7 @@ export function registerCookingTools(server: McpServer) {
           // can still be marked cooked.
           rows = "error" in preview ? [] : suggestedDeductions(preview.items);
         }
-        const form = appendDeductions(toFormData({ entryId, leftoverServings }), rows);
+        const form = appendDeductions(toFormData({ entryId, leftoverServings, cookDay }), rows);
         const result = await markMealEntryCookedAction({}, form);
         return fromActionResult(result, cookResult(result));
       }),
@@ -212,7 +218,7 @@ export function registerCookingTools(server: McpServer) {
       inputSchema: {
         recipeId: z.string(),
         portions: z.number().int().min(1).max(1000).optional().describe("Defaults to the recipe's servings."),
-        date: dateKey.optional(),
+        date: dateKey.optional().describe("The day it was cooked, which also dates any leftovers. Defaults to today."),
         mealType: z.enum(MEAL_TYPES).optional().describe("Defaults to DINNER."),
         deductions: deductionsField,
         leftoverServings: z.number().int().min(0).max(100).optional(),
@@ -459,7 +465,9 @@ async function recentPrep(
   // entry's consumedAt and the batch's cookedAt with the very same Date
   // (cooking-actions.ts), so only an exact match is leftovers. A window
   // would also catch a real prep made seconds after a cook of its recipe,
-  // and turn its retry into a second prep.
+  // and turn its retry into a second prep. Leftovers dated to an earlier
+  // day (GAP-114) match no consumedAt, but the query above never returns
+  // them: they're cooked at that day's UTC midnight, hours before the window.
   const cooks = batches.length
     ? await prisma.mealPlanEntry.findMany({
         where: {

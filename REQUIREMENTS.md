@@ -7810,7 +7810,7 @@ actually used, once they've cooked it.
     `cookedByMemberId` the session member (`findSessionMemberId` in
     `prep-assign.ts`), and the default eat-by date
     (`defaultBatchExpiry`, cooked time + `LEFTOVERS_SHELF_LIFE_DAYS`, 3
-    days). Three days is the conservative end of the usual 3–4 day
+    days; see "The day it was cooked" below). Three days is the conservative end of the usual 3–4 day
     guidance for cooked food, and the same value
     `SHELF_LIFE_CATEGORY_DEFAULTS` uses for meat. A batch can be planned
     portion by portion and shows on the Meal prep tab and the dashboard
@@ -7818,6 +7818,24 @@ actually used, once they've cooked it.
     an expiry badge, and nothing could plan from it. Every cook of the
     same dish makes its own batch with its own eat-by date, rather than
     merging into one row that can only carry one date.
+  - **The day it was cooked (GAP-114)**: a planned meal from before today
+    (the user's own day) can be logged late, or really be cooked late, and
+    only the cook knows which. So once such a meal has a leftovers count
+    above 0, "Cooked on" ("Lagad") appears under the field with the planned
+    day ("Mon, Dec 28") and "Today" ("Idag"). It starts on the planned day,
+    or on today when Cook mode's "Done — mark as cooked" opened the dialog.
+    It isn't asked without leftovers (nothing else keeps the day), for a
+    meal dated today or later, one eaten from a batch, a week pick's "Mark
+    as cooked today" or "I cooked this". The dialog posts `cookDay`
+    (`planned` or `today`), never a date, and any other value rejects the
+    cook before anything is written. With `planned` on an entry dated before
+    today (`todayKey`, from the browser's time zone cookie), the batch's
+    `cookedAt` is the entry's `date` and its eat-by date follows from that;
+    otherwise both follow from the tap. `consumedAt` is always the tap, so
+    "Last cooked" still shows the day the meal was logged.
+    `markRecipeCookedTodayAction` always passes `planned`: its `date` is the
+    day it was cooked. `e2e/leftovers-cook-day.spec.ts` covers the dialog
+    and the eat-by date on the Prep tab.
   - **The old "Leftovers: …" inventory rows are no longer created**, but
     the ones that already exist are left alone (no data migration). They
     are ordinary inventory items now: edited, used up or deleted from the
@@ -10183,7 +10201,11 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
   recorded in the last 5 minutes. A cook's leftovers batch never counts
   as an earlier prep: the cook stamps the entry and its batch with the
   same timestamp, and only that exact match counts, so a real prep made
-  seconds after a cook of its recipe still knows its own retry. Not
+  seconds after a cook of its recipe still knows its own retry. (Leftovers
+  dated to an earlier day are outside the 5 minutes.) `cook_recipe`'s
+  `date` also dates its leftovers, and `cook_meal` takes an optional
+  `cookDay`, `planned` by default or `today` for a meal planned earlier but
+  cooked today (GAP-114). Not
   covered, on purpose: recipe photo and file import (uploads; an assistant
   can read the file and call `create_recipe`), AI recipe ideas (the
   assistant is the AI), the bulk planner edit and "Spread over the week"

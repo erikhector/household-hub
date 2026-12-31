@@ -2896,6 +2896,8 @@ export const sv = {
     leftoverServingsLabel: "Portioner över",
     leftoverServingsHint: "Valfritt — sparar dem under Matlådor, så att du kan planera när de ska ätas.",
     leftoverServingsInvalid: "Portioner över måste vara ett heltal från 0 till 100",
+    cookedOnLabel: "Lagad",
+    cookedOnToday: "Idag",
     mealMarkedCookedLeftoversToast: {
       one: "Markerad som lagad — {count} portion sparad under Matlådor",
       other: "Markerad som lagad — {count} portioner sparade under Matlådor",

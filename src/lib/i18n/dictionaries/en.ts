@@ -3085,6 +3085,8 @@ export const en = {
     leftoverServingsLabel: "Portions left over",
     leftoverServingsHint: "Optional — saves them to Meal prep, so you can plan when to eat them.",
     leftoverServingsInvalid: "Portions left over must be a whole number from 0 to 100",
+    cookedOnLabel: "Cooked on",
+    cookedOnToday: "Today",
     mealMarkedCookedLeftoversToast: {
       one: "Marked as cooked — saved {count} portion to Meal prep",
       other: "Marked as cooked — saved {count} portions to Meal prep",
