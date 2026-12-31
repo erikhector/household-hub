@@ -103,6 +103,19 @@ const conversionsOf = (itemId: string) =>
     return rows.map((row) => Number(row.factor));
   });
 
+/** DESIGN.md M3 for a list of radios: the whole label is the target, which
+ * expectTargetsApart doesn't see (it measures the radio's circle). */
+async function expectChoicesApart(choices: Locator) {
+  const gaps = await choices.evaluate((fieldset) => {
+    const boxes = Array.from(fieldset.querySelectorAll('label, input:not([type="radio"])'), (el) => el.getBoundingClientRect());
+    return boxes.slice(1).map((box, index) => box.top - boxes[index].bottom);
+  });
+  // Three choices and the open one's amount field.
+  expect(gaps).toHaveLength(3);
+  // 0.5px of sub-pixel slack, as in expectTargetsApart.
+  expect(Math.min(...gaps), "gap between unit choices (DESIGN.md M3)").toBeGreaterThanOrEqual(7.5);
+}
+
 test.afterAll(async () => {
   await withDb(async (client) => {
     // The meal "I cooked this" records, before its recipe.
@@ -316,7 +329,7 @@ for (const locale of LOCALES) {
       await expect(quantities).toHaveValue(n("1.5"));
     });
 
-    test("the ingredient review's suggested conversion, saved as it opens", async ({ page }) => {
+    test("the ingredient review's suggested conversion, saved as it opens", async ({ page, hasTouch }) => {
       // A staple the built-in density table knows (0.92 g/ml), counted in
       // grams: "1 tsp ≈ 4.6 g". The hint goes by the item's own name, so it
       // can't be unique, and any earlier run's item and alias go first.
@@ -329,29 +342,54 @@ for (const locale of LOCALES) {
 
       const dialog = await openNewRecipe(page);
       const name = unique("Dressing");
+      // Two the pantry doesn't have, for the buttons that change several rows.
+      const unknown = [unique("Quux"), unique("Zyzzyva")];
       await dialog.locator("#recipe-name").fill(name);
       await dialog.getByRole("button", { name: t.pasteIngredients, exact: true }).click();
-      await dialog.getByRole("textbox", { name: t.pasteIngredientsLabel }).fill(`2,5 tsp ${oil}`);
+      await dialog.getByRole("textbox", { name: t.pasteIngredientsLabel }).fill(
+        [`2,5 tsp ${oil}`, ...unknown.map((ingredient) => `1 dl ${ingredient}`)].join("\n"),
+      );
       await dialog.getByRole("button", { name: t.pasteIngredientsAdd, exact: true }).click();
       await dialog.getByRole("button", { name: t.create, exact: true }).click();
 
       const r = t.ingredientReview;
       const review = page.getByRole("dialog", { name: r.title });
       const choices = review.getByRole("group", { name: format(r.unitChoiceLabel, { name: oil }) });
+      for (const ingredient of unknown) {
+        await review
+          .getByRole("group", { name: ingredient })
+          .getByRole("button", { name: r.useExisting, exact: true })
+          .click();
+      }
+      const dontTrackRest = review.getByRole("button", { name: r.dontTrackRest, exact: true });
+      if (hasTouch) {
+        await expect(review.getByRole("button", { name: r.createAllNew, exact: true })).toBeVisible();
+        await expectTargetsApart(dontTrackRest.locator(".."));
+        const oilRow = review.getByRole("group", { name: oil });
+        await expectTargetsApart(oilRow.getByRole("button", { name: r.createNew, exact: true }).locator(".."));
+      }
+      await dontTrackRest.click();
       await choices.getByRole("radio", { name: r.unitOverride }).check();
       await expect(choices.getByRole("textbox", { name: format(r.unitOverrideInputLabel, { unit: "g" }) })).toHaveValue(
         n("11.5"),
       );
+      if (hasTouch) await expectChoicesApart(choices);
       await choices.getByRole("radio", { name: r.unitRemember }).check();
       await expect(choices.getByRole("textbox")).toHaveValue(n("4.6"));
+      if (hasTouch) await expectChoicesApart(choices);
       await expectNoHorizontalOverflow(page);
 
       await review.getByRole("button", { name: t.create, exact: true }).click();
       await waitForDialogHistory(page);
       expect(await conversionsOf(itemId)).toEqual([4.6]);
-      await withDb((client) =>
-        client.query(`DELETE FROM "Recipe" WHERE "householdId" = $1 AND name = $2`, [E2E_HOUSEHOLD.id, name]),
-      );
+      await withDb(async (client) => {
+        await client.query(`DELETE FROM "Recipe" WHERE "householdId" = $1 AND name = $2`, [E2E_HOUSEHOLD.id, name]);
+        // "Don't track" is remembered by name, with no item to take it along.
+        await client.query(`DELETE FROM "ItemAlias" WHERE "householdId" = $1 AND "normalizedName" = ANY($2)`, [
+          E2E_HOUSEHOLD.id,
+          unknown.map((ingredient) => ingredient.toLowerCase()),
+        ]);
+      });
     });
   });
 }

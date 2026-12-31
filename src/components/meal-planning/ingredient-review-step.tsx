@@ -153,7 +153,7 @@ export function IngredientReviewStep({
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-medium">{format(t.needsLook, { count: needsLook.length })}</h3>
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap gap-1 max-sm:gap-2 pointer-coarse:gap-2">
               {leftOver.length > 1 && (
                 <Button
                   type="button"
@@ -232,7 +232,7 @@ function ReviewRowCard({
           <p className="text-sm font-medium break-words">{row.label}</p>
           {reason && <p className="text-xs text-muted-foreground">{reason}</p>}
         </div>
-        <div className="flex w-fit shrink-0 flex-wrap gap-1 rounded-lg bg-muted p-1">
+        <div className="flex w-fit shrink-0 flex-wrap gap-1 rounded-lg bg-muted p-1 max-sm:gap-2 pointer-coarse:gap-2">
           {review.items.length > 0 && (
             <Button
               type="button"
@@ -388,7 +388,7 @@ function UnitChoiceFields({
   );
 
   return (
-    <fieldset className="flex min-w-0 flex-col gap-1.5">
+    <fieldset className="flex min-w-0 flex-col gap-1.5 max-sm:gap-2 pointer-coarse:gap-2">
       <legend className="sr-only">{format(t.unitChoiceLabel, { name: row.name })}</legend>
       {option("remember", t.unitRemember)}
       {choice.action === "remember" && (
