@@ -298,26 +298,6 @@ Parallel-safe except where noted.
       month's Needs attention after a reload and still listed in this
       month's; the logged payment shows in last month's Activity. Setup's
       Undo for last month brings last month's row back.
-- [ ] **UX-244. Keep "Clear debt" inside the card on a small phone** (impact: high, effort: S) —
-      2027-01-01 audit, `/dashboard/budget` Overview, "Who owes whom" with a
-      Swish debt of 4 299,50 kr. At 320 px the amount, "Pay with Swish" and
-      "Clear debt" sit on one line that can't wrap
-      (`src/components/budget/household-balances.tsx:252`, `shrink-0`), so
-      "Clear debt" ends at 322 px, and "Reglera skuld" at 341 px, in a row
-      that ends at 298 px: the card cuts it off, and focusing it scrolls the
-      whole card sideways, cutting the start of every line. At 412 px with
-      200% text both buttons run out of the card, by up to 271 px. "Clear
-      debt" is the only way to record the repayment. Let the amount and the
-      buttons wrap, with 8 px between the buttons.
-      In the same row "Pay with Swish" is a solid primary (`:261`) beside
-      the page's "Add transaction", two primaries on one view: make it
-      `secondary`. Breaks M1, M9 and Hierarchy (one primary action).
-      Acceptance: an e2e test in the `mobile` project seeds a debt the user
-      owes to a member with a Swish number. At 320 px wide in `en` and `sv`,
-      and at 412 px with the root font at 200%, both buttons lie inside
-      their row, the card's `scrollWidth` equals its `clientWidth`, and
-      `expectTargetsApart` passes on the row. `expectOnePrimaryAction`
-      passes on the Overview.
 - [ ] **UX-245. Budget row buttons say which row they act on** (impact: med, effort: S) —
       2027-01-01 audit, `/dashboard/budget` and `/dashboard/personal-budget`,
       Overview and Setup (the markup is the same at every width). With two

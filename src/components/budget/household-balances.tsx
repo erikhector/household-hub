@@ -249,31 +249,38 @@ export function HouseholdBalances({
                     <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" />
                     <span className="min-w-0 wrap-anywhere font-medium">{memberName(s.toMemberId)}</span>
                   </span>
-                  <span className="flex shrink-0 items-center gap-3">
+                  {/* UX-244: both levels wrap, so at 320 px or 200% text the
+                      buttons drop under the amount, then under each other,
+                      instead of running past the card's edge. 8 px between
+                      the buttons either way (M3). */}
+                  <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
                     <span className="font-medium tabular-nums text-foreground">
                       {numberFormat.format(s.amount)}
                     </span>
-                    {swishUrl && (
-                      // A plain <a>, not router navigation: the swish:// scheme
-                      // hands off to the Swish app on the phone.
-                      <a
-                        href={swishUrl}
-                        className={buttonVariants({ size: "xs" })}
-                        aria-label={format(dict.swishAriaLabel, {
-                          amount: swishAmountFormat.format(s.amount),
-                          name: memberName(s.toMemberId),
-                          number: formatSwishNumber(swishNumbers[s.toMemberId]),
-                        })}
-                      >
-                        {dict.swishButton}
-                      </a>
-                    )}
-                    <ClearDebtDialog
-                      settlement={s}
-                      memberName={memberName}
-                      dict={dict}
-                      onRecord={onRecordRepayment}
-                    />
+                    <span className="flex min-w-0 flex-wrap items-center gap-2">
+                      {swishUrl && (
+                        // A plain <a>, not router navigation: the swish:// scheme
+                        // hands off to the Swish app on the phone. Secondary:
+                        // the page's one primary is "Add transaction".
+                        <a
+                          href={swishUrl}
+                          className={buttonVariants({ size: "xs", variant: "secondary" })}
+                          aria-label={format(dict.swishAriaLabel, {
+                            amount: swishAmountFormat.format(s.amount),
+                            name: memberName(s.toMemberId),
+                            number: formatSwishNumber(swishNumbers[s.toMemberId]),
+                          })}
+                        >
+                          {dict.swishButton}
+                        </a>
+                      )}
+                      <ClearDebtDialog
+                        settlement={s}
+                        memberName={memberName}
+                        dict={dict}
+                        onRecord={onRecordRepayment}
+                      />
+                    </span>
                   </span>
                 </li>
               );
