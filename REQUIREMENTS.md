@@ -3729,11 +3729,14 @@ change); everyone sees the current value.
   default date, and the personal duplicate guard and accounted-for marks. Changing the day moves no transaction:
   they keep their dates and only which period they fall in changes.
 - **Logging from a Due list**: the Log dialog starts on the item's due day
-  in the viewed period (a template's `dayOfMonth`, or a planned item's due
-  date when it falls in the period), so logging October's rent early on 28
-  Sep counts it in October and removes it from October's Due list. Without a
-  due day, a new transaction starts on today in the current period and on
-  the period's first day in any other.
+  in the viewed period (a monthly template's `dayOfMonth`, or a planned
+  item's due date when it falls in the period), so logging October's rent
+  early on 28 Sep counts it in October and removes it from October's Due
+  list. A recurring item without a due day follows the rule in the next
+  bullet. A planned item due outside the period, a shared bill's "Log
+  payment" on the Personal Budget, and a transaction not logged from a Due
+  list start on today in the current period and on the period's first day in
+  any other.
 - **Recurring items act on the viewed month (UX-243)**: "Log as-is" and
   "Mark as accounted for", and Setup's mark and Undo, send the month being
   viewed. The server refuses one that isn't a month key (`isMonthKey`) and
@@ -3747,9 +3750,11 @@ change); everyone sees the current value.
   `2026-W53`, the week January starts in, so its payment is dated 1 January.
   Without a month (the assistant tools) the actions use today's period and
   date. A shared bill's "Log payment" on the Personal Budget is unchanged,
-  since its row is judged on today in the current month. Known limit: a
-  weekly shared bill logged as-is on the household page mid-month is dated
-  the month's first day, so it can stay due on the personal page.
+  since its row is judged on today in the current month. Known limit: in the
+  current month, a weekly shared bill (or a yearly one under a payday start
+  day) logged or marked as accounted for on the household page is settled on
+  the period the month starts in. It can then stay due on the personal page,
+  where "Log payment" would log it again.
 - **Duplicate guard**: `assertNoDuplicateTemplatePeriod` checks the period
   of the payment's date with the household's start day, and the
   acknowledgement actions use the same day, so the same template can't be
