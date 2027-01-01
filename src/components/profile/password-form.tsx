@@ -10,6 +10,7 @@ import { useFormDirty } from "@/components/shared/use-form-dirty";
 import { FieldError, fieldErrorId } from "@/components/auth/field-error";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
 import { updatePasswordAction } from "@/app/dashboard/profile/actions";
+import { clearingOnSignOut } from "@/lib/sign-out-cleanup";
 import type { ActionState } from "@/lib/actions/auth";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import { PendingLabel } from "@/components/ui/pending-label";
@@ -27,7 +28,7 @@ export function PasswordForm({
   requestFailed: string;
 }) {
   const [state, formAction, pending] = useActionState(
-    guardFormAction(updatePasswordAction, requestFailed),
+    guardFormAction(clearingOnSignOut(updatePasswordAction), requestFailed),
     initialState,
   );
   const { dirty, formProps } = useFormDirty(pending);

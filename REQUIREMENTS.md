@@ -12301,8 +12301,9 @@ and its navigation on screen instead of reaching an error boundary, and says
   are forms in Server Components, so they use `ToastingActionForm`
   (`src/components/dashboard/toasting-action-form.tsx`), which does the same.
 - **Log out** (`useLogout`) toasts and the user stays signed in. The device's
-  push subscription, offline list and queued ticks are cleared before the
-  request is sent, so a logout that fails still loses them.
+  push subscription, offline list, queued ticks and any shared receipt photo
+  waiting to be read (GAP-117) are cleared before the request is sent, so a
+  logout that fails still loses them.
 
 `e2e/ux-225.spec.ts` aborts the Server Action requests for each, except quiet
 hours, which need a push subscription the e2e browser doesn't have.
@@ -12729,10 +12730,14 @@ than trust training data). `src/app/manifest.ts` is the app's manifest
   Nothing new is stored in the browser, so `cookie-inventory.ts` is
   unchanged.
 
-- **Share to Squirrel** (GAP-67): the manifest declares a `share_target`
-  (GET, `action: "/dashboard/share"`, params `title`, `text`, `url`), so an
-  installed Squirrel appears in the phone's share sheet. **Android Chrome and
-  Edge only**: iOS Safari has no Web Share Target. The route handler
+- **Share to Squirrel** (GAP-67, GAP-117): the manifest declares a
+  `share_target` (a multipart POST to `/api/share-target`, params `title`,
+  `text`, `url` and one image field, `receipt`), so an installed Squirrel
+  appears in the phone's share sheet. **Android Chrome and Edge only**: iOS
+  Safari has no Web Share Target. A shared link or text is sent on (303) to
+  `GET /dashboard/share`, which apps installed with the older GET manifest
+  still open directly. A shared photo goes to the receipt dialog (see
+  "A shared receipt photo" below). The GET handler
   (`src/app/dashboard/share/route.ts`) sends a logged-out sharer through
   `/login?next=…` and back, then redirects via `resolveShareTarget`
   (`src/lib/share-target.ts`): an http(s) `url` (or a `text` that is just one
@@ -12746,11 +12751,49 @@ than trust training data). `src/app/manifest.ts` is the app's manifest
   open redirect; a share with nothing usable lands on `/dashboard`. It only
   pre-fills: nothing is fetched, parsed or added until the user confirms, and
   the `importUrl` / `pasteText` param is stripped once the dialog opens. With
-  no active shopping list the text is dropped and the overview shows. No new
-  data or storage (`cookie-inventory.ts` unchanged). Covered by unit tests
+  no active shopping list the text is dropped and the overview shows. A
+  shared link or text stores nothing in the browser. Covered by unit tests
   (`share-target.test.ts`, `share/route.test.ts`, `manifest.test.ts`) and
   `e2e/share-target.spec.ts` (en/sv, desktop and mobile); the OS share sheet
   itself needs a real Android device.
+
+- **A shared receipt photo** (GAP-117): the POST is answered in one of two
+  places. Both reply with a 303, so the browser follows with a GET, and both
+  let the photo win when text comes with it.
+  - **The service worker** (`src/lib/service-worker.js`, "Shares from other
+    apps") keeps the photo in its own cache, `squirrel-shared-receipt-v1`,
+    and opens `/dashboard/shopping-list`, through the login page if needed.
+    `LazyRegisterReceipt` looks for a waiting photo on every visit to that
+    page, not from a URL flag, so a share interrupted by a login, a reload or
+    no signal still turns up. The Register receipt dialog opens on the photo
+    with a "Read receipt" button, and nothing is sent to the scan before that
+    tap. The photo is deleted when its lines have been read, when the dialog
+    is closed or another photo or typing by hand replaces it
+    (`src/lib/shopping/shared-receipt.ts`), and when the user signs out:
+    by logging out, changing the password or deleting the account
+    (`src/lib/sign-out-cleanup.ts`; the last two only once the server has
+    done it, so a wrong password keeps the photo). A failed read keeps it
+    until the dialog closes, and the error offers "Read receipt" again. The
+    cache is listed in `cookie-inventory.ts`, and so on the privacy page.
+  - **The route handler** (`src/app/api/share-target/route.ts`) answers when
+    no worker runs. It reads no session and stores nothing, so a photo is
+    lost: it opens `/dashboard/shopping-list?sharedPhoto=lost`, which shows a
+    message to pick it there and strips the param. It sits outside
+    `/dashboard` because `proxy.ts` would redirect a logged-out POST to the
+    login page and drop its body. A photo over Vercel's request size limit
+    gets Vercel's error page.
+
+  After a login, `loginAction` goes straight to the page a shared link or
+  text opens (`skipShareRedirect` in `share-target.ts`). Redirecting it to
+  `/dashboard/share` showed that page without the shared value, which lost a
+  logged-out share with the GET manifest too.
+
+  The worker can't import, so it repeats the names and the 4 000-character
+  cap from `share-target.ts`; `service-worker.test.ts` checks that both send a
+  link or text to the same place. PDFs and recipe photos aren't accepted.
+  Covered by `api/share-target/route.test.ts`, `service-worker.test.ts` and
+  `e2e/share-receipt.spec.ts` (with and without the worker, logged in and
+  out).
 
 - **Launch splash** (`PwaSplashScreen`, `src/components/pwa/pwa-splash-screen.tsx`,
   `.pwa-splash-*` in `globals.css`): only in an installed app
@@ -13177,7 +13220,9 @@ deletes and every other page stay online-only, so money stays online
   ("“Milk” wasn't added to the list", the reason underneath).
 - **Logout** (`useLogout`) deletes the cached list and clears the queue
   (`src/lib/shopping/offline-cache.ts`) before it asks the server, so one
-  that never arrives has cleared both too (UX-225).
+  that never arrives has cleared both too (UX-225). Changing the password and
+  deleting the account sign the user out as well, and clear both once the
+  server has done it (`src/lib/sign-out-cleanup.ts`).
 - Covered by `e2e/shopping-offline.spec.ts` (offline tick, chip, back
   online, persisted after reload; an offline add shown pending and in the
   chip, saved once after reload, with a name already on the list deduped;

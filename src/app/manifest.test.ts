@@ -4,11 +4,19 @@ import manifest from "./manifest";
 // GAP-68: home-screen shortcuts must deep-link into the app and carry an icon.
 // GAP-67: Android lists the installed app in the share sheet through this.
 describe("manifest share_target", () => {
-  it("is a GET to the dashboard share route with title, text and url", () => {
+  // GAP-117: a photo needs a multipart POST, outside /dashboard so that
+  // proxy.ts doesn't turn a logged-out one into a bare login page.
+  it("is a multipart POST to the share route with title, text, url and one image field", () => {
     expect(manifest().share_target).toEqual({
-      action: "/dashboard/share",
-      method: "GET",
-      params: { title: "title", text: "text", url: "url" },
+      action: "/api/share-target",
+      method: "POST",
+      enctype: "multipart/form-data",
+      params: {
+        title: "title",
+        text: "text",
+        url: "url",
+        files: [{ name: "receipt", accept: ["image/*"] }],
+      },
     });
   });
 });
