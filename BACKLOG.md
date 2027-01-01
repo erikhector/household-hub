@@ -687,6 +687,91 @@ in logging what the household spends:
       their dialog after login. Runs on `mobile`. The share sheet itself
       needs an Android phone to check.
 
+### 2027-01-01 scan
+
+Checked Spliit's 1.22 to 1.30 release notes (its GitHub releases page), plus
+Bring!, Listonic, Plan to Eat, Grocy, YNAB, Quicken Simplifi, Copilot Money,
+Actual Budget, Tricount and Skylight from search summaries, since the other
+sites weren't reachable. Most of it is already here: what's left to split
+while typing shares, planner search (GAP-59), prices per store (GAP-6), a
+shared budget with its own logins, and repeating chores. Not filed: settling
+up in another currency (GAP-38, turned down), bank sync (INFRA-2), and
+Skylight's events from a photographed flyer (a new use of AI, and what it
+would read is personal). Two gaps are left:
+
+- [ ] **GAP-119. Search transactions in every month** (impact: med, effort: M) —
+      the Transactions tab's search only filters the month on screen
+      (`src/components/budget/transaction-list.tsx:356`), so "when did we
+      last pay the plumber?" means paging back month by month. On the first
+      of a month it is worse: with nothing logged yet the list returns
+      before the search field is drawn (`:363`). YNAB and Simplifi search
+      every account at once, and our own assistant tool already takes any
+      dates (`src/lib/mcp/tools/budget.ts:271`). No schema change.
+      Keep the instant month filter. While a term is typed, show a "Search
+      all months" ("Sök i alla månader") button under the results and in the
+      "No transactions match" state, and draw the search field in an empty
+      month too. The button calls a read-only Server Action, one per budget:
+      scoped by `requireHousehold()` (on the personal budget, by the
+      session's user), the term Zod-validated, rate limited like
+      `searchHouseholdAction`. Match with `transactionMatchesSearch`, in the
+      two steps `list_transactions` uses (light rows first, then the matches
+      in full). Move the shared part, `findTransactions`, out of
+      `src/lib/mcp/tools/budget-shared.ts:167` rather than copying it. Show
+      the newest 50 with their dates, and "Showing 50 of 73" past that. A
+      row opens its own month with the term kept
+      (`budgetHref` with `month`, `tab` and `q`), the month being the budget
+      month of its date (`periodKeyOf`), not the calendar one. The category
+      filter applies too. Hidden amounts stay hidden (GAP-97). On the
+      personal budget the results are the user's own rows, without the
+      shared household shares, and say so. Not offered in the read-only
+      household view. Changing the term clears the old results, and a
+      dropped request shows an error with the term kept (M8). Reads money
+      and never changes it.
+      Acceptance: action tests for both budgets cover tenancy, a bad term,
+      the rate limit, and the cap with its count. An e2e spec on `desktop`
+      and `mobile`, for both budgets, seeds an expense three months back and
+      none of that name this month, searches, taps "Search all months", sees
+      it with its date, taps it and lands on that month with the row listed;
+      a second test does it from a month with no transactions at all.
+
+- [ ] **GAP-120. Let a calendar event last several days** (impact: med, effort: M) —
+      an event has one date (`prisma/schema.prisma:1979`), so a holiday, a
+      school break or a visiting grandparent is either one day with the rest
+      in the notes, or the same event typed for each day. Importing an .ics
+      file (GAP-92) drops the other days without saying so: a later-day
+      `DTEND` is ignored (`src/lib/ics-import.ts:192`). Apple's and Zoho's
+      calendars, like most, take an end date.
+      Add a nullable `HouseholdEvent.endDate` (`@db.Date`), the last day,
+      inclusive, so it adds a migration: build it under Phase 2's rules.
+      First version: all-day one-offs only, at most 31 days. The sheet gets
+      a "Last day" ("Sista dag") field, shown while there is no time and no
+      repeat. The server refuses an end before the start, one more than 31
+      days long, or one combined with a time or a repeat.
+      - **Agenda**: the event is on each day it covers, with "Day 2 of 8"
+        ("Dag 2 av 8"). One that started before today still shows: the
+        `date >= from` filters have to look at the last day instead
+        (`src/app/dashboard/calendar/upcoming.ts:45`,
+        `src/app/api/calendar/[token]/route.ts:117` and the same rule in
+        `src/lib/calendar-feed.ts:200`).
+      - **Home's "Coming up"** lists it once, not three times.
+      - **Reminders and Wrapped** count it once, on its first day. Both use
+        `expandEventOccurrences` (`src/lib/household-events.ts:98`), so
+        expand the extra days in `buildAgenda` and leave that function as
+        it is.
+      - **Calendar feed**: one VEVENT with a `DTEND` on the day *after* the
+        last one (the iCalendar end is exclusive).
+      - **Import**: an all-day one-off with a later `DTEND` or a `DURATION`
+        of days keeps its days. Over 31 days, timed or repeating imports as
+        it does now.
+      - **Assistant tools and the data export** carry the last day.
+
+      Acceptance: unit tests for the agenda (an event running across the
+      window's start and end), the reminder sent once, the feed's exclusive
+      end, and the import both ways; action tests for each refused
+      combination; an e2e spec on `desktop` and `mobile` adds a four-day
+      event, sees it on all four days and once on Home, shortens it to two
+      days, reloads and finds it on two.
+
 ## Needs a decision before building
 
 - [ ] **AUTO-13. Receipts that arrive by themselves** `[!]` needs a product
