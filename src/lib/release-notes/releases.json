@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.191.0",
+    "date": "2027-01-01",
+    "pr": 2652,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "Catching up on several expenses? \"Save & add another\" in Add transaction saves and stays open, with the same date and category ready for the next one. It works in both the household budget and your personal budget.",
+      "sv": "Har du flera utgifter att lägga in? Med \"Spara & lägg till fler\" i Lägg till transaktion sparas utgiften och rutan är kvar, med samma datum och kategori inför nästa. Det fungerar både i hushållsbudgeten och i din personliga budget."
+    }
+  },
+  {
     "version": "0.190.0",
     "date": "2026-12-31",
     "pr": 2641,
