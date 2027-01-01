@@ -9356,7 +9356,9 @@ this section still holds.
   `getTimeZone()` (`src/lib/get-time-zone.ts`) reads it, falling back to
   UTC before the first visit has set it. `recurring-task-day.spec.ts`
   covers it (the day rolling over is back-dated in Postgres, since the
-  server clock can't be moved).
+  server clock can't be moved). It and `task-due-dates.spec.ts` take their
+  zone from `zoneAwayFromMidnight()` (`e2e/time-zone.ts`), so the real
+  midnight never falls during a run (MAINT-150).
 - **Due dates and overdue (UX-133)**: a one-off task can carry an optional
   due date, `HouseholdTask.dueDate` (`@db.Date`: a calendar day with no time
   or zone), set in the Add/Edit dialog's "Due date" field (with "Clear due
