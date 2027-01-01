@@ -236,6 +236,23 @@ Parallel-safe except where noted.
       e2e/recurring-task-day.spec.ts --project=mobile --repeat-each=30`
       passes 30/30. The repeat alone proves nothing: it passes away from
       midnight.
+- [ ] **MAINT-151. Flaky: a linked ingredient's row measures 41.8 px in
+      the recipe sheet** (low, S) — `e2e/ux-203.spec.ts:24`, "a linked
+      ingredient is a 44 px row that opens its item and comes back to
+      Recipes", on `tablet`. Failed once in the release train's local full
+      run at e2a89926 on 2027-01-01 (3 workers, no retries), and passed on a
+      re-run of the spec and on GitHub at the same commit. Failing
+      assertion: line 39, `expect(box!.height, "the link's height
+      (M3)").toBeGreaterThanOrEqual(44 - 0.5)`, received 41.8. Likely cause,
+      not proven: 41.8 is 44 × 0.95, and from `sm` up the dialog opens with
+      `sm:data-open:zoom-in-95` (`src/components/ui/dialog.tsx:478`), while
+      `openRowSheet` (`e2e/ui.ts:268`) only waits for the sheet to be
+      visible, so the row can be measured mid-animation. If so, wait for the
+      sheet's opening animation to finish before measuring, and check the
+      other specs that measure right after `openRowSheet`. No skip, retry or
+      looser assertion.
+      Acceptance: `npx playwright test e2e/ux-203.spec.ts --project=tablet
+      --repeat-each=30` passes 30/30, and the cause is named in the PR.
 - [ ] **MAINT-12. ESLint 10** (low, S, own PR — touches `package.json`/lockfile) `[!]` —
       the rest of MAINT-12 is done (REQUIREMENTS.md, "Migration drift and
       tooling pins"). Waiting on `eslint-config-next`'s plugins:
