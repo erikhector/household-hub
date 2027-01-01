@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { budgetTag, insertHouseholdCategory, insertHouseholdTemplate } from "./budget-seed";
 import { withDb } from "./db";
-import { dismissCookieNotice, expectNoHorizontalOverflow, expectTargetsApart, expectTouchTargets } from "./ui";
+import { dismissCookieNotice, expectNoHorizontalOverflow, expectTargetsApart, expectTouchTargets, waitForSheetSettled } from "./ui";
 
 // Phone pass (Oct 2026), P5: on Setup, a recurring item is one line with
 // its status and a "More" menu (Delete last, apart), and a category
@@ -59,7 +59,9 @@ test("a recurring item is one line: its status and a More menu", async ({ page, 
 
   await more.click();
   await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
-  await page.getByRole("dialog", { name: `Delete ${item}?` }).getByRole("button", { name: "Delete" }).click();
+  const confirm = page.getByRole("dialog", { name: `Delete ${item}?` });
+  await waitForSheetSettled(confirm);
+  await confirm.getByRole("button", { name: "Delete" }).click();
   await expect(more).toHaveCount(0);
 });
 
@@ -86,7 +88,9 @@ test("a category chip shows its whole name and edits, with Delete in the sheet",
     })
     .toBeGreaterThanOrEqual(8);
   await del.click();
-  await page.getByRole("dialog", { name: `Delete ${category}?` }).getByRole("button", { name: "Delete" }).click();
+  const confirm = page.getByRole("dialog", { name: `Delete ${category}?` });
+  await waitForSheetSettled(confirm);
+  await confirm.getByRole("button", { name: "Delete" }).click();
   await expect(chip).toHaveCount(0);
 });
 

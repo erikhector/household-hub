@@ -12,6 +12,7 @@ import {
   expectNoHorizontalOverflow,
   expectRouterPatched,
   waitForDialogHistory,
+  waitForSheetSettled,
 } from "./ui";
 
 // UX-234 (DESIGN.md M5, M8): in a shop the phone often says it's online while
@@ -364,10 +365,9 @@ test("the dropped Undo of a merging move says to check both lists and has no sec
   await seedRow(name, { stockId, quantity: 5, list: otherId });
   await openList(page);
   await fromRowMenu(page, name, t.moveItem.menuLabel);
-  await page
-    .getByRole("dialog", { name: format(t.moveItem.title, { name }) })
-    .getByRole("button", { name: other, exact: true })
-    .click();
+  const sheet = page.getByRole("dialog", { name: format(t.moveItem.title, { name }) });
+  await waitForSheetSettled(sheet);
+  await sheet.getByRole("button", { name: other, exact: true }).click();
   const merged = format(t.moveItem.mergedToast, { name, list: other });
   await expect(toastWith(page, merged)).toBeVisible();
   await waitForDialogHistory(page);

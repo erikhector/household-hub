@@ -3,7 +3,7 @@ import { withDb } from "./db";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { E2E_HOUSEHOLD } from "./seed";
 import { E2E_WORKER } from "./seed-data";
-import { dismissCookieNotice, expectHydrated, expectRouterPatched, gotoRevealed, waitForDialogHistory } from "./ui";
+import { dismissCookieNotice, expectHydrated, expectRouterPatched, gotoRevealed, waitForDialogHistory, waitForSheetSettled } from "./ui";
 
 // UX-201: revoking a share link can't be undone and cuts off whoever is
 // shopping from it, so Revoke asks first (an alertdialog); and a failed
@@ -73,10 +73,8 @@ test("Revoke asks first: Cancel keeps the link, confirming revokes it", async ({
 
   // Confirm: the revoked toast, and the share page now reads as revoked.
   await share.getByRole("button", { name: t.shareLink.revoke }).click();
-  await page
-    .getByRole("alertdialog", { name: t.shareLink.revokeConfirmTitle })
-    .getByRole("button", { name: t.shareLink.revoke })
-    .click();
+  await waitForSheetSettled(confirm);
+  await confirm.getByRole("button", { name: t.shareLink.revoke }).click();
   await expect(page.getByText(t.shareLink.revokedToast).first()).toBeVisible();
   await waitForDialogHistory(page);
 

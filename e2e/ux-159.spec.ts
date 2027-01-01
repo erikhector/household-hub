@@ -3,7 +3,7 @@ import { withDb } from "./db";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { E2E_HOUSEHOLD } from "./seed";
 import { E2E_WORKER } from "./seed-data";
-import { dismissCookieNotice, expectHydrated, gotoRevealed } from "./ui";
+import { dismissCookieNotice, expectHydrated, gotoRevealed, waitForSheetSettled } from "./ui";
 
 // UX-159: the trip ends in the thumb zone. Once every row is ticked the dock
 // stays and its primary, "Finish trip", completes the list; the ⋯ menu leads
@@ -74,10 +74,9 @@ test("ticking every row leaves a Finish trip primary in the dock that completes 
   await finish.click();
   // Ticked rows still wait to be put away, so the finish path offers that
   // first, exactly like the menu's Complete list.
-  await page
-    .getByRole("dialog", { name: t.putAway.finishTitle })
-    .getByRole("button", { name: t.putAway.finishLater })
-    .click();
+  const putAway = page.getByRole("dialog", { name: t.putAway.finishTitle });
+  await waitForSheetSettled(putAway);
+  await putAway.getByRole("button", { name: t.putAway.finishLater }).click();
 
   await expect(page.getByText(t.completedToast).first()).toBeVisible();
   await expect(page.getByText(t.statusCompleted, { exact: true }).first()).toBeVisible();

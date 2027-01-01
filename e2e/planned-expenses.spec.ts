@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { withDb } from "./db";
 import { E2E_HOUSEHOLD, E2E_USER, STORAGE_STATE_SV } from "./seed";
 import { E2E_WORKER } from "./seed-data";
-import { addBillOrIncome, dismissCookieNotice, expectHydrated, expectNoHorizontalOverflow, expectTargetsApart, expectTouchTargets, waitForUndoableDelete } from "./ui";
+import { addBillOrIncome, dismissCookieNotice, expectHydrated, expectNoHorizontalOverflow, expectTargetsApart, expectTouchTargets, waitForSheetSettled, waitForUndoableDelete } from "./ui";
 
 // Planned bills (BUDGET-8): a one-off bill with a due date, added on the
 // Budget page's Setup tab, counted in Safe to spend until it's paid, and
@@ -176,7 +176,9 @@ test("adds a planned bill, logs its payment, and un-pays it when the transaction
   if (testInfo.project.name.startsWith("mobile")) {
     // A phone row is itself the edit button; Delete lives in its sheet.
     await main.getByRole("button", { name: new RegExp(`^${name}`) }).click();
-    await page.getByRole("dialog", { name: "Edit transaction" }).getByRole("button", { name: "Delete transaction" }).click();
+    const sheet = page.getByRole("dialog", { name: "Edit transaction" });
+    await waitForSheetSettled(sheet);
+    await sheet.getByRole("button", { name: "Delete transaction" }).click();
   } else {
     await txName
       .locator("xpath=ancestor::*[.//button[@aria-label='Delete transaction']][1]")
@@ -290,7 +292,9 @@ test("a one-off bill is one line: its status, Log payment and a More menu", asyn
 
   await more.click();
   await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
-  await page.getByRole("dialog", { name: `Delete ${name}?` }).getByRole("button", { name: "Delete" }).click();
+  const confirm = page.getByRole("dialog", { name: `Delete ${name}?` });
+  await waitForSheetSettled(confirm);
+  await confirm.getByRole("button", { name: "Delete" }).click();
   await expect(plannedRow(page, "Due this month", name)).toHaveCount(0);
 });
 

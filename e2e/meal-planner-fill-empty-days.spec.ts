@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { uniqueTag, withDb } from "./db";
 import { E2E_HOUSEHOLD } from "./seed";
 import { E2E_WORKER } from "./seed-data";
-import { dismissCookieNotice, expectNoHorizontalOverflow } from "./ui";
+import { dismissCookieNotice, expectNoHorizontalOverflow, waitForSheetSettled } from "./ui";
 
 // GAP-45: "Fill empty days" proposes one favorite dinner per empty day as a
 // preview, writes nothing until accepted, and offers Undo. Favorites are
@@ -94,7 +94,9 @@ test("Undo on the toast removes exactly the dinners that were added", async ({ p
   await page.goto(`/dashboard/meal-planning?week=${week}`);
 
   await openFill(page);
-  await page.getByRole("dialog", { name: "Fill empty days" }).getByRole("button", { name: "Add dinners" }).click();
+  const dialog = page.getByRole("dialog", { name: "Fill empty days" });
+  await waitForSheetSettled(dialog);
+  await dialog.getByRole("button", { name: "Add dinners" }).click();
   await expect(page.getByText("Planned 7 dinners")).toBeVisible();
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByText("Added dinners removed")).toBeVisible();

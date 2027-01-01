@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { unique, uniqueTag, withDb } from "./db";
 import { E2E_HOUSEHOLD } from "./seed";
 import { DIALOG_BACK_PENDING_ATTR } from "@/components/ui/dialog-history";
-import { dismissCookieNotice, expectHydrated, gotoRevealed, openRecipesTab, openRowSheet, waitForDialogHistory } from "./ui";
+import { dismissCookieNotice, expectHydrated, gotoRevealed, openRecipesTab, openRowSheet, waitForDialogHistory, waitForSheetSettled } from "./ui";
 
 // MATCH-1: saving a recipe no longer creates inventory items behind the
 // user's back. Rows the matcher is sure about save straight away; anything
@@ -125,7 +125,9 @@ test("an uncertain ingredient is reviewed, linked to the suggestion, and never b
   await page.reload();
   await openRecipesTab(page);
   await (await openRowSheet(page, recipeName)).getByRole("button", { name: "Edit recipe" }).click();
-  await page.getByRole("dialog", { name: "Edit recipe" }).getByRole("button", { name: "Save", exact: true }).click();
+  const edit = page.getByRole("dialog", { name: "Edit recipe" });
+  await waitForSheetSettled(edit);
+  await edit.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // No phantom "Tomater" item appeared in the pantry.

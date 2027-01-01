@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { unique, uniqueId, withDb } from "./db";
 import { E2E_HOUSEHOLD, E2E_MEMBER } from "./seed";
 import { E2E_WORKER } from "./seed-data";
-import { dismissCookieNotice, expectHydrated, expectRouterPatched, waitForDialogHistory } from "./ui";
+import { dismissCookieNotice, expectHydrated, expectRouterPatched, waitForDialogHistory, waitForSheetSettled } from "./ui";
 
 // GAP-60: "Skip this time" on an open repeating task moves the schedule on
 // without logging a completion: the task leaves the open list, "Last done by"
@@ -126,7 +126,9 @@ test("Undo on the skip toast brings the task straight back", async ({ page }) =>
   if ((page.viewportSize()?.width ?? 1280) < 640) {
     await expectRouterPatched(page);
     await page.getByRole("main").getByRole("button", { name: title, exact: true }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Skip this time", exact: true }).click();
+    const sheet = page.getByRole("dialog");
+    await waitForSheetSettled(sheet);
+    await sheet.getByRole("button", { name: "Skip this time", exact: true }).click();
     await waitForDialogHistory(page);
   } else {
     await page.getByRole("button", { name: `Skip ${title} this time`, exact: true }).click();

@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mondayOf, unique, uniqueTag, withDb } from "./db";
 import { E2E_HOUSEHOLD } from "./seed";
-import { collectErrors, dismissCookieNotice, expectHydrated, expectRendersCleanly, openRowSheet, saveScreenshot, waitForDialogHistory, waitForUndoableDelete } from "./ui";
+import { collectErrors, dismissCookieNotice, expectHydrated, expectRendersCleanly, openRowSheet, saveScreenshot, waitForDialogHistory, waitForSheetSettled, waitForUndoableDelete } from "./ui";
 
 // GAP-49 meal prep, end to end: record a batch on the Prep tab, spread its
 // portions over the planner, give one back, eat one, discard the rest; and
@@ -287,7 +287,9 @@ test("record, plan, return and eat a prepped batch", async ({ page }, testInfo) 
   // Discard the rest: the card is gone, and stays gone after a reload.
   await page.goto("/dashboard/meal-planning?tab=prep");
   await batchCard(page, recipeName).getByRole("button", { name: "Discard" }).click();
-  await page.getByRole("dialog", { name: `Discard ${recipeName}?` }).getByRole("button", { name: "Discard" }).click();
+  const discard = page.getByRole("dialog", { name: `Discard ${recipeName}?` });
+  await waitForSheetSettled(discard);
+  await discard.getByRole("button", { name: "Discard" }).click();
   await expect(page.getByText(`Discarded ${recipeName}`)).toBeVisible();
   await expect(batchCard(page, recipeName)).toHaveCount(0);
   // The confirm dialog's history.back() can still be on its way here.
@@ -392,7 +394,9 @@ test("Undo on the record and discard toasts updates the Prep tab without a reloa
   await recordPrep(page, recipeName, 2);
   await expect(batchCard(page, recipeName)).toContainText("2 of 2 portions left");
   await batchCard(page, recipeName).getByRole("button", { name: "Discard" }).click();
-  await page.getByRole("dialog", { name: `Discard ${recipeName}?` }).getByRole("button", { name: "Discard" }).click();
+  const discard = page.getByRole("dialog", { name: `Discard ${recipeName}?` });
+  await waitForSheetSettled(discard);
+  await discard.getByRole("button", { name: "Discard" }).click();
   await expect(batchCard(page, recipeName)).toHaveCount(0);
   await page
     .getByRole("listitem")
