@@ -5,6 +5,7 @@ import { unstable_rethrow } from "next/navigation";
 import { toast } from "sonner";
 import { logoutAction } from "@/lib/actions/auth";
 import { clearOfflineShoppingData } from "@/lib/shopping/offline-cache";
+import { clearSharedReceipt } from "@/lib/shopping/shared-receipt";
 
 // Only the browser's own pushManager knows this device's subscription (see
 // push-notifications-card.tsx's identical reasoning) — null here just means
@@ -48,6 +49,8 @@ export function useLogout(requestFailed: string) {
       await subscription?.unsubscribe().catch(() => {});
       // UX-36: the offline shopping copy and tick queue go with the session.
       await clearOfflineShoppingData();
+      // GAP-117: so does a shared receipt photo nobody has read yet.
+      await clearSharedReceipt();
       try {
         await logoutAction(subscription?.endpoint);
       } catch (error) {

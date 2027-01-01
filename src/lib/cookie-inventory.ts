@@ -56,6 +56,12 @@ export type PreferenceStorageKey = typeof TASKS_FILTER_STORAGE_KEY | typeof NEXT
 // name and src/lib/shopping/offline-cache.ts clears it on logout.
 export const SHOPPING_LIST_CACHE_NAME = "squirrel-shopping-list-v1";
 
+// GAP-117: the service worker's Cache Storage bucket holding a receipt photo
+// shared from another app until the receipt dialog has read it.
+// src/lib/service-worker.js repeats the name; src/lib/shopping/
+// shared-receipt.ts deletes it once read or dismissed, and on logout.
+export const SHARED_RECEIPT_CACHE_NAME = "squirrel-shared-receipt-v1";
+
 // UX-36: the shopping list's offline tick queue (src/lib/shopping/
 // offline-tick-queue.ts). Not a preference: it is the ticks the user made
 // with no signal, and (UX-36b) the rows they added, waiting for the
@@ -290,10 +296,21 @@ export const STORAGE_INVENTORY: readonly StorageEntry[] = [
     kind: "cache",
     category: "necessary",
     purpose:
-      "Keeps a copy of the shopping list you last opened on this device so it still opens when you have no signal. Nothing else is kept offline.",
-    purposeSv: "Sparar en kopia av inköpslistan du senast öppnade på den här enheten så att den går att öppna utan täckning. Inget annat sparas offline.",
+      "Keeps a copy of the shopping list you last opened on this device so it still opens when you have no signal. No other page is kept offline.",
+    purposeSv: "Sparar en kopia av inköpslistan du senast öppnade på den här enheten så att den går att öppna utan täckning. Ingen annan sida sparas offline.",
     duration: "Until you log out or clear site data",
     durationSv: "Tills du loggar ut eller rensar webbplatsdata",
+  },
+  {
+    name: SHARED_RECEIPT_CACHE_NAME,
+    kind: "cache",
+    category: "necessary",
+    purpose:
+      "Holds a receipt photo you share to Squirrel from another app, on this device only, until you choose to have it read.",
+    purposeSv:
+      "Håller ett kvittofoto som du delar till Squirrel från en annan app, bara på den här enheten, tills du väljer att låta det läsas.",
+    duration: "Until it has been read, you close it or you log out",
+    durationSv: "Tills det har lästs, du stänger det eller du loggar ut",
   },
   {
     name: SIGNUP_DRAFT_STORAGE_KEY,

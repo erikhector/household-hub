@@ -1605,6 +1605,11 @@ export const en = {
       takePhoto: "Take photo",
       choosePhoto: "Choose photo",
       dialogTitle: "Register receipt",
+      // GAP-117: a photo shared from another app, shown before anything is sent.
+      sharedPhotoHint: "Is this the right photo? It isn't sent anywhere until you tap Read receipt.",
+      sharedPhotoAlt: "The receipt photo you shared",
+      readReceipt: "Read receipt",
+      sharedPhotoLost: "The photo you shared didn't come through. Pick it here with Register receipt.",
       analyzing: "Reading your receipt with AI…",
       reading: "Reading receipt… this can take a moment the first time.",
       noLinesFound:

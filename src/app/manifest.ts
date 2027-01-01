@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { SHARE_PATH } from "@/lib/share-target";
+import { SHARE_FILE_FIELD, SHARE_POST_PATH } from "@/lib/share-target";
 
 // GAP-68: long-press-the-icon jump-offs (Android Chrome/Edge; iOS ignores
 // them). A manifest is a static, cookie-less route, so these names are
@@ -21,12 +21,19 @@ export default function manifest(): MetadataRoute.Manifest {
   // installed app's task-switcher/splash chrome matches the page behind it.
   theme_color: "#0b0614",
     // GAP-67: Android Chrome/Edge list the installed app in the share sheet;
-    // iOS Safari has no Web Share Target. The route only redirects to a
-    // dialog with the shared link/text pre-filled (src/lib/share-target.ts).
+    // iOS Safari has no Web Share Target. A shared link, text or receipt photo
+    // (GAP-117, which is why it's a POST) only opens a dialog pre-filled with
+    // it (src/lib/share-target.ts).
     share_target: {
-      action: SHARE_PATH,
-      method: "GET",
-      params: { title: "title", text: "text", url: "url" },
+      action: SHARE_POST_PATH,
+      method: "POST",
+      enctype: "multipart/form-data",
+      params: {
+        title: "title",
+        text: "text",
+        url: "url",
+        files: [{ name: SHARE_FILE_FIELD, accept: ["image/*"] }],
+      },
     },
     shortcuts: [
       {

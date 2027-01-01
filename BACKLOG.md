@@ -645,50 +645,6 @@ in logging what the household spends:
       900 bill, sees it due and 300 a month in the fixed costs, logs it, and
       finds it no longer due after a reload, on desktop and mobile.
 
-- [ ] **GAP-117. Share a receipt photo to Squirrel** (impact: med, effort: M) —
-      the share sheet takes a link or text only
-      (`src/app/manifest.ts:26`, `src/lib/share-target.ts`), so a receipt
-      photo or a screenshot of a digital receipt means opening Squirrel,
-      finding "Register receipt" and picking the picture again.
-      ezBookkeeping 1.4 takes shared images. Accept one image in the
-      manifest's `share_target`, which then has to be a multipart POST. Point
-      it at a new route outside `/dashboard`, `/api/share-target`:
-      `src/proxy.ts` sends a logged-out `/dashboard` POST to the login page
-      and loses what was shared, but doesn't run on `/api`, so it needs no
-      change. `GET /dashboard/share` and its tests stay as they are, because
-      installed apps keep the old manifest until the browser refreshes it.
-      The service worker (`src/lib/service-worker.js`) answers the POST:
-      - **A link or text**: a 303 redirect to `/dashboard/share?url=…&text=…`,
-        so it lands where it does now, through login if needed.
-      - **A photo** (it wins if text comes with it): kept in the worker's own
-        cache, then a 303 redirect to the shopping lists page, where the
-        receipt dialog
-        (`src/components/shopping/register-receipt-dialog.tsx:460`) shows it
-        with a "Read receipt" button. Nothing is sent to the scan until that
-        tap. The photo is deleted once it is read, dismissed or on logout,
-        and the cache is listed in `src/lib/cookie-inventory.ts` (careful
-        review).
-
-      A POST the worker didn't answer reaches the route handler, logged in or
-      not. It stores nothing and needs no session: it sends a link or text on
-      with the same redirect, and for a photo, which is lost, redirects to the
-      shopping lists page with a message to pick it there (a photo over
-      Vercel's request size limit gets its error page instead). Both targets are
-      `/dashboard` GETs, so a logged-out visitor logs in and then lands there.
-      Use 303, not `NextResponse.redirect`'s default 307, which would repeat
-      the POST. PDFs and recipe photos are out of scope, and so are iPhones
-      (Safari has no share target).
-      Acceptance: the existing `GET /dashboard/share` tests pass unchanged;
-      the manifest test expects the new POST target; route tests for the POST
-      cover a link, text and a photo, each a 303 to the right GET URL without
-      a session; an e2e spec posts a link and text to the new path and lands
-      where the GET share does, posts an image, sees it in the receipt dialog
-      with no scan request sent, taps "Read receipt" and gets the review
-      rows, and finds the photo gone from the cache after closing; with the
-      worker running, a photo and a link shared while logged out each reach
-      their dialog after login. Runs on `mobile`. The share sheet itself
-      needs an Android phone to check.
-
 - [ ] **GAP-118. Log several expenses in a row** (impact: med, effort: S) —
       "Add transaction" closes after each save
       (`src/components/budget/transaction-dialog.tsx:762` has one button), so
