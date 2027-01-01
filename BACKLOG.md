@@ -188,22 +188,6 @@ Parallel-safe except where noted.
       Acceptance: `npx playwright test e2e/planned-income.spec.ts
       --project=desktop --repeat-each=30` passes 30/30, and the cause is
       named in the PR.
-- [ ] **MAINT-146. Flaky: the "Discard this review?" sheet stays open after
-      Discard** (medium, S) — `e2e/receipt-scan-dropped.spec.ts:180`,
-      "Register receipt: a dropped scan offers typing, a dropped Apply keeps
-      the lines" (`en`), on `mobile`. Failed in one of three full `ci:local`
-      runs for #2630 at 1e63fce9 on 2026-12-31 (a diff that touches only the
-      task sheet) and passed in the other two. Failing assertion:
-      `waitForDialogHistory`, `e2e/ui.ts:287`, called from line 225:
-      `expect(page.getByRole("dialog")).toHaveCount(0)` still finds one after
-      5 s. The screenshot shows the discard sheet fully open over the
-      receipt sheet, though line 224 clicked Discard. Not known: whether the
-      tap was lost while the sheet slid in, or Discard ran and the sheet
-      stayed. Find that out first, since a person could meet it too. Fix the
-      app or the test's waiting: no skip, retry or looser assertion.
-      Acceptance: `npx playwright test e2e/receipt-scan-dropped.spec.ts
-      --project=mobile --repeat-each=30` passes 30/30, and the cause is
-      named in the PR.
 - [ ] **MAINT-148. Flaky: a due item's row is 68 px tall on Budget
       Overview** (low, S) — `e2e/budget-overview.spec.ts:26`, "Overview shows
       each number once and keeps due items to one line", on `mobile`. Failed
