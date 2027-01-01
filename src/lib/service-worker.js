@@ -237,7 +237,7 @@ async function networkFirstShoppingList(event, url) {
 // waits in this worker's cache until the shopping lists page shows it in the
 // receipt dialog, and only the user's tap there sends it to be read. That
 // also carries it through a login. The page deletes it once it's read or
-// dismissed, and logout does too (src/lib/shopping/shared-receipt.ts).
+// dismissed, and signing out does too (src/lib/sign-out-cleanup.ts).
 //
 // Keep the names in sync with src/lib/share-target.ts, shared-receipt.ts and
 // SHARED_RECEIPT_CACHE_NAME in src/lib/cookie-inventory.ts (which lists the

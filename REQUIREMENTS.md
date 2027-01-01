@@ -12299,8 +12299,9 @@ and its navigation on screen instead of reaching an error boundary, and says
   are forms in Server Components, so they use `ToastingActionForm`
   (`src/components/dashboard/toasting-action-form.tsx`), which does the same.
 - **Log out** (`useLogout`) toasts and the user stays signed in. The device's
-  push subscription, offline list and queued ticks are cleared before the
-  request is sent, so a logout that fails still loses them.
+  push subscription, offline list, queued ticks and any shared receipt photo
+  waiting to be read (GAP-117) are cleared before the request is sent, so a
+  logout that fails still loses them.
 
 `e2e/ux-225.spec.ts` aborts the Server Action requests for each, except quiet
 hours, which need a push subscription the e2e browser doesn't have.
@@ -12765,10 +12766,13 @@ than trust training data). `src/app/manifest.ts` is the app's manifest
     no signal still turns up. The Register receipt dialog opens on the photo
     with a "Read receipt" button, and nothing is sent to the scan before that
     tap. The photo is deleted when its lines have been read, when the dialog
-    is closed or another photo or typing by hand replaces it, and on logout
-    (`src/lib/shopping/shared-receipt.ts`). A failed read keeps it until the
-    dialog closes. The cache is listed in `cookie-inventory.ts`, and so on the
-    privacy page.
+    is closed or another photo or typing by hand replaces it
+    (`src/lib/shopping/shared-receipt.ts`), and when the user signs out:
+    by logging out, changing the password or deleting the account
+    (`src/lib/sign-out-cleanup.ts`; the last two only once the server has
+    done it, so a wrong password keeps the photo). A failed read keeps it
+    until the dialog closes, and the error offers "Read receipt" again. The
+    cache is listed in `cookie-inventory.ts`, and so on the privacy page.
   - **The route handler** (`src/app/api/share-target/route.ts`) answers when
     no worker runs. It reads no session and stores nothing, so a photo is
     lost: it opens `/dashboard/shopping-list?sharedPhoto=lost`, which shows a
@@ -13214,7 +13218,9 @@ deletes and every other page stay online-only, so money stays online
   ("“Milk” wasn't added to the list", the reason underneath).
 - **Logout** (`useLogout`) deletes the cached list and clears the queue
   (`src/lib/shopping/offline-cache.ts`) before it asks the server, so one
-  that never arrives has cleared both too (UX-225).
+  that never arrives has cleared both too (UX-225). Changing the password and
+  deleting the account sign the user out as well, and clear both once the
+  server has done it (`src/lib/sign-out-cleanup.ts`).
 - Covered by `e2e/shopping-offline.spec.ts` (offline tick, chip, back
   online, persisted after reload; an offline add shown pending and in the
   chip, saved once after reload, with a name already on the list deduped;

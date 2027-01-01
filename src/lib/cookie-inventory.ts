@@ -59,7 +59,8 @@ export const SHOPPING_LIST_CACHE_NAME = "squirrel-shopping-list-v1";
 // GAP-117: the service worker's Cache Storage bucket holding a receipt photo
 // shared from another app until the receipt dialog has read it.
 // src/lib/service-worker.js repeats the name; src/lib/shopping/
-// shared-receipt.ts deletes it once read or dismissed, and on logout.
+// shared-receipt.ts deletes it once read or dismissed, and
+// src/lib/sign-out-cleanup.ts whenever the user signs out.
 export const SHARED_RECEIPT_CACHE_NAME = "squirrel-shared-receipt-v1";
 
 // UX-36: the shopping list's offline tick queue (src/lib/shopping/

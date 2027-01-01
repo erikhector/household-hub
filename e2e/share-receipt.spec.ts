@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page, type Route } from "@playwright/test";
 import bcrypt from "bcryptjs";
-import { SHARED_RECEIPT_CACHE_NAME } from "@/lib/cookie-inventory";
+import { SHARED_RECEIPT_CACHE_NAME, SHOPPING_LIST_CACHE_NAME } from "@/lib/cookie-inventory";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { sv } from "@/lib/i18n/dictionaries/sv";
 import { SHARE_FILE_FIELD, SHARE_POST_PATH } from "@/lib/share-target";
@@ -81,6 +81,22 @@ const isScan = (route: Route) =>
   "next-action" in route.request().headers() &&
   (route.request().postData() ?? "").includes("data:image");
 
+/** Answers the scan instead of the server. */
+const answerScan = (route: Route, result: object) =>
+  route.fulfill({
+    status: 200,
+    contentType: "text/x-component",
+    body: `0:{"a":"$@1","f":"","b":"e2e"}\n1:${JSON.stringify(result)}\n`,
+  });
+
+/** An action can slip past page.route() while the worker is around
+ * (MAINT-138), so once it has kept the photo the scan goes around it. */
+async function bypassWorker(page: Page, context: BrowserContext) {
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Network.enable");
+  await cdp.send("Network.setBypassServiceWorker", { bypass: true });
+}
+
 for (const locale of LOCALES) {
   const dict = DICTS[locale];
   const t = dict.shoppingList.registerReceipt;
@@ -98,11 +114,7 @@ for (const locale of LOCALES) {
       await page.route("**/*", (route) => {
         if (!isScan(route)) return route.fallback();
         scans += 1;
-        return route.fulfill({
-          status: 200,
-          contentType: "text/x-component",
-          body: `0:{"a":"$@1","f":"","b":"e2e"}\n1:${JSON.stringify({ lines: [{ name: line, quantity: 1, price: 20 }], currency: "SEK" })}\n`,
-        });
+        return answerScan(route, { lines: [{ name: line, quantity: 1, price: 20 }], currency: "SEK" });
       });
       await openWithWorker(page, "/dashboard/tasks");
       await share(page, { photo: true, text: "My receipt" });
@@ -127,11 +139,7 @@ for (const locale of LOCALES) {
       await expectNoHorizontalOverflow(page);
       expect(scans).toBe(0);
 
-      // The worker has done its part. An action can slip past page.route()
-      // while it's around (MAINT-138), so the scan goes around it.
-      const cdp = await context.newCDPSession(page);
-      await cdp.send("Network.enable");
-      await cdp.send("Network.setBypassServiceWorker", { bypass: true });
+      await bypassWorker(page, context);
       await expectHydrated(read);
       await expectRouterPatched(page);
       await read.click();
@@ -147,6 +155,46 @@ for (const locale of LOCALES) {
         .click();
       await expect(dialog).toHaveCount(0);
       expect(await photoKept(page)).toBe(false);
+    });
+
+    test("a shared photo can be read again after a failed read", async ({ page, context, isMobile }) => {
+      const line = unique("Retried milk");
+      let scans = 0;
+      await page.route("**/*", (route) => {
+        if (!isScan(route)) return route.fallback();
+        scans += 1;
+        return answerScan(
+          route,
+          scans === 1
+            ? { error: "provider_busy" }
+            : { lines: [{ name: line, quantity: 1, price: 20 }], currency: "SEK" },
+        );
+      });
+      await openWithWorker(page, "/dashboard/tasks");
+      await share(page, { photo: true });
+      const dialog = page.getByRole("dialog", { name: t.dialogTitle });
+      const read = dialog.getByRole("button", { name: t.readReceipt, exact: true });
+      await expect(read).toBeVisible({ timeout: 20_000 });
+      await bypassWorker(page, context);
+      await expectHydrated(read);
+      await expectRouterPatched(page);
+      await read.click();
+
+      await expect(dialog.getByRole("alert")).toHaveText(t.providerBusyError, { timeout: 20_000 });
+      expect(await photoKept(page)).toBe(true);
+      await expect(read).toBeInViewport();
+      if (isMobile) {
+        await expectTouchTargets(page);
+        await expectTargetsApart(dialog);
+      }
+      await expectNoHorizontalOverflow(page);
+
+      await read.click();
+      await expect(dialog.getByRole("combobox", { name: t.itemNameLabel, exact: true })).toHaveValue(line, {
+        timeout: 20_000,
+      });
+      expect(scans).toBe(2);
+      await expect.poll(() => photoKept(page)).toBe(false);
     });
 
     test.describe("without the service worker", () => {
@@ -280,14 +328,83 @@ test.describe("logged out", () => {
     await expect(paste.getByRole("textbox")).toHaveValue("Milk 1 l\nEggs x12", { timeout: 20_000 });
   });
 
+  /** The profile with a shared photo waiting, put there directly since
+   * sharing would open the dialog over the page. The offline list's cache
+   * goes with it. */
+  async function openProfileWithPhoto(page: Page) {
+    await openWithWorker(page, "/dashboard/profile");
+    await page.evaluate(
+      async ([receipt, list]) => {
+        const cache = await caches.open(receipt);
+        await cache.put("/~shared-receipt", new Response("photo", { headers: { "Content-Type": "image/png" } }));
+        await caches.open(list);
+      },
+      [SHARED_RECEIPT_CACHE_NAME, SHOPPING_LIST_CACHE_NAME],
+    );
+  }
+
+  const listKept = (page: Page) => page.evaluate((name) => caches.has(name), SHOPPING_LIST_CACHE_NAME);
+
+  test("changing the password deletes a photo nobody has read, a wrong password keeps it", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const t = en.profile.passwordForm;
+    await startOwnSession(context, baseURL!, userId);
+    await openProfileWithPhoto(page);
+    const form = page.locator("form").filter({ has: page.getByLabel(t.newPasswordLabel, { exact: true }) });
+    const save = form.getByRole("button", { name: t.save });
+    await expectHydrated(save);
+    await expectRouterPatched(page);
+    const submitWith = async (current: string) => {
+      await form.getByLabel(t.currentPasswordLabel, { exact: true }).fill(current);
+      await form.getByLabel(t.newPasswordLabel, { exact: true }).fill("another-password-1");
+      await form.getByLabel(t.confirmPasswordLabel, { exact: true }).fill("another-password-1");
+      await save.click();
+    };
+    await submitWith("not-the-password");
+    await expect(form.getByRole("alert")).toBeVisible({ timeout: 20_000 });
+    expect(await photoKept(page)).toBe(true);
+    expect(await listKept(page)).toBe(true);
+
+    await submitWith(E2E_PASSWORD);
+    await expect(page).toHaveURL(/\/login/, { timeout: 20_000 });
+    await expect.poll(() => photoKept(page)).toBe(false);
+    await expect.poll(() => listKept(page)).toBe(false);
+  });
+
+  test("deleting the account deletes a photo nobody has read, a wrong password keeps it", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const t = en.profile.deleteAccount;
+    await startOwnSession(context, baseURL!, userId);
+    await openProfileWithPhoto(page);
+    const open = page.getByRole("button", { name: t.trigger });
+    await expectHydrated(open);
+    await expectRouterPatched(page);
+    await open.click();
+    const dialog = page.getByRole("dialog", { name: t.title });
+    const password = dialog.getByLabel(t.confirmLabel);
+    const confirm = dialog.getByRole("button", { name: t.confirmButton });
+    await password.fill("not-the-password");
+    await confirm.click();
+    await expect(dialog.getByRole("alert")).toBeVisible({ timeout: 20_000 });
+    expect(await photoKept(page)).toBe(true);
+    expect(await listKept(page)).toBe(true);
+
+    await password.fill(E2E_PASSWORD);
+    await confirm.click();
+    await expect(page).toHaveURL(/\/login\?deleted=success/, { timeout: 20_000 });
+    await expect.poll(() => photoKept(page)).toBe(false);
+    await expect.poll(() => listKept(page)).toBe(false);
+  });
+
   test("logging out deletes a photo nobody has read", async ({ page, context, baseURL }) => {
     await startOwnSession(context, baseURL!, userId);
-    await openWithWorker(page, "/dashboard/profile");
-    // Put there directly: sharing would open the dialog over the page.
-    await page.evaluate(async (name) => {
-      const cache = await caches.open(name);
-      await cache.put("/~shared-receipt", new Response("photo", { headers: { "Content-Type": "image/png" } }));
-    }, SHARED_RECEIPT_CACHE_NAME);
+    await openProfileWithPhoto(page);
     const logOut = page.getByRole("main").getByRole("button", { name: en.nav.logOut });
     await expectHydrated(logOut);
     await expectRouterPatched(page);

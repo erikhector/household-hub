@@ -591,6 +591,13 @@ export function RegisterReceiptDialog({
               <Button type="button" onClick={startManualEntry}>
                 {dict.enterByHand}
               </Button>
+              {/* GAP-117: a lost signal or a busy reader isn't the photo's
+                  fault, so the shared one can be read again as it is. */}
+              {sharedPhoto && (
+                <Button type="button" variant="outline" onClick={() => scanPhoto(sharedPhoto)}>
+                  {dict.readReceipt}
+                </Button>
+              )}
               <DropdownMenu>
                 <DropdownMenuTrigger render={<Button type="button" variant="outline">{dict.tryAgain}</Button>} />
                 <DropdownMenuContent align="start">
