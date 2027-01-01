@@ -14283,6 +14283,14 @@ real phones aren't covered. The two "a failed tick rolls back at once"
 tests hold the failing save until the second tick shows, not for a fixed
 second, so the wait can't outlast it.
 
+A sheet that has just opened has the same race (MAINT-146). `click()` can
+press a button while the sheet is still sliding in, and when the slide goes
+on before the release, the button has moved up from under the pointer: no
+click reaches it, and the sheet stays open. It left "Discard this review?"
+open once in `receipt-scan-dropped.spec.ts`. That spec and
+`share-receipt.spec.ts` wait for the slide to end (`waitForSheetSettled` in
+`e2e/ui.ts`) before tapping Discard.
+
 ## Testing
 
 - **Stack**: **Vitest** — confirmed as the appropriate pick by checking

@@ -17,6 +17,7 @@ import {
   expectTouchTargets,
   LOCALES,
   waitForDialogHistory,
+  waitForSheetSettled,
 } from "./ui";
 
 // GAP-117: the phone's share sheet POSTs a link, text or receipt photo to
@@ -149,10 +150,9 @@ for (const locale of LOCALES) {
       expect(scans).toBe(1);
 
       await dialog.getByRole("button", { name: t.cancel, exact: true }).click();
-      await page
-        .getByRole("dialog", { name: t.discard.title })
-        .getByRole("button", { name: t.discard.discard, exact: true })
-        .click();
+      const discard = page.getByRole("dialog", { name: t.discard.title });
+      await waitForSheetSettled(discard);
+      await discard.getByRole("button", { name: t.discard.discard, exact: true }).click();
       await expect(dialog).toHaveCount(0);
       expect(await photoKept(page)).toBe(false);
     });

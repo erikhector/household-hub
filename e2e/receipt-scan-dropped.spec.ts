@@ -13,6 +13,7 @@ import {
   expectTouchTargets,
   LOCALES,
   waitForDialogHistory,
+  waitForSheetSettled,
 } from "./ui";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { sv } from "@/lib/i18n/dictionaries/sv";
@@ -221,7 +222,9 @@ for (const locale of LOCALES) {
       await expect(price).toHaveValue("30");
       await connection.restore();
       await cancel.click();
-      await page.getByRole("dialog", { name: t.discard.title }).getByRole("button", { name: t.discard.discard, exact: true }).click();
+      const discard = page.getByRole("dialog", { name: t.discard.title });
+      await waitForSheetSettled(discard);
+      await discard.getByRole("button", { name: t.discard.discard, exact: true }).click();
       await waitForDialogHistory(page);
       await page.reload();
       await expect(page.getByRole("main").getByText(name).first()).toBeVisible();
