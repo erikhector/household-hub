@@ -297,10 +297,14 @@ Parallel-safe except where noted.
       Out of scope: the assistant tools in `src/lib/mcp/tools/`, which call
       these actions without a month and keep acting on today's period, and a
       shared bill's "Log payment" on the personal budget, whose row is judged
-      on today in the current month. REQUIREMENTS.md, "Budget month start day
-      (UX-134)", documents today's behaviour: update it. Touches money, so it
-      needs careful review. Breaks User control and M5 (the feedback says
-      something that didn't happen).
+      on today in the current month. Known limit, not for this item to fix: a
+      weekly shared bill logged as-is on the household page mid-month is
+      dated the month's first day, so it can stay due on the personal page.
+      The two pages already disagree on such a bill today, the other way
+      round.
+      REQUIREMENTS.md, "Budget month start day (UX-134)", documents today's
+      behaviour: update it. Touches money, so it needs careful review. Breaks
+      User control and M5 (the feedback says something that didn't happen).
       Acceptance: unit tests with today at 20 January 2027 and January open
       check that the payment, the mark and the Undo land on the row's key: a
       weekly item with start day 1 (`2026-W53`, dated 1 January), and with
