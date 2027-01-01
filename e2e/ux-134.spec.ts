@@ -58,6 +58,8 @@ test("a month starting on the 25th counts an early payment in the month it is du
   await row.getByRole("button", { name: "Log", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByLabel("Date")).toHaveValue("2031-09-28");
+  // GAP-118: a payment is one thing, so there is no "another" to log.
+  await expect(dialog.getByRole("button", { name: "Save & add another" })).toHaveCount(0);
   await dialog.getByRole("button", { name: "Add transaction", exact: true }).click();
   await expect(dialog).toBeHidden();
   await waitForDialogHistory(page);

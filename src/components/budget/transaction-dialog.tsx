@@ -272,6 +272,10 @@ export function TransactionDialog({
   const startDay = useBudgetStartDay();
   const [open, setOpen] = useState(false);
   const amountRef = useRef<HTMLInputElement>(null);
+  const descriptionRef = useRef<HTMLInputElement>(null);
+  // GAP-118: which of the two buttons sent the form, set on click and read
+  // once the save has gone through.
+  const addAnotherRef = useRef(false);
   // GAP-101: the sheet's "Split by category" view. The split works on the
   // saved expense, so unsaved edits have to be saved first.
   const [splittingByCategory, setSplittingByCategory] = useState(false);
@@ -319,7 +323,10 @@ export function TransactionDialog({
   const canRefund =
     selectedCategory?.type === "EXPENSE" && (transaction ? transaction.canBeRefund : !prefillFromTemplate);
   const refundOn = canRefund && refund;
-  const canRepeat = !isEdit && !prefillFromTemplate && !sharedOn && !refundOn;
+  // GAP-118: "Save & add another" is for catching up on spending. An edit, a
+  // payment and a shared expense are each about one thing, so they close.
+  const canAddAnother = !isEdit && !prefillFromTemplate && !sharedOn;
+  const canRepeat = canAddAnother && !refundOn;
   const showRecurringBox =
     !refundOn && (isEdit ? !!transaction?.isRecurring : !!prefillFromTemplate?.templateId);
   const [date, setDate] = useState(() =>
@@ -406,7 +413,13 @@ export function TransactionDialog({
       }
     }
     return result;
-  }, { open, close: () => setOpen(false) });
+  }, {
+    open,
+    close: () => {
+      if (addAnotherRef.current) startNextEntry();
+      else setOpen(false);
+    },
+  });
 
   function openSplitByCategory(form: HTMLFormElement) {
     const typedDescription = String(new FormData(form).get("description") ?? "").trim();
@@ -422,9 +435,24 @@ export function TransactionDialog({
   }
 
   function resetForTransaction() {
+    setCategoryId(initialCategoryId());
+    setDate(toLocalDateKey(transaction?.date ?? newTransactionDate(monthKey, startDay, prefillFromTemplate)));
+    resetEntry();
+  }
+
+  // GAP-118: the sheet stays open for the next one. Several logged in a row
+  // are mostly one day's, or one category's, so those two stay.
+  function startNextEntry() {
+    resetEntry();
+    // Uncontrolled, and `keepFormOnReset` stops React emptying it.
+    if (descriptionRef.current) descriptionRef.current.value = "";
+    amountRef.current?.focus();
+  }
+
+  /** Everything but the date and the category. */
+  function resetEntry() {
     setSplittingByCategory(false);
     setSaveBeforeSplit(false);
-    setCategoryId(initialCategoryId());
     setIsRecurring(transaction?.isRecurring ?? !!prefillFromTemplate?.templateId);
     setRepeats(false);
     setRefund(savedAsRefund);
@@ -447,7 +475,6 @@ export function TransactionDialog({
     clearError();
     req.clear();
     shared.reset();
-    setDate(toLocalDateKey(transaction?.date ?? newTransactionDate(monthKey, startDay, prefillFromTemplate)));
   }
 
   function reseedShares(total: string, seed: SplitSeed = splitSeed) {
@@ -598,6 +625,7 @@ export function TransactionDialog({
               // The household's split editor follows this field when it's on.
               enterKeyHint={canSplit && splitEnabled ? "next" : "done"}
               id="tx-description"
+              ref={descriptionRef}
               name="description"
               maxLength={200}
               autoComplete="off"
@@ -759,7 +787,28 @@ export function TransactionDialog({
             </Button>
           )}
           <DialogFooter>
-            <Button type="submit" disabled={pending || splitInvalid}>
+            {/* Not a submit button: Enter in a field presses the form's first
+                one, and that should stay the plain save. */}
+            {canAddAnother && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pending || splitInvalid}
+                onClick={(e) => {
+                  addAnotherRef.current = true;
+                  e.currentTarget.form?.requestSubmit();
+                }}
+              >
+                <PendingLabel pending={pending} busy={dict.saving} idle={dict.saveAndAddAnother} />
+              </Button>
+            )}
+            <Button
+              type="submit"
+              disabled={pending || splitInvalid}
+              onClick={() => {
+                addAnotherRef.current = false;
+              }}
+            >
               <PendingLabel pending={pending} busy={dict.saving} idle={isEdit ? dict.save : dict.add} />
             </Button>
           </DialogFooter>

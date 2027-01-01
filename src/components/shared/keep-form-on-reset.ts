@@ -7,7 +7,8 @@ import type { FormEvent } from "react";
  * otherwise, so a retry would save another category, or no split. It would
  * also clear a dialog opened again before the first save answered. Cancelling
  * the reset keeps every field. Only for a form whose dialog closes on success,
- * since nothing else empties it.
+ * or that empties its own fields then (the Add transaction sheet's "Save & add
+ * another"), since nothing else does.
  */
 export function keepFormOnReset(event: FormEvent<HTMLFormElement>) {
   event.preventDefault();

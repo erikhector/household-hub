@@ -47,6 +47,15 @@ const dayLabel = (from: Date, offsetDays: number) => {
   return new Intl.DateTimeFormat("en", { day: "numeric", month: "short", timeZone: "UTC" }).format(shifted);
 };
 
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+// The local weekday (0 Sunday … 6 Saturday) `from` falls on in ZONE.
+const weekdayOf = (from: Date) =>
+  WEEKDAYS.indexOf(new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: ZONE }).format(from));
+
+// The label of the first local day on `weekday`, counting from the day `from` falls on.
+const nextDayLabel = (weekday: number, from: Date) => dayLabel(from, (weekday - weekdayOf(from) + 7) % 7);
+
 test("editing a task to repeat weekly anchors the schedule on the day of the edit", async ({ page, context }) => {
   const title = unique("Water the ferns");
   const id = uniqueId("e2e-anchor");
@@ -65,6 +74,7 @@ test("editing a task to repeat weekly anchors the schedule on the day of the edi
       (await context.cookies()).some((cookie) => cookie.name === "time_zone" && decodeURIComponent(cookie.value) === ZONE),
     )
     .toBe(true);
+  const beforeLoad = new Date();
   await page.reload();
 
   // The title opens the edit dialog, which pushes a history entry, so wait
@@ -78,12 +88,18 @@ test("editing a task to repeat weekly anchors the schedule on the day of the edi
   await repeat.click();
   await page.getByRole("option", { name: "Every 7 days" }).click();
   await expect(repeat).toContainText("Every 7 days");
-  // The day of the edit, read on both sides of the save: the two differ only
-  // when local midnight falls during it, and then the anchor is on either.
-  const dayBeforeSave = dayLabel(new Date(), 0);
+  // The sheet starts on the weekday it was when the server rendered the page,
+  // and saves that one even when local midnight falls before Save (MAINT-149).
+  // So the weekday is checked against the load, and the anchor below against
+  // the weekday the sheet shows. Each clock is read on both sides of the
+  // server's own reading: the two differ only when midnight falls between.
+  const sheetDay = (await dialog.getByRole("combobox", { name: "Day" }).innerText()).trim();
+  expect([beforeLoad, new Date()].map((at) => WEEKDAYS[weekdayOf(at)])).toContain(sheetDay);
+  const sheetWeekday = WEEKDAYS.indexOf(sheetDay);
+  const beforeSave = new Date();
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toBeHidden();
-  const dayAfterSave = dayLabel(new Date(), 0);
+  const afterSave = new Date();
 
   // The tick is optimistic (UX-14): the checkbox flips before the toggle's
   // POST has saved. Wait for the POST to answer, or the reload below can
@@ -109,7 +125,8 @@ test("editing a task to repeat weekly anchors the schedule on the day of the edi
     return rows[0] as { anchorAt: Date | null; createdAt: Date };
   });
   expect(anchorAt).not.toBeNull();
-  expect([dayBeforeSave, dayAfterSave]).toContain(dayLabel(anchorAt!, 0));
+  // The day of the edit, or the next such weekday when midnight fell in between.
+  expect([beforeSave, afterSave].map((at) => nextDayLabel(sheetWeekday, at))).toContain(dayLabel(anchorAt!, 0));
 
   // Reload so the label comes from the server's schedule: a week from the
   // edit, not two weeks from the day the task was created.

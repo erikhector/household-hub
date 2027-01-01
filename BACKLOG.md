@@ -173,26 +173,24 @@ Parallel-safe except where noted.
       Acceptance: `npx playwright test e2e/budget-overview.spec.ts
       --project=mobile --repeat-each=30` passes 30/30, and the cause is
       named in the PR.
-- [ ] **MAINT-149. Flaky: a weekly repeat saved just after midnight starts
-      six days out** (low, S) — `e2e/task-anchor-day.spec.ts:50`, "editing a
-      task to repeat weekly anchors the schedule on the day of the edit", on
-      `mobile`. Failed once in the full `ci:local` for the release PR #2641
-      at e1de7ff5 on 2026-12-31 and passed in a re-run of the spec and on
-      GitHub at the same commit. Failing assertion: line 112,
-      `expect([dayBeforeSave, dayAfterSave]).toContain(dayLabel(anchorAt!, 0))`,
-      expected "Jan 7", received ["Jan 1", "Jan 1"]. Cause, from the trace:
-      the run crossed local midnight. The page and the edit sheet opened on
-      Thursday at 23:59 Stockholm time, so the sheet's weekday was Thursday
-      (`todayWeekday`, `task-form-dialog.tsx`); Save arrived on Friday, and
-      `anchorFor` (`src/app/dashboard/tasks/actions.ts`) took the next
-      Thursday, six days later. The app keeps the weekday the sheet showed,
-      which is what the person saw, so fix the test: keep it off local
-      midnight, or expect the anchor from the weekday the sheet holds. No
-      skip, retry or looser assertion.
-      Acceptance: the spec passes in a forced reproduction (sheet opened
-      before local midnight, saved after it), and `npx playwright test
-      e2e/task-anchor-day.spec.ts --project=mobile --repeat-each=30` passes
-      30/30. The repeat alone proves nothing: it passes away from midnight.
+- [ ] **MAINT-150. Flaky: a daily chore ticked around midnight is due a day
+      later than the test expects** (low, S) — `e2e/recurring-task-day.spec.ts:36`,
+      "a daily chore ticked now is due tomorrow, and reopens once the local
+      day has rolled over", on every project. Not seen failing yet: found by
+      reading the code while fixing MAINT-149 (#2647), and confirmed from
+      the code by that PR's review. `today` and `tomorrow` are read just
+      before the tick, so if local midnight (Europe/Stockholm) falls before
+      the server saves it, "Next due" is the day after `tomorrow` and the
+      `Next due ${tomorrow}` assertion fails. If midnight falls between the
+      save and the reload, the chore has rightly reopened, so the "Mark … as
+      not done" checkbox is missing. The app is right in both cases, so fix
+      the test. No skip, retry or looser assertion.
+      Acceptance: the old spec fails and the new one passes in a forced
+      reproduction of both cases (clock shifted to just before local
+      midnight, as in #2647), and `npx playwright test
+      e2e/recurring-task-day.spec.ts --project=mobile --repeat-each=30`
+      passes 30/30. The repeat alone proves nothing: it passes away from
+      midnight.
 - [ ] **MAINT-12. ESLint 10** (low, S, own PR — touches `package.json`/lockfile) `[!]` —
       the rest of MAINT-12 is done (REQUIREMENTS.md, "Migration drift and
       tooling pins"). Waiting on `eslint-config-next`'s plugins:
@@ -688,25 +686,6 @@ in logging what the household spends:
       worker running, a photo and a link shared while logged out each reach
       their dialog after login. Runs on `mobile`. The share sheet itself
       needs an Android phone to check.
-
-- [ ] **GAP-118. Log several expenses in a row** (impact: med, effort: S) —
-      "Add transaction" closes after each save
-      (`src/components/budget/transaction-dialog.tsx:762` has one button), so
-      catching up on a week of spending means opening it again for every row.
-      ezBookkeeping 1.4 added "Add Another", and our own Add item dialog has
-      "Save & add another"
-      (`src/components/inventory/add-item-dialog.tsx:528`). Add the same
-      button when creating a transaction on either budget, not on edit, on
-      paying a recurring item or planned bill, or while "Split with
-      household" is on. After a save the dialog stays open, keeps the date
-      and category, clears the amount, description, refund and repeat
-      switches and any split, puts focus on the amount, and says what was
-      saved. A failed save keeps everything typed. No schema change.
-      Acceptance: an e2e spec logs two expenses on an earlier date without
-      reopening the dialog, sees both rows on that date after a reload, and
-      finds no such button when editing, on both budgets, on desktop and
-      mobile, with the buttons reachable at 320 px (DESIGN.md's Mobile UX
-      rules).
 
 ## Needs a decision before building
 
