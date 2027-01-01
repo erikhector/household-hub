@@ -5306,6 +5306,15 @@ due widget and savings goals:
 
 Covered by `e2e/budget-overview.spec.ts`.
 
+**Row buttons name their row (UX-245, M10).** On both budgets, a button that
+looks the same on every row has an accessible name that starts with its
+visible words and then says which row it acts on: "Log Hyra", "Log payment for
+Dentist" (planned and shared bills), "Log income for Bonus", "Undo Hyra" and
+"Resume Hyra" on Setup, "Clear debt: Anna to Erik", and for the bin icon on a
+repayment "Remove repayment: Anna to Erik, SEK 60.00, May 4, 2026". The
+visible text stays short. With amounts hidden the repayment's name shows the
+same placeholder as its row. Covered by `e2e/ux-245.spec.ts`.
+
 **Manage on a phone (phone pass, Oct 2026).** A recurring item is one
 line: name, then amount, frequency, due day and category in caption size,
 its one action ("Log" when due, "Undo" once accounted for, "Resume" when

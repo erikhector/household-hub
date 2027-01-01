@@ -273,38 +273,6 @@ Parallel-safe except where noted.
       month's Needs attention after a reload and still listed in this
       month's; the logged payment shows in last month's Activity. Setup's
       Undo for last month brings last month's row back.
-- [ ] **UX-245. Budget row buttons say which row they act on** (impact: med, effort: S) —
-      2027-01-01 audit, `/dashboard/budget` and `/dashboard/personal-budget`,
-      Overview and Setup (the markup is the same at every width). With two
-      bills due, a screen reader's button list reads "Log, Log, Log payment,
-      Log payment, Remove repayment, Remove repayment", with nothing to tell
-      the rent from the broadband, while the "⋯" beside each already says
-      "More actions for Hyra".
-      The buttons, in `src/components/budget/`:
-      - Needs attention: "Log" (`due-recurring-widget.tsx:275`) and, on the
-        personal budget only, a shared bill's "Log payment" (`:394`).
-      - Needs attention and Setup: a planned item's "Log payment" or "Log
-        income" (`planned-expenses-panel.tsx:424`).
-      - Setup: "Undo" and "Resume" (`recurring-templates-panel.tsx:166`,
-        `:241`).
-      - "Who owes whom", household only: "Clear debt" and "Remove repayment"
-        (`household-balances.tsx:109`, `:325`).
-
-      Give each an accessible name that starts with its visible words (or
-      today's label, for the icon-only "Remove repayment") and then names the
-      row: "Log Hyra", "Log payment for Dentist", "Undo Hyra", "Clear debt:
-      Anna to Erik", and a repayment's people, amount and date. Both pages
-      share these components, so the strings go in both the `budget` and
-      `personalBudget` dictionaries ("Who owes whom" in `budget` only), in
-      `en.ts` and `sv.ts`. With amounts hidden, the name must hide the amount
-      too. Visible text stays as it is. Breaks Accessibility and M10.
-      Acceptance: an e2e test on `desktop` and `mobile` finds each button by
-      its own full name with `getByRole`, and no two visible buttons in Needs
-      attention, "Who owes whom" or Setup's Bills & income share a name. It
-      seeds differently named rows, two of each: on the household budget due
-      recurring items, accounted-for items, paused items, planned bills and
-      repayments; on the personal budget due recurring items, planned bills
-      and shared recurring household bills.
 
 ---
 

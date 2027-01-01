@@ -271,7 +271,11 @@ export function DueRecurringWidget({
                   createAction={createTransactionAction}
                   updateAction={updateTransactionAction}
                   trigger={
-                    <Button size="sm" variant="secondary">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      aria-label={format(dict.dueWidget.logAriaLabel, { name: template.name })}
+                    >
                       {dict.dueWidget.log}
                     </Button>
                   }
@@ -390,7 +394,11 @@ export function DueRecurringWidget({
                         monthKey={monthKey}
                         prefill={row.logPrefill}
                         trigger={
-                          <Button size="xs" variant="secondary">
+                          <Button
+                            size="xs"
+                            variant="secondary"
+                            aria-label={format(logSharedDialogDict.logShared.logPaymentAriaLabel, { name: row.name })}
+                          >
                             {dict.logShared?.logPayment}
                           </Button>
                         }

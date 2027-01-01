@@ -155,6 +155,7 @@ export function RecurringTemplateList({
                   size="sm"
                   variant="outline"
                   disabled={isPending}
+                  aria-label={format(dict.recurring.undoAriaLabel, { name: template.name })}
                   onClick={() =>
                     startTransition(async () => {
                       const result = await settleOptimisticAction(() => onUnacknowledge(template.id), requestFailed);
@@ -236,7 +237,13 @@ function TemplateRow({
   const [editHandle] = useState(() => createDialogHandle());
   const [deleteHandle] = useState(() => createDialogHandle());
   const resume = paused ? (
-    <Button size="sm" variant="outline" disabled={isPending} onClick={() => onTogglePause(template.id, true)}>
+    <Button
+      size="sm"
+      variant="outline"
+      disabled={isPending}
+      aria-label={format(dict.recurring.resumeAriaLabel, { name: template.name })}
+      onClick={() => onTogglePause(template.id, true)}
+    >
       <Play className="size-3.5" />
       {dict.recurring.resume}
     </Button>
