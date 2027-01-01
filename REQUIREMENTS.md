@@ -11122,9 +11122,11 @@ password guesses against any known email.
 
 ### Dependency audit findings
 
-`npm audit --omit=dev` reports 0 vulnerabilities. The earlier Prisma-owned
-findings (`mysql2`, `deepmerge-ts` via `@prisma/config`, tracked as SEC-12)
-cleared with Prisma's patched releases, and DEPS-2 cleared the transitive
+`npm audit` (dev included) reports only two `glob` advisories under Sentry
+that have no fix Sentry accepts yet (see DEPS-24 below). The earlier
+Prisma-owned findings (`mysql2`, `deepmerge-ts` via `@prisma/config`,
+tracked as SEC-12) cleared with Prisma's patched releases, and DEPS-2
+cleared the transitive
 `fast-uri` and `source-map-js` findings with `npm audit fix`. One finding
 used to need a pin: `@vercel/cli-config` 0.4.0 (under `@vercel/functions` >
 `@vercel/oidc`) pinned `zod` to 4.1.11, so `package.json` had an
@@ -11235,6 +11237,26 @@ about: when a coding agent runs the build or the server soon after
 `@sentry/nextjs` is added to `package.json`, the SDK can print a `[sentry]`
 hint to stderr recommending its setup checklist (tracing and logs on). It's
 only log output, and Squirrel keeps both off on purpose, so ignore it.
+DEPS-24 cleared a high `js-yaml` advisory (GHSA-2xrw-5p2q-h55j, uncontrolled
+resource consumption, 4.0.0–4.3.2) in the dev-only copy under `eslint` >
+`@eslint/eslintrc`, and three moderate `minimatch` denial-of-service ones
+(GHSA-p9q2-3w37-w9wr, GHSA-69rp-mmxg-f33g, GHSA-x3pc-7mcg-p4r2, fixed by
+11.0.25) in the 11.x copies under `shadcn`, `typescript-eslint` and, in the
+shipped tree, `@sentry/nextjs` > `glob`. Every parent's range accepts the
+fix, so `npm update js-yaml minimatch` moved them to 4.3.3 and 11.0.33 in
+the lockfile alone, with no `overrides` entry; the only other moves are
+`minimatch`'s own `brace-expansion` (5.1.6) and
+`@isaacs/nonrecursive-glob-match` (1.1.15).
+What stays is `glob` 14.0.9 (GHSA-ph72-6qx5-m2gq moderate,
+GHSA-w4g8-mp59-hhc3 low), which npm also counts against the four Sentry
+packages above it (`bundler-plugins`, `cloudflare`, `node`, `nextjs`), so
+the audit says five moderate. The fixes are only in `glob` 15, and
+`@sentry/bundler-plugins` asks for `^14.0.6`, still so in 11.30.0. Don't
+force it: npm's own suggestion is a downgrade to Sentry 10. The risk is
+small: the plugin runs at build time, only globs our own build output for
+source maps, and never sets `includeChildMatches`, which the moderate one
+needs. Both sit below CI's `--audit-level=high`. Re-check when Sentry moves
+to `glob` 15.
 
 ## Navigation & responsive layout
 
@@ -12124,8 +12146,8 @@ version or the notes by hand.
   `bcryptjs` 3 ships its own types.
   The fast CI job also runs `npm audit --omit=dev --audit-level=high`:
   only what ships, and only high or critical advisories, so the moderate
-  dev-tool advisories that wait on upstream (typescript-eslint's
-  minimatch, shadcn's deepmerge) don't turn every PR red. It runs through
+  advisories that wait on upstream (today `glob`'s under Sentry, DEPS-24)
+  don't turn every PR red. It runs through
   `node scripts/audit.ts`, which reads `npm audit --json` and fails on any
   such advisory except those in `src/lib/audit-allowlist.ts` (DEPS-10).
   An entry there is for a high advisory with no patched release to move
