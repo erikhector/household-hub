@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { unique, uniqueId, withDb } from "./db";
 import { E2E_HOUSEHOLD } from "./seed";
 import { E2E_WORKER } from "./seed-data";
+import { zoneAwayFromMidnight } from "./time-zone";
 import { dismissCookieNotice } from "./ui";
 
 // UX-137: a repeating chore reschedules from the user's local day, not from
@@ -9,8 +10,9 @@ import { dismissCookieNotice } from "./ui";
 // clock, which Playwright can't move, so the day rolling over is set up the
 // way task-caught-up.spec.ts back-dates a completion: straight in Postgres,
 // to 23:40 local time yesterday. Under the old "tick + 24 h" rule that chore
-// stayed Completed until 23:40 today.
-const ZONE = "Europe/Stockholm";
+// stayed Completed until 23:40 today. The real midnight must not fall during
+// the test, or the chore is rightly due a day later or open again (MAINT-150).
+const ZONE = zoneAwayFromMidnight();
 test.use({ timezoneId: ZONE });
 
 const ID_PREFIX = `e2e-recur-day-w${E2E_WORKER}-`;

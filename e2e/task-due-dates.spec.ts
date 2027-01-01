@@ -2,14 +2,16 @@ import { expect, test, type Page } from "@playwright/test";
 import { unique, uniqueTag, withDb } from "./db";
 import { E2E_HOUSEHOLD } from "./seed";
 import { E2E_WORKER } from "./seed-data";
+import { zoneAwayFromMidnight } from "./time-zone";
 import { dismissCookieNotice, expectNoHorizontalOverflow } from "./ui";
 
 // UX-133: a one-off task can carry a due date. Open tasks sort overdue, then
 // due today, then due later, then undated, and a late row reads "Overdue · N
 // days" (tasks page and overview). The zone is pinned so "today" is the same
 // calendar day for the browser, the server (which reads the time_zone cookie)
-// and this spec.
-const ZONE = "Europe/Stockholm";
+// and this spec, and is one where midnight can't fall between writing a date
+// and reading how late it is (MAINT-150).
+const ZONE = zoneAwayFromMidnight();
 test.use({ timezoneId: ZONE });
 
 const ID_PREFIX = `e2e-due-w${E2E_WORKER}-`;
