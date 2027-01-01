@@ -98,7 +98,10 @@ easy for AI coding agents to work in correctly:
   not user data. Re-checked on DEPS-22's bump to 11.29.0: the
   `DataCollection` options are the same as in 11.28.0, and the reworked
   Vercel cron check-ins stay opt-in (`_experimental.vercelCronsMonitoring`,
-  which `next.config.ts` doesn't set).
+  which `next.config.ts` doesn't set). Re-checked on DEPS-25's bump to
+  11.30.0: it adds one option, `hostName`, on by default, for the server
+  machine's host name that earlier versions already sent with each event.
+  It is now `false`, and the test pins it.
 - **Cache Components is on, with nothing cached yet (PERF-31).**
   `next.config.ts` sets `cacheComponents` and `partialPrefetching`, the
   prerequisite for `"use cache"` (PERF-32a on). The five route handlers
@@ -11288,6 +11291,12 @@ small: the plugin runs at build time, only globs our own build output for
 source maps, and never sets `includeChildMatches`, which the moderate one
 needs. Both sit below CI's `--audit-level=high`. Re-check when Sentry moves
 to `glob` 15.
+DEPS-25 landed the next minor and patch bumps: `@sentry/nextjs` 11.30.0,
+`lucide-react` 1.98.0, `resend` 6.51.3, `@vercel/functions` 4.0.10 and
+`knip` 6.59.0. None is a security fix, and the other lockfile moves are
+those packages' own dependencies. The one code change is Sentry's new
+`hostName` option, set to `false` (see "Sentry sends error details only").
+`npm outdated` is back to the held-back list under DEPS-19.
 
 ## Navigation & responsive layout
 
