@@ -4295,7 +4295,8 @@ unit-tested in `src/lib/settle-up-calc.ts` (moved from
   repayments, each removable (`deleteSettlementAction`) in case one was
   entered by mistake. On a transfer's row the amount and the buttons wrap
   (UX-244), so "Clear debt" stays inside the card at 320 px and at 200%
-  text (`e2e/ux-244.mobile.spec.ts`).
+  text, and in the two lists below the amount drops under the name when
+  they don't fit on one line (`e2e/ux-244.mobile.spec.ts`).
 - **Pay with Swish** (GAP-7): when the signed-in member owes someone who
   has saved a Swish number on their Profile, that transfer also gets a
   "Pay with Swish" link next to "Clear debt", styled `secondary` so "Add
