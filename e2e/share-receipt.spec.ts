@@ -331,8 +331,8 @@ test.describe("logged out", () => {
   /** The profile with a shared photo waiting, put there directly since
    * sharing would open the dialog over the page. The offline list's cache
    * goes with it. */
-  async function openProfileWithPhoto(page: Page) {
-    await openWithWorker(page, "/dashboard/profile");
+  async function openProfileWithPhoto(page: Page, query = "") {
+    await openWithWorker(page, `/dashboard/profile${query}`);
     await page.evaluate(
       async ([receipt, list]) => {
         const cache = await caches.open(receipt);
@@ -381,7 +381,8 @@ test.describe("logged out", () => {
   }) => {
     const t = en.profile.deleteAccount;
     await startOwnSession(context, baseURL!, userId);
-    await openProfileWithPhoto(page);
+    // The danger zone is collapsed without this.
+    await openProfileWithPhoto(page, "?open=danger");
     const open = page.getByRole("button", { name: t.trigger });
     await expectHydrated(open);
     await expectRouterPatched(page);
