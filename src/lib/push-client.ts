@@ -4,7 +4,7 @@ import { useTransition } from "react";
 import { unstable_rethrow } from "next/navigation";
 import { toast } from "sonner";
 import { logoutAction } from "@/lib/actions/auth";
-import { clearOfflineShoppingData } from "@/lib/shopping/offline-cache";
+import { clearSignedOutData } from "@/lib/sign-out-cleanup";
 
 // Only the browser's own pushManager knows this device's subscription (see
 // push-notifications-card.tsx's identical reasoning) — null here just means
@@ -33,12 +33,13 @@ async function getCurrentPushSubscription(): Promise<PushSubscription | null> {
 //
 // UX-225: a logout that never reaches the server toasts `requestFailed`
 // (`errors.requestFailed`) and the page stays, still signed in. The device's
-// own cleanup has run by then, so its push subscription and offline shopping
-// data are gone. It stays first on purpose: sending the logout sooner makes it
-// likelier that a request still in flight sets the session cookie again after
-// the logout has deleted it. That cookie is revoked by then and opens nothing
-// (BUG-7), but proxy.ts still counts it as signed in, so until the next login
-// or page load replaces it, it is best not to bring it back at all.
+// own cleanup has run by then, so its push subscription, offline shopping
+// data and any shared receipt photo waiting to be read are gone. It stays
+// first on purpose: sending the logout sooner makes it likelier that a request
+// still in flight sets the session cookie again after the logout has deleted
+// it. That cookie is revoked by then and opens nothing (BUG-7), but proxy.ts
+// still counts it as signed in, so until the next login or page load replaces
+// it, it is best not to bring it back at all.
 export function useLogout(requestFailed: string) {
   const [pending, startTransition] = useTransition();
 
@@ -46,8 +47,7 @@ export function useLogout(requestFailed: string) {
     startTransition(async () => {
       const subscription = await getCurrentPushSubscription();
       await subscription?.unsubscribe().catch(() => {});
-      // UX-36: the offline shopping copy and tick queue go with the session.
-      await clearOfflineShoppingData();
+      await clearSignedOutData();
       try {
         await logoutAction(subscription?.endpoint);
       } catch (error) {

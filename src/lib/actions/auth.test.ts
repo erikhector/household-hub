@@ -443,6 +443,21 @@ describe("loginAction", () => {
     expect(result).toEqual({});
   });
 
+  // GAP-117: a redirect to the share's route handler would lose what was shared.
+  it("goes straight to the page a share opens", async () => {
+    signInMock.mockResolvedValue(undefined);
+
+    await loginAction(
+      {},
+      formData({ email: "erik@example.com", password: "supersecret", next: "/dashboard/share?text=Milk" }),
+    );
+
+    expect(signInMock).toHaveBeenCalledWith(
+      "credentials",
+      expect.objectContaining({ redirectTo: "/dashboard/shopping-list?pasteText=Milk" }),
+    );
+  });
+
   it("normalizes email case before checking credentials", async () => {
     signInMock.mockResolvedValue(undefined);
 
