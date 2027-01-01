@@ -2826,7 +2826,7 @@ every lookup the old one did.
     "Split with household" is on. Covered by
     `e2e/add-another-transaction.spec.ts`.
 - **Recurring transactions**: `isRecurring` + `recurrenceFrequency`
-  (`WEEKLY`/`MONTHLY`/`YEARLY`) on `Transaction` itself are metadata and
+  (`WEEKLY`/`MONTHLY`/`QUARTERLY`/`YEARLY`) on `Transaction` itself are metadata and
   display only — checking "this repeats" on a transaction marks it and
   shows a "Recurring" badge with its frequency in the list. Nothing about
   a single `Transaction` row auto-generates a future one; the flag just
@@ -2847,7 +2847,7 @@ every lookup the old one did.
   the pure `src/app/dashboard/budget/recurring-template-calc.ts`, and
   `RecurringTemplatesPanel`/`DueRecurringWidget` in
   `src/components/budget/`): a standing expectation ("Rent", "Netflix" — an
-  amount, category, and `WEEKLY`/`MONTHLY`/`YEARLY` frequency, with an
+  amount, category, and `WEEKLY`/`MONTHLY`/`QUARTERLY`/`YEARLY` frequency, with an
   optional display-only `dayOfMonth` hint) that's checked off every period
   independently of any single `Transaction`. For the current period,
   `computeTemplateStatuses` derives one of three statuses per active
@@ -2862,7 +2862,8 @@ every lookup the old one did.
   `computeTemplateStatuses` needs to see transactions outside that month
   too (a YEARLY template's whole calendar year, to tell whether it's
   already been paid), so `src/app/dashboard/budget/page.tsx` feeds it a
-  trailing 12-month lookback window rather than just the selected month —
+  trailing 12-month lookback window (on to the end of the month's quarter,
+  see "Every 3 months" below) rather than just the selected month —
   see "Safe to spend" below, which shares the same window for the same
   reason. `DueRecurringWidget`
   surfaces everything `"due"` in an always-visible strip above the Budget
@@ -2881,6 +2882,25 @@ every lookup the old one did.
   `PersonalTransaction`) as `PersonalRecurringTemplate`/
   `PersonalRecurringTemplateAck` — not documented further here, as it isn't
   part of this file's original household-budgeting scope.
+- **Every 3 months** (GAP-116, migration `quarterly_recurrence`, one value on
+  the `RecurrenceFrequency` enum): a recurring item, and a transaction's
+  "This repeats", can be `QUARTERLY` ("Every 3 months" / "Var tredje
+  månad") on both budgets and in the assistant tools, for water, waste or
+  insurance bills. A quarter is three *budget months*: the period key
+  `"YYYY-Qn"` is the quarter of `periodKeyOf(date, startDay)`, and
+  `getPeriodBounds` runs from the start of its first budget month to the end
+  of its third (start day 1: the calendar quarter; start day 25: Q4 is 25 Sep
+  to 24 Dec). It follows the start day, unlike `YEARLY`, because the pages
+  read a status from the viewed period's first day. The item is Due at its
+  full amount, in Safe to spend too, in every month of the quarter until it
+  is logged or marked accounted for once, and counts as a third of its
+  amount in the "Fixed income & costs" planned month. The transactions read
+  for the statuses reach the end of the viewed month's quarter, so a bill
+  paid in November isn't Due when looking back at October; for a shared bill
+  on the Personal Budget that is its household's quarter. Household events
+  share the enum but never offer or store the value (`toEventRecurrence` in
+  `src/lib/household-events.ts`). Both dialogs' field is the shared
+  `FrequencySelect`. Covered by `e2e/budget-quarterly-bill.spec.ts`.
 - **Period summary**: `PeriodSummary` shows the selected calendar month —
   income, expense and savings totals and "Remaining after expenses and
   savings" (the same number as Safe to spend below, passed in as
@@ -3668,7 +3688,8 @@ change); everyone sees the current value.
   (income, expenses, Safe to spend and its projection and daily allowance,
   category limits and rollover, spend sparklines, the fixed-cost trend), the
   recurring templates' Due/posted/accounted-for statuses (a MONTHLY
-  template's period key is the period's), planned bills' due/overdue/paid
+  template's period key is the period's, a QUARTERLY one's is that of its
+  three budget months), planned bills' due/overdue/paid
   statuses, the overview's Safe to spend and the weekly digest. All of it
   goes through the helpers in `src/lib/budget-date-utils.ts`
   (`periodKeyOf`, `periodBounds`, `dateInPeriod`, `normalizeStartDay`),
@@ -3869,7 +3890,7 @@ Component page function can't itself be unit-tested.
   estimate. Fed from a trailing 12-month window ending at the selected
   month (rather than the household's entire history — see SCALE-F,
   BACKLOG.md) so "most recent recurring transaction" has enough history to
-  find a WEEKLY/MONTHLY/YEARLY bill's last occurrence without re-fetching
+  find a WEEKLY/MONTHLY/QUARTERLY/YEARLY bill's last occurrence without re-fetching
   every transaction the household has ever logged; `computeTemplateStatuses`
   shares the same window for the same reason.
 - **Personal budget and the dashboard**: `loadPersonalBudgetPosition`
@@ -3900,8 +3921,9 @@ Component page function can't itself be unit-tested.
   - **Window (PERF-2)**: the loader (`loadPersonalBudgetPosition`) reads
     the viewed month's `PersonalTransaction` rows for the list and totals,
     and a second, narrower read of 12 calendar months back from the
-    month's start (to the end of the calendar year it starts in, since a
-    `YEARLY` template is posted by a bill anywhere in its year) for the
+    month's start (to the end of the calendar year it starts in, or of its
+    quarter when that is later, since a `YEARLY` template is posted by a bill
+    anywhere in its year and a `QUARTERLY` one anywhere in its quarter) for the
     calcs that look beyond the month: the "not yet logged" estimate, the
     template statuses, the `UX-138` envelopes, and the page's category
     rollover and sparklines (returned as `lookbackTransactions`). It used
@@ -4932,7 +4954,7 @@ Insights, three Add panels on Manage). No data model changed.
      balance" (`HouseholdDebtsCard`). Neither shows with nothing owed.
   4. Savings goals.
 - **Setup**: one Bills & income card (`BillsAndIncomePanel`) with one Add
-  button. Its menu asks "Repeats every month or year", "One-off bill" or
+  button. Its menu asks "Repeats regularly", "One-off bill" or
   "One-off income" and opens the recurring item, planned bill or planned
   income dialog. Repeating items (`RecurringTemplateList`) list due, then
   accounted for, then logged, then paused, each with a status chip. A due
@@ -9765,7 +9787,7 @@ URL and re-fetch on their own; nothing is ever written back.
     and escaped like any TEXT value; an entry without one has none.
   - Active `EXPENSE` recurring templates, titled "Due: Rent", one event per
     due day. Only MONTHLY templates with a `dayOfMonth` have a real due day;
-    WEEKLY/YEARLY templates don't (the schema ignores `dayOfMonth` for them),
+    WEEKLY/QUARTERLY/YEARLY templates don't (the schema ignores `dayOfMonth` for them),
     and making one up from `createdAt` would put the bill on a day nobody
     chose, so they're left out. Due days are expanded by
     `expandMonthlyDueDates` (`src/lib/recurring-template-calc.ts`), which
@@ -9819,7 +9841,8 @@ not built (BACKLOG.md, GAP-88b).
   means all day), optional `notes`, optional `forMemberId` (who it's for)
   and `createdByMemberId`, both `onDelete: SetNull` so a member leaving
   keeps the household's events, `recurrence` (the existing
-  `RecurrenceFrequency` enum, null for a one-off; WEEKLY, MONTHLY, YEARLY),
+  `RecurrenceFrequency` enum, null for a one-off; WEEKLY, MONTHLY, YEARLY,
+  never the budgets' QUARTERLY),
   and `reminder` (GAP-88a, migration `20261126055213_event_reminders`: the
   `EventReminder` enum, `MORNING_OF` or `DAY_BEFORE`, null for none).
 - **Recurrence** (`src/lib/household-events.ts`, pure, unit-tested):
@@ -12299,8 +12322,9 @@ and its navigation on screen instead of reaching an error boundary, and says
   are forms in Server Components, so they use `ToastingActionForm`
   (`src/components/dashboard/toasting-action-form.tsx`), which does the same.
 - **Log out** (`useLogout`) toasts and the user stays signed in. The device's
-  push subscription, offline list and queued ticks are cleared before the
-  request is sent, so a logout that fails still loses them.
+  push subscription, offline list, queued ticks and any shared receipt photo
+  waiting to be read (GAP-117) are cleared before the request is sent, so a
+  logout that fails still loses them.
 
 `e2e/ux-225.spec.ts` aborts the Server Action requests for each, except quiet
 hours, which need a push subscription the e2e browser doesn't have.
@@ -12727,10 +12751,14 @@ than trust training data). `src/app/manifest.ts` is the app's manifest
   Nothing new is stored in the browser, so `cookie-inventory.ts` is
   unchanged.
 
-- **Share to Squirrel** (GAP-67): the manifest declares a `share_target`
-  (GET, `action: "/dashboard/share"`, params `title`, `text`, `url`), so an
-  installed Squirrel appears in the phone's share sheet. **Android Chrome and
-  Edge only**: iOS Safari has no Web Share Target. The route handler
+- **Share to Squirrel** (GAP-67, GAP-117): the manifest declares a
+  `share_target` (a multipart POST to `/api/share-target`, params `title`,
+  `text`, `url` and one image field, `receipt`), so an installed Squirrel
+  appears in the phone's share sheet. **Android Chrome and Edge only**: iOS
+  Safari has no Web Share Target. A shared link or text is sent on (303) to
+  `GET /dashboard/share`, which apps installed with the older GET manifest
+  still open directly. A shared photo goes to the receipt dialog (see
+  "A shared receipt photo" below). The GET handler
   (`src/app/dashboard/share/route.ts`) sends a logged-out sharer through
   `/login?next=…` and back, then redirects via `resolveShareTarget`
   (`src/lib/share-target.ts`): an http(s) `url` (or a `text` that is just one
@@ -12744,11 +12772,49 @@ than trust training data). `src/app/manifest.ts` is the app's manifest
   open redirect; a share with nothing usable lands on `/dashboard`. It only
   pre-fills: nothing is fetched, parsed or added until the user confirms, and
   the `importUrl` / `pasteText` param is stripped once the dialog opens. With
-  no active shopping list the text is dropped and the overview shows. No new
-  data or storage (`cookie-inventory.ts` unchanged). Covered by unit tests
+  no active shopping list the text is dropped and the overview shows. A
+  shared link or text stores nothing in the browser. Covered by unit tests
   (`share-target.test.ts`, `share/route.test.ts`, `manifest.test.ts`) and
   `e2e/share-target.spec.ts` (en/sv, desktop and mobile); the OS share sheet
   itself needs a real Android device.
+
+- **A shared receipt photo** (GAP-117): the POST is answered in one of two
+  places. Both reply with a 303, so the browser follows with a GET, and both
+  let the photo win when text comes with it.
+  - **The service worker** (`src/lib/service-worker.js`, "Shares from other
+    apps") keeps the photo in its own cache, `squirrel-shared-receipt-v1`,
+    and opens `/dashboard/shopping-list`, through the login page if needed.
+    `LazyRegisterReceipt` looks for a waiting photo on every visit to that
+    page, not from a URL flag, so a share interrupted by a login, a reload or
+    no signal still turns up. The Register receipt dialog opens on the photo
+    with a "Read receipt" button, and nothing is sent to the scan before that
+    tap. The photo is deleted when its lines have been read, when the dialog
+    is closed or another photo or typing by hand replaces it
+    (`src/lib/shopping/shared-receipt.ts`), and when the user signs out:
+    by logging out, changing the password or deleting the account
+    (`src/lib/sign-out-cleanup.ts`; the last two only once the server has
+    done it, so a wrong password keeps the photo). A failed read keeps it
+    until the dialog closes, and the error offers "Read receipt" again. The
+    cache is listed in `cookie-inventory.ts`, and so on the privacy page.
+  - **The route handler** (`src/app/api/share-target/route.ts`) answers when
+    no worker runs. It reads no session and stores nothing, so a photo is
+    lost: it opens `/dashboard/shopping-list?sharedPhoto=lost`, which shows a
+    message to pick it there and strips the param. It sits outside
+    `/dashboard` because `proxy.ts` would redirect a logged-out POST to the
+    login page and drop its body. A photo over Vercel's request size limit
+    gets Vercel's error page.
+
+  After a login, `loginAction` goes straight to the page a shared link or
+  text opens (`skipShareRedirect` in `share-target.ts`). Redirecting it to
+  `/dashboard/share` showed that page without the shared value, which lost a
+  logged-out share with the GET manifest too.
+
+  The worker can't import, so it repeats the names and the 4 000-character
+  cap from `share-target.ts`; `service-worker.test.ts` checks that both send a
+  link or text to the same place. PDFs and recipe photos aren't accepted.
+  Covered by `api/share-target/route.test.ts`, `service-worker.test.ts` and
+  `e2e/share-receipt.spec.ts` (with and without the worker, logged in and
+  out).
 
 - **Launch splash** (`PwaSplashScreen`, `src/components/pwa/pwa-splash-screen.tsx`,
   `.pwa-splash-*` in `globals.css`): only in an installed app
@@ -13175,7 +13241,9 @@ deletes and every other page stay online-only, so money stays online
   ("“Milk” wasn't added to the list", the reason underneath).
 - **Logout** (`useLogout`) deletes the cached list and clears the queue
   (`src/lib/shopping/offline-cache.ts`) before it asks the server, so one
-  that never arrives has cleared both too (UX-225).
+  that never arrives has cleared both too (UX-225). Changing the password and
+  deleting the account sign the user out as well, and clear both once the
+  server has done it (`src/lib/sign-out-cleanup.ts`).
 - Covered by `e2e/shopping-offline.spec.ts` (offline tick, chip, back
   online, persisted after reload; an offline add shown pending and in the
   chip, saved once after reload, with a name already on the list deduped;

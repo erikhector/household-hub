@@ -57,6 +57,10 @@ export type BudgetTabsDataInput = {
   // Start of the wider trailing window (RECURRING_LOOKBACK_MONTHS in
   // budget-date-utils.ts) behind the viewed month.
   recurringLookbackStart: Date;
+  // Its end: the end of the quarter the viewed month is in (GAP-116), since a
+  // QUARTERLY bill paid later in the quarter is paid for this month too. Only
+  // the recurring statuses use the rows after monthEnd.
+  recurringLookbackEnd: Date;
   // Window for the "Fixed income & costs" trend, anchored to today.
   trendWindowStart: Date;
   trendWindowEnd: Date;
@@ -67,6 +71,7 @@ export async function loadBudgetTabsData({
   monthStart,
   monthEnd,
   recurringLookbackStart,
+  recurringLookbackEnd,
   trendWindowStart,
   trendWindowEnd,
 }: BudgetTabsDataInput) {
@@ -108,7 +113,7 @@ export async function loadBudgetTabsData({
       // `select` (rather than `include`) since neither calc needs splits or
       // a full category row, just the category's name.
       prisma.transaction.findMany({
-        where: { householdId, date: { gte: recurringLookbackStart, lt: monthEnd } },
+        where: { householdId, date: { gte: recurringLookbackStart, lt: recurringLookbackEnd } },
         select: {
           categoryId: true,
           category: { select: { name: true } },

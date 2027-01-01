@@ -487,6 +487,11 @@ describe("recurring items", () => {
     expect(mocks.setRecurringTemplateActiveAction).not.toHaveBeenCalled();
   });
 
+  it("adds a quarterly item (GAP-116)", async () => {
+    await call("create_recurring_item", { name: "Water", categoryId: "c1", amount: 900, frequency: "QUARTERLY" });
+    expect(postedForm(mocks.createRecurringTemplateAction)).toMatchObject({ amount: "900", frequency: "QUARTERLY" });
+  });
+
   it("marks handled and undoes it through the acknowledge actions", async () => {
     await call("set_recurring_item_handled", { itemId: "r1", handled: true });
     await call("set_recurring_item_handled", { itemId: "r1", handled: false });

@@ -27,6 +27,7 @@ import { isRefund } from "@/lib/refund-calc";
 import { remainingDue } from "@/lib/settle-up-calc";
 import type { ActionState } from "@/lib/actions/auth";
 import type { BudgetDict } from "@/components/budget/budget-dict";
+import { FREQUENCY_LABEL_KEY } from "@/components/budget/frequency-select";
 import type { CategoryRow } from "@/components/budget/category-manager";
 import type { Locale } from "@/lib/i18n/get-dictionary";
 import { useBudgetMoneyFormat } from "@/components/budget/hide-amounts-context";
@@ -110,12 +111,6 @@ const ALL_CATEGORIES = "__all__";
 
 // Never subscribes: the day only matters at render, see TransactionList.
 const subscribeNever = () => () => {};
-
-const frequencyLabelKey = {
-  WEEKLY: "frequencyWeekly",
-  MONTHLY: "frequencyMonthly",
-  YEARLY: "frequencyYearly",
-} as const satisfies Record<NonNullable<TransactionRow["recurrenceFrequency"]>, keyof BudgetDict>;
 
 export function TransactionList({
   transactions,
@@ -273,7 +268,7 @@ export function TransactionList({
         {row.isRecurring && row.recurrenceFrequency && (
           <Badge variant="secondary" className="gap-1">
             <Repeat className="size-3" />
-            {dict[frequencyLabelKey[row.recurrenceFrequency]]}
+            {dict[FREQUENCY_LABEL_KEY[row.recurrenceFrequency]]}
           </Badge>
         )}
         {row.splits.length > 0 && (

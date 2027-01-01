@@ -565,6 +565,18 @@ describe("createPersonalTransactionAction", () => {
     expect(transactionCreateMock).not.toHaveBeenCalled();
   });
 
+  it("saves 'this repeats' every 3 months (GAP-116)", async () => {
+    categoryFindFirstMock.mockResolvedValue({ id: "cat-1", type: "EXPENSE" });
+    transactionCreateMock.mockResolvedValue({ id: "tx-1" });
+
+    await createPersonalTransactionAction({}, formData({ ...base, isRecurring: "on", recurrenceFrequency: "QUARTERLY" }));
+
+    expect(transactionCreateMock.mock.calls[0][0].data).toMatchObject({
+      isRecurring: true,
+      recurrenceFrequency: "QUARTERLY",
+    });
+  });
+
   it("requires a frequency when isRecurring is checked", async () => {
     categoryFindFirstMock.mockResolvedValue({ id: "cat-1", type: "EXPENSE" });
 
@@ -804,6 +816,17 @@ describe("personal recurring templates", () => {
 
     expect(result.error).toBe("Category not found");
     expect(recurringTemplateCreateMock).not.toHaveBeenCalled();
+  });
+
+  it("createPersonalRecurringTemplateAction saves a quarterly item (GAP-116)", async () => {
+    categoryFindFirstMock.mockResolvedValue({ id: "cat-1", type: "EXPENSE" });
+    recurringTemplateCreateMock.mockResolvedValue({});
+
+    await createPersonalRecurringTemplateAction({}, formData({ ...templateBase, frequency: "QUARTERLY" }));
+
+    expect(recurringTemplateCreateMock).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ frequency: "QUARTERLY" }) }),
+    );
   });
 
   it("updatePersonalRecurringTemplateAction returns 'Recurring item not found' for another user's template (IDOR guard)", async () => {

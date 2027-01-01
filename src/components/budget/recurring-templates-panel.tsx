@@ -25,6 +25,7 @@ import { useBudgetRequestFailed } from "@/components/budget/budget-form";
 import { format } from "@/lib/i18n/format";
 import type { ActionState } from "@/lib/actions/auth";
 import type { BudgetDict } from "@/components/budget/budget-dict";
+import { FREQUENCY_LABEL_KEY } from "@/components/budget/frequency-select";
 import type { CategoryRow } from "@/components/budget/category-manager";
 import type { Locale } from "@/lib/i18n/get-dictionary";
 import { useBudgetMoneyFormat } from "@/components/budget/hide-amounts-context";
@@ -46,12 +47,6 @@ export type RecurringTemplateListRow = RecurringTemplateRow & {
 };
 
 export type PausedRecurringTemplateRow = RecurringTemplateRow & { categoryName: string };
-
-const frequencyLabelKey = {
-  WEEKLY: "frequencyWeekly",
-  MONTHLY: "frequencyMonthly",
-  YEARLY: "frequencyYearly",
-} as const satisfies Record<RecurringTemplateRow["frequency"], keyof BudgetDict>;
 
 // The recurring half of the Setup tab's Bills & income card
 // (bills-and-income-panel.tsx), which owns the heading and the one Add
@@ -228,7 +223,7 @@ function TemplateRow({
   onMarkAccountedFor?: () => void;
   paused?: boolean;
 }) {
-  const frequencyLabel = dict[frequencyLabelKey[template.frequency]];
+  const frequencyLabel = dict[FREQUENCY_LABEL_KEY[template.frequency]];
   // Phone pass (Oct 2026), P5: one visible action plus a "More" menu, on
   // one line. Five buttons (log, mark, edit, pause, delete) used to wrap,
   // stranding pause and delete on a second line under the pencil, with

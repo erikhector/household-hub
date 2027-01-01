@@ -29,7 +29,7 @@
 // exclusive, since two lines for the same product on one receipt are
 // normal here. Nothing is written until Apply.
 
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Camera, ImageUp, Loader2, Plus, Trash2 } from "lucide-react";
@@ -54,6 +54,7 @@ import type { ReceiptLine } from "@/components/shopping/read-receipt-photo";
 import { ReceiptReviewError } from "@/components/shopping/receipt-review-error";
 import { useReceiptScan } from "@/components/shopping/use-receipt-scan";
 import { ACTIVE_MODE_CLASS } from "@/components/shopping/active-mode-class";
+import { clearSharedReceipt } from "@/lib/shopping/shared-receipt";
 import { findInventoryMatches } from "@/lib/item-matching";
 import { isAutoAccepted, matchReceiptLines } from "@/lib/shopping/receipt-match";
 import type { ItemAliasLike } from "@/lib/item-alias";
@@ -98,6 +99,21 @@ type ReviewRow = {
   typed?: boolean;
 };
 
+/** GAP-117: the photo as it was shared. The ref owns the object URL, so it's
+ * released when the picture goes. */
+function SharedPhoto({ photo, alt }: { photo: File; alt: string }) {
+  const show = useCallback(
+    (img: HTMLImageElement) => {
+      const url = URL.createObjectURL(photo);
+      img.src = url;
+      return () => URL.revokeObjectURL(url);
+    },
+    [photo],
+  );
+  // eslint-disable-next-line @next/next/no-img-element -- a photo on this device, nothing for next/image to optimise
+  return <img ref={show} alt={alt} className="max-h-[45dvh] w-full rounded-md object-contain" />;
+}
+
 export function RegisterReceiptDialog({
   inventoryItems,
   units,
@@ -106,6 +122,7 @@ export function RegisterReceiptDialog({
   locale,
   aliases = [],
   defaultMenuOpen = false,
+  sharedPhoto: initialSharedPhoto = null,
 }: {
   inventoryItems: InventoryItemOption[];
   units: string[];
@@ -118,9 +135,13 @@ export function RegisterReceiptDialog({
   /** PERF-40: LazyRegisterReceipt shows a stand-in button until this chunk
    * is loaded; the tap that asked for it mounts this with the menu open. */
   defaultMenuOpen?: boolean;
+  /** GAP-117: a photo shared from another app. The dialog mounts open on it,
+   * and only "Read receipt" sends it to the scan. */
+  sharedPhoto?: File | null;
 }) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initialSharedPhoto !== null);
+  const [sharedPhoto, setSharedPhoto] = useState(initialSharedPhoto);
   const receiptScan = useReceiptScan(dict);
   const { phase, errorMessage, errorCount, reportError } = receiptScan;
   const [attemptedApply, setAttemptedApply] = useState(false);
@@ -152,8 +173,17 @@ export function RegisterReceiptDialog({
     reset();
   }
 
+  /** The shared photo has been read, replaced or dismissed: the copy on the
+   * device goes too, or the next visit would offer it again. */
+  function discardSharedPhoto() {
+    if (!sharedPhoto) return;
+    setSharedPhoto(null);
+    void clearSharedReceipt();
+  }
+
   function reset() {
     receiptScan.reset();
+    discardSharedPhoto();
     setAttemptedApply(false);
     setRows([]);
     setShowAccepted(false);
@@ -202,6 +232,7 @@ export function RegisterReceiptDialog({
    * dropped when applying, so one left over costs nothing. */
   function startManualEntry() {
     setRows([blankRow()]);
+    discardSharedPhoto();
     receiptScan.reviewByHand();
   }
 
@@ -455,16 +486,21 @@ export function RegisterReceiptDialog({
     );
   }
 
+  function scanPhoto(file: File) {
+    void receiptScan.scan(file, (lines, detectedCurrency) => {
+      setCurrency(detectedCurrency);
+      setRows(buildRows(lines));
+      discardSharedPhoto();
+    });
+  }
+
   function onFileSelected(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (file) {
       reset();
       setOpen(true);
-      void receiptScan.scan(file, (lines, detectedCurrency) => {
-        setCurrency(detectedCurrency);
-        setRows(buildRows(lines));
-      });
+      scanPhoto(file);
     }
   }
 
@@ -528,6 +564,13 @@ export function RegisterReceiptDialog({
             <DialogTitle>{dict.dialogTitle}</DialogTitle>
           </DialogHeader>
 
+          {phase === "idle" && sharedPhoto && (
+            <div className="flex flex-col gap-3">
+              <p className="text-sm text-muted-foreground">{dict.sharedPhotoHint}</p>
+              <SharedPhoto photo={sharedPhoto} alt={dict.sharedPhotoAlt} />
+            </div>
+          )}
+
           {phase === "analyzing" && (
             <div className="flex flex-col items-center gap-3 py-8 text-center text-sm text-muted-foreground">
               <Loader2 className="size-6 animate-spin" />
@@ -548,6 +591,13 @@ export function RegisterReceiptDialog({
               <Button type="button" onClick={startManualEntry}>
                 {dict.enterByHand}
               </Button>
+              {/* GAP-117: a lost signal or a busy reader isn't the photo's
+                  fault, so the shared one can be read again as it is. */}
+              {sharedPhoto && (
+                <Button type="button" variant="outline" onClick={() => scanPhoto(sharedPhoto)}>
+                  {dict.readReceipt}
+                </Button>
+              )}
               <DropdownMenu>
                 <DropdownMenuTrigger render={<Button type="button" variant="outline">{dict.tryAgain}</Button>} />
                 <DropdownMenuContent align="start">
@@ -645,6 +695,11 @@ export function RegisterReceiptDialog({
             >
               {dict.cancel}
             </Button>
+            {phase === "idle" && sharedPhoto && (
+              <Button type="button" onClick={() => scanPhoto(sharedPhoto)}>
+                {dict.readReceipt}
+              </Button>
+            )}
             {(phase === "review" || phase === "applying") && (
               <Button
                 type="button"

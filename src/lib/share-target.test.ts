@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveShareTarget } from "./share-target";
+import { resolveShareTarget, skipShareRedirect } from "./share-target";
 
 describe("resolveShareTarget", () => {
   it("sends a shared link to the recipe import", () => {
@@ -54,6 +54,24 @@ describe("resolveShareTarget", () => {
       expect(target.length).toBeLessThan(5000);
       // Still decodes cleanly: the cut never lands inside an escape.
       expect(() => decodeURIComponent(target.split("=")[1])).not.toThrow();
+    }
+  });
+});
+
+describe("skipShareRedirect", () => {
+  it("turns a share's address into the page it opens", () => {
+    expect(skipShareRedirect("/dashboard/share?url=https%3A%2F%2Fexample.com%2Fsoup")).toBe(
+      "/dashboard/meal-planning?tab=recipes&importUrl=https%3A%2F%2Fexample.com%2Fsoup",
+    );
+    expect(skipShareRedirect("/dashboard/share?text=Milk%0AEggs?")).toBe(
+      "/dashboard/shopping-list?pasteText=Milk%0AEggs%3F",
+    );
+    expect(skipShareRedirect("/dashboard/share")).toBe("/dashboard");
+  });
+
+  it("leaves every other path alone", () => {
+    for (const path of ["/dashboard", "/dashboard/shared?text=Milk", "/join/abc?x=1", "/dashboard/shopping-list"]) {
+      expect(skipShareRedirect(path)).toBe(path);
     }
   });
 });

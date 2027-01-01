@@ -8,9 +8,13 @@
 // (PersonalRecurringTemplate) — callers just map their Prisma rows into the
 // shapes below first.
 
-import { pad2, periodBounds, periodKeyOf, periodLabelDate, toMonthKey } from "@/lib/budget-date-utils";
+import { addMonths, pad2, periodBounds, periodKeyOf, periodLabelDate, toMonthKey } from "@/lib/budget-date-utils";
 
-export type TemplateFrequency = "WEEKLY" | "MONTHLY" | "YEARLY";
+/** Every cadence a recurring item can have, shortest first: what the budgets'
+ * forms and assistant tools accept. */
+export const TEMPLATE_FREQUENCIES = ["WEEKLY", "MONTHLY", "QUARTERLY", "YEARLY"] as const;
+
+export type TemplateFrequency = (typeof TEMPLATE_FREQUENCIES)[number];
 
 /**
  * ISO 8601 week number for a date: weeks start Monday, and week 1 is the
@@ -33,18 +37,28 @@ function getIsoWeek(date: Date): { isoYear: number; week: number } {
 
 /**
  * The period a date falls into for a given frequency, as a stable, sortable
- * string: "YYYY-MM" for MONTHLY, "YYYY" for YEARLY, ISO-week "YYYY-Www" for
- * WEEKLY. Two dates share a period iff this returns the same string.
+ * string: "YYYY-MM" for MONTHLY, "YYYY-Qn" for QUARTERLY, "YYYY" for YEARLY,
+ * ISO-week "YYYY-Www" for WEEKLY. Two dates share a period iff this returns the same string.
  *
  * UX-134: `startDay` is the household's budget month start day. A MONTHLY
  * period is then the budget period (25 Sep to 24 Oct is "2026-10" with day
  * 25, see budget-date-utils.ts). WEEKLY and YEARLY stay on ISO weeks and
  * calendar years: a payday doesn't move a week, and a yearly bill's year is
  * the year it is paid in.
+ *
+ * GAP-116: a QUARTERLY period is three budget months, so it does follow
+ * `startDay`: 3 Oct and 25 Sep are both "2026-Q4" with day 25. The pages read
+ * a status from the viewed period's first day, so a quarter that ignored the
+ * start day would look for Q3 in October's view (it starts on 25 Sep) while
+ * the bill logged on 3 Oct was Q4, and the bill would stay Due.
  */
 export function getPeriodKey(date: Date, frequency: TemplateFrequency, startDay: number = 1): string {
   if (frequency === "YEARLY") return String(date.getFullYear());
   if (frequency === "MONTHLY") return periodKeyOf(date, startDay);
+  if (frequency === "QUARTERLY") {
+    const label = periodLabelDate(date, startDay);
+    return `${label.getFullYear()}-Q${Math.floor(label.getMonth() / 3) + 1}`;
+  }
   const { isoYear, week } = getIsoWeek(date);
   return `${isoYear}-W${pad2(week)}`;
 }
@@ -60,8 +74,8 @@ export function getPeriodKey(date: Date, frequency: TemplateFrequency, startDay:
  *
  * Keys compare as strings: "YYYY-MM" (MONTHLY) is bounded by the month of
  * `lookbackStart` (with a payday start day that is at most one month looser
- * than the period key, never tighter); "YYYY" and "YYYY-Www" keys of the
- * viewed period always start with a later year than the bound's year (the
+ * than the period key, never tighter); "YYYY", "YYYY-Qn" and "YYYY-Www" keys
+ * of the viewed period always start with a later year than the bound's year (the
  * window is a full 12 months back), so `gte` keeps them.
  */
 export function ackPeriodKeyWindow(lookbackStart: Date): { gte: string } {
@@ -86,6 +100,16 @@ export function getPeriodBounds(
   const day = date.getDate();
   if (frequency === "YEARLY") return { start: new Date(y, 0, 1), end: new Date(y + 1, 0, 1) };
   if (frequency === "MONTHLY") return periodBounds(periodKeyOf(date, startDay), startDay);
+  if (frequency === "QUARTERLY") {
+    // From the start of the quarter's first budget month to the end of its
+    // third: 25 Sep to 24 Dec for Q4 with start day 25.
+    const label = periodLabelDate(date, startDay);
+    const first = new Date(label.getFullYear(), Math.floor(label.getMonth() / 3) * 3, 1);
+    return {
+      start: periodBounds(toMonthKey(first), startDay).start,
+      end: periodBounds(toMonthKey(addMonths(first, 2)), startDay).end,
+    };
+  }
   // ISO weeks start Monday. Built from calendar components (not +7*24h) so a
   // DST change inside the week doesn't shift the boundary off midnight.
   const daysSinceMonday = (date.getDay() + 6) % 7;
@@ -97,13 +121,14 @@ export function getPeriodBounds(
 
 /**
  * A template's amount converted to its per-month equivalent, so
- * WEEKLY/MONTHLY/YEARLY templates can be summed on one scale (see
+ * templates of every frequency can be summed on one scale (see
  * computeFixedMonthlySummary below): a WEEKLY amount is scaled by 52/12
- * weeks-per-month and a YEARLY amount is divided by 12; MONTHLY passes
- * through unchanged.
+ * weeks-per-month, a QUARTERLY one divided by 3 and a YEARLY one by 12;
+ * MONTHLY passes through unchanged.
  */
 export function monthlyEquivalentAmount(amount: number, frequency: TemplateFrequency): number {
   if (frequency === "WEEKLY") return (amount * 52) / 12;
+  if (frequency === "QUARTERLY") return amount / 3;
   if (frequency === "YEARLY") return amount / 12;
   return amount;
 }
@@ -234,7 +259,7 @@ export type RecurringBreakdownItem = {
   id: string;
   name: string;
   /** monthlyEquivalentAmount(amount, frequency) — comparable across
-   * WEEKLY/MONTHLY/YEARLY templates, same scale as computeFixedMonthlySummary. */
+   * templates of every frequency, same scale as computeFixedMonthlySummary. */
   monthlyAmount: number;
 };
 
@@ -344,7 +369,8 @@ export function computeTemplateStatuses<T extends RecurringTemplateInput>({
    * period. */
   monthEnd: Date;
   /** UX-134: the household's budget month start day, so a MONTHLY template
-   * is "posted" by a transaction in the same budget period. `referenceDate`
+   * is "posted" by a transaction in the same budget period (and a QUARTERLY
+   * one by a transaction in the same three). `referenceDate`
    * is the period's start, which sits in the period either way. */
   startDay?: number;
 }): TemplateStatusRow<T>[] {

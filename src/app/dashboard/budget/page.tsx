@@ -71,6 +71,7 @@ import {
   computeRecurringBreakdown,
   computeRecurringMonthlyTotals,
   computeTemplateStatuses,
+  getPeriodBounds,
 } from "@/lib/recurring-template-calc";
 import {
   addMonths,
@@ -184,6 +185,7 @@ async function BudgetTabsSection({
   currentMonthKey,
   startDay,
   recurringLookbackStart,
+  recurringLookbackEnd,
   trendWindowStart,
   trendWindowEnd,
   now,
@@ -207,6 +209,7 @@ async function BudgetTabsSection({
   currentMonthKey: string;
   startDay: number;
   recurringLookbackStart: Date;
+  recurringLookbackEnd: Date;
   trendWindowStart: Date;
   trendWindowEnd: Date;
   now: Date;
@@ -239,6 +242,7 @@ async function BudgetTabsSection({
     monthStart,
     monthEnd,
     recurringLookbackStart,
+    recurringLookbackEnd,
     trendWindowStart,
     trendWindowEnd,
   });
@@ -893,6 +897,7 @@ export default async function BudgetPage(props: PageProps<"/dashboard/budget">) 
   // so BudgetTabsSection doesn't need to recompute them itself.
   const keyMonthsAgo = (key: string, months: number) => toMonthKey(addMonths(parseMonthKey(key), -months));
   const recurringLookbackStart = periodBounds(keyMonthsAgo(monthKey, RECURRING_LOOKBACK_MONTHS), startDay).start;
+  const recurringLookbackEnd = getPeriodBounds(monthStart, "QUARTERLY", startDay).end;
   const trendWindowStart = periodBounds(keyMonthsAgo(currentMonthKey, MAX_FIXED_TREND_MONTHS - 1), startDay).start;
   const trendWindowEnd = periodBounds(currentMonthKey, startDay).end;
 
@@ -937,6 +942,7 @@ export default async function BudgetPage(props: PageProps<"/dashboard/budget">) 
               currentMonthKey={currentMonthKey}
               startDay={startDay}
               recurringLookbackStart={recurringLookbackStart}
+              recurringLookbackEnd={recurringLookbackEnd}
               trendWindowStart={trendWindowStart}
               trendWindowEnd={trendWindowEnd}
               now={now}

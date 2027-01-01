@@ -65,8 +65,9 @@ self.addEventListener("notificationclick", (event) => {
 // scope-sized reach instead: never show the browser's bare connection-error
 // page for a full page load. Full-page navigations get that fallback; the
 // only other things the worker touches are `/_next/static/*` (see "Hashed
-// static assets" below) and, since UX-36, a copy of the last shopping list
-// page opened (see "Shopping list pages" below). RSC data fetches, API routes and server actions
+// static assets" below), since UX-36 a copy of the last shopping list
+// page opened (see "Shopping list pages" below), and since GAP-117 what the
+// phone's share sheet POSTs (see "Shares" below). RSC data fetches, API routes and server actions
 // pass straight through untouched, network-only.
 const OFFLINE_CACHE_NAME = "squirrel-offline-v1";
 const OFFLINE_CACHE_URL = "/~offline-fallback";
@@ -229,6 +230,72 @@ async function networkFirstShoppingList(event, url) {
   }
 }
 
+// --- Shares from other apps (GAP-117) ------------------------------------------
+//
+// The manifest's `share_target` POSTs a shared link, text or receipt photo to
+// SHARE_POST_PATH. Answered here so a photo never has to leave the phone: it
+// waits in this worker's cache until the shopping lists page shows it in the
+// receipt dialog, and only the user's tap there sends it to be read. That
+// also carries it through a login. The page deletes it once it's read or
+// dismissed, and signing out does too (src/lib/sign-out-cleanup.ts).
+//
+// Keep the names in sync with src/lib/share-target.ts, shared-receipt.ts and
+// SHARED_RECEIPT_CACHE_NAME in src/lib/cookie-inventory.ts (which lists the
+// cache on the privacy page). service-worker.test.ts checks that this and the
+// route handler, which answers when no worker runs, send a link or text to the
+// same place.
+const SHARE_POST_PATH = "/api/share-target";
+const SHARE_PATH = "/dashboard/share";
+const SHARE_FILE_FIELD = "receipt";
+const SHARE_MAX_ENCODED_LENGTH = 4000;
+const RECEIPT_PATH = "/dashboard/shopping-list";
+const SHARED_RECEIPT_CACHE_NAME = "squirrel-shared-receipt-v1";
+const SHARED_RECEIPT_URL = "/~shared-receipt";
+
+// Whole characters up to the cap, so the redirect stays inside header limits.
+function capShared(value) {
+  let out = "";
+  let size = 0;
+  for (const ch of typeof value === "string" ? value.trim() : "") {
+    size += encodeURIComponent(ch).length;
+    if (size > SHARE_MAX_ENCODED_LENGTH) break;
+    out += ch;
+  }
+  return out;
+}
+
+async function shareDestination(request) {
+  let form;
+  try {
+    form = await request.formData();
+  } catch {
+    return SHARE_PATH;
+  }
+  const photo = form
+    .getAll(SHARE_FILE_FIELD)
+    .find((value) => typeof value !== "string" && value.size > 0 && value.type.startsWith("image/"));
+  if (photo) {
+    try {
+      const cache = await caches.open(SHARED_RECEIPT_CACHE_NAME);
+      await cache.put(SHARED_RECEIPT_URL, new Response(photo, { headers: { "Content-Type": photo.type } }));
+      return RECEIPT_PATH;
+    } catch {
+      // No room on the device: the page asks for the photo instead.
+      return `${RECEIPT_PATH}?sharedPhoto=lost`;
+    }
+  }
+  const query = ["url", "text"].flatMap((name) => {
+    const value = capShared(form.get(name));
+    return value ? [`${name}=${encodeURIComponent(value)}`] : [];
+  });
+  return query.length > 0 ? `${SHARE_PATH}?${query.join("&")}` : SHARE_PATH;
+}
+
+async function handleShare(request) {
+  // 303: the browser follows with a GET, never a second POST.
+  return Response.redirect(new URL(await shareDestination(request), self.location.origin).href, 303);
+}
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     Promise.all([
@@ -254,6 +321,14 @@ self.addEventListener("fetch", (event) => {
     const url = new URL(request.url);
     if (url.origin === self.location.origin && url.pathname.startsWith(STATIC_PATH_PREFIX)) {
       event.respondWith(handleStatic(event));
+      return;
+    }
+  }
+
+  if (request.method === "POST") {
+    const url = new URL(request.url);
+    if (url.origin === self.location.origin && url.pathname === SHARE_POST_PATH) {
+      event.respondWith(handleShare(request));
       return;
     }
   }

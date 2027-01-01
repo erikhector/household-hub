@@ -1073,6 +1073,105 @@ describe("loadPersonalBudgetPosition", () => {
       expect(position.sharedDueRows).toEqual([]);
     });
 
+    // GAP-116: with the month starting on the 25th, January begins on 25 Dec
+    // and its quarter ends on 24 Mar, past the calendar year it starts in.
+    describe("a QUARTERLY bill with start day 25", () => {
+      const water = {
+        id: "tpl-water",
+        name: "Water",
+        categoryId: "pc-home",
+        category: { name: "Home" },
+        amount: 900,
+        type: "EXPENSE",
+        frequency: "QUARTERLY",
+        active: true,
+        createdAt: new Date(2026, 0, 1),
+      };
+      const salary = datedTx("Salary", "pc-salary", "INCOME", 5000, new Date(2026, 11, 26));
+      const paidOn = (date: Date) => ({
+        ...datedTx("Water", "pc-home", "EXPENSE", 900, date),
+        recurringTemplateId: "tpl-water",
+      });
+      const loadJanuary = () =>
+        loadPersonalBudgetPosition({
+          userId: "user-1",
+          monthStart: new Date(2026, 11, 25),
+          monthEnd: new Date(2027, 0, 25),
+          sharedLabel: "Shared",
+          now: new Date(2026, 11, 28, 12),
+          startDay: 25,
+        });
+
+      it("reads to the quarter's end, and is due until a bill in it is logged", async () => {
+        quietDefaults(false);
+        personalTemplateFindManyMock.mockResolvedValue([water]);
+
+        // Q4's payment doesn't cover Q1.
+        setPersonalTransactions([salary, paidOn(new Date(2026, 11, 20))]);
+        const due = await loadJanuary();
+        expect(due.templateStatusRows[0]).toMatchObject({ periodKey: "2027-Q1", status: "due" });
+        expect(due.safeToSpend).toBe(4100);
+
+        setPersonalTransactions([salary, paidOn(new Date(2027, 1, 10))]);
+        const paid = await loadJanuary();
+        expect(paid.templateStatusRows[0].status).toBe("posted");
+        expect(paid.safeToSpend).toBe(5000);
+
+        const window = personalTransactionFindManyMock.mock.calls.at(-1)![0].where.date;
+        expect(window.lt).toEqual(new Date(2027, 2, 25));
+      });
+
+      it("reads a shared bill to the end of its own household's quarter", async () => {
+        // The user's months are calendar ones, the household's start on the
+        // 25th: on 28 Dec the household is already in Q1.
+        setPersonalTransactions([]);
+        quietDefaults(true);
+        householdMemberFindManyMock.mockResolvedValue([
+          { id: "m-me", household: { id: "h1", name: "Home", budgetMonthStartDay: 25 } },
+        ]);
+        templateSplitFindManyMock.mockResolvedValue([
+          {
+            householdMemberId: "m-me",
+            recurringTemplateId: "tpl-water",
+            amountOwed: 450,
+            recurringTemplate: {
+              ...water,
+              householdId: "h1",
+              splits: [
+                { householdMemberId: "m-me", amountOwed: 450 },
+                { householdMemberId: "m-p", amountOwed: 450 },
+              ],
+            },
+          },
+        ]);
+        setSettlements([]);
+        const loadDecember = () =>
+          loadPersonalBudgetPosition({
+            userId: "user-1",
+            monthStart: new Date(2026, 11, 1),
+            monthEnd: new Date(2027, 0, 1),
+            sharedLabel: "Shared",
+            now: new Date(2026, 11, 28, 12),
+          });
+
+        setBills([]);
+        expect((await loadDecember()).sharedDueRows.map((r) => r.amount)).toEqual([450]);
+
+        setBills([
+          {
+            id: "water-feb",
+            amount: 900,
+            type: "EXPENSE",
+            date: new Date(2027, 1, 1),
+            recurringTemplateId: "tpl-water",
+            category: { name: "Home" },
+            splits: [split("m-me", "Me", 450, 450), split("m-p", "Partner", 450, 450)],
+          },
+        ]);
+        expect((await loadDecember()).sharedDueRows).toEqual([]);
+      });
+    });
+
     describe("shared debts", () => {
       // Years of settled bills, one old bill still open and an old repayment:
       // owedFromEarlier must equal what the full history gives.
