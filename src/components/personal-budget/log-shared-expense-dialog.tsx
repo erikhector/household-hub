@@ -58,6 +58,7 @@ import { FieldError, fieldErrorId } from "@/components/auth/field-error";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
 import { parseMoney } from "@/lib/decimal-input";
 import type { BudgetMoneyFormat } from "@/lib/currency";
+import type { TemplateFrequency } from "@/lib/recurring-template-calc";
 
 /** `defaultSplitWeight` (GAP-93) seeds a new split's shares. */
 type ShareableHouseholdMember = SplitSeedMember & { displayName: string };
@@ -85,7 +86,7 @@ export type SharedExpensePrefill = {
   /** The template's full expected amount (not this user's share). */
   amount: number;
   description: string;
-  frequency: "WEEKLY" | "MONTHLY" | "YEARLY";
+  frequency: TemplateFrequency;
   /** Per-member shares saved on the template, keyed by HouseholdMember id. */
   splits: Record<string, number>;
 };

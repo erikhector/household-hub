@@ -609,7 +609,7 @@ export function registerBudgetTools(server: McpServer) {
     {
       title: "Create a recurring budget item",
       description:
-        "Adds a recurring item (a bill, income or saving that comes back every week, month or year) to the household budget. Its category's type decides which.",
+        "Adds a recurring item (a bill, income or saving that comes back every week, month, quarter (three budget months) or year) to the household budget. Its category's type decides which.",
       inputSchema: {
         name: z.string().min(1).max(120),
         categoryId: z.string(),

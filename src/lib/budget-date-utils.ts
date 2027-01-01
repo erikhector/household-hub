@@ -120,10 +120,13 @@ export function periodRangeLabel(key: string, startDay: number, locale: string):
 // month to estimate a bill that hasn't posted yet, and the latter needs a
 // YEARLY RecurringTemplate's whole calendar year to tell whether it's
 // already been paid (see SCALE-F, BACKLOG.md). 12 months covers every
-// WEEKLY/MONTHLY/YEARLY cadence in the common case — a YEARLY template paid
+// WEEKLY/MONTHLY/QUARTERLY/YEARLY cadence in the common case — a YEARLY template paid
 // *later* in the same calendar year than the month being viewed is the one
 // edge case this trades away, the same trade-off the budget page's
 // MAX_FIXED_TREND_MONTHS already makes for its fixed-cost trend chart.
+// A quarter is short enough not to trade away (GAP-116): the household
+// loaders read on to the end of the viewed month's quarter, so a bill paid in
+// November isn't Due when looking back at October.
 // GAP-21's category rollover reads the same window: its carry never reaches
 // further back than January of the viewed month's year (at most 11 months;
 // see src/lib/budget-rollover-calc.ts), so it needs no query of its own.

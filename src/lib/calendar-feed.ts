@@ -119,9 +119,9 @@ function dayKey(date: Date): string {
  * reads the plan; it goes in the event's DESCRIPTION.
  *
  * Bills only appear when they have a concrete due day, which today means a
- * MONTHLY template with `dayOfMonth` set. WEEKLY and YEARLY templates have no
- * due day in the schema (dayOfMonth is ignored for them), and inventing one
- * from createdAt would put a bill on a day nobody chose.
+ * MONTHLY template with `dayOfMonth` set. WEEKLY, QUARTERLY and YEARLY
+ * templates have no due day in the schema (dayOfMonth is ignored for them),
+ * and inventing one from createdAt would put a bill on a day nobody chose.
  *
  * Callers pass only active EXPENSE templates and meals already inside
  * [from, to]; meals are filtered again here so the window is enforced in one

@@ -28,7 +28,7 @@ import { prisma } from "@/lib/prisma";
 import { categoryTotals } from "@/lib/budget/category-totals";
 import type { SharedPostedRow } from "@/components/budget/transaction-list";
 import type { SharedDueRow } from "@/components/budget/due-recurring-widget";
-import { ackPeriodKeyWindow, computeTemplateStatuses } from "@/lib/recurring-template-calc";
+import { ackPeriodKeyWindow, computeTemplateStatuses, getPeriodBounds } from "@/lib/recurring-template-calc";
 import { normalizeStartDay } from "@/lib/budget-date-utils";
 import {
   computeSafeToSpend,
@@ -154,14 +154,16 @@ export async function loadPersonalBudgetPosition({
   // PERF-2: the viewed period's rows for the list and totals, plus a trailing
   // window behind them for the calcs that need to see further than the
   // period — see LOOKBACK_MONTHS. The window ends at the later of the
-  // period's end and the end of the calendar year the period starts in,
+  // end of the calendar year the period starts in and the end of its quarter,
   // since a YEARLY template counts as posted by a bill logged anywhere in
-  // that year (getPeriodKey); nothing else reads a row dated after the
-  // period. A calendar-month floor can only reach further back than a
+  // that year and a QUARTERLY one by a bill anywhere in its three budget
+  // months (getPeriodKey), which with a payday start day can begin in
+  // December (GAP-116); nothing else reads a row dated after the period. A calendar-month floor can only reach further back than a
   // payday period's start would.
   const lookbackStart = new Date(monthStart.getFullYear(), monthStart.getMonth() - LOOKBACK_MONTHS, 1);
   const yearEnd = new Date(monthStart.getFullYear() + 1, 0, 1);
-  const lookbackEnd = yearEnd > monthEnd ? yearEnd : monthEnd;
+  const quarterEnd = getPeriodBounds(monthStart, "QUARTERLY", startDay).end;
+  const lookbackEnd = yearEnd > quarterEnd ? yearEnd : quarterEnd;
   const [monthTransactions, lookbackTransactions, recurringTemplates, recurringTemplateAcks, memberships, ownPlannedExpenses, limitedCategories] = await Promise.all([
     prisma.personalTransaction.findMany({
       where: { userId, date: { gte: monthStart, lt: monthEnd } },
@@ -472,13 +474,25 @@ export async function loadPersonalBudgetPosition({
     sharedTemplates.push({ template, householdMemberId: memberId, amountOwed: mine.amountOwed, splits });
   }
   const sharedTemplateIds = sharedTemplates.map((s) => s.template.id);
+  // UX-134: each shared template is judged on its own household's budget
+  // periods; see the status rows below for why, and for the reference date.
+  const startDayByHousehold = new Map(
+    memberships.map((m) => [m.household.id, normalizeStartDay(m.household.budgetMonthStartDay)]),
+  );
+  const statusReferenceDate = now >= monthStart && now < monthEnd ? now : monthStart;
+  // GAP-116: so the window has to reach the end of each household's own
+  // quarter, which can be a later one than the user's (28 Dec is already the
+  // next year's Q1 for a household whose month starts on the 25th).
+  const sharedLookbackEnd = [...startDayByHousehold.values()]
+    .map((householdStartDay) => getPeriodBounds(statusReferenceDate, "QUARTERLY", householdStartDay).end)
+    .reduce((latest, end) => (end > latest ? end : latest), lookbackEnd);
   const [sharedTemplateTransactions, sharedTemplateAcks] = await Promise.all([
     sharedTemplateIds.length > 0
       ? prisma.transaction.findMany({
           // Only the window around the viewed period: a bill counts as
-          // posted by sharing the template's period (week, month or year of
-          // the reference date), which never reaches outside it.
-          where: { recurringTemplateId: { in: sharedTemplateIds }, date: { gte: lookbackStart, lt: lookbackEnd } },
+          // posted by sharing the template's period (week, month, quarter or
+          // year of the reference date), which never reaches outside it.
+          where: { recurringTemplateId: { in: sharedTemplateIds }, date: { gte: lookbackStart, lt: sharedLookbackEnd } },
           select: { recurringTemplateId: true, date: true },
         })
       : Promise.resolve([]),
@@ -503,10 +517,6 @@ export async function loadPersonalBudgetPosition({
   // periods, which needn't match the household's, so the reference date is
   // today when it falls in the viewed period (matching the date "Log
   // payment" pre-fills) and the period's start otherwise.
-  const startDayByHousehold = new Map(
-    memberships.map((m) => [m.household.id, normalizeStartDay(m.household.budgetMonthStartDay)]),
-  );
-  const statusReferenceDate = now >= monthStart && now < monthEnd ? now : monthStart;
   const sharedTemplateStatusRows = [...new Set(startDayByHousehold.values())].flatMap((householdStartDay) =>
     computeTemplateStatuses({
       templates: sharedTemplates

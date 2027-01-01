@@ -591,7 +591,7 @@ export async function clickRowAction(
  * on the Setup tab (`?tab=manage`). */
 export async function addBillOrIncome(
   page: Page,
-  item: "Repeats every month or year" | "One-off bill" | "One-off income",
+  item: "Repeats regularly" | "One-off bill" | "One-off income",
 ) {
   const add = page
     .getByRole("main")

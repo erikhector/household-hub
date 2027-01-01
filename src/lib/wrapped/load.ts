@@ -12,6 +12,7 @@ import "server-only";
 // opened a handful of times around New Year.
 
 import { prisma } from "@/lib/prisma";
+import { toEventRecurrence } from "@/lib/household-events";
 import { computeWrapped, wrappedRange, type WrappedResult } from "@/lib/wrapped/wrapped-calc";
 
 export async function loadWrapped(householdId: string, year: number, now: Date, timeZone: string): Promise<WrappedResult> {
@@ -68,7 +69,7 @@ export async function loadWrapped(householdId: string, year: number, now: Date, 
     ),
     stockEvents: stockEvents.map((e) => ({ reason: e.reason, delta: e.delta, createdAt: e.createdAt, itemName: e.item.name })),
     completedTasks: completedTasks.flatMap((t) => (t.completedAt ? [{ completedAt: t.completedAt }] : [])),
-    events,
+    events: events.map((e) => ({ date: e.date, recurrence: toEventRecurrence(e.recurrence) })),
     transactions,
   });
 }

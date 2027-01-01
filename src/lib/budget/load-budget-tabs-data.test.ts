@@ -37,6 +37,8 @@ import { loadBudgetTabsData, loadUnsettledSplitBills } from "./load-budget-tabs-
 const monthStart = new Date("2026-10-01T00:00:00Z");
 const monthEnd = new Date("2026-11-01T00:00:00Z");
 const recurringLookbackStart = new Date("2025-11-01T00:00:00Z");
+// The end of the quarter October is in, later than its own (GAP-116).
+const recurringLookbackEnd = new Date("2027-01-01T00:00:00Z");
 const trendWindowStart = new Date("2025-11-01T00:00:00Z");
 const trendWindowEnd = new Date("2026-12-01T00:00:00Z");
 const input = {
@@ -44,6 +46,7 @@ const input = {
   monthStart,
   monthEnd,
   recurringLookbackStart,
+  recurringLookbackEnd,
   trendWindowStart,
   trendWindowEnd,
 };
@@ -90,7 +93,7 @@ describe("loadBudgetTabsData", () => {
     expect(wheres).toContainEqual({ householdId: "h1", date: { gte: monthStart, lt: monthEnd } });
     expect(wheres).toContainEqual({
       householdId: "h1",
-      date: { gte: recurringLookbackStart, lt: monthEnd },
+      date: { gte: recurringLookbackStart, lt: recurringLookbackEnd },
     });
     expect(wheres).toContainEqual({
       householdId: "h1",
