@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { insertHouseholdCategory, insertPersonalCategory } from "./budget-seed";
 import { unique, uniqueId, withDb } from "./db";
 import { E2E_HOUSEHOLD, E2E_USER } from "./seed";
@@ -126,7 +126,7 @@ for (const { budget, path } of BUDGETS) {
       await expectOnlyDueThisMonth(page);
 
       // --- Undo on Setup, with last month open --------------------------------
-      const row: Locator = page.getByRole("main").getByRole("listitem").filter({ has: more(page) });
+      const row = page.getByRole("main").getByRole("listitem").filter({ hasText: name });
       const undo = row.getByRole("button", { name: "Undo", exact: true });
       await open(page, lastMonth, "manage");
       await expectHydrated(undo);
