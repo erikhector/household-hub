@@ -104,6 +104,7 @@ export type BudgetDict = {
   frequencyLabel: string;
   frequencyMonthly: string;
   frequencyWeekly: string;
+  frequencyQuarterly: string;
   frequencyYearly: string;
   recurringLabel: string;
   // UX-179: the Add transaction sheet's "Repeats" switch.

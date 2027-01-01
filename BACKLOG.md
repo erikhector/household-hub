@@ -667,44 +667,10 @@ pages, plus Listonic, AnyList, Samsung Food and Actual Budget from search
 summaries, which showed nothing new and dated that we lack. Most of it is
 already here: recipes shared as text (GAP-43), pantry matching, and MCP
 tools. Not filed: Donetick's time away for a member (the question GAP-20
-already asks), and nutrition targets (a new area). Three gaps are left, all
-in logging what the household spends:
-
-- [ ] **GAP-116. Let a bill repeat every quarter** (impact: med, effort: M) —
-      a recurring item is weekly, monthly or yearly
-      (`src/app/dashboard/budget/recurring-actions.ts:24`,
-      `src/components/budget/recurring-template-dialog.tsx:64`), so a
-      quarterly water, waste or insurance bill has to be four yearly items or
-      a planned bill typed again each time. ezBookkeeping 1.6 repeats every N
-      days, and our own tasks repeat every 3 months (GAP-84). Add "Every 3
-      months" ("Var tredje månad") on both budgets, for templates and for a
-      transaction's "this repeats". A quarter is three *budget months*: the
-      "YYYY-Qn" key is the quarter of `periodKeyOf(date, startDay)`, and the
-      bounds run from the start of its first budget month to the end of its
-      third (start day 25: Q4 is 25 Sep to 24 Dec; start day 1: the calendar
-      quarter). Don't copy YEARLY, which ignores the start day: the budget
-      pages read a status from the first day of the viewed period
-      (`src/app/dashboard/budget/page.tsx:365`,
-      `src/lib/personal-budget-position.ts:659`), so with day 25 October
-      would look for Q3 while a bill logged or marked handled on 3 Oct is
-      Q4, and stay Due. YEARLY has that mismatch each January; leave it as
-      it is here. The personal budget loads transactions to the end of the
-      calendar year (`personal-budget-position.ts:164`), which has to reach
-      the quarter's end too (day 25: Q1 starts in December). In the monthly
-      summary the bill counts as a third of its amount. Adds a migration (one
-      value on the `RecurrenceFrequency` enum), so build it under Phase 2's
-      rules. It changes money totals: careful review. Household events share
-      that enum (`prisma/schema.prisma:1989`) and don't offer the new value.
-      The assistant tools do (`src/lib/mcp/tools/budget-shared.ts:12`).
-      Acceptance: calc tests in `src/lib/recurring-template-calc.test.ts` for
-      the key and the bounds at start days 1 and 25, across a year end too,
-      the monthly equivalent and the ack window; a calc test at start day 25
-      where a bill logged on 3 Oct, and one marked handled that day, is no
-      longer due in the October period (25 Sep to 24 Oct); Safe to spend
-      tests for a quarterly bill due and paid; an e2e spec adds a quarterly
-      900 bill, sees it due and 300 a month in the fixed costs, logs it, and
-      finds it no longer due after a reload, on desktop and mobile.
-
+already asks), and nutrition targets (a new area). Three gaps were left, all
+in logging what the household spends and all since built: GAP-116 (a bill
+every 3 months), GAP-117 (share a receipt photo) and GAP-118 (several
+expenses in a row).
 
 ## Needs a decision before building
 

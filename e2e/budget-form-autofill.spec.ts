@@ -49,7 +49,7 @@ test("budget dialogs turn autofill off and set the Enter key on the last field",
       await expect(dialog.getByLabel("Monthly limit")).toHaveAttribute("enterkeyhint", "done");
       await page.keyboard.press("Escape");
 
-      await addBillOrIncome(page, "Repeats every month or year");
+      await addBillOrIncome(page, "Repeats regularly");
       dialog = page.getByRole("dialog");
       await expectNoAutofill(dialog);
       await expect(dialog.getByLabel("Due day")).toHaveAttribute("enterkeyhint", "done");

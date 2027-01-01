@@ -29,7 +29,7 @@ import { isUniqueViolation } from "@/lib/prisma-errors";
 import { sendPushToHouseholdMembers } from "@/lib/push";
 import { isTimeZone } from "@/lib/time-zone";
 import { todayDayNumber } from "@/app/dashboard/tasks/task-due";
-import { dayNumberToDate, describeEventTime, dueReminderOccurrence, eventDayNumber } from "@/lib/household-events";
+import { dayNumberToDate, describeEventTime, dueReminderOccurrence, eventDayNumber, toEventRecurrence } from "@/lib/household-events";
 import { getDictionaryForLocale } from "@/lib/i18n/dictionaries";
 import { defaultLocale, isLocale } from "@/lib/i18n/locales";
 import { format } from "@/lib/i18n/format";
@@ -81,7 +81,10 @@ export async function syncEventReminders(householdId: string, now: Date = new Da
     const locale = isLocale(recipient.locale) ? recipient.locale : defaultLocale;
     const dict = getDictionaryForLocale(locale).calendar;
     for (const event of events) {
-      const occurrence = dueReminderOccurrence(event, recipient.today);
+      const occurrence = dueReminderOccurrence(
+        { ...event, recurrence: toEventRecurrence(event.recurrence) },
+        recipient.today,
+      );
       if (!occurrence) continue;
 
       try {
