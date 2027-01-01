@@ -104,6 +104,8 @@ test("adds a personal planned bill, counts it until paid, and keeps it off the h
   const txDialog = page.getByRole("dialog", { name: "Add transaction" });
   await expect(txDialog).toBeVisible();
   await expect(txDialog.getByLabel("Amount", { exact: true })).toHaveValue("1200");
+  // GAP-118: a bill is paid once, so there is no "another" to log.
+  await expect(txDialog.getByRole("button", { name: "Save & add another" })).toHaveCount(0);
   await txDialog.getByRole("button", { name: "Add transaction" }).click();
   await expect(txDialog).toBeHidden();
   await expect(page.getByText(`${name} marked as paid.`)).toBeVisible();
