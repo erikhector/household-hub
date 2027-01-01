@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.194.0",
+    "date": "2027-01-01",
+    "pr": 2676,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "Calendar events can now last several days. Add a last day to a holiday or a visit and it shows on every day it covers, and imported calendar files keep their longer events too.",
+      "sv": "Kalenderhändelser kan nu vara i flera dagar. Lägg till en sista dag för en semester eller ett besök så syns händelsen alla dagar den pågår. Längre händelser i importerade kalenderfiler behåller också sina dagar."
+    }
+  },
+  {
     "version": "0.193.0",
     "date": "2027-01-01",
     "pr": 2665,
