@@ -97,6 +97,51 @@ Parallel-safe except where noted.
 
 ### Dependencies
 
+- [ ] **DEPS-24. Clear the js-yaml and minimatch advisories** (impact: low, effort: S, own PR — lockfile only) —
+      the full `npm audit` reports one high, GHSA-2xrw-5p2q-h55j (js-yaml
+      4.0.0–4.3.2: uncontrolled resource consumption), in the 4.3.2 under
+      `eslint` > `@eslint/eslintrc`, dev only. It also reports three
+      moderate minimatch denial-of-service advisories (GHSA-p9q2-3w37-w9wr,
+      GHSA-69rp-mmxg-f33g, GHSA-x3pc-7mcg-p4r2; all fixed by 11.0.25) in
+      the 11.x copies under `shadcn`, `typescript-eslint` and, in the
+      shipped tree, `@sentry/nextjs` > `glob`. CI isn't red: its audit step
+      skips dev packages and anything below high. Every parent's range
+      accepts the fix: a trial `npm update js-yaml minimatch
+      --package-lock-only` moved them to 4.3.3 and 11.0.33, plus two
+      helpers (`brace-expansion`, `@isaacs/nonrecursive-glob-match`), and
+      nothing else. Plain `npm audit fix` also pulls in Sentry 11.30,
+      which belongs to DEPS-25.
+      What stays is `glob` 14.0.9 (GHSA-ph72-6qx5-m2gq moderate,
+      GHSA-w4g8-mp59-hhc3 low), which npm also counts against four Sentry
+      packages. Sentry's `bundler-plugins` asks for `^14.0.6`, still so in
+      11.30.0, and the fixes are only in 15.x. Don't force it: npm's own
+      suggestion is a downgrade to Sentry 10, and the plugin only globs
+      our own build output for source maps and never sets
+      `includeChildMatches`, which the moderate one needs. Record that in
+      REQUIREMENTS.md, "Dependency audit findings", to re-check when
+      Sentry moves to glob 15.
+      Acceptance: `npm audit` (dev included) lists only the `glob`
+      advisories and the Sentry packages above it, `package.json` is
+      unchanged, and `npm run check` and `npm run build` pass.
+- [ ] **DEPS-25. Land the New Year minor and patch bumps, with Sentry's host name off** (impact: low, effort: S, own PR — touches `package.json`/lockfile; after DEPS-24) —
+      `npm outdated`: @sentry/nextjs 11.29.0 → 11.30.0, lucide-react
+      1.96.0 → 1.98.0, @vercel/functions 4.0.8 → 4.0.10, resend 6.51.2 →
+      6.51.3, knip 6.58.0 → 6.59.0 (pinned exactly, so `npm update` won't
+      move it). None clears an advisory DEPS-24 leaves. Sentry's 11.30.0
+      release notes add a `dataCollection.hostName` option, on by default,
+      which sends the server's host name with each event. 11.29 already
+      sends it, so this isn't new collection, but it is a category
+      `SENTRY_DATA_COLLECTION` (`src/lib/sentry-data-collection.ts`)
+      doesn't opt out of. Set `hostName: false` there and pin it in
+      `sentry-data-collection.test.ts`, which fits "Sentry sends error
+      details only", and note the re-check in that REQUIREMENTS.md entry.
+      If dependabot has opened a grouped PR by then, supersede it rather
+      than landing both.
+      Acceptance: `npm outdated` lists only what is held back on purpose
+      (ESLint, TypeScript, `@types/node`, `prisma` 8, next-auth's v4
+      `latest` tag); the test fails if `hostName` is not `false`;
+      `npm run ci:local` is green.
+
 ### Performance
 
 ### Maintainability
