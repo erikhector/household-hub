@@ -84,6 +84,8 @@ export type FeedHouseholdEvent = {
   id: string;
   title: string;
   date: Date;
+  /** GAP-120: the last day, inclusive, of an event that lasts several. */
+  endDate: Date | null;
   startTime: string | null;
   endTime: string | null;
   notes: string | null;
@@ -133,7 +135,8 @@ function dayKey(date: Date): string {
  * (`eventRrule`) rather than one per day, so the calendar app shows it on
  * every day it falls, past the window too; it's included while it has
  * started by the window's end. A one-off is included when it's inside the
- * window, like a meal.
+ * window, like a meal; one that lasts several days (GAP-120) is one VEVENT,
+ * included when any of its days is.
  */
 export function buildCalendarFeedEvents({
   meals,
@@ -197,7 +200,7 @@ export function buildCalendarFeedEvents({
   const householdEvents = events
     .filter((event) => {
       const key = dayKey(event.date);
-      return key <= toKey && (event.recurrence !== null || key >= fromKey);
+      return key <= toKey && (event.recurrence !== null || dayKey(event.endDate ?? event.date) >= fromKey);
     })
     .map((event) => {
       const notes = event.notes?.trim();
@@ -207,6 +210,7 @@ export function buildCalendarFeedEvents({
         uid: `event-${event.id}@${UID_DOMAIN}`,
         date: event.date,
         summary: event.title,
+        ...(event.endDate && { endDate: event.endDate }),
         ...(notes && { description: notes }),
         ...(event.startTime && { startTime: event.startTime }),
         ...(event.startTime && event.endTime && { endTime: event.endTime }),

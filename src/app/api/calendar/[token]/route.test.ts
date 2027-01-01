@@ -116,6 +116,16 @@ describe("GET /api/calendar/[token]", () => {
         notes: null,
         recurrence: "YEARLY",
       },
+      {
+        id: "e3",
+        title: "Grandma visits",
+        date: new Date("2026-08-20T00:00:00Z"),
+        endDate: new Date("2026-08-28T00:00:00Z"),
+        startTime: null,
+        endTime: null,
+        notes: null,
+        recurrence: null,
+      },
     ]);
 
     const body = await (await call(TOKEN)).text();
@@ -125,14 +135,23 @@ describe("GET /api/calendar/[token]", () => {
     expect(body).toContain("SUMMARY:Dentist\r\nDESCRIPTION:Bring the card\r\n");
     expect(body).toContain("DTSTART;VALUE=DATE:20190228\r\nDTEND;VALUE=DATE:20190301\r\nRRULE:FREQ=YEARLY\r\n");
     expect(body).toContain("SUMMARY:Zoe's birthday\r\n");
+    // GAP-120: started before the window, still going in it; the end is exclusive.
+    expect(body).toContain("DTSTART;VALUE=DATE:20260820\r\nDTEND;VALUE=DATE:20260829\r\nSUMMARY:Grandma visits\r\n");
     expect(householdEventFindManyMock).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           householdId: "h1",
           date: { lte: new Date("2027-03-27T00:00:00Z") },
-          OR: [{ recurrence: { not: null } }, { date: { gte: new Date("2026-08-26T00:00:00Z") } }],
+          OR: [
+            { recurrence: { not: null } },
+            { date: { gte: new Date("2026-08-26T00:00:00Z") } },
+            { endDate: { gte: new Date("2026-08-26T00:00:00Z") } },
+          ],
         },
       }),
+    );
+    expect(householdEventFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ select: expect.objectContaining({ endDate: true }) }),
     );
     const select = (householdEventFindManyMock.mock.calls[0] as unknown as [{ select: object }])[0].select;
     expect(select).not.toHaveProperty("forMemberId");

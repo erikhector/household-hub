@@ -21,6 +21,7 @@ import {
   describeEventTime,
   eventDateKey,
   isEventTime,
+  lastDayProblem,
   parseEventDate,
 } from "@/lib/household-events";
 import { getDictionary, getLocale, type Dictionary } from "@/lib/i18n/get-dictionary";
@@ -44,6 +45,12 @@ const eventSchema = z
       .trim()
       .refine((value) => parseEventDate(value) !== null, v("eventDateInvalid"))
       .transform((value) => parseEventDate(value)!),
+    // GAP-120: the last day of an event that lasts several; empty for one.
+    endDate: z
+      .string()
+      .trim()
+      .refine((value) => value === "" || parseEventDate(value) !== null, v("eventDateInvalid"))
+      .transform((value) => parseEventDate(value)),
     startTime: timeSchema,
     endTime: timeSchema,
     // Same handling as a task's notes: line breaks normalised, trimmed, cut
@@ -68,7 +75,21 @@ const eventSchema = z
     } else if (data.endTime && data.startTime && data.endTime <= data.startTime) {
       ctx.addIssue({ code: "custom", path: ["endTime"], message: v("eventEndBeforeStart") });
     }
-  });
+    // zod still runs this when a field was refused, with that field as typed,
+    // so a date that isn't real is a string here.
+    if (data.date instanceof Date && data.endDate instanceof Date) {
+      const problem = lastDayProblem(data.date, data.endDate);
+      if (problem === "beforeStart") {
+        ctx.addIssue({ code: "custom", path: ["endDate"], message: v("eventLastDayBeforeStart") });
+      } else if (problem === "tooLong") {
+        ctx.addIssue({ code: "custom", path: ["endDate"], message: v("eventTooManyDays") });
+      } else if (data.endDate > data.date && (data.startTime || data.endTime || data.recurrence)) {
+        ctx.addIssue({ code: "custom", path: ["endDate"], message: v("eventLastDayAllDayOnly") });
+      }
+    }
+  })
+  // A last day that is the first day is a one-day event, stored like any other.
+  .transform((data) => ({ ...data, endDate: data.endDate && data.endDate > data.date ? data.endDate : null }));
 
 /**
  * Parses the Add/Edit form and checks the "for" member against the session
@@ -85,6 +106,7 @@ async function parseEventForm(
   const parsed = eventSchema.safeParse({
     title: field("title"),
     date: field("date"),
+    endDate: field("endDate"),
     startTime: field("startTime"),
     endTime: field("endTime"),
     notes: field("notes"),
@@ -199,7 +221,7 @@ type EventData = z.infer<typeof eventSchema>;
 export type EventFilePreviewRow = {
   index: number;
   title: string;
-  /** "Fri, Mar 12, 2027", in the reader's language. */
+  /** "Fri, Mar 12, 2027", or its first and last day, in the reader's language. */
   dateLabel: string;
   /** "All day", "14:30" or "14:30–15:15". */
   timeLabel: string;
@@ -317,7 +339,7 @@ export async function previewEventFileAction(
         return {
           index,
           title: data.title,
-          dateLabel: dateFormat.format(data.date),
+          dateLabel: data.endDate ? dateFormat.formatRange(data.date, data.endDate) : dateFormat.format(data.date),
           timeLabel: describeEventTime(data, locale, dict),
           repeatLabel: data.recurrence ? repeatLabels[data.recurrence] : null,
           exists,
