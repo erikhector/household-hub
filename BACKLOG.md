@@ -267,35 +267,51 @@ Parallel-safe except where noted.
 - [ ] **UX-243. "Log as-is" and "Mark as accounted for" act on the month you're looking at** (impact: high, effort: M) —
       2027-01-01 audit, reproduced on the household budget at 412 px; the
       personal budget has the same code. On Overview with December 2026 open
-      on 1 January, "Log as-is" on Hyra says "Hyra logged
-      as-is for this period", but the payment lands in January: December's
+      on 1 January, "Log as-is" on Hyra says "Hyra logged as-is for this
+      period", but the payment lands in January: December's
       row is still due, and January's rent, not yet paid, is gone from its
       list. "Mark as accounted for" does the same. Catching up on last
       month's bills in the first days of a new one is exactly when this
-      happens, and both months' Safe to spend are then wrong. The row's own
-      "Log" button is right: its dialog starts on the due day in the viewed
-      period (UX-134).
-      `logRecurringTemplateAction` and `acknowledgeTemplatePeriodAction`
-      (`src/app/dashboard/budget/recurring-actions.ts:268`, `:209`) and the
-      personal twins (`src/app/dashboard/personal-budget/actions.ts:781`,
-      `:819`) use `new Date()`; the menu (`due-recurring-widget.tsx:296`,
-      `:307`) never passes its `monthKey`. Send the viewed month, validate it
-      on the server with `isMonthKey`, and date the payment as the Log
-      dialog does (`newTransactionDate` in `transaction-dialog.tsx`), with
-      the duplicate guard on that same period. Setup's "Mark as accounted
-      for" and its Undo (`recurring-templates-panel.tsx:152`, `:165`) show
-      the viewed month's status too, so they need the same month. The
-      assistant tools in `src/lib/mcp/tools/` call these actions without a
-      month and keep acting on the current period. REQUIREMENTS.md, "Budget
-      month start day (UX-134)", documents today's behaviour: update it.
-      Touches money, so it needs careful review. Breaks User control and M5
-      (the feedback says something that didn't happen).
-      Acceptance: an e2e test on `desktop` and `mobile`, for both budgets,
-      opens last month with a monthly item due in it and this month. After
-      "Log as-is" (and, in a second test, "Mark as accounted for") the item
-      is gone from last month's Needs attention after a reload and still
-      listed in this month's; the logged payment shows in last month's
-      Activity. Setup's Undo for last month brings last month's row back.
+      happens, and both months' Safe to spend are then wrong. Weekly items,
+      and yearly ones under a payday start day, have it in the current month
+      too: a row is judged by the period its month *starts* in, so on 20
+      January a weekly item's row is on `2026-W53` while today is `2027-W03`,
+      and the row stays due after the success toast.
+      The actions use `new Date()`: log, mark and undo in
+      `src/app/dashboard/budget/recurring-actions.ts` (`:268`, `:209`,
+      `:327`) and the personal twins in
+      `src/app/dashboard/personal-budget/actions.ts` (`:781`, `:819`,
+      `:849`). The menu (`due-recurring-widget.tsx:296`, `:307`) never passes
+      its `monthKey`, and Setup's "Mark as accounted for" and "Undo"
+      (`recurring-templates-panel.tsx:147`, `:160`) have none to pass.
+      The rule: send the viewed month, check it on the server with
+      `isMonthKey`, and use the key the row was judged on,
+      `getPeriodKey(periodBounds(monthKey, startDay).start, frequency,
+      startDay)`, for the mark, its Undo and the duplicate guard. "Log
+      as-is" dates the payment as the Log dialog does (`newTransactionDate`
+      in `transaction-dialog.tsx`) when that date has the same key, and on
+      the viewed month's first day otherwise. Put that in one pure, tested
+      function and give the dialog the same fallback for recurring items: its
+      date is already right for monthly and quarterly items, but not for the
+      weekly and yearly cases above.
+      Out of scope: the assistant tools in `src/lib/mcp/tools/`, which call
+      these actions without a month and keep acting on today's period, and a
+      shared bill's "Log payment" on the personal budget, whose row is judged
+      on today in the current month. REQUIREMENTS.md, "Budget month start day
+      (UX-134)", documents today's behaviour: update it. Touches money, so it
+      needs careful review. Breaks User control and M5 (the feedback says
+      something that didn't happen).
+      Acceptance: unit tests with today at 20 January 2027 and January open
+      check that the payment, the mark and the Undo land on the row's key: a
+      weekly item with start day 1 (`2026-W53`, dated 1 January), and with
+      start day 25 a yearly one (`2026`, dated 25 December) and a quarterly
+      one (`2027-Q1`, dated today). An invalid month is refused. An e2e test
+      on `desktop` and `mobile`, for both budgets, opens last month with a
+      monthly item due in it and this month. After "Log as-is" (and, in a
+      second test, "Mark as accounted for") the item is gone from last
+      month's Needs attention after a reload and still listed in this
+      month's; the logged payment shows in last month's Activity. Setup's
+      Undo for last month brings last month's row back.
 - [ ] **UX-244. Keep "Clear debt" inside the card on a small phone** (impact: high, effort: S) —
       2027-01-01 audit, `/dashboard/budget` Overview, "Who owes whom" with a
       Swish debt of 4 299,50 kr. At 320 px the amount, "Pay with Swish" and
@@ -317,24 +333,37 @@ Parallel-safe except where noted.
       `expectTargetsApart` passes on the row. `expectOnePrimaryAction`
       passes on the Overview.
 - [ ] **UX-245. Budget row buttons say which row they act on** (impact: med, effort: S) —
-      2027-01-01 audit, `/dashboard/budget` Overview and Setup at 412 and
-      320 px (the markup is the same at every width). With two bills due, a screen reader's button list reads "Log,
-      Log, Log payment, Log payment, Remove repayment, Remove repayment",
-      with nothing to tell the rent from the broadband, while the "⋯"
-      beside each already says "More actions for Hyra".
-      The buttons: "Log" (`src/components/budget/due-recurring-widget.tsx:275`),
-      "Log payment"/"Log income" (`planned-expenses-panel.tsx:424`), and
-      "Clear debt" and "Remove repayment" (`household-balances.tsx:109`,
-      `:325`). Give each an accessible name that starts with its visible
-      words and then names the row ("Log Hyra", "Log payment for Dentist",
-      "Clear debt: Anna to Erik", and a repayment's people, amount and
-      date), in `en.ts` and `sv.ts`. With amounts hidden, the name must hide
-      the amount too. Visible text stays as it is. Breaks Accessibility and
-      M10.
-      Acceptance: an e2e test on `desktop` and `mobile` seeds two due
-      recurring items, two planned bills and two repayments, and finds each
-      button by its own full name with `getByRole`; no two visible buttons
-      in Needs attention or "Who owes whom" share a name.
+      2027-01-01 audit, `/dashboard/budget` and `/dashboard/personal-budget`,
+      Overview and Setup (the markup is the same at every width). With two
+      bills due, a screen reader's button list reads "Log, Log, Log payment,
+      Log payment, Remove repayment, Remove repayment", with nothing to tell
+      the rent from the broadband, while the "⋯" beside each already says
+      "More actions for Hyra".
+      The buttons, in `src/components/budget/`:
+      - Needs attention: "Log" (`due-recurring-widget.tsx:275`) and, on the
+        personal budget only, a shared bill's "Log payment" (`:394`).
+      - Needs attention and Setup: a planned item's "Log payment" or "Log
+        income" (`planned-expenses-panel.tsx:424`).
+      - Setup: "Undo" and "Resume" (`recurring-templates-panel.tsx:166`,
+        `:241`).
+      - "Who owes whom", household only: "Clear debt" and "Remove repayment"
+        (`household-balances.tsx:109`, `:325`).
+
+      Give each an accessible name that starts with its visible words (or
+      today's label, for the icon-only "Remove repayment") and then names the
+      row: "Log Hyra", "Log payment for Dentist", "Undo Hyra", "Clear debt:
+      Anna to Erik", and a repayment's people, amount and date. Both pages
+      share these components, so the strings go in both the `budget` and
+      `personalBudget` dictionaries ("Who owes whom" in `budget` only), in
+      `en.ts` and `sv.ts`. With amounts hidden, the name must hide the amount
+      too. Visible text stays as it is. Breaks Accessibility and M10.
+      Acceptance: an e2e test on `desktop` and `mobile` finds each button by
+      its own full name with `getByRole`, and no two visible buttons in Needs
+      attention, "Who owes whom" or Setup's Bills & income share a name. It
+      seeds differently named rows, two of each: on the household budget due
+      recurring items, accounted-for items, paused items, planned bills and
+      repayments; on the personal budget due recurring items, planned bills
+      and shared recurring household bills.
 
 ---
 
