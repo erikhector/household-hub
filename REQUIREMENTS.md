@@ -3733,11 +3733,27 @@ change); everyone sees the current value.
   date when it falls in the period), so logging October's rent early on 28
   Sep counts it in October and removes it from October's Due list. Without a
   due day, a new transaction starts on today in the current period and on
-  the period's first day in any other. "Log as-is" and "Mark as accounted
-  for" still act on the current period.
-- **Duplicate guard**: `assertNoDuplicateTemplatePeriod` and the
-  acknowledgement actions use the household's start day, so the same
-  template can't be logged twice in one period.
+  the period's first day in any other.
+- **Recurring items act on the viewed month (UX-243)**: "Log as-is" and
+  "Mark as accounted for", and Setup's mark and Undo, send the month being
+  viewed. The server refuses one that isn't a month key (`isMonthKey`) and
+  works on the key the row was judged on: that of the viewed period's first
+  day (`viewedPeriodKey`). So December's rent logged on 1 January lands in
+  December and January's stays due. "Log as-is" and the Log dialog share one
+  date rule, `recurringLogDate`: a monthly item's due day in the viewed
+  period, else today when the viewed period is the current one and today has
+  the row's key, else the viewed period's first day. That last case also
+  comes up in the current month: on 20 January a weekly item's row is on
+  `2026-W53`, the week January starts in, so its payment is dated 1 January.
+  Without a month (the assistant tools) the actions use today's period and
+  date. A shared bill's "Log payment" on the Personal Budget is unchanged,
+  since its row is judged on today in the current month. Known limit: a
+  weekly shared bill logged as-is on the household page mid-month is dated
+  the month's first day, so it can stay due on the personal page.
+- **Duplicate guard**: `assertNoDuplicateTemplatePeriod` checks the period
+  of the payment's date with the household's start day, and the
+  acknowledgement actions use the same day, so the same template can't be
+  logged twice in one period.
 - **Accounted-for marks**: `RecurringTemplateAck.periodKey` stays
   "YYYY-MM", so when the owner changes the day, an existing mark means the new
   date range of that key (for "2026-10", 1 to 31 Oct becomes 25 Sep to 24
@@ -3747,7 +3763,9 @@ change); everyone sees the current value.
   `recurring-template-calc`, `chart-calc`, `budget-rollover-calc` and
   `household-safe-to-spend` tests, the budget, personal budget and household
   action tests, `personal-budget-position.test.ts`, and
-  `e2e/ux-134.spec.ts` plus `e2e/personal-budget-month.spec.ts`.
+  `e2e/ux-134.spec.ts` plus `e2e/personal-budget-month.spec.ts`. For UX-243,
+  the `viewedPeriodKey`/`recurringLogDate` tests, both budgets' action tests
+  and `e2e/ux-243.spec.ts`.
 
 ### Hide amounts (GAP-97)
 

@@ -85,7 +85,8 @@ export function BillsAndIncomePanel({
   /** Every household member; omitted on the personal budget. */
   members?: MemberOption[];
   currentMemberId?: string;
-  /** "YYYY-MM" being viewed, for a payment's default date (F11). */
+  /** "YYYY-MM" being viewed, for a payment's default date (F11) and for
+   * which period a recurring item's mark and Undo act on (UX-243). */
   monthKey: string;
   /** dict.budget or dict.personalBudget. */
   dict: BudgetDict;
@@ -93,8 +94,8 @@ export function BillsAndIncomePanel({
   currencyCode?: string | null;
   onTogglePause: (id: string, active: boolean) => Promise<ActionState>;
   onDeleteTemplate: (id: string) => Promise<ActionState>;
-  onAcknowledge: (id: string) => Promise<ActionState>;
-  onUnacknowledge: (id: string) => Promise<ActionState>;
+  onAcknowledge: (id: string, monthKey: string) => Promise<ActionState>;
+  onUnacknowledge: (id: string, monthKey: string) => Promise<ActionState>;
   createTemplateAction: RecurringTemplateFormAction;
   updateTemplateAction: RecurringTemplateFormAction;
   createPlannedAction: PlannedExpenseFormAction;
@@ -215,6 +216,7 @@ export function BillsAndIncomePanel({
                 currencyCode={currencyCode}
                 onTogglePause={onTogglePause}
                 onDelete={onDeleteTemplate}
+                monthKey={monthKey}
                 onAcknowledge={onAcknowledge}
                 onUnacknowledge={onUnacknowledge}
                 createTemplateAction={createTemplateAction}
