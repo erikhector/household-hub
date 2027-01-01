@@ -47,6 +47,7 @@ test("a weekly task put on a later weekday waits under Upcoming, and ticking it 
       (await context.cookies()).some((cookie) => cookie.name === "time_zone" && decodeURIComponent(cookie.value) === ZONE),
     )
     .toBe(true);
+  const weekdayBeforeLoad = weekdayIn(0);
   await page.reload();
 
   const add = page.getByRole("button", { name: "Add task" });
@@ -63,8 +64,11 @@ test("a weekly task put on a later weekday waits under Upcoming, and ticking it 
   await dialog.getByRole("combobox", { name: "Repeat" }).click();
   await page.getByRole("option", { name: "Every 7 days" }).click();
   const day = dialog.getByRole("combobox", { name: "Day" });
-  // It starts on today's weekday, the anchor a repeat had before.
-  await expect(day).toContainText(WEEKDAYS[weekdayIn(0)]);
+  // It starts on today's weekday, the anchor a repeat had before. "Today" is
+  // when the server rendered the page, so it is read on both sides of that:
+  // the two differ only when local midnight falls in between (MAINT-149).
+  const startDay = (await day.innerText()).trim();
+  expect([weekdayBeforeLoad, weekdayIn(0)].map((weekday) => WEEKDAYS[weekday])).toContain(startDay);
   await expect(dialog.getByText("It shows in the list from that day.")).toBeVisible();
 
   // Two days on: far enough that a run crossing midnight still picks a later day.

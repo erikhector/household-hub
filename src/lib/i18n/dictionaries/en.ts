@@ -3564,6 +3564,8 @@ export const en = {
     save: "Save",
     adding: "Adding…",
     add: "Add transaction",
+    // GAP-118: saves and keeps the Add transaction sheet open for the next one.
+    saveAndAddAnother: "Save & add another",
     editAriaLabel: "Edit transaction",
     deleteAriaLabel: "Delete transaction",
     columnDate: "Date",
@@ -4186,6 +4188,8 @@ export const en = {
     save: "Save",
     adding: "Adding…",
     add: "Add transaction",
+    // GAP-118: saves and keeps the Add transaction sheet open for the next one.
+    saveAndAddAnother: "Save & add another",
     editAriaLabel: "Edit transaction",
     deleteAriaLabel: "Delete transaction",
     columnDate: "Date",

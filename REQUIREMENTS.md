@@ -2815,6 +2815,16 @@ every lookup the old one did.
     log from a recurring template or planned bill keeps its own toast.
     Same on the household and personal budgets. Covered by
     `e2e/log-expense-fast.spec.ts` and `recent-categories.test.ts`.
+  - **Several in a row (GAP-118)**: a new transaction on either budget also
+    has "Save & add another", as Add item does. After a save the sheet stays
+    open with the same date and category, and the amount, description, refund
+    and Repeats switches and any split are cleared, with focus back on
+    Amount. The toast above says what was saved, and its Undo works with the
+    sheet still open. A failed save keeps everything typed. Enter in a field
+    is still the plain save, which closes. Not offered on an edit, on a
+    payment for a recurring item, planned bill or planned income, or while
+    "Split with household" is on. Covered by
+    `e2e/add-another-transaction.spec.ts`.
 - **Recurring transactions**: `isRecurring` + `recurrenceFrequency`
   (`WEEKLY`/`MONTHLY`/`YEARLY`) on `Transaction` itself are metadata and
   display only — checking "this repeats" on a transaction marks it and
@@ -9315,7 +9325,9 @@ this section still holds.
   covers picking a day, the Upcoming group, the edit dialog and the early
   tick.
   `task-anchor-day.spec.ts` covers the edit (it waits for the tick's
-  POST to answer before it reloads, since the tick is optimistic, MAINT-52). "Local" is the
+  POST to answer before it reloads, since the tick is optimistic, MAINT-52,
+  and expects the anchor on the weekday the dialog showed, which it keeps
+  when local midnight passes before Save, MAINT-149). "Local" is the
   visitor's browser zone: `TimeZoneCookie` (dashboard layout) keeps the
   `time_zone` cookie equal to it and refreshes once when it changes (on
   Home, Tasks and, since GAP-35, Calendar, the pages that read it);

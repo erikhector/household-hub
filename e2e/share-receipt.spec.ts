@@ -16,6 +16,7 @@ import {
   expectTargetsApart,
   expectTouchTargets,
   LOCALES,
+  waitForDialogHistory,
 } from "./ui";
 
 // GAP-117: the phone's share sheet POSTs a link, text or receipt photo to
@@ -174,6 +175,17 @@ test("cancelling a shared photo deletes it, and the next visit doesn't show it",
   await cancel.click();
   await expect(dialog).toHaveCount(0);
   await expect.poll(() => photoKept(page)).toBe(false);
+
+  await waitForDialogHistory(page);
+  await page.reload();
+  // The dialog's code loads on a tap here, so its menu opening (and no
+  // dialog) shows the page looked and found no photo.
+  const opener = page.getByRole("main").getByRole("button", { name: t.button, exact: true });
+  await expectHydrated(opener);
+  await expectRouterPatched(page);
+  await opener.click();
+  await expect(page.getByRole("menuitem", { name: t.choosePhoto })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
 });
 
 for (const serviceWorkers of ["allow", "block"] as const) {
