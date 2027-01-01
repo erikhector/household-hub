@@ -173,6 +173,24 @@ Parallel-safe except where noted.
       Acceptance: `npx playwright test e2e/budget-overview.spec.ts
       --project=mobile --repeat-each=30` passes 30/30, and the cause is
       named in the PR.
+- [ ] **MAINT-150. Flaky: a daily chore ticked around midnight is due a day
+      later than the test expects** (low, S) — `e2e/recurring-task-day.spec.ts:36`,
+      "a daily chore ticked now is due tomorrow, and reopens once the local
+      day has rolled over", on every project. Not seen failing yet: found by
+      reading the code while fixing MAINT-149 (#2647), and confirmed from
+      the code by that PR's review. `today` and `tomorrow` are read just
+      before the tick, so if local midnight (Europe/Stockholm) falls before
+      the server saves it, "Next due" is the day after `tomorrow` and the
+      `Next due ${tomorrow}` assertion fails. If midnight falls between the
+      save and the reload, the chore has rightly reopened, so the "Mark … as
+      not done" checkbox is missing. The app is right in both cases, so fix
+      the test. No skip, retry or looser assertion.
+      Acceptance: the old spec fails and the new one passes in a forced
+      reproduction of both cases (clock shifted to just before local
+      midnight, as in #2647), and `npx playwright test
+      e2e/recurring-task-day.spec.ts --project=mobile --repeat-each=30`
+      passes 30/30. The repeat alone proves nothing: it passes away from
+      midnight.
 - [ ] **MAINT-12. ESLint 10** (low, S, own PR — touches `package.json`/lockfile) `[!]` —
       the rest of MAINT-12 is done (REQUIREMENTS.md, "Migration drift and
       tooling pins"). Waiting on `eslint-config-next`'s plugins:
