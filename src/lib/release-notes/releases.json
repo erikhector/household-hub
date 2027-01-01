@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.193.0",
+    "date": "2027-01-01",
+    "pr": 2665,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "Bills can now repeat every 3 months. Add your quarterly water, waste or insurance bill once: it shows as due each quarter until you log it, and counts as a third of its amount in your monthly fixed costs.",
+      "sv": "Räkningar kan nu upprepas var tredje månad. Lägg in kvartalsräkningen för vatten, sophämtning eller försäkring en gång: den visas som att betala varje kvartal tills du loggar den, och räknas som en tredjedel av beloppet i dina fasta kostnader per månad."
+    }
+  },
+  {
     "version": "0.192.0",
     "date": "2027-01-01",
     "pr": 2658,
