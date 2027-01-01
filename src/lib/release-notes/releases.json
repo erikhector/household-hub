@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.194.1",
+    "date": "2027-01-01",
+    "pr": 2684,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "On small phones and with large text, \"Clear debt\" in the household budget now stays inside its card, so you can always record a repayment. Bills and repayments in the same card stay readable with large text.",
+      "sv": "På små telefoner och med stor text håller sig \"Reglera skuld\" i hushållsbudgeten nu inom sitt kort, så att du alltid kan registrera en återbetalning. Räkningar och återbetalningar i samma kort går nu att läsa även med stor text."
+    }
+  },
+  {
     "version": "0.194.0",
     "date": "2027-01-01",
     "pr": 2676,
