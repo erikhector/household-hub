@@ -4293,10 +4293,14 @@ unit-tested in `src/lib/settle-up-calc.ts` (moved from
   the excess just shows as a balance the other way). Below the transfers
   the card lists split bills with money still due, and the 10 most recent
   repayments, each removable (`deleteSettlementAction`) in case one was
-  entered by mistake.
+  entered by mistake. On a transfer's row the amount and the buttons wrap
+  (UX-244), so "Clear debt" stays inside the card at 320 px and at 200%
+  text, and in the two lists below the amount drops under the name when
+  they don't fit on one line (`e2e/ux-244.mobile.spec.ts`).
 - **Pay with Swish** (GAP-7): when the signed-in member owes someone who
   has saved a Swish number on their Profile, that transfer also gets a
-  "Pay with Swish" link next to "Clear debt". It's Swish's app-switch deep
+  "Pay with Swish" link next to "Clear debt", styled `secondary` so "Add
+  transaction" stays the page's one primary action. It's Swish's app-switch deep
   link, `swish://payment?data=<url-encoded JSON>` — no merchant agreement
   or API key — with `version: 1` (a number; the string `"1.0"` breaks it),
   `payee` as the Swish alias (`46` + the mobile number without its leading

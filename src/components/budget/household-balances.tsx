@@ -249,31 +249,38 @@ export function HouseholdBalances({
                     <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" />
                     <span className="min-w-0 wrap-anywhere font-medium">{memberName(s.toMemberId)}</span>
                   </span>
-                  <span className="flex shrink-0 items-center gap-3">
+                  {/* UX-244: both levels wrap, so at 320 px or 200% text the
+                      buttons drop under the amount, then under each other,
+                      instead of running past the card's edge. 8 px between
+                      the buttons either way (M3). */}
+                  <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
                     <span className="font-medium tabular-nums text-foreground">
                       {numberFormat.format(s.amount)}
                     </span>
-                    {swishUrl && (
-                      // A plain <a>, not router navigation: the swish:// scheme
-                      // hands off to the Swish app on the phone.
-                      <a
-                        href={swishUrl}
-                        className={buttonVariants({ size: "xs" })}
-                        aria-label={format(dict.swishAriaLabel, {
-                          amount: swishAmountFormat.format(s.amount),
-                          name: memberName(s.toMemberId),
-                          number: formatSwishNumber(swishNumbers[s.toMemberId]),
-                        })}
-                      >
-                        {dict.swishButton}
-                      </a>
-                    )}
-                    <ClearDebtDialog
-                      settlement={s}
-                      memberName={memberName}
-                      dict={dict}
-                      onRecord={onRecordRepayment}
-                    />
+                    <span className="flex min-w-0 flex-wrap items-center gap-2">
+                      {swishUrl && (
+                        // A plain <a>, not router navigation: the swish:// scheme
+                        // hands off to the Swish app on the phone. Secondary:
+                        // the page's one primary is "Add transaction".
+                        <a
+                          href={swishUrl}
+                          className={buttonVariants({ size: "xs", variant: "secondary" })}
+                          aria-label={format(dict.swishAriaLabel, {
+                            amount: swishAmountFormat.format(s.amount),
+                            name: memberName(s.toMemberId),
+                            number: formatSwishNumber(swishNumbers[s.toMemberId]),
+                          })}
+                        >
+                          {dict.swishButton}
+                        </a>
+                      )}
+                      <ClearDebtDialog
+                        settlement={s}
+                        memberName={memberName}
+                        dict={dict}
+                        onRecord={onRecordRepayment}
+                      />
+                    </span>
                   </span>
                 </li>
               );
@@ -285,14 +292,17 @@ export function HouseholdBalances({
         {unpaidBills.length > 0 && (
           <div className="flex flex-col gap-1.5 border-t border-border pt-3">
             <p className="text-xs font-medium text-muted-foreground">{dict.unpaidBillsTitle}</p>
+            {/* UX-244: both lists below wrap too, so at 200% text the amount
+                drops under the name instead of squeezing it to one letter
+                per line. */}
             <ul className="flex flex-col gap-1">
               {unpaidBills.map((bill) => (
-                <li key={bill.id} className="flex items-center justify-between gap-2 text-sm">
+                <li key={bill.id} className="flex flex-wrap items-center justify-between gap-x-2 text-sm">
                   <span className="min-w-0 wrap-anywhere">
                     {bill.name}
                     <span className="text-muted-foreground"> · {dateFormat.format(bill.date)}</span>
                   </span>
-                  <span className="shrink-0 tabular-nums text-warning">
+                  <span className="min-w-0 tabular-nums text-warning">
                     {format(dict.leftDue, { amount: numberFormat.format(bill.leftDue) })}
                   </span>
                 </li>
@@ -307,14 +317,14 @@ export function HouseholdBalances({
             {/* 8 px between the rows' 44 px remove buttons on touch (M3). */}
             <ul className="flex flex-col gap-1 max-sm:gap-2 pointer-coarse:gap-2">
               {repayments.map((r) => (
-                <li key={r.id} className="flex items-center justify-between gap-2 text-sm">
+                <li key={r.id} className="flex flex-wrap items-center justify-between gap-x-2 text-sm">
                   <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
                     <span className="min-w-0 wrap-anywhere">{memberName(r.fromMemberId)}</span>
                     <ArrowRight className="size-3 shrink-0 text-muted-foreground" />
                     <span className="min-w-0 wrap-anywhere">{memberName(r.toMemberId)}</span>
                     <span className="shrink-0 text-muted-foreground">· {dateFormat.format(r.date)}</span>
                   </span>
-                  <span className="flex shrink-0 items-center gap-1">
+                  <span className="ml-auto flex min-w-0 items-center gap-1">
                     <span className="tabular-nums">{numberFormat.format(r.amount)}</span>
                     <ConfirmDialog
                       trigger={
