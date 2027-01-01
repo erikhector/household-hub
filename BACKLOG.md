@@ -199,6 +199,25 @@ Parallel-safe except where noted.
       Acceptance: `npx playwright test e2e/add-another-transaction.spec.ts
       --project=desktop --repeat-each=30` passes 30/30, and the cause is
       named in the PR.
+- [ ] **MAINT-154. Flaky: the recipe search box is gone before the error
+      page test types in it** (low, S) — `e2e/ux-237.spec.ts:697`, "the
+      dashboard error page follows the account's language without a cookie",
+      `en`, on `desktop`. Failed once on 2027-01-01 in a local `ci:local`
+      for UX-243 (#2681), on an unpushed commit based on `next` at 1d041a5a
+      that doesn't touch this spec or the recipes page. That run was cut off
+      later, at test 2031 of 2802. Passed in the next full run, at 3576000d.
+      Failing step: line 709, `search.fill("P")`, times out after 30 s
+      waiting for `getByRole('searchbox', { name: 'Search recipes…' })`. No
+      trace was kept. A guess, not proven: the test replaces
+      `Intl.DateTimeFormat` with one that throws, so that the render caused
+      by typing shows the error page. If the page renders again for another
+      reason first, the error page is already there and the search box is
+      gone. Check that first, for example by forcing a render between the
+      two steps. Fix the app or the test's waiting: no skip, retry or looser
+      assertion.
+      Acceptance: `npx playwright test e2e/ux-237.spec.ts
+      --project=desktop --repeat-each=30` passes 30/30, and the cause is
+      named in the PR.
 
 ### UX
 
