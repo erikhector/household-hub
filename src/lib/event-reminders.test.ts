@@ -142,6 +142,20 @@ describe("syncEventReminders", () => {
     expect(sendPushMock).toHaveBeenCalledTimes(1);
   });
 
+  it("reminds an event that lasts several days once, for its first day (GAP-120)", async () => {
+    householdEventFindManyMock.mockResolvedValue([event({ endDate: d("2026-12-06") })]);
+
+    for (const day of ["02", "03", "04", "05", "06"]) {
+      await syncEventReminders("household-1", new Date(`2026-12-${day}T06:00:00Z`));
+    }
+
+    expect(sendCreateMock).toHaveBeenCalledTimes(1);
+    expect(sendCreateMock).toHaveBeenCalledWith({
+      data: { userId: "user-1", eventId: "event-1", occurrenceDate: d("2026-12-03") },
+    });
+    expect(sendPushMock).toHaveBeenCalledTimes(1);
+  });
+
   it("skips the push when an earlier run already sent it", async () => {
     sendCreateMock.mockRejectedValue(
       new Prisma.PrismaClientKnownRequestError("Unique constraint failed", { code: "P2002", clientVersion: "test" }),

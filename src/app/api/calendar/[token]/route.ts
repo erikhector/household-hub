@@ -107,7 +107,8 @@ export async function GET(request: Request, ctx: RouteContext<"/api/calendar/[to
       },
       select: { id: true, name: true, frequency: true, dayOfMonth: true },
     }),
-    // GAP-35: the household calendar's events. A one-off inside the window;
+    // GAP-35: the household calendar's events. A one-off inside the window,
+    // or one that started before it and is still going then (GAP-120);
     // a repeat that has started by its end (its RRULE carries it from there).
     // buildCalendarFeedEvents applies the same rule on its own. No member
     // columns: the feed never names who an event is for.
@@ -115,9 +116,18 @@ export async function GET(request: Request, ctx: RouteContext<"/api/calendar/[to
       where: {
         householdId: household.id,
         date: { lte: to },
-        OR: [{ recurrence: { not: null } }, { date: { gte: from } }],
+        OR: [{ recurrence: { not: null } }, { date: { gte: from } }, { endDate: { gte: from } }],
       },
-      select: { id: true, title: true, date: true, startTime: true, endTime: true, notes: true, recurrence: true },
+      select: {
+        id: true,
+        title: true,
+        date: true,
+        endDate: true,
+        startTime: true,
+        endTime: true,
+        notes: true,
+        recurrence: true,
+      },
       orderBy: [{ date: "asc" }, { id: "asc" }],
       take: MAX_HOUSEHOLD_EVENTS,
     }),

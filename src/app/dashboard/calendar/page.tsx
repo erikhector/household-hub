@@ -10,6 +10,7 @@ import { PrimaryAction } from "@/components/dashboard/primary-action";
 import { EventFormDialog, type MemberOption } from "@/components/calendar/event-form-dialog";
 import { CalendarMoreMenu } from "@/components/calendar/calendar-more-menu";
 import { CalendarAgenda, type AgendaDayView } from "@/components/calendar/calendar-agenda";
+import { format } from "@/lib/i18n/format";
 import { todayDayNumber } from "@/app/dashboard/tasks/task-due";
 import { loadUpcomingEvents, upcomingDayHeading } from "@/app/dashboard/calendar/upcoming";
 import { agendaWindow, dayNumberToDate, describeEventTime, eventDateKey, type AgendaWindow } from "@/lib/household-events";
@@ -98,6 +99,7 @@ async function AgendaSection({
         title: event.title,
         // The series' own first day: editing a repeat edits all of it.
         date: eventDateKey(event.seriesDate),
+        endDate: event.endDate ? eventDateKey(event.endDate) : null,
         startTime: event.startTime,
         endTime: event.endTime,
         notes: event.notes,
@@ -106,6 +108,7 @@ async function AgendaSection({
         reminder: event.reminder,
       },
       timeLabel: describeEventTime(event, locale, dict),
+      spanLabel: event.span ? format(dict.daySpan, event.span) : null,
       repeatLabel: event.recurrence ? repeatLabels[event.recurrence] : null,
       forName: event.forMemberId ? (memberName.get(event.forMemberId) ?? null) : null,
     })),

@@ -23,6 +23,8 @@ export type UpcomingEvent = {
   date: Date;
   /** The series' own first day (`HouseholdEvent.date`). */
   seriesDate: Date;
+  /** The last day of an event that lasts several (GAP-120), or null. */
+  endDate: Date | null;
   startTime: string | null;
   endTime: string | null;
   notes: string | null;
@@ -48,12 +50,18 @@ export async function loadUpcomingEvents(
   const from = dayNumberToDate(today);
   const to = dayNumberToDate(today + days - 1);
   const rows = await prisma.householdEvent.findMany({
-    // A one-off inside the window, or a repeat that has started by its end.
-    where: { householdId, date: { lte: to }, OR: [{ recurrence: { not: null } }, { date: { gte: from } }] },
+    // A one-off inside the window, one that started before it and whose last
+    // day isn't past (GAP-120), or a repeat that has started by its end.
+    where: {
+      householdId,
+      date: { lte: to },
+      OR: [{ recurrence: { not: null } }, { date: { gte: from } }, { endDate: { gte: from } }],
+    },
     select: {
       id: true,
       title: true,
       date: true,
+      endDate: true,
       startTime: true,
       endTime: true,
       notes: true,
@@ -69,11 +77,12 @@ export async function loadUpcomingEvents(
   );
   // GAP-91: whether anything falls after the window, so "Show later" is only
   // offered when it would show something. A repeat never ends, so one in
-  // the window settles it; otherwise it takes an event dated after the end
-  // (a one-off, or a repeat that starts later).
+  // the window settles it, and so does an event in it that runs past its
+  // end (GAP-120); otherwise it takes an event dated after the end (a
+  // one-off, or a repeat that starts later).
   const hasLater =
     checkAny &&
-    (rows.some((row) => row.recurrence !== null) ||
+    (rows.some((row) => row.recurrence !== null || (row.endDate !== null && row.endDate > to)) ||
       (await prisma.householdEvent.findFirst({ where: { householdId, date: { gt: to } }, select: { id: true } })) !==
         null);
   const hasEvents =

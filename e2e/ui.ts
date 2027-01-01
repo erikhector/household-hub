@@ -307,6 +307,21 @@ export async function waitForSheetClosed(page: Page) {
   await waitForGlidesDone(page);
 }
 
+/** Waits until an opening sheet has finished sliding in. Call it before
+ * tapping a button in a sheet that has just opened.
+ *
+ * MAINT-146: click() is meant to wait for that itself, but it takes the
+ * same box in two frames running as "stable", and on a cold page it has
+ * pressed 67 ms into the 150 ms slide, the button still 16 px below its
+ * resting place. It checks what is under the pointer at the press only. If
+ * the sheet slides on before the release, the button is no longer there, the
+ * browser sends the click to the footer around both buttons, and the sheet
+ * stays open with click() reporting success. */
+export async function waitForSheetSettled(sheet: Locator) {
+  // As waitForGlidesDone: a loaded runner's frames can stretch the slide.
+  await expect.poll(() => sheet.evaluate((el) => el.getAnimations().length), { timeout: 20_000 }).toBe(0);
+}
+
 /** Waits until no row of a list that glides (use-flip-list.ts, every
  * animation it plays has an id starting "flip-") is still moving. A row
  * that arrives pushes the rows below it down, and they glide there over

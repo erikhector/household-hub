@@ -31,7 +31,12 @@ describe("loadUpcomingEvents", () => {
         where: {
           householdId: "household-1",
           date: { lte: d("2026-12-07") },
-          OR: [{ recurrence: { not: null } }, { date: { gte: d("2026-12-01") } }],
+          OR: [
+            { recurrence: { not: null } },
+            { date: { gte: d("2026-12-01") } },
+            // GAP-120: started before the window, still going in it.
+            { endDate: { gte: d("2026-12-01") } },
+          ],
         },
       }),
     );
@@ -48,6 +53,7 @@ describe("loadUpcomingEvents", () => {
         notes: null,
         forMemberId: null,
         recurrence: "WEEKLY",
+        endDate: null,
       },
     ]);
 
@@ -88,6 +94,27 @@ describe("loadUpcomingEvents", () => {
       where: { householdId: "household-1", date: { gt: d("2026-12-07") } },
       select: { id: true },
     });
+  });
+
+  // GAP-120: an event whose first day is in the window and last day past it.
+  it("offers more when the only thing left is the rest of an event that runs past the end", async () => {
+    const trip = (endDate: string) => ({
+      id: "trip", title: "Holiday", date: d("2026-12-05"), endDate: d(endDate), startTime: null, endTime: null, notes: null, forMemberId: null, recurrence: null,
+    });
+    findManyMock.mockResolvedValueOnce([trip("2026-12-12")]);
+
+    const running = await loadUpcomingEvents("household-1", dayOf("2026-12-01"), 7);
+    expect(running.days.map((day) => day.events[0].span)).toEqual([
+      { day: 1, total: 8 },
+      { day: 2, total: 8 },
+      { day: 3, total: 8 },
+    ]);
+    expect(running.hasLater).toBe(true);
+    expect(findFirstMock).not.toHaveBeenCalled();
+
+    // Ending on the window's last day leaves nothing to show later.
+    findManyMock.mockResolvedValueOnce([trip("2026-12-07")]);
+    expect((await loadUpcomingEvents("household-1", dayOf("2026-12-01"), 7)).hasLater).toBe(false);
   });
 
   it("counts a repeat in the window as more later without asking again", async () => {

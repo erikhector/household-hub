@@ -22,6 +22,9 @@ type IcalAllDayEvent = {
 // GAP-35: a household calendar event can have a time and a repeat. Both are
 // optional, so an IcalEvent with neither is exactly an all-day event.
 export type IcalEvent = IcalAllDayEvent & {
+  // GAP-120: the last day, inclusive, of an all-day event that lasts several.
+  // Ignored with a startTime.
+  endDate?: Date;
   // Wall-clock "HH:MM" on `date`, written as a floating local time (no Z, no
   // TZID): "dentist at 14:30" is 14:30 wherever the calendar is read, which
   // is what a household that typed it means. No start time = all day.
@@ -138,10 +141,10 @@ function eventLines(event: IcalEvent, dtstamp: string): string[] {
   } else {
     lines.push(
       `DTSTART;VALUE=DATE:${formatIcalDate(event.date)}`,
-      // DTEND is exclusive, so a one-day all-day event ends the next day.
+      // DTEND is exclusive, so an all-day event ends the day after its last.
       // Spelled out rather than left implicit because Outlook has been known to
       // treat a DATE DTSTART with no DTEND as zero-length.
-      `DTEND;VALUE=DATE:${formatIcalDate(nextUtcDay(event.date))}`,
+      `DTEND;VALUE=DATE:${formatIcalDate(nextUtcDay(event.endDate ?? event.date))}`,
     );
   }
   if (event.rrule) lines.push(`RRULE:${event.rrule}`);

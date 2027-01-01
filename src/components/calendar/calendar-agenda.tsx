@@ -33,6 +33,8 @@ type AgendaRow = {
   event: EditableEvent;
   /** "All day", "14:30" or "14:30–15:15", already formatted. */
   timeLabel: string;
+  /** "Day 2 of 8" for an event that lasts several days (GAP-120), or null. */
+  spanLabel: string | null;
   /** "Weekly" etc., or null for a one-off. */
   repeatLabel: string | null;
   /** The member it's for, or null for everyone. */
@@ -177,7 +179,8 @@ function EventRow({
 }) {
   const { event } = row;
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
-  const hasDetails = row.forName !== null || row.repeatLabel !== null || event.notes !== null;
+  const hasDetails =
+    row.spanLabel !== null || row.forName !== null || row.repeatLabel !== null || event.notes !== null;
 
   return (
     <SwipeRow
@@ -205,6 +208,7 @@ function EventRow({
           </button>
           {hasDetails && (
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pb-1 text-xs text-muted-foreground sm:pb-0">
+              {row.spanLabel && <span className="tabular-nums">{row.spanLabel}</span>}
               {row.forName && <span>{format(dict.forName, { name: row.forName })}</span>}
               {row.repeatLabel && (
                 <Badge variant="outline" className="shrink-0 gap-1 text-muted-foreground">

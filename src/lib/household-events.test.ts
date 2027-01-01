@@ -11,7 +11,9 @@ import {
   eventRrule,
   toEventRecurrence,
   expandEventOccurrences,
+  firstAgendaEvents,
   isEventTime,
+  lastDayProblem,
   parseEventDate,
   type AgendaEvent,
   type EventRecurrence,
@@ -200,13 +202,68 @@ describe("toEventRecurrence (GAP-116)", () => {
   });
 });
 
+describe("lastDayProblem (GAP-120)", () => {
+  it("takes up to 31 days, both counted, and no end before the start", () => {
+    expect(lastDayProblem(d("2026-12-03"), d("2026-12-03"))).toBeNull();
+    expect(lastDayProblem(d("2026-12-01"), d("2026-12-31"))).toBeNull();
+    expect(lastDayProblem(d("2026-12-01"), d("2027-01-01"))).toBe("tooLong");
+    expect(lastDayProblem(d("2026-12-03"), d("2026-12-02"))).toBe("beforeStart");
+  });
+});
+
 describe("buildAgenda", () => {
   const event = (overrides: Partial<AgendaEvent> & { id: string; date: Date }): AgendaEvent => ({
     title: overrides.id,
+    endDate: null,
     startTime: null,
     endTime: null,
     recurrence: null,
     ...overrides,
+  });
+
+  // GAP-120: an event that lasts several days.
+  it("puts an event on each day it covers, numbered", () => {
+    const agenda = buildAgenda(
+      [event({ id: "trip", date: d("2026-12-30"), endDate: d("2027-01-02") }), event({ id: "one", date: d("2026-12-31") })],
+      d("2026-12-01"),
+      d("2027-01-31"),
+    );
+    expect(agenda.map((day) => [day.key, day.events.map((e) => [e.id, e.span])])).toEqual([
+      ["2026-12-30", [["trip", { day: 1, total: 4 }]]],
+      ["2026-12-31", [["one", null], ["trip", { day: 2, total: 4 }]]],
+      ["2027-01-01", [["trip", { day: 3, total: 4 }]]],
+      ["2027-01-02", [["trip", { day: 4, total: 4 }]]],
+    ]);
+  });
+
+  it("keeps the numbering of an event that runs across the window's start and end", () => {
+    const spans = (from: string, to: string) =>
+      buildAgenda([event({ id: "trip", date: d("2026-12-01"), endDate: d("2026-12-08") })], d(from), d(to)).map((day) => [
+        day.key,
+        day.events[0].span?.day,
+      ]);
+    expect(spans("2026-12-07", "2026-12-20")).toEqual([["2026-12-07", 7], ["2026-12-08", 8]]);
+    expect(spans("2026-11-20", "2026-12-02")).toEqual([["2026-12-01", 1], ["2026-12-02", 2]]);
+    expect(spans("2026-12-04", "2026-12-05")).toEqual([["2026-12-04", 4], ["2026-12-05", 5]]);
+    expect(spans("2026-12-09", "2026-12-20")).toEqual([]);
+  });
+
+  it("lists a several-day event once for Home, on the first day shown, and fills the rest with others", () => {
+    const agenda = buildAgenda(
+      [
+        event({ id: "trip", date: d("2026-11-30"), endDate: d("2026-12-05") }),
+        event({ id: "dentist", date: d("2026-12-03"), startTime: "09:00" }),
+        event({ id: "choir", date: d("2026-12-04") }),
+        event({ id: "later", date: d("2026-12-06") }),
+      ],
+      d("2026-12-01"),
+      d("2026-12-07"),
+    );
+    expect(firstAgendaEvents(agenda, 3).map(({ day, event: e }) => [day.key, e.id, e.span?.day])).toEqual([
+      ["2026-12-01", "trip", 2],
+      ["2026-12-03", "dentist", undefined],
+      ["2026-12-04", "choir", undefined],
+    ]);
   });
 
   it("groups occurrences by day, oldest day first, skipping empty days", () => {

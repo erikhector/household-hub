@@ -162,22 +162,6 @@ Parallel-safe except where noted.
       Acceptance: `npx playwright test e2e/planned-income.spec.ts
       --project=desktop --repeat-each=30` passes 30/30, and the cause is
       named in the PR.
-- [ ] **MAINT-146. Flaky: the "Discard this review?" sheet stays open after
-      Discard** (medium, S) — `e2e/receipt-scan-dropped.spec.ts:180`,
-      "Register receipt: a dropped scan offers typing, a dropped Apply keeps
-      the lines" (`en`), on `mobile`. Failed in one of three full `ci:local`
-      runs for #2630 at 1e63fce9 on 2026-12-31 (a diff that touches only the
-      task sheet) and passed in the other two. Failing assertion:
-      `waitForDialogHistory`, `e2e/ui.ts:287`, called from line 225:
-      `expect(page.getByRole("dialog")).toHaveCount(0)` still finds one after
-      5 s. The screenshot shows the discard sheet fully open over the
-      receipt sheet, though line 224 clicked Discard. Not known: whether the
-      tap was lost while the sheet slid in, or Discard ran and the sheet
-      stayed. Find that out first, since a person could meet it too. Fix the
-      app or the test's waiting: no skip, retry or looser assertion.
-      Acceptance: `npx playwright test e2e/receipt-scan-dropped.spec.ts
-      --project=mobile --repeat-each=30` passes 30/30, and the cause is
-      named in the PR.
 - [ ] **MAINT-148. Flaky: a due item's row is 68 px tall on Budget
       Overview** (low, S) — `e2e/budget-overview.spec.ts:26`, "Overview shows
       each number once and keeps due items to one line", on `mobile`. Failed
@@ -209,6 +193,23 @@ Parallel-safe except where noted.
       looser assertion.
       Acceptance: `npx playwright test e2e/ux-203.spec.ts --project=tablet
       --repeat-each=30` passes 30/30, and the cause is named in the PR.
+- [ ] **MAINT-152. Wait for a dialog to stop moving before tapping in it** (low, S; after MAINT-146 is merged) —
+      MAINT-146 (#2673) showed that Playwright's `click()` can press a button
+      while its sheet is still sliding in. If the sheet moves on before the
+      release, the tap is lost, `click()` still reports success, and the
+      dialog stays open. That PR added `waitForSheetSettled` (`e2e/ui.ts`)
+      and used it in the two specs that tap "Discard this review?". Other
+      specs tap a dialog's button in one line the same way: 22 places in 18
+      files on 2027-01-01, e.g. `meal-prep`, `cook-mode`, `sample-data`,
+      `budget-manage`, `invite-links`. None has been seen failing from this.
+      List them with `grep -rnE
+      'getByRole\("(alert)?dialog".*\)\.getByRole\("button".*\)\.click\(\)' e2e`,
+      look for the same tap split over several lines too, and add the wait
+      where the tap comes straight after the dialog opens. Leave the others.
+      Tests only: no skip, retry or looser assertion.
+      Acceptance: every such tap waits with `waitForSheetSettled`, the PR
+      names the places left alone and why, and each changed spec passes on
+      `desktop` and `mobile` with `--repeat-each=10`.
 - [ ] **MAINT-12. ESLint 10** (low, S, own PR — touches `package.json`/lockfile) `[!]` —
       the rest of MAINT-12 is done (REQUIREMENTS.md, "Migration drift and
       tooling pins"). Waiting on `eslint-config-next`'s plugins:
@@ -784,49 +785,6 @@ would read is personal). Two gaps are left:
       it with its date, taps it and lands on that month with the row listed;
       a second test does it from a month with no transactions at all, for an
       expense 13 months back, and checks that its year shows.
-
-- [ ] **GAP-120. Let a calendar event last several days** (impact: med, effort: M) —
-      an event has one date (`prisma/schema.prisma:1988`), so a holiday, a
-      school break or a visiting grandparent is either one day with the rest
-      in the notes, or the same event typed for each day. Importing an .ics
-      file (GAP-92) drops the other days without saying so: a later-day
-      `DTEND` is ignored (`src/lib/ics-import.ts:192`). Apple's and Zoho's
-      calendars, like most, take an end date.
-      Add a nullable `HouseholdEvent.endDate` (`@db.Date`), the last day,
-      inclusive, so it adds a migration: build it under Phase 2's rules.
-      First version: all-day one-offs only, at most 31 days. The sheet gets
-      a "Last day" ("Sista dag") field, shown while there is no time and no
-      repeat. The server refuses an end before the start, one more than 31
-      days long, or one combined with a time or a repeat.
-      - **Agenda**: the event is on each day it covers, with "Day 2 of 8"
-        ("Dag 2 av 8"). One that started before today still shows: the
-        `date >= from` filters have to look at the last day instead
-        (`src/app/dashboard/calendar/upcoming.ts:52`,
-        `src/app/api/calendar/[token]/route.ts:118` and the same rule in
-        `src/lib/calendar-feed.ts:200`).
-      - **"Show later"**: `hasLater` (`upcoming.ts:74`) only looks for a
-        repeat or an event that starts after the window. It must also be true
-        when an event's last day is after the window's end, or a trip from
-        day 58 of the 60 stops at "Day 3 of 8" with no way to the rest.
-      - **Home's "Coming up"** lists it once, not three times.
-      - **Reminders and Wrapped** count it once, on its first day. Both use
-        `expandEventOccurrences` (`src/lib/household-events.ts:106`), so
-        expand the extra days in `buildAgenda` and leave that function as
-        it is.
-      - **Calendar feed**: one VEVENT with a `DTEND` on the day *after* the
-        last one (the iCalendar end is exclusive).
-      - **Import**: an all-day one-off with a later `DTEND` or a `DURATION`
-        of days keeps its days. Over 31 days, timed or repeating imports as
-        it does now.
-      - **Assistant tools and the data export** carry the last day.
-
-      Acceptance: unit tests for the agenda (an event running across the
-      window's start and end, and "Show later" offered when the only thing
-      left is the rest of an event that runs past the end), the reminder sent
-      once, the feed's exclusive end, and the import both ways; action tests
-      for each refused combination; an e2e spec on `desktop` and `mobile` adds
-      a four-day event, sees it on all four days and once on Home, shortens it
-      to two days, reloads and finds it on two.
 
 ## Needs a decision before building
 
