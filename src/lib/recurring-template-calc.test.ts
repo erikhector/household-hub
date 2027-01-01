@@ -10,6 +10,7 @@ import {
   getPeriodBounds,
   getPeriodKey,
   monthlyEquivalentAmount,
+  TEMPLATE_FREQUENCIES,
 } from "@/lib/recurring-template-calc";
 
 describe("ackPeriodKeyWindow (PERF-37)", () => {
@@ -21,7 +22,7 @@ describe("ackPeriodKeyWindow (PERF-37)", () => {
     // Viewing January 2027 (ISO week 53 of 2026 on 1 Jan), window 12 months back.
     const viewed = new Date(2027, 0, 1);
     const bound = ackPeriodKeyWindow(new Date(2026, 0, 1)).gte;
-    for (const frequency of ["WEEKLY", "MONTHLY", "YEARLY"] as const) {
+    for (const frequency of TEMPLATE_FREQUENCIES) {
       expect(getPeriodKey(viewed, frequency) >= bound).toBe(true);
     }
   });
@@ -87,7 +88,7 @@ describe("getPeriodBounds", () => {
   });
 
   it("agrees with getPeriodKey on both edges for every frequency", () => {
-    for (const frequency of ["WEEKLY", "MONTHLY", "YEARLY"] as const) {
+    for (const frequency of TEMPLATE_FREQUENCIES) {
       for (let d = 0; d < 400; d += 3) {
         const date = new Date(2026, 0, 1 + d, 13);
         const { start, end } = getPeriodBounds(date, frequency);
@@ -224,6 +225,10 @@ describe("monthlyEquivalentAmount", () => {
 
   it("divides YEARLY amounts by 12", () => {
     expect(monthlyEquivalentAmount(1200, "YEARLY")).toBe(100);
+  });
+
+  it("counts a QUARTERLY amount as a third (GAP-116)", () => {
+    expect(monthlyEquivalentAmount(900, "QUARTERLY")).toBe(300);
   });
 });
 
@@ -570,5 +575,108 @@ describe("budget month start day (UX-134)", () => {
       ["2026-09", 100],
       ["2026-10", 500],
     ]);
+  });
+});
+
+// GAP-116: a quarter is three budget months, so unlike YEARLY it follows the
+// start day. With day 25, Q4 is 25 Sep to 24 Dec.
+describe("QUARTERLY (GAP-116)", () => {
+  it("keys the calendar quarter with start day 1", () => {
+    expect(getPeriodKey(new Date(2026, 0, 1), "QUARTERLY")).toBe("2026-Q1");
+    expect(getPeriodKey(new Date(2026, 2, 31), "QUARTERLY")).toBe("2026-Q1");
+    expect(getPeriodKey(new Date(2026, 3, 1), "QUARTERLY")).toBe("2026-Q2");
+    expect(getPeriodKey(new Date(2026, 8, 30), "QUARTERLY")).toBe("2026-Q3");
+    expect(getPeriodKey(new Date(2026, 11, 31), "QUARTERLY")).toBe("2026-Q4");
+  });
+
+  it("keys the quarter of the budget month with start day 25, across a year end too", () => {
+    expect(getPeriodKey(new Date(2026, 8, 24), "QUARTERLY", 25)).toBe("2026-Q3");
+    expect(getPeriodKey(new Date(2026, 8, 25), "QUARTERLY", 25)).toBe("2026-Q4");
+    expect(getPeriodKey(new Date(2026, 11, 24), "QUARTERLY", 25)).toBe("2026-Q4");
+    expect(getPeriodKey(new Date(2026, 11, 25), "QUARTERLY", 25)).toBe("2027-Q1");
+  });
+
+  it("bounds the calendar quarter with start day 1", () => {
+    expect(getPeriodBounds(new Date(2026, 10, 15), "QUARTERLY")).toEqual({
+      start: new Date(2026, 9, 1),
+      end: new Date(2027, 0, 1),
+    });
+  });
+
+  it("bounds three budget months with start day 25, across a year end too", () => {
+    expect(getPeriodBounds(new Date(2026, 9, 3), "QUARTERLY", 25)).toEqual({
+      start: new Date(2026, 8, 25),
+      end: new Date(2026, 11, 25),
+    });
+    for (const date of [new Date(2026, 11, 28), new Date(2027, 2, 24)]) {
+      expect(getPeriodBounds(date, "QUARTERLY", 25)).toEqual({
+        start: new Date(2026, 11, 25),
+        end: new Date(2027, 2, 25),
+      });
+    }
+  });
+
+  it("agrees with getPeriodKey on both edges at every kind of start day", () => {
+    for (const startDay of [1, 2, 25, 28]) {
+      for (let d = 0; d < 400; d += 3) {
+        const date = new Date(2026, 0, 1 + d, 13);
+        const key = getPeriodKey(date, "QUARTERLY", startDay);
+        const { start, end } = getPeriodBounds(date, "QUARTERLY", startDay);
+        expect(getPeriodKey(start, "QUARTERLY", startDay)).toBe(key);
+        expect(getPeriodKey(new Date(end.getTime() - 1), "QUARTERLY", startDay)).toBe(key);
+        expect(getPeriodKey(end, "QUARTERLY", startDay)).not.toBe(key);
+      }
+    }
+  });
+
+  it("keeps the viewed quarter's ack inside the 12-month ack window, whichever month is viewed", () => {
+    for (const startDay of [1, 25]) {
+      for (let month = 0; month < 12; month++) {
+        const viewedStart = startDay === 1 ? new Date(2026, month, 1) : new Date(2026, month - 1, startDay);
+        const lookbackStart = new Date(viewedStart.getFullYear(), viewedStart.getMonth() - 12, startDay);
+        const key = getPeriodKey(viewedStart, "QUARTERLY", startDay);
+        expect(key >= ackPeriodKeyWindow(lookbackStart).gte).toBe(true);
+      }
+    }
+  });
+
+  describe("status with start day 25", () => {
+    const water = {
+      id: "water",
+      frequency: "QUARTERLY" as const,
+      active: true,
+      createdAt: new Date(2026, 0, 1),
+    };
+    // The budget month named for `month` (0-based): 25th of the one before.
+    const statusIn = (
+      month: number,
+      { paid, handled }: { paid?: Date; handled?: Date },
+    ) =>
+      computeTemplateStatuses({
+        templates: [water],
+        transactions: paid ? [{ recurringTemplateId: "water", date: paid }] : [],
+        // The key "Mark as accounted for" stores on that day.
+        acks: handled ? [{ recurringTemplateId: "water", periodKey: getPeriodKey(handled, "QUARTERLY", 25) }] : [],
+        referenceDate: new Date(2026, month - 1, 25),
+        monthEnd: new Date(2026, month, 25),
+        startDay: 25,
+      })[0].status;
+    const third = new Date(2026, 9, 3);
+
+    it("is not due in October (25 Sep to 24 Oct) once logged on 3 Oct", () => {
+      expect(statusIn(9, {})).toBe("due");
+      expect(statusIn(9, { paid: third })).toBe("posted");
+    });
+
+    it("is not due in October once marked handled on 3 Oct", () => {
+      expect(statusIn(9, { handled: third })).toBe("acknowledged");
+    });
+
+    it("stays paid for the quarter's other months and is due again in the next", () => {
+      expect(statusIn(8, { paid: third })).toBe("due"); // September, Q3
+      expect(statusIn(10, { paid: third })).toBe("posted");
+      expect(statusIn(11, { paid: third })).toBe("posted");
+      expect(statusIn(12, { paid: third })).toBe("due"); // January, Q1
+    });
   });
 });

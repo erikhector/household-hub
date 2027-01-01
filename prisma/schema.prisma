@@ -1356,9 +1356,14 @@ enum TransactionType {
   SAVINGS
 }
 
+// How often a recurring budget item (or a transaction that "repeats") comes
+// back, and how a household event does. QUARTERLY (GAP-116) is three budget
+// months and only the budgets offer it: HouseholdEvent.recurrence shares this
+// enum but never stores it (toEventRecurrence in src/lib/household-events.ts).
 enum RecurrenceFrequency {
   WEEKLY
   MONTHLY
+  QUARTERLY
   YEARLY
 }
 
@@ -1526,7 +1531,7 @@ model MemberSettlement {
   @@index([toMemberId])
 }
 
-// A recurring bill the household expects every period (week/month/year) —
+// A recurring bill the household expects every period (week/month/quarter/year) —
 // e.g. "Rent", "Netflix". Distinct from `Transaction.isRecurring` (which
 // just flags a single logged transaction as one of a series): a template is
 // the standing expectation itself, checked off per period either by
@@ -1545,7 +1550,7 @@ model RecurringTemplate {
   // Day-of-month hint (1-31) for display only, e.g. "due on the 3rd" — never
   // used to compute the period a transaction/ack falls into (see
   // recurring-template-calc.ts's getPeriodKey, which only looks at the
-  // date). Meaningless (and ignored) for WEEKLY/YEARLY templates.
+  // date). Meaningless (and ignored) for WEEKLY/QUARTERLY/YEARLY templates.
   dayOfMonth  Int?
   active      Boolean             @default(true)
   createdAt   DateTime            @default(now())

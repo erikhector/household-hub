@@ -407,10 +407,11 @@ describe("budget month start day", () => {
 
     await run(OCT_10);
 
-    // The query's upper bound is the period's end, 25 Oct (exclusive).
+    // The query's upper bound is the end of the period's quarter, 25 Dec
+    // (exclusive): a quarterly bill is paid by any bill in it (GAP-116).
     expect(transactionFindManyMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ date: expect.objectContaining({ lt: new Date(2026, 9, 25) }) }),
+        where: expect.objectContaining({ date: expect.objectContaining({ lt: new Date(2026, 11, 25) }) }),
       }),
     );
     // Rent (28 Sep) is in this period and posted: not still due, so it is

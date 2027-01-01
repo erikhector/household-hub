@@ -14,6 +14,14 @@ import { format } from "@/lib/i18n/format";
 import type { Locale } from "@/lib/i18n/get-dictionary";
 
 export type EventRecurrence = "WEEKLY" | "MONTHLY" | "YEARLY";
+
+/** HouseholdEvent.recurrence as events know it. The column's enum is shared
+ * with the recurring budget items, whose QUARTERLY (GAP-116) no event is ever
+ * saved with: events only repeat weekly, monthly or yearly. */
+export function toEventRecurrence(stored: EventRecurrence | "QUARTERLY" | null): EventRecurrence | null {
+  return stored === "QUARTERLY" ? null : stored;
+}
+
 export type EventReminder = "MORNING_OF" | "DAY_BEFORE";
 
 // Same caps as a task's title and notes (tasks/actions.ts), for the same

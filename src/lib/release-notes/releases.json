@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.192.0",
+    "date": "2027-01-01",
+    "pr": 2658,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "On Android, you can now share a photo of a receipt straight to Squirrel from your gallery or another app. You see the photo first, and it's only read when you tap Read receipt. Links and lists you share while logged out now also open after you log in.",
+      "sv": "På Android kan du nu dela ett foto av ett kvitto direkt till Squirrel från galleriet eller en annan app. Du ser fotot först, och det läses bara när du trycker på Läs kvitto. Länkar och listor som du delar när du är utloggad öppnas nu också när du har loggat in."
+    }
+  },
+  {
+    "version": "0.191.0",
+    "date": "2027-01-01",
+    "pr": 2652,
+    "kind": "feat",
+    "breaking": false,
+    "notes": {
+      "en": "Catching up on several expenses? \"Save & add another\" in Add transaction saves and stays open, with the same date and category ready for the next one. It works in both the household budget and your personal budget.",
+      "sv": "Har du flera utgifter att lägga in? Med \"Spara & lägg till fler\" i Lägg till transaktion sparas utgiften och rutan är kvar, med samma datum och kategori inför nästa. Det fungerar både i hushållsbudgeten och i din personliga budget."
+    }
+  },
+  {
     "version": "0.190.0",
     "date": "2026-12-31",
     "pr": 2641,

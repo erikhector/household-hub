@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireHousehold } from "@/lib/session";
-import { getPeriodKey } from "@/lib/recurring-template-calc";
+import { getPeriodKey, TEMPLATE_FREQUENCIES } from "@/lib/recurring-template-calc";
 import { normalizeStartDay } from "@/lib/budget-date-utils";
 import type { ActionState } from "@/lib/actions/auth";
 import { fail, toFriendlyError, v, zodFail } from "@/lib/actions/errors";
@@ -21,7 +21,7 @@ const recurringTemplateSchema = z.object({
   name: z.string().trim().min(1, v("nameRequired")).max(120, v("nameTooLong")),
   categoryId: z.string().min(1, v("categoryRequired")),
   amount: z.coerce.number({ error: v("amountFormat") }).positive(v("amountPositive")),
-  frequency: z.enum(["WEEKLY", "MONTHLY", "YEARLY"]),
+  frequency: z.enum(TEMPLATE_FREQUENCIES),
   dayOfMonth: z.coerce.number().int().min(1).max(31).optional(),
 });
 

@@ -167,6 +167,21 @@ describe("recurring templates", () => {
     );
   });
 
+  it("createRecurringTemplateAction saves a quarterly item, and refuses an unknown frequency (GAP-116)", async () => {
+    categoryFindFirstMock.mockResolvedValue({ id: "cat-1", type: "EXPENSE" });
+    recurringTemplateCreateMock.mockResolvedValue({});
+
+    await createRecurringTemplateAction({}, formData({ ...templateBase, frequency: "QUARTERLY" }));
+    expect(recurringTemplateCreateMock).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ frequency: "QUARTERLY" }) }),
+    );
+
+    recurringTemplateCreateMock.mockClear();
+    const unknown = await createRecurringTemplateAction({}, formData({ ...templateBase, frequency: "DAILY" }));
+    expect(unknown.error).toBeTruthy();
+    expect(recurringTemplateCreateMock).not.toHaveBeenCalled();
+  });
+
   it("updateRecurringTemplateAction returns 'Recurring item not found' for another household's template (IDOR guard)", async () => {
     categoryFindFirstMock.mockResolvedValue({ id: "cat-1", type: "EXPENSE" });
     recurringTemplateFindFirstMock.mockResolvedValue(null);
@@ -388,6 +403,31 @@ describe("recurring templates", () => {
 
           expect(result).toEqual({});
           expect(transactionCreateMock).toHaveBeenCalledTimes(1);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("guards and acknowledges a quarterly bill by its three budget months (GAP-116)", async () => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        try {
+          vi.setSystemTime(new Date(2026, 9, 3, 12));
+          recurringTemplateFindFirstMock.mockResolvedValue({ id: "template-1", categoryId: "cat-1", amount: 900, type: "EXPENSE", name: "Water", frequency: "QUARTERLY", splits: [] });
+          transactionFindManyMock.mockResolvedValue([{ date: new Date(2026, 8, 26) }]);
+          recurringTemplateAckUpsertMock.mockResolvedValue({});
+
+          const result = await logRecurringTemplateAction("template-1");
+          expect(transactionFindManyMock.mock.calls[0][0].where.date).toEqual({
+            gte: new Date(2026, 8, 25),
+            lt: new Date(2026, 11, 25),
+          });
+          expect(result.error).toBe("A transaction for this recurring item already exists for this period");
+          expect(transactionCreateMock).not.toHaveBeenCalled();
+
+          await acknowledgeTemplatePeriodAction("template-1");
+          expect(recurringTemplateAckUpsertMock).toHaveBeenCalledWith(
+            expect.objectContaining({ create: expect.objectContaining({ periodKey: "2026-Q4" }) }),
+          );
         } finally {
           vi.useRealTimers();
         }

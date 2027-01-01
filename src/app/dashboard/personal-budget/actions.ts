@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireUserId } from "@/lib/session";
-import { getPeriodBounds, getPeriodKey, type TemplateFrequency } from "@/lib/recurring-template-calc";
+import { getPeriodBounds, getPeriodKey, TEMPLATE_FREQUENCIES, type TemplateFrequency } from "@/lib/recurring-template-calc";
 import type { ActionState } from "@/lib/actions/auth";
 import { fail, toFriendlyError, v, zodFail, type ErrorKey } from "@/lib/actions/errors";
 import { isPlannedExpenseTarget, isUniqueViolation } from "@/lib/prisma-errors";
@@ -252,7 +252,7 @@ const transactionSchema = z.object({
   description: z.string().trim().max(200).optional(),
   date: z.string().min(1, v("dateRequired")),
   isRecurring: z.boolean(),
-  recurrenceFrequency: z.enum(["WEEKLY", "MONTHLY", "YEARLY"]).optional(),
+  recurrenceFrequency: z.enum(TEMPLATE_FREQUENCIES).optional(),
   // Mirrors the household budget's recurringTemplateId — see
   // src/app/dashboard/budget/transaction-actions.ts's transactionSchema doc comment.
   recurringTemplateId: z.string().optional(),
@@ -632,7 +632,7 @@ const recurringTemplateSchema = z.object({
   name: z.string().trim().min(1, v("nameRequired")).max(120, v("nameTooLong")),
   categoryId: z.string().min(1, v("categoryRequired")),
   amount: z.coerce.number({ error: v("amountFormat") }).positive(v("amountPositive")),
-  frequency: z.enum(["WEEKLY", "MONTHLY", "YEARLY"]),
+  frequency: z.enum(TEMPLATE_FREQUENCIES),
   dayOfMonth: z.coerce.number().int().min(1).max(31).optional(),
 });
 

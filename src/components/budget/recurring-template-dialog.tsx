@@ -23,13 +23,7 @@ import {
   ComboboxTrigger,
   createComboboxItems,
 } from "@/components/ui/combobox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { FrequencySelect } from "@/components/budget/frequency-select";
 import { BudgetFormError, keepFormOnReset, useBudgetFormAction } from "@/components/budget/budget-form";
 import { savedOrSeededShares, seedShares, shareRemainder, type SplitSeed } from "@/components/budget/split-amounts";
 import { ShareRemainderNote, SplitResetButtons } from "@/components/budget/split-editor";
@@ -43,6 +37,7 @@ import { FieldError, fieldErrorId } from "@/components/auth/field-error";
 import { useRequiredFields } from "@/components/shared/use-required-fields";
 import { parseMoney } from "@/lib/decimal-input";
 import type { BudgetMoneyFormat } from "@/lib/currency";
+import type { TemplateFrequency } from "@/lib/recurring-template-calc";
 
 // Shared by both createRecurringTemplateAction/updateRecurringTemplateAction
 // (household) and createPersonalRecurringTemplateAction/
@@ -61,7 +56,7 @@ export type RecurringTemplateRow = {
   name: string;
   categoryId: string;
   amount: number;
-  frequency: "WEEKLY" | "MONTHLY" | "YEARLY";
+  frequency: TemplateFrequency;
   dayOfMonth: number | null;
   // Opt-in split of this template's expected cost among household members —
   // see prisma/schema.prisma's RecurringTemplateSplit doc comment. Empty for
@@ -271,24 +266,12 @@ export function RecurringTemplateDialog({
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="rt-frequency">{dict.frequencyLabel}</Label>
-            <Select name="frequency" defaultValue={template?.frequency ?? "MONTHLY"}>
-              <SelectTrigger id="rt-frequency" className="w-full">
-                <SelectValue>
-                  {(v: string) =>
-                    v === "WEEKLY"
-                      ? dict.frequencyWeekly
-                      : v === "YEARLY"
-                        ? dict.frequencyYearly
-                        : dict.frequencyMonthly
-                  }
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="WEEKLY">{dict.frequencyWeekly}</SelectItem>
-                <SelectItem value="MONTHLY">{dict.frequencyMonthly}</SelectItem>
-                <SelectItem value="YEARLY">{dict.frequencyYearly}</SelectItem>
-              </SelectContent>
-            </Select>
+            <FrequencySelect
+              id="rt-frequency"
+              name="frequency"
+              defaultValue={template?.frequency ?? "MONTHLY"}
+              dict={dict}
+            />
           </div>
           {canSplit && (
             <div className="flex flex-col gap-3 rounded-lg border border-dashed p-3">

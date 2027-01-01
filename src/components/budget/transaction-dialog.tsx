@@ -17,13 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { FrequencySelect } from "@/components/budget/frequency-select";
 import {
   checkSplitForm,
   savedOrDefaultPaid,
@@ -54,8 +48,8 @@ import { useRequiredFields } from "@/components/shared/use-required-fields";
 import { parseMoney } from "@/lib/decimal-input";
 import { asTyped } from "@/lib/refund-calc";
 import type { BudgetMoneyFormat } from "@/lib/currency";
+import type { TemplateFrequency } from "@/lib/recurring-template-calc";
 
-type RecurrenceFrequency = "WEEKLY" | "MONTHLY" | "YEARLY";
 
 // Shared by both createTransactionAction/updateTransactionAction (household)
 // and createPersonalTransactionAction/updatePersonalTransactionAction
@@ -88,7 +82,7 @@ export type TransactionRow = {
   description: string | null;
   date: Date;
   isRecurring: boolean;
-  recurrenceFrequency: RecurrenceFrequency | null;
+  recurrenceFrequency: TemplateFrequency | null;
   splits: TransactionSplitRow[];
   /** GAP-101: from canSplitByCategory (src/lib/category-split-calc.ts),
    * worked out by the page, which knows what the row is linked to. */
@@ -172,7 +166,7 @@ export type TransactionTemplatePrefill = {
   categoryId: string;
   amount: number;
   description?: string;
-  frequency?: RecurrenceFrequency;
+  frequency?: TemplateFrequency;
   /** The template's saved split (RecurringTemplateSplit), when it has one —
    * carried forward as this new transaction's default split (F2) instead of
    * opening with the split checkbox unchecked and the shares lost. */
@@ -680,29 +674,12 @@ export function TransactionDialog({
             {isRecurring && (
               <div className="flex flex-col gap-2">
                 <Label htmlFor="tx-frequency">{dict.frequencyLabel}</Label>
-                <Select
+                <FrequencySelect
+                  id="tx-frequency"
                   name="recurrenceFrequency"
-                  defaultValue={
-                    transaction?.recurrenceFrequency ?? prefillFromTemplate?.frequency ?? "MONTHLY"
-                  }
-                >
-                  <SelectTrigger id="tx-frequency" className="w-full">
-                    <SelectValue>
-                      {(v: string) =>
-                        v === "WEEKLY"
-                          ? dict.frequencyWeekly
-                          : v === "YEARLY"
-                            ? dict.frequencyYearly
-                            : dict.frequencyMonthly
-                      }
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="WEEKLY">{dict.frequencyWeekly}</SelectItem>
-                    <SelectItem value="MONTHLY">{dict.frequencyMonthly}</SelectItem>
-                    <SelectItem value="YEARLY">{dict.frequencyYearly}</SelectItem>
-                  </SelectContent>
-                </Select>
+                  defaultValue={transaction?.recurrenceFrequency ?? prefillFromTemplate?.frequency ?? "MONTHLY"}
+                  dict={dict}
+                />
               </div>
             )}
           </div>

@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireHousehold, requireUserId } from "@/lib/session";
-import type { TemplateFrequency } from "@/lib/recurring-template-calc";
+import { TEMPLATE_FREQUENCIES, type TemplateFrequency } from "@/lib/recurring-template-calc";
 import { normalizeStartDay } from "@/lib/budget-date-utils";
 import type { ActionState } from "@/lib/actions/auth";
 import { fail, toFriendlyError, v, zodFail, type ErrorKey } from "@/lib/actions/errors";
@@ -25,7 +25,7 @@ const transactionSchema = z.object({
   description: z.string().trim().max(200).optional(),
   date: z.string().min(1, v("dateRequired")),
   isRecurring: z.boolean(),
-  recurrenceFrequency: z.enum(["WEEKLY", "MONTHLY", "YEARLY"]).optional(),
+  recurrenceFrequency: z.enum(TEMPLATE_FREQUENCIES).optional(),
   // Set when this transaction is being logged from a recurring template's
   // "Log transaction" action (see RecurringTemplatesPanel) — links the two
   // so the template's checklist can see this period is fulfilled. Validated
