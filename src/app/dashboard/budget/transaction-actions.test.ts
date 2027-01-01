@@ -250,6 +250,18 @@ describe("createTransactionAction", () => {
     expect(result.error).toBe("Amount must be greater than zero");
   });
 
+  it("saves 'this repeats' every 3 months (GAP-116)", async () => {
+    categoryFindFirstMock.mockResolvedValue({ id: "cat-1", type: "EXPENSE" });
+    transactionCreateMock.mockResolvedValue({ id: "tx-1" });
+
+    await createTransactionAction({}, formData({ ...base, isRecurring: "on", recurrenceFrequency: "QUARTERLY" }));
+
+    expect(transactionCreateMock.mock.calls[0][0].data).toMatchObject({
+      isRecurring: true,
+      recurrenceFrequency: "QUARTERLY",
+    });
+  });
+
   it("requires a frequency when isRecurring is checked", async () => {
     categoryFindFirstMock.mockResolvedValue({ id: "cat-1", type: "EXPENSE" });
 

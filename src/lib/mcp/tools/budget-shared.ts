@@ -2,6 +2,7 @@ import { z } from "zod";
 import { transactionMatchesSearch } from "@/lib/budget-transaction-search";
 import { round2 } from "@/lib/math";
 import { dayKey } from "@/lib/mcp/context";
+import { TEMPLATE_FREQUENCIES } from "@/lib/recurring-template-calc";
 
 // MCP-6: what the household budget tools (budget.ts) and the personal budget
 // tools (personal-budget.ts) have in common. Both budgets' Server Actions
@@ -9,7 +10,7 @@ import { dayKey } from "@/lib/mcp/context";
 
 export const dateKey = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const categoryType = z.enum(["INCOME", "EXPENSE", "SAVINGS"]);
-export const frequency = z.enum(["WEEKLY", "MONTHLY", "YEARLY"]);
+export const frequency = z.enum(TEMPLATE_FREQUENCIES);
 const money = z.number().positive();
 
 /** A category's optional settings, as create and update tools take them.

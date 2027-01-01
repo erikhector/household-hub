@@ -9,6 +9,7 @@ import {
   eventDateKey,
   eventDayNumber,
   eventRrule,
+  toEventRecurrence,
   expandEventOccurrences,
   isEventTime,
   parseEventDate,
@@ -189,6 +190,13 @@ describe("eventRrule", () => {
 
   it("puts a 29 February birthday on the 28th in other years", () => {
     expect(rule("2024-02-29", "YEARLY")).toBe("FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1");
+  });
+});
+
+describe("toEventRecurrence (GAP-116)", () => {
+  it("passes an event's own repeats through and never lets the budgets' QUARTERLY in", () => {
+    for (const repeat of ["WEEKLY", "MONTHLY", "YEARLY", null] as const) expect(toEventRecurrence(repeat)).toBe(repeat);
+    expect(toEventRecurrence("QUARTERLY")).toBeNull();
   });
 });
 

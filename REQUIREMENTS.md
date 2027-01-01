@@ -2826,7 +2826,7 @@ every lookup the old one did.
     "Split with household" is on. Covered by
     `e2e/add-another-transaction.spec.ts`.
 - **Recurring transactions**: `isRecurring` + `recurrenceFrequency`
-  (`WEEKLY`/`MONTHLY`/`YEARLY`) on `Transaction` itself are metadata and
+  (`WEEKLY`/`MONTHLY`/`QUARTERLY`/`YEARLY`) on `Transaction` itself are metadata and
   display only — checking "this repeats" on a transaction marks it and
   shows a "Recurring" badge with its frequency in the list. Nothing about
   a single `Transaction` row auto-generates a future one; the flag just
@@ -2847,7 +2847,7 @@ every lookup the old one did.
   the pure `src/app/dashboard/budget/recurring-template-calc.ts`, and
   `RecurringTemplatesPanel`/`DueRecurringWidget` in
   `src/components/budget/`): a standing expectation ("Rent", "Netflix" — an
-  amount, category, and `WEEKLY`/`MONTHLY`/`YEARLY` frequency, with an
+  amount, category, and `WEEKLY`/`MONTHLY`/`QUARTERLY`/`YEARLY` frequency, with an
   optional display-only `dayOfMonth` hint) that's checked off every period
   independently of any single `Transaction`. For the current period,
   `computeTemplateStatuses` derives one of three statuses per active
@@ -2862,7 +2862,8 @@ every lookup the old one did.
   `computeTemplateStatuses` needs to see transactions outside that month
   too (a YEARLY template's whole calendar year, to tell whether it's
   already been paid), so `src/app/dashboard/budget/page.tsx` feeds it a
-  trailing 12-month lookback window rather than just the selected month —
+  trailing 12-month lookback window (on to the end of the month's quarter,
+  see "Every 3 months" below) rather than just the selected month —
   see "Safe to spend" below, which shares the same window for the same
   reason. `DueRecurringWidget`
   surfaces everything `"due"` in an always-visible strip above the Budget
@@ -2881,6 +2882,25 @@ every lookup the old one did.
   `PersonalTransaction`) as `PersonalRecurringTemplate`/
   `PersonalRecurringTemplateAck` — not documented further here, as it isn't
   part of this file's original household-budgeting scope.
+- **Every 3 months** (GAP-116, migration `quarterly_recurrence`, one value on
+  the `RecurrenceFrequency` enum): a recurring item, and a transaction's
+  "This repeats", can be `QUARTERLY` ("Every 3 months" / "Var tredje
+  månad") on both budgets and in the assistant tools, for water, waste or
+  insurance bills. A quarter is three *budget months*: the period key
+  `"YYYY-Qn"` is the quarter of `periodKeyOf(date, startDay)`, and
+  `getPeriodBounds` runs from the start of its first budget month to the end
+  of its third (start day 1: the calendar quarter; start day 25: Q4 is 25 Sep
+  to 24 Dec). It follows the start day, unlike `YEARLY`, because the pages
+  read a status from the viewed period's first day. The item is Due at its
+  full amount, in Safe to spend too, in every month of the quarter until it
+  is logged or marked accounted for once, and counts as a third of its
+  amount in the "Fixed income & costs" planned month. The transactions read
+  for the statuses reach the end of the viewed month's quarter, so a bill
+  paid in November isn't Due when looking back at October; for a shared bill
+  on the Personal Budget that is its household's quarter. Household events
+  share the enum but never offer or store the value (`toEventRecurrence` in
+  `src/lib/household-events.ts`). Both dialogs' field is the shared
+  `FrequencySelect`. Covered by `e2e/budget-quarterly-bill.spec.ts`.
 - **Period summary**: `PeriodSummary` shows the selected calendar month —
   income, expense and savings totals and "Remaining after expenses and
   savings" (the same number as Safe to spend below, passed in as
@@ -3668,7 +3688,8 @@ change); everyone sees the current value.
   (income, expenses, Safe to spend and its projection and daily allowance,
   category limits and rollover, spend sparklines, the fixed-cost trend), the
   recurring templates' Due/posted/accounted-for statuses (a MONTHLY
-  template's period key is the period's), planned bills' due/overdue/paid
+  template's period key is the period's, a QUARTERLY one's is that of its
+  three budget months), planned bills' due/overdue/paid
   statuses, the overview's Safe to spend and the weekly digest. All of it
   goes through the helpers in `src/lib/budget-date-utils.ts`
   (`periodKeyOf`, `periodBounds`, `dateInPeriod`, `normalizeStartDay`),
@@ -3869,7 +3890,7 @@ Component page function can't itself be unit-tested.
   estimate. Fed from a trailing 12-month window ending at the selected
   month (rather than the household's entire history — see SCALE-F,
   BACKLOG.md) so "most recent recurring transaction" has enough history to
-  find a WEEKLY/MONTHLY/YEARLY bill's last occurrence without re-fetching
+  find a WEEKLY/MONTHLY/QUARTERLY/YEARLY bill's last occurrence without re-fetching
   every transaction the household has ever logged; `computeTemplateStatuses`
   shares the same window for the same reason.
 - **Personal budget and the dashboard**: `loadPersonalBudgetPosition`
@@ -3900,8 +3921,9 @@ Component page function can't itself be unit-tested.
   - **Window (PERF-2)**: the loader (`loadPersonalBudgetPosition`) reads
     the viewed month's `PersonalTransaction` rows for the list and totals,
     and a second, narrower read of 12 calendar months back from the
-    month's start (to the end of the calendar year it starts in, since a
-    `YEARLY` template is posted by a bill anywhere in its year) for the
+    month's start (to the end of the calendar year it starts in, or of its
+    quarter when that is later, since a `YEARLY` template is posted by a bill
+    anywhere in its year and a `QUARTERLY` one anywhere in its quarter) for the
     calcs that look beyond the month: the "not yet logged" estimate, the
     template statuses, the `UX-138` envelopes, and the page's category
     rollover and sparklines (returned as `lookbackTransactions`). It used
@@ -9765,7 +9787,7 @@ URL and re-fetch on their own; nothing is ever written back.
     and escaped like any TEXT value; an entry without one has none.
   - Active `EXPENSE` recurring templates, titled "Due: Rent", one event per
     due day. Only MONTHLY templates with a `dayOfMonth` have a real due day;
-    WEEKLY/YEARLY templates don't (the schema ignores `dayOfMonth` for them),
+    WEEKLY/QUARTERLY/YEARLY templates don't (the schema ignores `dayOfMonth` for them),
     and making one up from `createdAt` would put the bill on a day nobody
     chose, so they're left out. Due days are expanded by
     `expandMonthlyDueDates` (`src/lib/recurring-template-calc.ts`), which
@@ -9819,7 +9841,8 @@ not built (BACKLOG.md, GAP-88b).
   means all day), optional `notes`, optional `forMemberId` (who it's for)
   and `createdByMemberId`, both `onDelete: SetNull` so a member leaving
   keeps the household's events, `recurrence` (the existing
-  `RecurrenceFrequency` enum, null for a one-off; WEEKLY, MONTHLY, YEARLY),
+  `RecurrenceFrequency` enum, null for a one-off; WEEKLY, MONTHLY, YEARLY,
+  never the budgets' QUARTERLY),
   and `reminder` (GAP-88a, migration `20261126055213_event_reminders`: the
   `EventReminder` enum, `MORNING_OF` or `DAY_BEFORE`, null for none).
 - **Recurrence** (`src/lib/household-events.ts`, pure, unit-tested):

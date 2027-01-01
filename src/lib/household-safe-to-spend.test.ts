@@ -18,7 +18,7 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
-import { loadHouseholdSafeToSpend } from "./household-safe-to-spend";
+import { loadHouseholdSafeToSpend, loadHouseholdSafeToSpendResult } from "./household-safe-to-spend";
 
 const NOW = new Date(2026, 9, 18, 12);
 
@@ -111,6 +111,61 @@ describe("loadHouseholdSafeToSpend", () => {
     expect(await mocks.acks.mock.results[1].value).toEqual([]);
   });
 
+  describe("a quarterly bill (GAP-116)", () => {
+    const water = {
+      id: "t1",
+      name: "Water",
+      amount: 900,
+      type: "EXPENSE",
+      frequency: "QUARTERLY",
+      active: true,
+      createdAt: new Date(2026, 0, 1),
+      categoryId: "home",
+    };
+    const salary = tx("INCOME", 5000, new Date(2026, 9, 2), "salary");
+    const paidOn = (date: Date) => ({ ...tx("EXPENSE", 900, date, "home"), recurringTemplateId: "t1" });
+    beforeEach(() => {
+      mocks.templates.mockResolvedValue([water]);
+    });
+
+    it("is subtracted in full while due, last quarter's payment or not", async () => {
+      mocks.transactions.mockResolvedValue([salary, paidOn(new Date(2026, 8, 30))]);
+      expect((await loadHouseholdSafeToSpend("h1", NOW)).amount).toBe(4100);
+    });
+
+    it("counts once, through its transaction, when paid this month", async () => {
+      mocks.transactions.mockResolvedValue([salary, paidOn(new Date(2026, 9, 5))]);
+      expect((await loadHouseholdSafeToSpend("h1", NOW)).amount).toBe(4100);
+    });
+
+    it("costs the quarter's later months nothing once paid in its first", async () => {
+      mocks.transactions.mockResolvedValue([
+        paidOn(new Date(2026, 9, 5)),
+        tx("INCOME", 5000, new Date(2026, 10, 2), "salary"),
+      ]);
+      expect((await loadHouseholdSafeToSpend("h1", new Date(2026, 10, 10))).amount).toBe(5000);
+    });
+
+    it("is paid in the October period (25 Sep to 24 Oct) by a bill logged on 3 Oct", async () => {
+      mocks.transactions.mockResolvedValue([salary]);
+      const october = new Date(2026, 9, 10);
+      expect((await loadHouseholdSafeToSpend("h1", october, 25)).amount).toBe(4100);
+      mocks.transactions.mockResolvedValue([salary, paidOn(new Date(2026, 9, 3))]);
+      const result = await loadHouseholdSafeToSpendResult("h1", october, 25);
+      expect(result.safeToSpend).toBe(4100);
+      expect(result.expectedRecurring).toEqual([]);
+    });
+
+    it("reads to the end of the quarter, so a bill dated later in it is paid", async () => {
+      mocks.transactions.mockResolvedValue([salary, paidOn(new Date(2026, 11, 1))]);
+      // Not due, and not this month's expense either.
+      expect((await loadHouseholdSafeToSpend("h1", NOW)).amount).toBe(5000);
+      expect(mocks.transactions.mock.calls[0][0].where.date.lt).toEqual(new Date(2027, 0, 1));
+      await loadHouseholdSafeToSpend("h1", new Date(2026, 11, 28), 25);
+      expect(mocks.transactions.mock.calls[1][0].where.date.lt).toEqual(new Date(2027, 2, 25));
+    });
+  });
+
   it("holds back what is still unspent of a category limit (UX-138)", async () => {
     mocks.transactions.mockResolvedValue([
       tx("INCOME", 10000, new Date(2026, 9, 2), "salary"),
@@ -185,12 +240,17 @@ describe("loadHouseholdSafeToSpend with a budget month starting on the 25th (UX-
       tx("EXPENSE", 12500, new Date(2026, 8, 28), "rent"),
       // Before the period starts: September's, not this one's.
       tx("EXPENSE", 999, new Date(2026, 8, 24), "food"),
+      // After it ends: read for the recurring statuses only (GAP-116).
+      tx("EXPENSE", 777, new Date(2026, 9, 25), "food"),
     ]);
 
     const result = await loadHouseholdSafeToSpend("h1", TODAY, START_DAY);
 
     expect(result.amount).toBe(30000 - 12500);
-    expect(mocks.transactions.mock.calls[0][0].where.date.lt).toEqual(new Date(2026, 9, 25));
+    expect(mocks.transactions.mock.calls[0][0].where.date).toEqual({
+      gte: new Date(2025, 8, 25),
+      lt: new Date(2026, 11, 25),
+    });
   });
 
   it("counts a rent logged on 28 September against the period, so its template is no longer due", async () => {

@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { buildIcalCalendar } from "@/lib/ical";
+import { toEventRecurrence } from "@/lib/household-events";
 import {
   buildCalendarFeedEvents,
   calendarFeedWindow,
@@ -133,7 +134,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/calendar/[to
       note: m.note,
     })),
     bills,
-    events: householdEvents,
+    events: householdEvents.map((e) => ({ ...e, recurrence: toEventRecurrence(e.recurrence) })),
     from,
     to,
     strings: {

@@ -6,7 +6,14 @@ import "server-only";
 // src/lib/household-events.ts; this is the query and the heading.
 
 import { prisma } from "@/lib/prisma";
-import { buildAgenda, dayNumberToDate, type AgendaDay, type EventRecurrence, type EventReminder } from "@/lib/household-events";
+import {
+  buildAgenda,
+  dayNumberToDate,
+  toEventRecurrence,
+  type AgendaDay,
+  type EventRecurrence,
+  type EventReminder,
+} from "@/lib/household-events";
 import type { Locale } from "@/lib/i18n/get-dictionary";
 
 export type UpcomingEvent = {
@@ -56,7 +63,7 @@ export async function loadUpcomingEvents(
     },
   });
   const agenda = buildAgenda(
-    rows.map((row) => ({ ...row, seriesDate: row.date })),
+    rows.map((row) => ({ ...row, recurrence: toEventRecurrence(row.recurrence), seriesDate: row.date })),
     from,
     to,
   );

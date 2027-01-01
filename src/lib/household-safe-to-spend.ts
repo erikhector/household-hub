@@ -17,7 +17,7 @@ import {
   RECURRING_LOOKBACK_MONTHS,
   toMonthKey,
 } from "@/lib/budget-date-utils";
-import { ackPeriodKeyWindow, computeTemplateStatuses } from "@/lib/recurring-template-calc";
+import { ackPeriodKeyWindow, computeTemplateStatuses, getPeriodBounds } from "@/lib/recurring-template-calc";
 import { getPlannedExpenseStatus, plannedItemType } from "@/lib/planned-expense-calc";
 import { categoryEnvelopes } from "@/lib/budget-category-limit";
 import { computeSafeToSpend, type SafeToSpendResult, type SafeToSpendStatus } from "@/lib/safe-to-spend-calc";
@@ -42,10 +42,12 @@ export async function loadHouseholdSafeToSpendResult(
     toMonthKey(addMonths(parseMonthKey(monthKey), -RECURRING_LOOKBACK_MONTHS)),
     startDay,
   ).start;
+  // GAP-116: on to the end of the quarter, like the budget page.
+  const lookbackEnd = getPeriodBounds(monthStart, "QUARTERLY", startDay).end;
 
   const [transactions, templates, acks, plannedExpenses, categories] = await Promise.all([
     prisma.transaction.findMany({
-      where: { householdId, date: { gte: lookbackStart, lt: monthEnd } },
+      where: { householdId, date: { gte: lookbackStart, lt: lookbackEnd } },
       select: {
         categoryId: true,
         category: { select: { name: true } },
