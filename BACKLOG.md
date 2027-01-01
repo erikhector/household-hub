@@ -689,25 +689,6 @@ in logging what the household spends:
       their dialog after login. Runs on `mobile`. The share sheet itself
       needs an Android phone to check.
 
-- [ ] **GAP-118. Log several expenses in a row** (impact: med, effort: S) —
-      "Add transaction" closes after each save
-      (`src/components/budget/transaction-dialog.tsx:762` has one button), so
-      catching up on a week of spending means opening it again for every row.
-      ezBookkeeping 1.4 added "Add Another", and our own Add item dialog has
-      "Save & add another"
-      (`src/components/inventory/add-item-dialog.tsx:528`). Add the same
-      button when creating a transaction on either budget, not on edit, on
-      paying a recurring item or planned bill, or while "Split with
-      household" is on. After a save the dialog stays open, keeps the date
-      and category, clears the amount, description, refund and repeat
-      switches and any split, puts focus on the amount, and says what was
-      saved. A failed save keeps everything typed. No schema change.
-      Acceptance: an e2e spec logs two expenses on an earlier date without
-      reopening the dialog, sees both rows on that date after a reload, and
-      finds no such button when editing, on both budgets, on desktop and
-      mobile, with the buttons reachable at 320 px (DESIGN.md's Mobile UX
-      rules).
-
 ## Needs a decision before building
 
 - [ ] **AUTO-13. Receipts that arrive by themselves** `[!]` needs a product

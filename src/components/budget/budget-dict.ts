@@ -115,6 +115,8 @@ export type BudgetDict = {
   refundBadge: string;
   refundAddedToast: string;
   save: string;
+  // GAP-118: the Add transaction sheet's second button.
+  saveAndAddAnother: string;
   saving: string;
   // GAP-101: the edit sheet's "Split by category", on both budgets.
   splitByCategory: {
