@@ -69,6 +69,12 @@ const EVERYONE = "__everyone__";
 const TITLE_COUNTER_FROM = 100;
 const NOTES_COUNTER_FROM = 450;
 
+// Two native date or time fields on one row, stacked once a column is too
+// narrow for a whole value (a date needs 9.5rem), at large text or on a small
+// phone: a native field clips its value rather than wrapping it. One field
+// alone fills the row.
+const FIELD_PAIR = "grid grid-cols-[repeat(auto-fit,minmax(min(100%,9.5rem),1fr))] gap-3";
+
 const initialState: ActionState = {};
 
 export function EventFormDialog({
@@ -232,11 +238,11 @@ export function EventFormDialog({
               </p>
             )}
           </div>
-          {/* GAP-120: the two days sit side by side like the times below, and
-              the hint stays when the last day goes, so typing a start time
-              doesn't move the field being typed in. */}
+          {/* GAP-120: the two days share a row like the times below, and the
+              hint stays when the last day goes, so where they fit side by
+              side typing a start time doesn't move the field being typed in. */}
           <div className="flex flex-col gap-2">
-            <div className={canLastSeveralDays ? "grid grid-cols-2 gap-3" : "grid"}>
+            <div className={FIELD_PAIR}>
               <div className="flex min-w-0 flex-col gap-2">
                 <Label htmlFor="event-date">{dict.dateLabel}</Label>
                 <Input
@@ -284,10 +290,10 @@ export function EventFormDialog({
               {canLastSeveralDays ? dict.lastDayHint : dict.lastDayOneDayHint}
             </p>
           </div>
-          {/* Two short time fields fit side by side at 412 px (M1 stacks
-              comboboxes and three-up rows, not two times). */}
+          {/* Two short time fields fit side by side at 412 px and normal text
+              (M1 stacks comboboxes and three-up rows, not two times). */}
           <div className="flex flex-col gap-2">
-            <div className="grid grid-cols-2 gap-3">
+            <div className={FIELD_PAIR}>
               <div className="flex min-w-0 flex-col gap-2">
                 <Label htmlFor="event-start">{dict.startTimeLabel}</Label>
                 <Input

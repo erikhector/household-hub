@@ -9928,8 +9928,10 @@ not built (BACKLOG.md, GAP-88b).
 - **Sheet** (`src/components/calendar/event-form-dialog.tsx`): name, date
   (today by default), Last day beside it (GAP-120; only while there is no
   time and no repeat, and the hint under the two says so; a last day before
-  the first or past 31 days is worded under the field), Starts and Ends (`type="time"`, side by side; "Make
-  all day" clears both), Repeats (doesn't repeat, every week, month or
+  the first or past 31 days is worded under the field), Starts and Ends
+  (`type="time"`, side by side; "Make all day" clears both; this pair and
+  the two days stack where a column is under 9.5rem, at large text or on a
+  small phone, since a native field clips its value), Repeats (doesn't repeat, every week, month or
   year), Reminder (No reminder, The morning of, The day before; a hint under
   it says the push goes to everyone who turned on calendar reminders in
   Profile), For (Everyone or a member; only shown with more than one
@@ -10035,7 +10037,8 @@ not built (BACKLOG.md, GAP-88b).
   edit into a weekly repeat, delete with Undo; an event 90 days ahead gets
   the toast with its day, Show later brings it in and a reload of the
   extended URL keeps it; the toast's Show for one 200 days ahead; a four-day
-  event on all four days and once on Home, shortened to two) and
+  event on all four days and once on Home, shortened to two; the sheet's
+  dates and times whole at 412, 344 and 320 px and at 200% text) and
   `e2e/event-reminders.spec.ts` (pick a reminder and see it on reopen, turn
   on the Profile toggle, the sync claims one send and none for another
   household's event). The file import (GAP-92): `src/lib/ics-import.test.ts`

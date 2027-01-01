@@ -269,3 +269,55 @@ test("a four-day event is on each of its days and once on Home, and shortening i
     );
   }
 });
+
+// The day and time pairs share a row only where a whole value fits. A native
+// field clips its value inside itself, which no overflow check can see, so
+// each field is measured against the width it would take on its own.
+test("the sheet's dates and times stack instead of clipping on a narrow phone or at 200% text", async ({ page }) => {
+  await page.setViewportSize({ width: 412, height: 839 });
+  await page.goto("/dashboard/calendar");
+  const add = page.getByRole("button", { name: "Add event" });
+  await expectHydrated(add);
+  await expectRouterPatched(page);
+  await add.click();
+  const sheet = page.getByRole("dialog", { name: "Add event" });
+  await sheet.getByLabel("Last day").fill(dayFromToday(3));
+
+  const measure = (label: string) =>
+    sheet.getByLabel(label, { exact: true }).evaluate((el) => {
+      const copy = el.cloneNode(true) as HTMLElement;
+      copy.removeAttribute("id");
+      Object.assign(copy.style, { position: "absolute", visibility: "hidden", width: "max-content", minWidth: "0" });
+      el.parentElement!.append(copy);
+      const needed = copy.getBoundingClientRect().width;
+      copy.remove();
+      const { y, width } = el.getBoundingClientRect();
+      return { y, width, needed };
+    });
+
+  for (const { width, text, stacked } of [
+    { width: 412, text: 100, stacked: false },
+    { width: 344, text: 100, stacked: true },
+    { width: 320, text: 100, stacked: true },
+    { width: 412, text: 200, stacked: true },
+  ]) {
+    await page.setViewportSize({ width, height: 839 });
+    await page.evaluate((percent) => {
+      document.documentElement.style.fontSize = `${percent}%`;
+    }, text);
+    for (const [first, second] of [
+      ["Date", "Last day"],
+      ["Starts", "Ends"],
+    ]) {
+      await expect(async () => {
+        const [a, b, row] = [await measure(first), await measure(second), await measure("Event")];
+        const where = `${first} and ${second} at ${width} px, ${text}% text`;
+        expect(b.y > a.y, `${where}: stacked`).toBe(stacked);
+        for (const field of [a, b]) {
+          expect(field.width, `${where}: the value fits`).toBeGreaterThanOrEqual(field.needed);
+          if (stacked) expect(field.width, `${where}: fills the row`).toBeCloseTo(row.width, 0);
+        }
+      }).toPass({ timeout: 20_000 });
+    }
+  }
+});
