@@ -18,6 +18,7 @@ import { getSignedInUserId, requireUserId } from "@/lib/session";
 import { getLocale } from "@/lib/i18n/get-dictionary";
 import { defaultCurrencyForNewHousehold } from "@/lib/currency";
 import { logger } from "@/lib/logger";
+import { skipShareRedirect } from "@/lib/share-target";
 import { hashToken } from "@/lib/token-hash";
 import {
   CURRENT_VERSION,
@@ -301,7 +302,7 @@ export async function loginAction(
     return await fail("invalidEmailOrPassword");
   }
 
-  const redirectTo = sanitizeNextPath(formData.get("next"));
+  const redirectTo = skipShareRedirect(sanitizeNextPath(formData.get("next")));
 
   try {
     await signIn("credentials", {

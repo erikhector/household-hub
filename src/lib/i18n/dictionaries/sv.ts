@@ -1486,6 +1486,10 @@ export const sv = {
       takePhoto: "Ta foto",
       choosePhoto: "Välj foto",
       dialogTitle: "Registrera kvitto",
+      sharedPhotoHint: "Är det här rätt foto? Det skickas ingenstans förrän du trycker på Läs kvitto.",
+      sharedPhotoAlt: "Kvittofotot du delade",
+      readReceipt: "Läs kvitto",
+      sharedPhotoLost: "Fotot du delade kom inte fram. Välj det här med Registrera kvitto.",
       analyzing: "Läser kvittot med AI…",
       reading: "Läser kvittot… det kan ta en stund första gången.",
       noLinesFound:
