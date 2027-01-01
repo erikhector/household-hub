@@ -97,6 +97,51 @@ Parallel-safe except where noted.
 
 ### Dependencies
 
+- [ ] **DEPS-24. Clear the js-yaml and minimatch advisories** (impact: low, effort: S, own PR — lockfile only) —
+      the full `npm audit` reports one high, GHSA-2xrw-5p2q-h55j (js-yaml
+      4.0.0–4.3.2: uncontrolled resource consumption), in the 4.3.2 under
+      `eslint` > `@eslint/eslintrc`, dev only. It also reports three
+      moderate minimatch denial-of-service advisories (GHSA-p9q2-3w37-w9wr,
+      GHSA-69rp-mmxg-f33g, GHSA-x3pc-7mcg-p4r2; all fixed by 11.0.25) in
+      the 11.x copies under `shadcn`, `typescript-eslint` and, in the
+      shipped tree, `@sentry/nextjs` > `glob`. CI isn't red: its audit step
+      skips dev packages and anything below high. Every parent's range
+      accepts the fix: a trial `npm update js-yaml minimatch
+      --package-lock-only` moved them to 4.3.3 and 11.0.33, plus two
+      helpers (`brace-expansion`, `@isaacs/nonrecursive-glob-match`), and
+      nothing else. Plain `npm audit fix` also pulls in Sentry 11.30,
+      which belongs to DEPS-25.
+      What stays is `glob` 14.0.9 (GHSA-ph72-6qx5-m2gq moderate,
+      GHSA-w4g8-mp59-hhc3 low), which npm also counts against four Sentry
+      packages. Sentry's `bundler-plugins` asks for `^14.0.6`, still so in
+      11.30.0, and the fixes are only in 15.x. Don't force it: npm's own
+      suggestion is a downgrade to Sentry 10, and the plugin only globs
+      our own build output for source maps and never sets
+      `includeChildMatches`, which the moderate one needs. Record that in
+      REQUIREMENTS.md, "Dependency audit findings", to re-check when
+      Sentry moves to glob 15.
+      Acceptance: `npm audit` (dev included) lists only the `glob`
+      advisories and the Sentry packages above it, `package.json` is
+      unchanged, and `npm run check` and `npm run build` pass.
+- [ ] **DEPS-25. Land the New Year minor and patch bumps, with Sentry's host name off** (impact: low, effort: S, own PR — touches `package.json`/lockfile; after DEPS-24) —
+      `npm outdated`: @sentry/nextjs 11.29.0 → 11.30.0, lucide-react
+      1.96.0 → 1.98.0, @vercel/functions 4.0.8 → 4.0.10, resend 6.51.2 →
+      6.51.3, knip 6.58.0 → 6.59.0 (pinned exactly, so `npm update` won't
+      move it). None clears an advisory DEPS-24 leaves. Sentry's 11.30.0
+      release notes add a `dataCollection.hostName` option, on by default,
+      which sends the server's host name with each event. 11.29 already
+      sends it, so this isn't new collection, but it is a category
+      `SENTRY_DATA_COLLECTION` (`src/lib/sentry-data-collection.ts`)
+      doesn't opt out of. Set `hostName: false` there and pin it in
+      `sentry-data-collection.test.ts`, which fits "Sentry sends error
+      details only", and note the re-check in that REQUIREMENTS.md entry.
+      If dependabot has opened a grouped PR by then, supersede it rather
+      than landing both.
+      Acceptance: `npm outdated` lists only what is held back on purpose
+      (ESLint, TypeScript, `@types/node`, `prisma` 8, next-auth's v4
+      `latest` tag); the test fails if `hostName` is not `false`;
+      `npm run ci:local` is green.
+
 ### Performance
 
 ### Maintainability
@@ -191,6 +236,23 @@ Parallel-safe except where noted.
       e2e/recurring-task-day.spec.ts --project=mobile --repeat-each=30`
       passes 30/30. The repeat alone proves nothing: it passes away from
       midnight.
+- [ ] **MAINT-151. Flaky: a linked ingredient's row measures 41.8 px in
+      the recipe sheet** (low, S) — `e2e/ux-203.spec.ts:24`, "a linked
+      ingredient is a 44 px row that opens its item and comes back to
+      Recipes", on `tablet`. Failed once in the release train's local full
+      run at e2a89926 on 2027-01-01 (3 workers, no retries), and passed on a
+      re-run of the spec and on GitHub at the same commit. Failing
+      assertion: line 39, `expect(box!.height, "the link's height
+      (M3)").toBeGreaterThanOrEqual(44 - 0.5)`, received 41.8. Likely cause,
+      not proven: 41.8 is 44 × 0.95, and from `sm` up the dialog opens with
+      `sm:data-open:zoom-in-95` (`src/components/ui/dialog.tsx:478`), while
+      `openRowSheet` (`e2e/ui.ts:268`) only waits for the sheet to be
+      visible, so the row can be measured mid-animation. If so, wait for the
+      sheet's opening animation to finish before measuring, and check the
+      other specs that measure right after `openRowSheet`. No skip, retry or
+      looser assertion.
+      Acceptance: `npx playwright test e2e/ux-203.spec.ts --project=tablet
+      --repeat-each=30` passes 30/30, and the cause is named in the PR.
 - [ ] **MAINT-12. ESLint 10** (low, S, own PR — touches `package.json`/lockfile) `[!]` —
       the rest of MAINT-12 is done (REQUIREMENTS.md, "Migration drift and
       tooling pins"). Waiting on `eslint-config-next`'s plugins:
@@ -609,49 +671,6 @@ already asks), and nutrition targets (a new area). Three gaps were left, all
 in logging what the household spends, two of them since built: GAP-116 (a
 bill every 3 months) and GAP-118 (several expenses in a row):
 
-- [ ] **GAP-117. Share a receipt photo to Squirrel** (impact: med, effort: M) —
-      the share sheet takes a link or text only
-      (`src/app/manifest.ts:26`, `src/lib/share-target.ts`), so a receipt
-      photo or a screenshot of a digital receipt means opening Squirrel,
-      finding "Register receipt" and picking the picture again.
-      ezBookkeeping 1.4 takes shared images. Accept one image in the
-      manifest's `share_target`, which then has to be a multipart POST. Point
-      it at a new route outside `/dashboard`, `/api/share-target`:
-      `src/proxy.ts` sends a logged-out `/dashboard` POST to the login page
-      and loses what was shared, but doesn't run on `/api`, so it needs no
-      change. `GET /dashboard/share` and its tests stay as they are, because
-      installed apps keep the old manifest until the browser refreshes it.
-      The service worker (`src/lib/service-worker.js`) answers the POST:
-      - **A link or text**: a 303 redirect to `/dashboard/share?url=…&text=…`,
-        so it lands where it does now, through login if needed.
-      - **A photo** (it wins if text comes with it): kept in the worker's own
-        cache, then a 303 redirect to the shopping lists page, where the
-        receipt dialog
-        (`src/components/shopping/register-receipt-dialog.tsx:460`) shows it
-        with a "Read receipt" button. Nothing is sent to the scan until that
-        tap. The photo is deleted once it is read, dismissed or on logout,
-        and the cache is listed in `src/lib/cookie-inventory.ts` (careful
-        review).
-
-      A POST the worker didn't answer reaches the route handler, logged in or
-      not. It stores nothing and needs no session: it sends a link or text on
-      with the same redirect, and for a photo, which is lost, redirects to the
-      shopping lists page with a message to pick it there (a photo over
-      Vercel's request size limit gets its error page instead). Both targets are
-      `/dashboard` GETs, so a logged-out visitor logs in and then lands there.
-      Use 303, not `NextResponse.redirect`'s default 307, which would repeat
-      the POST. PDFs and recipe photos are out of scope, and so are iPhones
-      (Safari has no share target).
-      Acceptance: the existing `GET /dashboard/share` tests pass unchanged;
-      the manifest test expects the new POST target; route tests for the POST
-      cover a link, text and a photo, each a 303 to the right GET URL without
-      a session; an e2e spec posts a link and text to the new path and lands
-      where the GET share does, posts an image, sees it in the receipt dialog
-      with no scan request sent, taps "Read receipt" and gets the review
-      rows, and finds the photo gone from the cache after closing; with the
-      worker running, a photo and a link shared while logged out each reach
-      their dialog after login. Runs on `mobile`. The share sheet itself
-      needs an Android phone to check.
 
 ## Needs a decision before building
 

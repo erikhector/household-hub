@@ -2,8 +2,9 @@ import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import { resolveShareTarget, SHARE_PATH } from "@/lib/share-target";
 
-// GAP-67: landing point of the manifest's `share_target` (a GET, so the
-// shared link or text arrives as query params). proxy.ts already sends a
+// GAP-67: where a shared link or text arrives, as query params. The manifest's
+// `share_target` POSTs to /api/share-target (GAP-117), which redirects here;
+// an app installed with the older GET manifest opens this directly. proxy.ts already sends a
 // logged-out visitor to /login?next=<this url> and back, but the session is
 // read here too so the handler never depends on the matcher for that. It
 // only redirects: nothing is imported or added until the user confirms in the

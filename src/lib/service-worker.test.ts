@@ -5,6 +5,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { SHARED_RECEIPT_CACHE_NAME } from "@/lib/cookie-inventory";
+import { resolveSharePost, SHARE_FILE_FIELD, SHARE_POST_PATH } from "@/lib/share-target";
 
 type Handler = (event: unknown) => void;
 
@@ -148,5 +150,71 @@ describe("service worker static cache", () => {
     handlers.activate({ waitUntil: (p: Promise<unknown>) => void (done = p) });
     await done;
     expect([...stores.keys()]).toEqual(["squirrel-offline-v1"]);
+  });
+});
+
+// GAP-117: what the phone's share sheet POSTs.
+describe("service worker shares", () => {
+  const photo = () => new File(["jpeg bytes"], "receipt.jpg", { type: "image/jpeg" });
+
+  function form(fields: Record<string, string | File>) {
+    const body = new FormData();
+    for (const [name, value] of Object.entries(fields)) body.append(name, value);
+    return body;
+  }
+
+  async function share(worker: ReturnType<typeof load>, body: BodyInit) {
+    const request = new Request(`https://app.test${SHARE_POST_PATH}`, { method: "POST", body });
+    const response = (await fire(worker.handlers, request).responded)!;
+    expect(response.status).toBe(303);
+    return response.headers.get("location")!.replace("https://app.test", "");
+  }
+
+  it("keeps a photo on the device and opens the shopping lists, without the network", async () => {
+    const worker = load();
+    expect(await share(worker, form({ text: "My receipt", [SHARE_FILE_FIELD]: photo() }))).toBe(
+      "/dashboard/shopping-list",
+    );
+    const [kept] = [...worker.stores.get(SHARED_RECEIPT_CACHE_NAME)!.values()];
+    expect(kept.headers.get("content-type")).toBe("image/jpeg");
+    expect(await kept.text()).toBe("jpeg bytes");
+    expect(worker.fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("asks for the photo on the page when the device can't keep it", async () => {
+    const worker = load();
+    worker.stores.set(SHARED_RECEIPT_CACHE_NAME, {
+      set: () => {
+        throw new Error("QuotaExceededError");
+      },
+    } as never);
+    const body = form({ [SHARE_FILE_FIELD]: photo() });
+    expect(await share(worker, body)).toBe(resolveSharePost(body));
+  });
+
+  it("sends everything but a photo where the route handler does", async () => {
+    for (const fields of [
+      { url: "https://example.com/pasta?a=1&b=2", text: "Pasta" },
+      { text: "  Mjölk & ägg 🥚  " },
+      { text: "å".repeat(20_000) },
+      { title: "Hi" },
+      { text: "Milk", [SHARE_FILE_FIELD]: new File(["%PDF"], "r.pdf", { type: "application/pdf" }) },
+    ] as Record<string, string | File>[]) {
+      const worker = load();
+      expect(await share(worker, form(fields))).toBe(resolveSharePost(form(fields)));
+      expect(worker.stores.has(SHARED_RECEIPT_CACHE_NAME)).toBe(false);
+    }
+    expect(await share(load(), "not a form")).toBe("/dashboard/share");
+  });
+
+  it("leaves other POSTs and a GET of the same path alone", () => {
+    const { handlers } = load();
+    for (const request of [
+      new Request("https://app.test/api/other", { method: "POST" }),
+      new Request(`https://other.test${SHARE_POST_PATH}`, { method: "POST" }),
+      new Request(`https://app.test${SHARE_POST_PATH}`),
+    ]) {
+      expect(fire(handlers, request).responded).toBeUndefined();
+    }
   });
 });

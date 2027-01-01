@@ -17,6 +17,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { deleteAccountAction } from "@/app/dashboard/profile/actions";
+import { clearingOnSignOut } from "@/lib/sign-out-cleanup";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
 import { PendingLabel } from "@/components/ui/pending-label";
 
@@ -50,7 +51,7 @@ export function DeleteAccountDialog({
       const formData = new FormData();
       formData.set("currentPassword", password);
       try {
-        const result = await deleteAccountAction({}, formData);
+        const result = await clearingOnSignOut(deleteAccountAction)({}, formData);
         if (result.error) showError(result.error);
       } catch (error) {
         // A delete that works redirects, which is a rejection too and goes on
