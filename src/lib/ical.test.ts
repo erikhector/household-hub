@@ -137,6 +137,23 @@ describe("buildIcalCalendar", () => {
     );
   });
 
+  it("ends an event that lasts several days on the day after its last one (GAP-120)", () => {
+    const ics = buildIcalCalendar({
+      name: "Home",
+      now,
+      events: [
+        {
+          uid: "event-1@x",
+          date: new Date(Date.UTC(2026, 11, 28)),
+          endDate: new Date(Date.UTC(2026, 11, 31)),
+          summary: "Ski trip",
+        },
+      ],
+    });
+    expect(ics).toContain("DTSTART;VALUE=DATE:20261228\r\nDTEND;VALUE=DATE:20270101\r\n");
+    expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(1);
+  });
+
   it("rolls DTEND over year boundaries", () => {
     const ics = buildIcalCalendar({
       name: "Home",

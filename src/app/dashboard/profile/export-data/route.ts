@@ -286,6 +286,7 @@ export async function GET() {
       householdName: event.household.name,
       title: event.title,
       date: event.date,
+      endDate: event.endDate,
       startTime: event.startTime,
       endTime: event.endTime,
       notes: event.notes,

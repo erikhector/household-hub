@@ -2,8 +2,8 @@
 // calendar can hold, for "Import from file" on /dashboard/calendar
 // (src/app/dashboard/calendar/actions.ts). The reading counterpart of the
 // writer in src/lib/ical.ts, and just as small: only VEVENTs, and only the
-// parts a HouseholdEvent has (a title, a day, an optional start and end time,
-// notes and a repeat). A library would bring a full recurrence engine we
+// parts a HouseholdEvent has (a title, a day, an optional last day or start
+// and end time, notes and a repeat). A library would bring a full recurrence engine we
 // can't use, since a Squirrel event repeats only weekly, monthly or yearly.
 // Pure (no Prisma, no request, no clock) so the tests are plain fixtures,
 // same convention as household-events.ts.
@@ -12,7 +12,7 @@
 // same zod schema as the Add event sheet before anything is saved, so an
 // imported event obeys exactly the rules a typed one does.
 
-import { EVENT_TITLE_MAX_LENGTH, type EventRecurrence } from "@/lib/household-events";
+import { EVENT_TITLE_MAX_LENGTH, dayNumberToDate, eventDateKey, lastDayProblem, type EventRecurrence } from "@/lib/household-events";
 import { isTimeZone } from "@/lib/time-zone";
 
 // A school term or a season of fixtures is a few dozen events, a few KB. A
@@ -27,6 +27,8 @@ type IcsEventRow = {
   title: string;
   /** `YYYY-MM-DD`, in the importer's time zone for a zoned time. */
   date: string;
+  /** `YYYY-MM-DD`, the last day of an event that lasts several, or "" for one day. */
+  endDate: string;
   /** `HH:MM`, or "" for all day. */
   startTime: string;
   /** `HH:MM`, or "" for none. */
@@ -59,6 +61,8 @@ type IcsDateValue = {
   /** "floating" (no zone), "UTC" (a trailing Z), or the TZID. */
   zone: string;
 };
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const WEEKDAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 
@@ -190,7 +194,7 @@ function toRow(props: Property[], timeZone: string, changedSeries: Set<string>):
   let endTime = "";
   if (start.time) {
     // DTEND, or DTSTART plus DURATION. Kept only when it ends later the same
-    // local day: a HouseholdEvent has one day, and an end past midnight
+    // local day: a timed HouseholdEvent has one day, and an end past midnight
     // can't be written as an "HH:MM" after the start.
     const dtend = first(props, "DTEND");
     const end = dtend ? parseDateValue(dtend) : null;
@@ -207,6 +211,9 @@ function toRow(props: Property[], timeZone: string, changedSeries: Set<string>):
   const changed =
     (uid !== undefined && changedSeries.has(uid)) || Boolean(first(props, "EXDATE")) || Boolean(first(props, "RDATE"));
   const rrule = first(props, "RRULE")?.value;
+  // A repeat Squirrel can't hold still imports as its first day alone, not as
+  // the days of its first occurrence.
+  const repeats = rrule !== undefined || first(props, "RDATE") !== undefined;
 
   // One line, as the sheet's single-line name field holds it, and cut at the
   // cap rather than refused: a long SUMMARY is still the event.
@@ -219,6 +226,7 @@ function toRow(props: Property[], timeZone: string, changedSeries: Set<string>):
   return {
     title,
     date: local.date,
+    endDate: start.time || repeats ? "" : lastAllDay(startAt.ms, props),
     startTime: start.time ? local.time : "",
     endTime,
     notes: unescapeText(first(props, "DESCRIPTION")?.value ?? ""),
@@ -228,6 +236,23 @@ function toRow(props: Property[], timeZone: string, changedSeries: Set<string>):
         ? survivesZoneMove(squirrelRecurrence(rrule, start.date), start.date, local.date)
         : "",
   };
+}
+
+/**
+ * GAP-120: the last day of an all-day event starting at `startMs` (a UTC
+ * midnight), from a DTEND date (exclusive: the day after the last one) or a
+ * DURATION of days; "" for one day. One longer than Squirrel holds
+ * (EVENT_MAX_DAYS) imports as its first day rather than cut to a length the
+ * file never said.
+ */
+function lastAllDay(startMs: number, props: Property[]): string {
+  const dtend = first(props, "DTEND");
+  const end = dtend ? parseDateValue(dtend) : null;
+  const durationMs = parseDuration(first(props, "DURATION")?.value);
+  const endMs = end && !end.time ? resolve(end).ms : durationMs !== null ? startMs + durationMs : startMs;
+  const firstDay = dayNumberToDate(startMs / DAY_MS);
+  const lastDay = dayNumberToDate(Math.floor(endMs / DAY_MS) - 1);
+  return lastDay > firstDay && lastDayProblem(firstDay, lastDay) === null ? eventDateKey(lastDay) : "";
 }
 
 /**

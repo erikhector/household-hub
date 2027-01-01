@@ -250,6 +250,7 @@ describe("buildCalendarFeedEvents household events", () => {
     return {
       title: "Dentist",
       date: utc(2026, 10, 5),
+      endDate: null,
       startTime: null,
       endTime: null,
       notes: null,
@@ -289,6 +290,18 @@ describe("buildCalendarFeedEvents household events", () => {
       event({ id: "after", date: utc(2026, 12, 1) }),
     ]).map((e) => e.uid);
     expect(ids).toEqual(["event-first@squirrel-calendar-feed", "event-last@squirrel-calendar-feed"]);
+  });
+
+  it("keeps an event that lasts several days as one event while any of its days is in the window (GAP-120)", () => {
+    const events = build([
+      event({ id: "over", date: utc(2026, 8, 20), endDate: utc(2026, 8, 30) }),
+      event({ id: "running", date: utc(2026, 8, 28), endDate: from }),
+      event({ id: "ending", date: to, endDate: utc(2026, 12, 4) }),
+    ]);
+    expect(events).toEqual([
+      expect.objectContaining({ uid: "event-running@squirrel-calendar-feed", date: utc(2026, 8, 28), endDate: from }),
+      expect.objectContaining({ uid: "event-ending@squirrel-calendar-feed", date: to, endDate: utc(2026, 12, 4) }),
+    ]);
   });
 
   it("keeps a repeat that started before the window as one event with its RRULE", () => {

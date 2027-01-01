@@ -1978,6 +1978,9 @@ model HouseholdNote {
 // is a one-off; MONTHLY repeats on `date`'s day of the month (clamped to a
 // short month's last day) and YEARLY on its day and month (29 February
 // falls on the 28th in other years). See src/lib/household-events.ts.
+// GAP-120: `endDate` is the last day, inclusive, of an event that lasts
+// several days (a holiday, a visit); null for one day. Only an all-day
+// one-off has one, at most 31 days long (the actions refuse the rest).
 // `forMemberId` and `createdByMemberId` use onDelete: SetNull, the same
 // tradeoff as HouseholdNote.authorMemberId: a member leaving keeps the
 // household's events.
@@ -1986,6 +1989,7 @@ model HouseholdEvent {
   householdId       String
   title             String
   date              DateTime             @db.Date
+  endDate           DateTime?            @db.Date
   startTime         String?
   endTime           String?
   notes             String?

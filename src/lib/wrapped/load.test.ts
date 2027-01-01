@@ -79,4 +79,16 @@ describe("loadWrapped", () => {
     expect(result.stats.tasks.completed).toBe(10);
     expect(result.stats.meals).toEqual({ cooked: 2, topRecipe: { name: "Soup", count: 2 } });
   });
+
+  it("counts an event that lasts several days once, on its first day (GAP-120)", async () => {
+    mocks.householdTask.mockResolvedValue(
+      Array.from({ length: 10 }, (_, i) => ({ completedAt: new Date(Date.UTC(2026, 2, 1 + i, 12)) })),
+    );
+    mocks.householdEvent.mockResolvedValue([
+      { date: new Date("2026-07-01T00:00:00Z"), endDate: new Date("2026-07-08T00:00:00Z"), recurrence: null },
+    ]);
+    const result = await loadWrapped("h1", 2026, NOW, "UTC");
+    if (result.state !== "story") throw new Error("expected a story");
+    expect(result.stats.calendar).toEqual({ events: 1, planned: 1 });
+  });
 });

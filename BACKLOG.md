@@ -811,49 +811,6 @@ would read is personal). Two gaps are left:
       a second test does it from a month with no transactions at all, for an
       expense 13 months back, and checks that its year shows.
 
-- [ ] **GAP-120. Let a calendar event last several days** (impact: med, effort: M) —
-      an event has one date (`prisma/schema.prisma:1988`), so a holiday, a
-      school break or a visiting grandparent is either one day with the rest
-      in the notes, or the same event typed for each day. Importing an .ics
-      file (GAP-92) drops the other days without saying so: a later-day
-      `DTEND` is ignored (`src/lib/ics-import.ts:192`). Apple's and Zoho's
-      calendars, like most, take an end date.
-      Add a nullable `HouseholdEvent.endDate` (`@db.Date`), the last day,
-      inclusive, so it adds a migration: build it under Phase 2's rules.
-      First version: all-day one-offs only, at most 31 days. The sheet gets
-      a "Last day" ("Sista dag") field, shown while there is no time and no
-      repeat. The server refuses an end before the start, one more than 31
-      days long, or one combined with a time or a repeat.
-      - **Agenda**: the event is on each day it covers, with "Day 2 of 8"
-        ("Dag 2 av 8"). One that started before today still shows: the
-        `date >= from` filters have to look at the last day instead
-        (`src/app/dashboard/calendar/upcoming.ts:52`,
-        `src/app/api/calendar/[token]/route.ts:118` and the same rule in
-        `src/lib/calendar-feed.ts:200`).
-      - **"Show later"**: `hasLater` (`upcoming.ts:74`) only looks for a
-        repeat or an event that starts after the window. It must also be true
-        when an event's last day is after the window's end, or a trip from
-        day 58 of the 60 stops at "Day 3 of 8" with no way to the rest.
-      - **Home's "Coming up"** lists it once, not three times.
-      - **Reminders and Wrapped** count it once, on its first day. Both use
-        `expandEventOccurrences` (`src/lib/household-events.ts:106`), so
-        expand the extra days in `buildAgenda` and leave that function as
-        it is.
-      - **Calendar feed**: one VEVENT with a `DTEND` on the day *after* the
-        last one (the iCalendar end is exclusive).
-      - **Import**: an all-day one-off with a later `DTEND` or a `DURATION`
-        of days keeps its days. Over 31 days, timed or repeating imports as
-        it does now.
-      - **Assistant tools and the data export** carry the last day.
-
-      Acceptance: unit tests for the agenda (an event running across the
-      window's start and end, and "Show later" offered when the only thing
-      left is the rest of an event that runs past the end), the reminder sent
-      once, the feed's exclusive end, and the import both ways; action tests
-      for each refused combination; an e2e spec on `desktop` and `mobile` adds
-      a four-day event, sees it on all four days and once on Home, shortens it
-      to two days, reloads and finds it on two.
-
 ## Needs a decision before building
 
 - [ ] **AUTO-13. Receipts that arrive by themselves** `[!]` needs a product

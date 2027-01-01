@@ -29,6 +29,11 @@ export type EventReminder = "MORNING_OF" | "DAY_BEFORE";
 export const EVENT_TITLE_MAX_LENGTH = 120;
 export const EVENT_NOTES_MAX_LENGTH = 500;
 
+// GAP-120: the longest an event can last, both days counted. A month covers a
+// summer trip or a long visit; past that it's a period, not an event, and it
+// would put a row on every day of the agenda.
+export const EVENT_MAX_DAYS = 31;
+
 // How far ahead the calendar page lists. Two months covers the school term's
 // next few events and the next birthdays without the agenda turning into a
 // year of repeats of the same weekly class.
@@ -99,9 +104,22 @@ function clampedDay(base: Date, year: number, month: number): Date {
 }
 
 /**
+ * GAP-120: why `endDate` can't be the last day of an event starting on
+ * `date`, or null when it can. The sheet and the actions' schema both ask, so
+ * the message under the field and the server's refusal can't disagree.
+ */
+export function lastDayProblem(date: Date, endDate: Date): "beforeStart" | "tooLong" | null {
+  const days = eventDayNumber(endDate) - eventDayNumber(date) + 1;
+  if (days < 1) return "beforeStart";
+  return days > EVENT_MAX_DAYS ? "tooLong" : null;
+}
+
+/**
  * Every day in [from, to] (both inclusive, calendar days) that an event
  * falls on, oldest first. A one-off is its own date if it's in the window; a
- * repeat starts on its date and never before it.
+ * repeat starts on its date and never before it. An event that lasts
+ * several days (GAP-120) is its first day only here: reminders and Wrapped
+ * count it once. buildAgenda adds the other days.
  */
 export function expandEventOccurrences(
   event: { date: Date; recurrence: EventRecurrence | null },
@@ -221,38 +239,82 @@ export type AgendaEvent = {
   id: string;
   title: string;
   date: Date;
+  /** The last day, inclusive, of an event that lasts several; null for one day. */
+  endDate: Date | null;
   startTime: string | null;
   endTime: string | null;
   recurrence: EventRecurrence | null;
 };
+
+/** Which day of a several-day event a row is: "Day 2 of 8". */
+type EventSpan = { day: number; total: number };
+
+/** An event on one of its days: `date` is that day, `span` null when it lasts only one. */
+export type AgendaOccurrence<E extends AgendaEvent> = E & { span: EventSpan | null };
 
 export type AgendaDay<E extends AgendaEvent> = {
   /** `YYYY-MM-DD`. */
   key: string;
   date: Date;
   /** This day's occurrences: all-day ones first, then by start time, then by title. */
-  events: E[];
+  events: AgendaOccurrence<E>[];
 };
+
+/** The days in [from, to] an event is on: every day it covers (GAP-120), or its occurrences. */
+function agendaOccurrences(event: AgendaEvent, from: Date, to: Date): { date: Date; span: EventSpan | null }[] {
+  if (event.endDate === null || event.recurrence !== null) {
+    return expandEventOccurrences(event, from, to).map((date) => ({ date, span: null }));
+  }
+  const first = eventDayNumber(event.date);
+  const last = eventDayNumber(event.endDate);
+  const days: { date: Date; span: EventSpan }[] = [];
+  for (let day = Math.max(first, eventDayNumber(from)); day <= Math.min(last, eventDayNumber(to)); day += 1) {
+    days.push({ date: dayNumberToDate(day), span: { day: day - first + 1, total: last - first + 1 } });
+  }
+  return days;
+}
 
 /**
  * Lays events out as an agenda: one group per day in [from, to] that has
- * anything on it, oldest first, with repeats expanded. Each occurrence is the
+ * anything on it, oldest first, with repeats expanded and a several-day event
+ * on each of its days, even when it started before the window. Each occurrence is the
  * event itself with `date` set to the day it falls on, so a row can show its
  * time and edit the event it came from.
  */
 export function buildAgenda<E extends AgendaEvent>(events: readonly E[], from: Date, to: Date): AgendaDay<E>[] {
-  const byDay = new Map<string, { date: Date; events: E[] }>();
+  const byDay = new Map<string, { date: Date; events: AgendaOccurrence<E>[] }>();
   for (const event of events) {
-    for (const date of expandEventOccurrences(event, from, to)) {
+    for (const { date, span } of agendaOccurrences(event, from, to)) {
       const key = eventDateKey(date);
       const day = byDay.get(key) ?? { date, events: [] };
-      day.events.push({ ...event, date });
+      day.events.push({ ...event, date, span });
       byDay.set(key, day);
     }
   }
   return [...byDay.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([key, day]) => ({ key, date: day.date, events: day.events.sort(compareOccurrences) }));
+}
+
+/**
+ * GAP-120: the first `limit` events of an agenda, each once, on the first day
+ * it's on: Home's "Coming up", where a week away would otherwise fill every
+ * row with itself.
+ */
+export function firstAgendaEvents<E extends AgendaEvent>(
+  days: readonly AgendaDay<E>[],
+  limit: number,
+): { day: AgendaDay<E>; event: AgendaOccurrence<E> }[] {
+  const seen = new Set<string>();
+  const rows: { day: AgendaDay<E>; event: AgendaOccurrence<E> }[] = [];
+  for (const day of days) {
+    for (const event of day.events) {
+      if (seen.has(event.id)) continue;
+      seen.add(event.id);
+      rows.push({ day, event });
+    }
+  }
+  return rows.slice(0, limit);
 }
 
 function compareOccurrences(a: AgendaEvent, b: AgendaEvent): number {

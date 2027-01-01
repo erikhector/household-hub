@@ -217,12 +217,26 @@ describe("calendar", () => {
               title: "Dentist",
               date: new Date("2026-12-10T00:00:00Z"),
               seriesDate: new Date("2026-11-12T00:00:00Z"),
+              endDate: null,
               startTime: "14:30",
               endTime: null,
               notes: null,
               forMemberId: "m1",
               recurrence: "WEEKLY",
               reminder: "DAY_BEFORE",
+            },
+            {
+              id: "e2",
+              title: "Ski trip",
+              date: new Date("2026-12-10T00:00:00Z"),
+              seriesDate: new Date("2026-12-08T00:00:00Z"),
+              endDate: new Date("2026-12-12T00:00:00Z"),
+              startTime: null,
+              endTime: null,
+              notes: null,
+              forMemberId: null,
+              recurrence: null,
+              reminder: null,
             },
           ],
         },
@@ -245,8 +259,10 @@ describe("calendar", () => {
           forMemberId: "m1",
           repeats: "WEEKLY",
           firstDate: "2026-11-12",
+          lastDate: null,
           reminder: "DAY_BEFORE",
         },
+        expect.objectContaining({ eventId: "e2", date: "2026-12-10", firstDate: "2026-12-08", lastDate: "2026-12-12" }),
       ],
     });
   });
@@ -279,6 +295,29 @@ describe("calendar", () => {
       }),
     );
     expect(data).toEqual({ ok: true, id: "e7" });
+  });
+
+  it("sends, keeps and clears the last day of an event that lasts several (GAP-120)", async () => {
+    mocks.eventFindFirst.mockResolvedValue({
+      id: "e2",
+      title: "Ski trip",
+      date: new Date("2026-12-08T00:00:00Z"),
+      endDate: new Date("2026-12-12T00:00:00Z"),
+      startTime: null,
+      endTime: null,
+      notes: null,
+      forMemberId: null,
+      recurrence: null,
+      reminder: null,
+    });
+    await call("create_event", { title: "Ski trip", date: "2026-12-08", lastDate: "2026-12-12" });
+    expect((mocks.createEventAction.mock.calls[0][1] as FormData).get("endDate")).toBe("2026-12-12");
+
+    await call("update_event", { eventId: "e2", title: "Skiing" });
+    await call("update_event", { eventId: "e2", lastDate: "2026-12-10" });
+    await call("update_event", { eventId: "e2", lastDate: null });
+    const sent = mocks.updateEventAction.mock.calls.map((args) => (args[2] as FormData).get("endDate"));
+    expect(sent).toEqual(["2026-12-12", "2026-12-10", null]);
   });
 
   it("edits only what was sent, keeping the rest of the event", async () => {

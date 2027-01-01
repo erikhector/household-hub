@@ -5,7 +5,7 @@ import { requireHousehold, requireUserId } from "@/lib/session";
 import { getTimeZone } from "@/lib/get-time-zone";
 import { dayKey, todayKey } from "@/lib/mcp/context";
 import { fromActionResult, runTool, toFormData, toolError, toolOk } from "@/lib/mcp/result";
-import { AGENDA_MAX_DAYS, dayNumberToDate, eventDayNumber, parseEventDate } from "@/lib/household-events";
+import { AGENDA_MAX_DAYS, EVENT_MAX_DAYS, dayNumberToDate, eventDayNumber, parseEventDate } from "@/lib/household-events";
 import { RECIPE_TAGS, WEEKDAY_COUNT, parseRecipeTags, parseWeekdayTags } from "@/lib/recipe-tags";
 import { getNotificationHistory } from "@/lib/notifications";
 import { normalizeNoteBody } from "@/lib/household-notes";
@@ -51,6 +51,7 @@ const eventSelect = {
   id: true,
   title: true,
   date: true,
+  endDate: true,
   startTime: true,
   endTime: true,
   notes: true,
@@ -241,7 +242,7 @@ export function registerHouseholdTools(server: McpServer) {
     "list_events",
     {
       title: "List calendar events",
-      description: `The household calendar's events from a date (YYYY-MM-DD, default today) for a number of days (default ${EVENT_LIST_DEFAULT_DAYS}, at most ${AGENDA_MAX_DAYS}), one row per occurrence with repeats expanded, oldest first. Times are HH:MM with no zone; none means all day. forMemberId is a memberId from get_household.`,
+      description: `The household calendar's events from a date (YYYY-MM-DD, default today) for a number of days (default ${EVENT_LIST_DEFAULT_DAYS}, at most ${AGENDA_MAX_DAYS}), one row per occurrence with repeats expanded, oldest first. An event that lasts several days has a row for each, with the same firstDate and lastDate; lastDate is null for a one-day event. Times are HH:MM with no zone; none means all day. forMemberId is a memberId from get_household.`,
       inputSchema: {
         from: dateKey.optional(),
         days: z.number().int().min(1).max(AGENDA_MAX_DAYS).optional(),
@@ -269,6 +270,7 @@ export function registerHouseholdTools(server: McpServer) {
               forMemberId: event.forMemberId,
               repeats: event.recurrence,
               firstDate: dayKey(event.seriesDate),
+              lastDate: event.endDate ? dayKey(event.endDate) : null,
               reminder: event.reminder,
             })),
           ),
@@ -277,6 +279,7 @@ export function registerHouseholdTools(server: McpServer) {
   );
 
   const eventFields = {
+    lastDate: dateKey.nullable().optional(),
     startTime: timeKey.nullable().optional(),
     endTime: timeKey.nullable().optional(),
     notes: z.string().nullable().optional(),
@@ -290,7 +293,7 @@ export function registerHouseholdTools(server: McpServer) {
     {
       title: "Add a calendar event",
       description:
-        "Adds an event to the household calendar: a title and a date (YYYY-MM-DD), optionally a start and end time (HH:MM, 24-hour; leave both out for all day), notes, who it's for (a memberId), a repeat (WEEKLY, MONTHLY, YEARLY) and a push reminder (MORNING_OF or DAY_BEFORE).",
+        `Adds an event to the household calendar: a title and a date (YYYY-MM-DD), optionally a lastDate (YYYY-MM-DD, inclusive) for an all-day event that lasts several days (at most ${EVENT_MAX_DAYS}, with no time and no repeat), a start and end time (HH:MM, 24-hour; leave both out for all day), notes, who it's for (a memberId), a repeat (WEEKLY, MONTHLY, YEARLY) and a push reminder (MORNING_OF or DAY_BEFORE).`,
       inputSchema: { title: z.string().min(1), date: dateKey, ...eventFields },
     },
     (input) =>
@@ -300,6 +303,7 @@ export function registerHouseholdTools(server: McpServer) {
           toFormData({
             title: input.title,
             date: input.date,
+            endDate: input.lastDate,
             startTime: input.startTime,
             endTime: input.endTime,
             notes: input.notes,
@@ -326,7 +330,7 @@ export function registerHouseholdTools(server: McpServer) {
     {
       title: "Edit a calendar event",
       description:
-        "Changes a calendar event (the whole series, for a repeating one). Fields left out keep their value; send null to clear a time, the notes, who it's for, the repeat or the reminder.",
+        "Changes a calendar event (the whole series, for a repeating one). Fields left out keep their value; send null to clear the lastDate (back to one day), a time, the notes, who it's for, the repeat or the reminder. Moving an event that lasts several days needs both date and lastDate.",
       inputSchema: { eventId: z.string(), title: z.string().min(1).optional(), date: dateKey.optional(), ...eventFields },
     },
     ({ eventId, ...changes }) =>
@@ -346,6 +350,7 @@ export function registerHouseholdTools(server: McpServer) {
           toFormData({
             title: changes.title ?? event.title,
             date: changes.date ?? dayKey(event.date),
+            endDate: pick(changes.lastDate, event.endDate ? dayKey(event.endDate) : null),
             startTime: pick(changes.startTime, event.startTime),
             endTime: pick(changes.endTime, event.endTime),
             notes: pick(changes.notes, event.notes),

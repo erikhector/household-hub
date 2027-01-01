@@ -62,6 +62,7 @@ function formData(fields: Record<string, string>) {
   for (const [key, value] of Object.entries({
     title: "Dentist",
     date: "2026-12-03",
+    endDate: "",
     startTime: "",
     endTime: "",
     notes: "",
@@ -101,6 +102,7 @@ describe("createEventAction", () => {
         createdByMemberId: "member-me",
         title: "Zoe's birthday",
         date: new Date("2026-12-03T00:00:00.000Z"),
+        endDate: null,
         startTime: null,
         endTime: null,
         notes: null,
@@ -196,6 +198,44 @@ describe("createEventAction", () => {
     expect(householdEventCreateMock).not.toHaveBeenCalled();
   });
 
+  // GAP-120: an event that lasts several days.
+  it("saves a last day, up to 31 days in all", async () => {
+    signedIn();
+    householdMemberFindFirstMock.mockResolvedValue({ id: "member-me" });
+
+    expect(await createEventAction({}, formData({ date: "2026-12-01", endDate: "2026-12-31" }))).toEqual({});
+    expect(householdEventCreateMock).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        date: new Date("2026-12-01T00:00:00.000Z"),
+        endDate: new Date("2026-12-31T00:00:00.000Z"),
+      }),
+    });
+  });
+
+  it("stores a last day that is the first day as a one-day event", async () => {
+    signedIn();
+    householdMemberFindFirstMock.mockResolvedValue({ id: "member-me" });
+
+    expect(await createEventAction({}, formData({ endDate: "2026-12-03" }))).toEqual({});
+    expect(householdEventCreateMock).toHaveBeenCalledWith({ data: expect.objectContaining({ endDate: null }) });
+  });
+
+  it.each([
+    ["before the first day", { endDate: "2026-12-02" }, "eventLastDayBeforeStart"],
+    ["32 days in", { date: "2026-12-01", endDate: "2027-01-01" }, "eventTooManyDays"],
+    ["with a start time", { endDate: "2026-12-06", startTime: "10:00" }, "eventLastDayAllDayOnly"],
+    ["with a repeat", { endDate: "2026-12-06", recurrence: "WEEKLY" }, "eventLastDayAllDayOnly"],
+    ["that isn't a real date", { endDate: "2026-12-32" }, "eventDateInvalid"],
+    ["after a first day that isn't one", { date: "2026-02-30", endDate: "2026-03-02" }, "eventDateInvalid"],
+  ] as const)("refuses a last day %s, on add and on edit", async (_, fields, error) => {
+    signedIn();
+
+    expect((await createEventAction({}, formData(fields))).error).toBe(en.errors[error]);
+    expect((await updateEventAction("event-1", {}, formData(fields))).error).toBe(en.errors[error]);
+    expect(householdEventCreateMock).not.toHaveBeenCalled();
+    expect(householdEventUpdateManyMock).not.toHaveBeenCalled();
+  });
+
   it("saves a reminder choice (GAP-88a)", async () => {
     signedIn();
     householdMemberFindFirstMock.mockResolvedValueOnce({ id: "member-me" });
@@ -267,6 +307,16 @@ describe("updateEventAction", () => {
 
     expect(result.error).toBe(en.errors.eventNotFound);
     expect(revalidatePathMock).not.toHaveBeenCalled();
+  });
+
+  it("clears the last day when the form has none (GAP-120)", async () => {
+    signedIn();
+    householdEventUpdateManyMock.mockResolvedValueOnce({ count: 1 });
+
+    expect(await updateEventAction("event-1", {}, formData({ startTime: "10:00" }))).toEqual({});
+    expect(householdEventUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ endDate: null, startTime: "10:00" }) }),
+    );
   });
 
   it("validates before writing anything", async () => {
@@ -414,6 +464,34 @@ describe("event file import", () => {
   });
 
   describe("importEventFileAction", () => {
+    it("shows both days of an event that lasts several, and saves its last one (GAP-120)", async () => {
+      signedInWithDictionary();
+      householdEventFindManyMock.mockResolvedValue([]);
+      householdMemberFindFirstMock.mockResolvedValueOnce({ id: "member-me" });
+      const camp = [
+        "BEGIN:VCALENDAR",
+        "BEGIN:VEVENT",
+        "SUMMARY:Camp",
+        "DTSTART;VALUE=DATE:20270312",
+        "DTEND;VALUE=DATE:20270316",
+        "END:VEVENT",
+        "END:VCALENDAR",
+      ].join("\r\n");
+
+      const { preview } = await previewEventFileAction({}, upload([], camp));
+      expect(preview?.rows[0].dateLabel).toMatch(/Mar 12\D+Mar 15, 2027/);
+
+      expect(await importEventFileAction({}, upload([0], camp))).toEqual({ imported: 1 });
+      expect(householdEventCreateManyMock).toHaveBeenCalledWith({
+        data: [
+          expect.objectContaining({
+            date: new Date("2027-03-12T00:00:00.000Z"),
+            endDate: new Date("2027-03-15T00:00:00.000Z"),
+          }),
+        ],
+      });
+    });
+
     it("re-reads the file and writes only the ticked rows, in the session's household, added by the caller", async () => {
       signedInWithDictionary();
       householdEventFindManyMock.mockResolvedValueOnce([]);
@@ -439,6 +517,7 @@ describe("event file import", () => {
             reminder: null,
             title: "Swimming",
             date: new Date("2027-03-12T00:00:00.000Z"),
+            endDate: null,
             startTime: "17:00",
             endTime: "18:00",
             notes: null,
@@ -451,6 +530,7 @@ describe("event file import", () => {
             reminder: null,
             title: "Parents' evening",
             date: new Date("2027-03-20T00:00:00.000Z"),
+            endDate: null,
             startTime: "18:00",
             endTime: null,
             notes: null,

@@ -30,7 +30,33 @@ describe("parseIcs: what an event becomes", () => {
   it("reads an all-day event: title, day, no times", () => {
     expect(
       only(calendar(["UID:1", "SUMMARY:Sports day", "DTSTART;VALUE=DATE:20270312", "DTEND;VALUE=DATE:20270313"])),
-    ).toEqual({ title: "Sports day", date: "2027-03-12", startTime: "", endTime: "", notes: "", recurrence: "" });
+    ).toEqual({ title: "Sports day", date: "2027-03-12", endDate: "", startTime: "", endTime: "", notes: "", recurrence: "" });
+  });
+
+  // GAP-120: DTEND is exclusive, so the last day is the one before it.
+  it.each([
+    ["a later DTEND", ["DTEND;VALUE=DATE:20270316"], "2027-03-15"],
+    ["a DURATION of days", ["DURATION:P4D"], "2027-03-15"],
+    ["a DURATION of weeks", ["DURATION:P1W"], "2027-03-18"],
+    ["31 days", ["DTEND;VALUE=DATE:20270412"], "2027-04-11"],
+    ["an instance moved out of its series", ["RECURRENCE-ID;VALUE=DATE:20270305", "DTEND;VALUE=DATE:20270314"], "2027-03-13"],
+  ])("keeps the days of an all-day one-off with %s", (_, lines, endDate) => {
+    expect(only(calendar(["SUMMARY:Camp", "DTSTART;VALUE=DATE:20270312", ...lines]), "America/New_York")).toMatchObject({
+      date: "2027-03-12",
+      endDate,
+      startTime: "",
+    });
+  });
+
+  it.each([
+    ["32 days", ["DTSTART;VALUE=DATE:20270312", "DTEND;VALUE=DATE:20270413"]],
+    ["a one-day DURATION", ["DTSTART;VALUE=DATE:20270312", "DURATION:P1D"]],
+    ["an end before the start", ["DTSTART;VALUE=DATE:20270312", "DTEND;VALUE=DATE:20270310"]],
+    ["a timed event over several days", ["DTSTART:20270312T100000", "DTEND:20270314T160000"]],
+    ["a repeat", ["DTSTART;VALUE=DATE:20270312", "DTEND;VALUE=DATE:20270314", "RRULE:FREQ=YEARLY"]],
+    ["a repeat Squirrel can't hold", ["DTSTART;VALUE=DATE:20270312", "DTEND;VALUE=DATE:20270314", "RRULE:FREQ=YEARLY;COUNT=3"]],
+  ])("imports %s on its first day alone", (_, lines) => {
+    expect(only(calendar(["SUMMARY:Camp", ...lines]))).toMatchObject({ date: "2027-03-12", endDate: "" });
   });
 
   it("reads a floating timed event with its end, as written", () => {

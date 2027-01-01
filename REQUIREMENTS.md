@@ -5482,7 +5482,8 @@ shape is deliberate:
   wrote; `householdTasks` assigned to or last completed by them
   (`assignedToMe`/`completedByMe`, no rotation list, since a task keeps only
   its latest completion this is all the task history there is);
-  `householdEvents` (GAP-35) that are for them or that they added
+  `householdEvents` (GAP-35, with their last day, `endDate`) that are for
+  them or that they added
   (`forMe`/`addedByMe`, never another member's name);
   `transactionSplits`, `recurringTemplateSplits` and `plannedExpenseSplits`
   (their share of a split bill plus the bill's description/name, amount and
@@ -9798,7 +9799,9 @@ URL and re-fetch on their own; nothing is ever written back.
     personal budget, aren't included.
   - Household calendar events (GAP-35, see "Household calendar"), titled
     with their own name, their notes as the `DESCRIPTION`, never the member
-    they're for. A one-off is included when it's inside the window; a
+    they're for. A one-off is included when it's inside the window, and one
+    that lasts several days (GAP-120) while any of its days is, as one
+    all-day event whose `DTEND` is the day after its last; a
     repeat is one event with an `RRULE` (`eventRrule`), included once it
     has started by the window's end, so the calendar app carries it past
     the window. An event with a start time is written as a floating local
@@ -9838,7 +9841,9 @@ not built (BACKLOG.md, GAP-88b).
 
 - **Model**: `HouseholdEvent` (migration `20261125173334_household_event`):
   `householdId` (`onDelete: Cascade`), `title`, `date` (`@db.Date`, a UTC
-  midnight like `HouseholdTask.dueDate`), optional `startTime` and
+  midnight like `HouseholdTask.dueDate`), optional `endDate` (GAP-120,
+  `@db.Date`, migration `20270101115323_event_last_day`: the last day,
+  inclusive, of an event that lasts several days; null for one), optional `startTime` and
   `endTime` as wall-clock `"HH:MM"` strings with no zone (no start time
   means all day), optional `notes`, optional `forMemberId` (who it's for)
   and `createdByMemberId`, both `onDelete: SetNull` so a member leaving
@@ -9857,6 +9862,14 @@ not built (BACKLOG.md, GAP-88b).
   `BYMONTHDAY=28,…,<day>;BYSETPOS=-1` for a day past the 28th, since a
   plain `FREQ=MONTHLY` on the 31st skips every shorter month. `buildAgenda`
   groups occurrences by day: all-day first, then by start time, then title.
+- **Several days** (GAP-120): a holiday, a school break or a visit has a
+  last day, `endDate`. All-day one-offs only, at most 31 days counting both
+  ends (`EVENT_MAX_DAYS`, `lastDayProblem`). `buildAgenda` puts the event on
+  each day it covers inside the window, numbered from its real first day
+  (`span`, shown as "Day 2 of 8" / "Dag 2 av 8"), so one that began before
+  today still shows. `expandEventOccurrences` leaves the extra days out on
+  purpose: reminders and Wrapped use it and count the event once, on its
+  first day.
 - **Actions** (`src/app/dashboard/calendar/actions.ts`): `createEventAction`
   and `updateEventAction` (bound to the event's id) are form actions;
   `deleteEventAction` is a click action. All go through
@@ -9865,7 +9878,10 @@ not built (BACKLOG.md, GAP-88b).
   (update answers `eventNotFound`). Validation: a title of 1–120
   characters, a real date (`eventDateInvalid`), times as 24-hour `HH:MM`
   (`eventTimeInvalid`), no end without a start (`eventEndNeedsStart`), an
-  end after the start (`eventEndBeforeStart`), notes trimmed and cut at
+  end after the start (`eventEndBeforeStart`), a last day not before the
+  first (`eventLastDayBeforeStart`), not past 31 days (`eventTooManyDays`)
+  and not combined with a time or a repeat (`eventLastDayAllDayOnly`; a last
+  day equal to the first is stored as null), notes trimmed and cut at
   500, a reminder of "", `MORNING_OF` or `DAY_BEFORE` (anything else is
   `invalidInput`), and a "for" member that belongs to the household
   (`memberNotFound`).
@@ -9878,8 +9894,8 @@ not built (BACKLOG.md, GAP-88b).
   on like Tasks), one group per day with anything on it ("Today, Thursday
   3 December", "Tomorrow, …"; the year only when it differs), repeats
   expanded. A row leads with its time ("All day", or the start, or
-  start–end, in the locale's clock), then the title, and under it who it's
-  for, a repeat badge and one line of notes. It is the task list's row:
+  start–end, in the locale's clock), then the title, and under it "Day 2 of
+  8" for an event that lasts several days, who it's for, a repeat badge and one line of notes. It is the task list's row:
   the title opens the edit sheet (which has Delete), a left swipe shows
   Edit and Delete (`SwipeRow`), and from `sm` the two are icons. Delete
   takes every day of the event out at once with an Undo toast
@@ -9888,9 +9904,10 @@ not built (BACKLOG.md, GAP-88b).
   `PrimaryAction`; with no events at all the mascot empty state holds it
   instead, and with events but none in the window the page says "Nothing
   in the next 60 days." Data loading is `loadUpcomingEvents`
-  (`src/app/dashboard/calendar/upcoming.ts`): one query for one-offs in
-  the window and repeats started by its end, plus `hasLater` (a repeat in
-  the window, or one more query for an event dated after its end).
+  (`src/app/dashboard/calendar/upcoming.ts`): one query for one-offs with a
+  day in the window and repeats started by its end, plus `hasLater` (a
+  repeat in the window, an event in it whose last day is past its end, or
+  one more query for an event dated after its end).
 - **Later events** (GAP-91): `?until=YYYY-MM-DD` (inclusive) runs the
   agenda past the 60 days, up to two years (`AGENDA_MAX_DAYS = 730`);
   a missing, malformed or nearer `until` is the default 60, a further one
@@ -9909,7 +9926,9 @@ not built (BACKLOG.md, GAP-88b).
   with "Show" / "Visa" opening `?until=` that day. Past the cap the toast
   has no "Show"; the calendar feed still has the event.
 - **Sheet** (`src/components/calendar/event-form-dialog.tsx`): name, date
-  (today by default), Starts and Ends (`type="time"`, side by side; "Make
+  (today by default), Last day beside it (GAP-120; only while there is no
+  time and no repeat, and the hint under the two says so; a last day before
+  the first or past 31 days is worded under the field), Starts and Ends (`type="time"`, side by side; "Make
   all day" clears both), Repeats (doesn't repeat, every week, month or
   year), Reminder (No reminder, The morning of, The day before; a hint under
   it says the push goes to everyone who turned on calendar reminders in
@@ -9941,8 +9960,10 @@ not built (BACKLOG.md, GAP-88b).
   `createdByMemberId` the importing member's and no "for" member or
   reminder. The parser (`src/lib/ics-import.ts`, pure) reads VEVENT
   `SUMMARY` (one line, cut at 120), `DTSTART` as a date (all day) or a
-  time, `DTEND` or `DURATION` as the end only when it's later the same
-  day, and `DESCRIPTION` as notes (cut at 500 by the schema); it skips a
+  time, `DTEND` or `DURATION` as the end time only when it's later the same
+  day and as the last day for an all-day one-off (GAP-120; the file's end is
+  exclusive; one over 31 days, or an event the file repeats, imports on its
+  first day alone), and `DESCRIPTION` as notes (cut at 500 by the schema); it skips a
   `STATUS:CANCELLED` event and one with no readable `DTSTART`. Floating
   times stay as written; a `Z` or `TZID` time moves into the importer's
   time zone cookie (a TZID no browser knows, such as Outlook's Windows
@@ -9969,7 +9990,9 @@ not built (BACKLOG.md, GAP-88b).
   slots stay the hands-on Home, Inventory, Shopping, Meals.
 - **Home**: a "Coming up" card (`src/components/dashboard/coming-up-card.tsx`)
   under Today lists the next three events in the coming 7 days, each a link
-  to the calendar ("Tomorrow, Fri, Dec 4 · 2:30 PM"), with "Open calendar". With none
+  to the calendar ("Tomorrow, Fri, Dec 4 · 2:30 PM"), with "Open calendar".
+  One that lasts several days is listed once, on its first day shown, with
+  "Day 2 of 8" for its time (`firstAgendaEvents`, GAP-120). With none
   it renders nothing, so a household that doesn't use the calendar never
   sees an empty card. It is rendered with the page, not streamed in, so
   the cards below don't jump.
@@ -10011,7 +10034,8 @@ not built (BACKLOG.md, GAP-88b).
   the feed's tests, `e2e/calendar.spec.ts` (add, see it today and on Home,
   edit into a weekly repeat, delete with Undo; an event 90 days ahead gets
   the toast with its day, Show later brings it in and a reload of the
-  extended URL keeps it; the toast's Show for one 200 days ahead) and
+  extended URL keeps it; the toast's Show for one 200 days ahead; a four-day
+  event on all four days and once on Home, shortened to two) and
   `e2e/event-reminders.spec.ts` (pick a reminder and see it on reopen, turn
   on the Profile toggle, the sync claims one send and none for another
   household's event). The file import (GAP-92): `src/lib/ics-import.test.ts`
@@ -10409,8 +10433,8 @@ MCP-2 to MCP-8 cover the rest, each area's tools listed below.
     missing note is a tool error), `set_note_pinned`, `delete_note` (the pin
     cap is the action's);
   - calendar: `list_events` (a date and up to 730 days, one row per
-    occurrence with repeats expanded, via `loadUpcomingEvents`),
-    `create_event`, `update_event` (fields left out keep their value;
+    occurrence or day of an event that lasts several, with its `lastDate`,
+    via `loadUpcomingEvents`), `create_event`, `update_event` (fields left out keep their value;
     edits the whole series), `delete_event`;
   - notifications: `list_notifications` (the notification center's history,
     with `read`), `mark_notification_read`, `mark_all_notifications_read`;

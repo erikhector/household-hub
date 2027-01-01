@@ -2,7 +2,8 @@
 
 // GAP-35: the Add/Edit sheet for a household calendar event. Same shape as
 // TaskFormDialog (one component, `mode`, one <Dialog> around one <form>,
-// closes on success): a name, the day (today by default, M4), optional start
+// closes on success): a name, the day (today by default, M4), an optional
+// last day while it's all day and doesn't repeat (GAP-120), optional start
 // and end times (none is all day), a repeat, a reminder (GAP-88a), who it's
 // for and a few lines of notes. Both modes are form actions; edit binds the
 // event's id. GAP-91: a save dated after the agenda's last day wouldn't show
@@ -23,9 +24,15 @@ import { guardFormAction } from "@/components/shared/guard-form-action";
 import { createEventAction, updateEventAction } from "@/app/dashboard/calendar/actions";
 import type { ActionState } from "@/lib/actions/auth";
 import {
+  EVENT_MAX_DAYS,
   EVENT_NOTES_MAX_LENGTH,
   EVENT_TITLE_MAX_LENGTH,
+  dayNumberToDate,
+  eventDateKey,
   eventDayLabel,
+  eventDayNumber,
+  lastDayProblem,
+  parseEventDate,
   type AgendaWindow,
   type EventRecurrence,
   type EventReminder,
@@ -42,6 +49,8 @@ export type EditableEvent = {
   title: string;
   /** YYYY-MM-DD. */
   date: string;
+  /** YYYY-MM-DD, the last day of an event that lasts several, or null. */
+  endDate: string | null;
   startTime: string | null;
   endTime: string | null;
   notes: string | null;
@@ -89,6 +98,7 @@ export function EventFormDialog({
   const initial = () => ({
     title: event?.title ?? "",
     date: event?.date ?? defaultDate ?? "",
+    endDate: event?.endDate ?? "",
     startTime: event?.startTime ?? "",
     endTime: event?.endTime ?? "",
     notes: event?.notes ?? "",
@@ -101,11 +111,27 @@ export function EventFormDialog({
   const set = (field: keyof ReturnType<typeof initial>, value: string) =>
     setValues((current) => ({ ...current, [field]: value }));
 
+  // GAP-120: only an all-day one-off can last several days. The field isn't
+  // rendered otherwise, so a last day picked first isn't submitted, but it's
+  // still there if the time or the repeat is taken back.
+  const canLastSeveralDays = values.startTime === "" && values.endTime === "" && values.recurrence === NO_REPEAT;
+  const firstDay = parseEventDate(values.date);
+
   const req = useRequiredFields();
+  function lastDayError(value: string): string | undefined {
+    const lastDay = parseEventDate(value);
+    const problem = firstDay && lastDay ? lastDayProblem(firstDay, lastDay) : null;
+    if (problem === null) return undefined;
+    return problem === "beforeStart" ? dict.lastDayBeforeStart : dict.lastDayTooLong;
+  }
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     req.check(e, [
       { name: "title", id: "event-title", message: dict.titleRequired },
       { name: "date", id: "event-date", message: dict.dateRequired },
+      // Empty is fine (one day), so it's only checked when filled.
+      ...(canLastSeveralDays && values.endDate !== ""
+        ? [{ name: "endDate", id: "event-last-day", message: dict.lastDayBeforeStart, invalid: lastDayError }]
+        : []),
     ]);
   }
 
@@ -206,19 +232,57 @@ export function EventFormDialog({
               </p>
             )}
           </div>
+          {/* GAP-120: the two days sit side by side like the times below, and
+              the hint stays when the last day goes, so typing a start time
+              doesn't move the field being typed in. */}
           <div className="flex flex-col gap-2">
-            <Label htmlFor="event-date">{dict.dateLabel}</Label>
-            <Input
-              id="event-date"
-              type="date"
-              name="date"
-              value={values.date}
-              onChange={(e) => set("date", e.target.value)}
-              className="max-sm:min-h-11"
-              aria-invalid={req.messageFor("date") ? true : undefined}
-              aria-describedby={req.messageFor("date") ? fieldErrorId("event-date") : undefined}
-            />
-            <FieldError fieldId="event-date">{req.messageFor("date")}</FieldError>
+            <div className={canLastSeveralDays ? "grid grid-cols-2 gap-3" : "grid"}>
+              <div className="flex min-w-0 flex-col gap-2">
+                <Label htmlFor="event-date">{dict.dateLabel}</Label>
+                <Input
+                  id="event-date"
+                  type="date"
+                  name="date"
+                  value={values.date}
+                  onChange={(e) => {
+                    set("date", e.target.value);
+                    // Moving the first day can settle what was wrong with the last.
+                    req.clearField("endDate");
+                  }}
+                  className="max-sm:min-h-11"
+                  aria-invalid={req.messageFor("date") ? true : undefined}
+                  aria-describedby={req.messageFor("date") ? fieldErrorId("event-date") : undefined}
+                />
+                <FieldError fieldId="event-date">{req.messageFor("date")}</FieldError>
+              </div>
+              {canLastSeveralDays && (
+                <div className="flex min-w-0 flex-col gap-2">
+                  <Label htmlFor="event-last-day">{dict.lastDayLabel}</Label>
+                  <Input
+                    id="event-last-day"
+                    type="date"
+                    name="endDate"
+                    value={values.endDate}
+                    onChange={(e) => set("endDate", e.target.value)}
+                    // Steers the picker; the form is noValidate, so a typed
+                    // date past these gets our own message instead.
+                    min={firstDay ? values.date : undefined}
+                    max={
+                      firstDay ? eventDateKey(dayNumberToDate(eventDayNumber(firstDay) + EVENT_MAX_DAYS - 1)) : undefined
+                    }
+                    className="max-sm:min-h-11"
+                    aria-invalid={req.messageFor("endDate") ? true : undefined}
+                    aria-describedby={
+                      req.messageFor("endDate") ? `${fieldErrorId("event-last-day")} event-days-hint` : "event-days-hint"
+                    }
+                  />
+                  <FieldError fieldId="event-last-day">{req.messageFor("endDate")}</FieldError>
+                </div>
+              )}
+            </div>
+            <p id="event-days-hint" className="text-xs text-muted-foreground">
+              {canLastSeveralDays ? dict.lastDayHint : dict.lastDayOneDayHint}
+            </p>
           </div>
           {/* Two short time fields fit side by side at 412 px (M1 stacks
               comboboxes and three-up rows, not two times). */}
