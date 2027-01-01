@@ -68,7 +68,7 @@ for (const { budget, path } of BUDGETS) {
 
     // --- Add it -------------------------------------------------------------
     await page.goto(`${path}?tab=manage`);
-    await addBillOrIncome(page, "Repeats every month or year");
+    await addBillOrIncome(page, "Repeats regularly");
     const dialog = page.getByRole("dialog", { name: "Add recurring item" });
     await dialog.getByLabel("Name").fill(name);
     await dialog.getByLabel("Expected amount").fill("900");

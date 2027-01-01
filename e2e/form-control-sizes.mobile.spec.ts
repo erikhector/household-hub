@@ -96,7 +96,7 @@ test("budget transaction and recurring dialogs use 16px fields", async ({ page, 
       await page.keyboard.press("Escape");
 
       await page.getByRole("button", { name: "All bills & income" }).click();
-      await addBillOrIncome(page, "Repeats every month or year");
+      await addBillOrIncome(page, "Repeats regularly");
       // As above: the dialog mounts a moment after its menu item is picked, and
       // evaluateAll doesn't wait for it (MAINT-105: it measured no fields).
       const recurring = page.getByRole("dialog", { name: "Add recurring item" });

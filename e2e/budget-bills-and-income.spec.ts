@@ -46,7 +46,7 @@ test("adds a repeating bill from the one Add menu and shows it as due on the Ove
     await expect(main.getByRole("button", { name: old })).toHaveCount(0);
   }
 
-  await addBillOrIncome(page, "Repeats every month or year");
+  await addBillOrIncome(page, "Repeats regularly");
   await expect(page.getByRole("menuitem", { name: "One-off bill" })).toHaveCount(0);
   const dialog = page.getByRole("dialog", { name: "Add recurring item" });
   await expect(dialog).toBeVisible();
@@ -87,7 +87,7 @@ test("closing a dialog opened from the Add menu puts focus back on Add", async (
     .getByRole("button", { name: "Add", exact: true });
 
   for (const [item, title] of [
-    ["Repeats every month or year", "Add recurring item"],
+    ["Repeats regularly", "Add recurring item"],
     ["One-off bill", "Add planned bill"],
   ] as const) {
     await addBillOrIncome(page, item);

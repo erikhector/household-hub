@@ -668,9 +668,9 @@ summaries, which showed nothing new and dated that we lack. Most of it is
 already here: recipes shared as text (GAP-43), pantry matching, and MCP
 tools. Not filed: Donetick's time away for a member (the question GAP-20
 already asks), and nutrition targets (a new area). Three gaps were left, all
-in logging what the household spends, two of them since built: GAP-116 (a
-bill every 3 months) and GAP-118 (several expenses in a row):
-
+in logging what the household spends and all since built: GAP-116 (a bill
+every 3 months), GAP-117 (share a receipt photo) and GAP-118 (several
+expenses in a row).
 
 ## Needs a decision before building
 

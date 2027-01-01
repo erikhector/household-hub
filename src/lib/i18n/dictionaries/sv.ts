@@ -3711,9 +3711,9 @@ export const sv = {
       subtitle: "Det du räknar med att betala eller få. Allt räknas in i Säkert att spendera.",
       learnMore: "Läs mer",
       learnMoreBody:
-        "Återkommande poster, som hyra eller lön, kommer tillbaka varje månad eller år. Enstaka räkningar och inkomster sker en gång, på ett datum du väljer. Allt du lägger till här räknas in i Säkert att spendera.",
+        "Återkommande poster, som hyra eller lön, kommer tillbaka varje vecka, varje månad, var tredje månad eller varje år. Enstaka räkningar och inkomster sker en gång, på ett datum du väljer. Allt du lägger till här räknas in i Säkert att spendera.",
       add: "Lägg till",
-      addRepeating: "Återkommer varje månad eller år",
+      addRepeating: "Återkommer regelbundet",
       addOneOffBill: "Engångsräkning",
       addOneOffIncome: "Engångsinkomst",
       repeatingTitle: "Återkommande",
@@ -4242,9 +4242,9 @@ export const sv = {
       subtitle: "Det du räknar med att betala eller få. Allt räknas in i Säkert att spendera.",
       learnMore: "Läs mer",
       learnMoreBody:
-        "Återkommande poster, som hyra eller lön, kommer tillbaka varje månad eller år. Enstaka räkningar och inkomster sker en gång, på ett datum du väljer. Allt du lägger till här räknas in i Säkert att spendera.",
+        "Återkommande poster, som hyra eller lön, kommer tillbaka varje vecka, varje månad, var tredje månad eller varje år. Enstaka räkningar och inkomster sker en gång, på ett datum du väljer. Allt du lägger till här räknas in i Säkert att spendera.",
       add: "Lägg till",
-      addRepeating: "Återkommer varje månad eller år",
+      addRepeating: "Återkommer regelbundet",
       addOneOffBill: "Engångsräkning",
       addOneOffIncome: "Engångsinkomst",
       repeatingTitle: "Återkommande",

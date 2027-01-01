@@ -4954,7 +4954,7 @@ Insights, three Add panels on Manage). No data model changed.
      balance" (`HouseholdDebtsCard`). Neither shows with nothing owed.
   4. Savings goals.
 - **Setup**: one Bills & income card (`BillsAndIncomePanel`) with one Add
-  button. Its menu asks "Repeats every month or year", "One-off bill" or
+  button. Its menu asks "Repeats regularly", "One-off bill" or
   "One-off income" and opens the recurring item, planned bill or planned
   income dialog. Repeating items (`RecurringTemplateList`) list due, then
   accounted for, then logged, then paused, each with a status chip. A due
