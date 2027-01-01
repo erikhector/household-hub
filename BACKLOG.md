@@ -691,8 +691,9 @@ in logging what the household spends:
 
 Checked Spliit's 1.22 to 1.30 release notes (its GitHub releases page), plus
 Bring!, Listonic, Plan to Eat, Grocy, YNAB, Quicken Simplifi, Copilot Money,
-Actual Budget, Tricount and Skylight from search summaries, since the other
-sites weren't reachable. Most of it is already here: what's left to split
+Actual Budget, Tricount and Skylight from search summaries (Plan to Eat's and
+Actual Budget's sites weren't reachable, the rest weren't opened). Most of it
+is already here: what's left to split
 while typing shares, planner search (GAP-59), prices per store (GAP-6), a
 shared budget with its own logins, and repeating chores. Not filed: settling
 up in another currency (GAP-38, turned down), bank sync (INFRA-2), and
