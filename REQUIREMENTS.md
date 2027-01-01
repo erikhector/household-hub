@@ -14711,6 +14711,12 @@ open once in `receipt-scan-dropped.spec.ts`. That spec and
   tapped that way on the phone project, never showed its sheet
   (MAINT-119). That test also waits out the save's `history.back()`
   (`waitForDialogHistory`) before its `goto` to the planner.
+  It returns once the sheet is visible, which can be before it has finished
+  opening. From `sm` up the sheet is a centred dialog that zooms in from
+  95 %, so a 44 px row in it measures as little as 41.8 px until the zoom
+  ends: `ux-203.spec.ts` failed that way once on the tablet project. A spec
+  that measures a sheet it has just opened this way calls
+  `waitForSheetSettled` first (MAINT-151).
   `openRecipesTab` also waits for every streamed boundary to be revealed
   and, when the week shows today's card, for that card to be hydrated
   before it clicks the tab: on a phone late in the week, once another spec
