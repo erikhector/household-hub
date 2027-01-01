@@ -7,6 +7,7 @@ import {
   expectTouchTargets,
   gotoRevealed,
   openRowSheet,
+  waitForSheetSettled,
 } from "./ui";
 import { E2E_ITEM } from "./seed-data";
 
@@ -34,6 +35,10 @@ test("a linked ingredient is a 44 px row that opens its item and comes back to R
   await expect(link).toBeVisible();
 
   if (testInfo.project.name !== "desktop") {
+    // On a tablet the sheet is a centred dialog that zooms in from 95%, and
+    // openRowSheet returns while it may still be zooming: the 44 px row then
+    // measures as little as 41.8 px (MAINT-151).
+    await waitForSheetSettled(sheet);
     const box = await link.boundingBox();
     expect(box, "the link is laid out").not.toBeNull();
     expect(box!.height, "the link's height (M3)").toBeGreaterThanOrEqual(44 - 0.5);
