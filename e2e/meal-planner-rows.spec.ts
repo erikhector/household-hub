@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { mondayOf, unique, uniqueTag, withDb } from "./db";
 import { farDay } from "./far-weeks";
 import { E2E_HOUSEHOLD } from "./seed";
-import { dismissCookieNotice, expectHydrated, expectNoHorizontalOverflow, expectTouchTargets, openRowSheet, waitForUndoableDelete } from "./ui";
+import { dismissCookieNotice, expectHydrated, expectNoHorizontalOverflow, expectTouchTargets, openRowSheet, waitForSheetSettled, waitForUndoableDelete } from "./ui";
 
 // The planner's meals and the Recipes tab's recipes are one tappable row
 // each, opening a sheet of labelled actions with delete set apart (DESIGN.md
@@ -94,6 +94,9 @@ test("a planned meal is one row whose sheet holds its labelled actions, delete s
       await expect(sheet.getByRole("button", { name, exact: true })).toBeVisible();
     }
     // M2: delete is the last action, under a rule, not beside the primary.
+    // At rest: the two boxes are read one after the other, and a sheet still
+    // opening moves between the reads (MAINT-151).
+    await waitForSheetSettled(sheet);
     const cookedBox = await markCooked.boundingBox();
     const removeBox = await remove.boundingBox();
     expect(removeBox!.y - (cookedBox!.y + cookedBox!.height)).toBeGreaterThan(100);
@@ -185,7 +188,10 @@ test("a recipe is one row whose sheet has its ingredients and actions, delete in
     // UX-165 (M2): no destructive button on the sheet; Delete is in Edit.
     await expect(sheet.getByRole("button", { name: "Delete recipe" })).toHaveCount(0);
     await expect(sheet.locator('[data-slot="dialog-footer"]').getByRole("button")).toHaveText(["Edit recipe", "Cook"]);
-    if (testInfo.project.name === "mobile") await expectTouchTargets(page);
+    if (testInfo.project.name === "mobile") {
+      await waitForSheetSettled(sheet);
+      await expectTouchTargets(page);
+    }
 
     await sheet.getByRole("button", { name: "Edit recipe" }).click();
     const form = page.getByRole("dialog", { name: "Edit recipe" });

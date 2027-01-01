@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { unique, uniqueId, withDb } from "./db";
 import { E2E_HOUSEHOLD } from "./seed";
 import { E2E_SHOPPING_LIST } from "./seed-data";
-import { dismissCookieNotice, expectTargetsApart, expectTouchTargets, expectTouchTargetsInTabs, openRowSheet } from "./ui";
+import { dismissCookieNotice, expectTargetsApart, expectTouchTargets, expectTouchTargetsInTabs, openRowSheet, waitForSheetSettled } from "./ui";
 
 // UX-19 (M3): touch targets that were too small, overlapped or sat under 8 px
 // from their neighbour, in the places the per-control size guard couldn't see.
@@ -53,6 +53,7 @@ test("a meal row and its sheet's actions are 44 px and 8 px apart", async ({ pag
   // The meal's actions are labelled buttons in its sheet.
   const sheet = await openRowSheet(page, name);
   await expect(sheet.getByRole("button", { name: "Edit meal" })).toBeVisible();
+  await waitForSheetSettled(sheet);
   await expectTargetsApart(sheet);
   await expectTouchTargets(page);
 });

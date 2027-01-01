@@ -24,6 +24,11 @@ describe("SENTRY_DATA_COLLECTION", () => {
     });
   });
 
+  it("leaves the server's host name out of events", () => {
+    // Sentry sends it unless this is exactly `false`, so a missing key fails too.
+    expect(SENTRY_DATA_COLLECTION.hostName).toBe(false);
+  });
+
   it("filters IP and identity headers out of requests, responses and query strings", () => {
     for (const filter of [
       SENTRY_DATA_COLLECTION.httpHeaders.request,

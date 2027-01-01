@@ -11,7 +11,9 @@ type DataCollection = NonNullable<NonNullable<Parameters<typeof init>[0]>["dataC
 // which is Sentry's documented equivalent of the v10 default
 // (`sendDefaultPii: false`), plus the categories v11 added. Local variables
 // matter most here: a Server Action's locals hold form input such as
-// emails and passwords.
+// emails and passwords. `hostName` (an option since 11.30) is the server's
+// own machine name, which the SDK sends with every event by default. It isn't
+// user data, but it isn't an error detail either.
 //
 // A plain object with only a type import, so instrumentation-client.ts can
 // import it statically without pulling the SDK into the root bundle (PERF-8).
@@ -29,6 +31,7 @@ export const SENTRY_DATA_COLLECTION = {
   stackFrameVariables: false,
   databaseQueryData: false,
   queues: false,
+  hostName: false,
   graphQL: { document: false, variables: false },
   genAI: { inputs: false, outputs: false },
   mcp: { inputs: false, outputs: false },

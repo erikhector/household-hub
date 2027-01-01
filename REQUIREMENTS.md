@@ -98,7 +98,10 @@ easy for AI coding agents to work in correctly:
   not user data. Re-checked on DEPS-22's bump to 11.29.0: the
   `DataCollection` options are the same as in 11.28.0, and the reworked
   Vercel cron check-ins stay opt-in (`_experimental.vercelCronsMonitoring`,
-  which `next.config.ts` doesn't set).
+  which `next.config.ts` doesn't set). Re-checked on DEPS-25's bump to
+  11.30.0: it adds one option, `hostName`, on by default, for the server
+  machine's host name that earlier versions already sent with each event.
+  It is now `false`, and the test pins it.
 - **Cache Components is on, with nothing cached yet (PERF-31).**
   `next.config.ts` sets `cacheComponents` and `partialPrefetching`, the
   prerequisite for `"use cache"` (PERF-32a on). The five route handlers
@@ -4293,10 +4296,14 @@ unit-tested in `src/lib/settle-up-calc.ts` (moved from
   the excess just shows as a balance the other way). Below the transfers
   the card lists split bills with money still due, and the 10 most recent
   repayments, each removable (`deleteSettlementAction`) in case one was
-  entered by mistake.
+  entered by mistake. On a transfer's row the amount and the buttons wrap
+  (UX-244), so "Clear debt" stays inside the card at 320 px and at 200%
+  text, and in the two lists below the amount drops under the name when
+  they don't fit on one line (`e2e/ux-244.mobile.spec.ts`).
 - **Pay with Swish** (GAP-7): when the signed-in member owes someone who
   has saved a Swish number on their Profile, that transfer also gets a
-  "Pay with Swish" link next to "Clear debt". It's Swish's app-switch deep
+  "Pay with Swish" link next to "Clear debt", styled `secondary` so "Add
+  transaction" stays the page's one primary action. It's Swish's app-switch deep
   link, `swish://payment?data=<url-encoded JSON>` — no merchant agreement
   or API key — with `version: 1` (a number; the string `"1.0"` breaks it),
   `payee` as the Swish alias (`46` + the mobile number without its leading
@@ -11284,6 +11291,12 @@ small: the plugin runs at build time, only globs our own build output for
 source maps, and never sets `includeChildMatches`, which the moderate one
 needs. Both sit below CI's `--audit-level=high`. Re-check when Sentry moves
 to `glob` 15.
+DEPS-25 landed the next minor and patch bumps: `@sentry/nextjs` 11.30.0,
+`lucide-react` 1.98.0, `resend` 6.51.3, `@vercel/functions` 4.0.10 and
+`knip` 6.59.0. None is a security fix, and the other lockfile moves are
+those packages' own dependencies. The one code change is Sentry's new
+`hostName` option, set to `false` (see "Sentry sends error details only").
+`npm outdated` is back to the held-back list under DEPS-19.
 
 ## Navigation & responsive layout
 
@@ -14698,6 +14711,12 @@ open once in `receipt-scan-dropped.spec.ts`. That spec and
   tapped that way on the phone project, never showed its sheet
   (MAINT-119). That test also waits out the save's `history.back()`
   (`waitForDialogHistory`) before its `goto` to the planner.
+  It returns once the sheet is visible, which can be before it has finished
+  opening. From `sm` up the sheet is a centred dialog that zooms in from
+  95 %, so a 44 px row in it measures as little as 41.8 px until the zoom
+  ends: `ux-203.spec.ts` failed that way once on the tablet project. A spec
+  that measures a sheet it has just opened this way calls
+  `waitForSheetSettled` first (MAINT-151).
   `openRecipesTab` also waits for every streamed boundary to be revealed
   and, when the week shows today's card, for that card to be hydrated
   before it clicks the tab: on a phone late in the week, once another spec

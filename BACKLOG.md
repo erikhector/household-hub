@@ -97,25 +97,6 @@ Parallel-safe except where noted.
 
 ### Dependencies
 
-- [ ] **DEPS-25. Land the New Year minor and patch bumps, with Sentry's host name off** (impact: low, effort: S, own PR — touches `package.json`/lockfile; after DEPS-24) —
-      `npm outdated`: @sentry/nextjs 11.29.0 → 11.30.0, lucide-react
-      1.96.0 → 1.98.0, @vercel/functions 4.0.8 → 4.0.10, resend 6.51.2 →
-      6.51.3, knip 6.58.0 → 6.59.0 (pinned exactly, so `npm update` won't
-      move it). None clears an advisory DEPS-24 leaves. Sentry's 11.30.0
-      release notes add a `dataCollection.hostName` option, on by default,
-      which sends the server's host name with each event. 11.29 already
-      sends it, so this isn't new collection, but it is a category
-      `SENTRY_DATA_COLLECTION` (`src/lib/sentry-data-collection.ts`)
-      doesn't opt out of. Set `hostName: false` there and pin it in
-      `sentry-data-collection.test.ts`, which fits "Sentry sends error
-      details only", and note the re-check in that REQUIREMENTS.md entry.
-      If dependabot has opened a grouped PR by then, supersede it rather
-      than landing both.
-      Acceptance: `npm outdated` lists only what is held back on purpose
-      (ESLint, TypeScript, `@types/node`, `prisma` 8, next-auth's v4
-      `latest` tag); the test fails if `hostName` is not `false`;
-      `npm run ci:local` is green.
-
 ### Performance
 
 ### Maintainability
@@ -176,23 +157,6 @@ Parallel-safe except where noted.
       Acceptance: `npx playwright test e2e/budget-overview.spec.ts
       --project=mobile --repeat-each=30` passes 30/30, and the cause is
       named in the PR.
-- [ ] **MAINT-151. Flaky: a linked ingredient's row measures 41.8 px in
-      the recipe sheet** (low, S) — `e2e/ux-203.spec.ts:24`, "a linked
-      ingredient is a 44 px row that opens its item and comes back to
-      Recipes", on `tablet`. Failed once in the release train's local full
-      run at e2a89926 on 2027-01-01 (3 workers, no retries), and passed on a
-      re-run of the spec and on GitHub at the same commit. Failing
-      assertion: line 39, `expect(box!.height, "the link's height
-      (M3)").toBeGreaterThanOrEqual(44 - 0.5)`, received 41.8. Likely cause,
-      not proven: 41.8 is 44 × 0.95, and from `sm` up the dialog opens with
-      `sm:data-open:zoom-in-95` (`src/components/ui/dialog.tsx:478`), while
-      `openRowSheet` (`e2e/ui.ts:268`) only waits for the sheet to be
-      visible, so the row can be measured mid-animation. If so, wait for the
-      sheet's opening animation to finish before measuring, and check the
-      other specs that measure right after `openRowSheet`. No skip, retry or
-      looser assertion.
-      Acceptance: `npx playwright test e2e/ux-203.spec.ts --project=tablet
-      --repeat-each=30` passes 30/30, and the cause is named in the PR.
 - [ ] **MAINT-152. Wait for a dialog to stop moving before tapping in it** (low, S; after MAINT-146 is merged) —
       MAINT-146 (#2673) showed that Playwright's `click()` can press a button
       while its sheet is still sliding in. If the sheet moves on before the
@@ -218,6 +182,42 @@ Parallel-safe except where noted.
       declare `eslint` peers up to `^9`, so 10 only installs by overriding
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
+- [ ] **MAINT-153. Flaky: "Add transaction" stays open after Enter saves
+      the second expense** (medium, S) —
+      `e2e/add-another-transaction.spec.ts:93`, "household budget: two
+      expenses on an earlier date without reopening the sheet", on
+      `desktop`. Failed once and passed on its retry in the GitHub run for
+      release PR #2676 (shard 1/3, job 164635563254) at aaa5e268 on
+      2027-01-01; passed in the full local `ci:local` on the same commit
+      and in that day's nightly run at e7ade005. Failing assertion: line
+      133, `await expect(dialog).toBeHidden()`, right after
+      `f.description.press("Enter")`: the dialog was still open on all 14
+      polls in 5 s. Not known: whether Enter was lost, the save was still
+      running, or the sheet didn't close after saving. Find that out
+      first, since a person could meet it too. Fix the app or the test's
+      waiting: no skip, retry or looser assertion.
+      Acceptance: `npx playwright test e2e/add-another-transaction.spec.ts
+      --project=desktop --repeat-each=30` passes 30/30, and the cause is
+      named in the PR.
+- [ ] **MAINT-154. Flaky: the recipe search box is gone before the error
+      page test types in it** (low, S) — `e2e/ux-237.spec.ts:697`, "the
+      dashboard error page follows the account's language without a cookie",
+      `en`, on `desktop`. Failed once on 2027-01-01 in a local `ci:local`
+      for UX-243 (#2681), on an unpushed commit based on `next` at 1d041a5a
+      that doesn't touch this spec or the recipes page. That run was cut off
+      later, at test 2031 of 2802. Passed in the next full run, at 3576000d.
+      Failing step: line 709, `search.fill("P")`, times out after 30 s
+      waiting for `getByRole('searchbox', { name: 'Search recipes…' })`. No
+      trace was kept. A guess, not proven: the test replaces
+      `Intl.DateTimeFormat` with one that throws, so that the render caused
+      by typing shows the error page. If the page renders again for another
+      reason first, the error page is already there and the search box is
+      gone. Check that first, for example by forcing a render between the
+      two steps. Fix the app or the test's waiting: no skip, retry or looser
+      assertion.
+      Acceptance: `npx playwright test e2e/ux-237.spec.ts
+      --project=desktop --repeat-each=30` passes 30/30, and the cause is
+      named in the PR.
 
 ### UX
 
@@ -273,26 +273,6 @@ Parallel-safe except where noted.
       month's Needs attention after a reload and still listed in this
       month's; the logged payment shows in last month's Activity. Setup's
       Undo for last month brings last month's row back.
-- [ ] **UX-244. Keep "Clear debt" inside the card on a small phone** (impact: high, effort: S) —
-      2027-01-01 audit, `/dashboard/budget` Overview, "Who owes whom" with a
-      Swish debt of 4 299,50 kr. At 320 px the amount, "Pay with Swish" and
-      "Clear debt" sit on one line that can't wrap
-      (`src/components/budget/household-balances.tsx:252`, `shrink-0`), so
-      "Clear debt" ends at 322 px, and "Reglera skuld" at 341 px, in a row
-      that ends at 298 px: the card cuts it off, and focusing it scrolls the
-      whole card sideways, cutting the start of every line. At 412 px with
-      200% text both buttons run out of the card, by up to 271 px. "Clear
-      debt" is the only way to record the repayment. Let the amount and the
-      buttons wrap, with 8 px between the buttons.
-      In the same row "Pay with Swish" is a solid primary (`:261`) beside
-      the page's "Add transaction", two primaries on one view: make it
-      `secondary`. Breaks M1, M9 and Hierarchy (one primary action).
-      Acceptance: an e2e test in the `mobile` project seeds a debt the user
-      owes to a member with a Swish number. At 320 px wide in `en` and `sv`,
-      and at 412 px with the root font at 200%, both buttons lie inside
-      their row, the card's `scrollWidth` equals its `clientWidth`, and
-      `expectTargetsApart` passes on the row. `expectOnePrimaryAction`
-      passes on the Overview.
 - [ ] **UX-245. Budget row buttons say which row they act on** (impact: med, effort: S) —
       2027-01-01 audit, `/dashboard/budget` and `/dashboard/personal-budget`,
       Overview and Setup (the markup is the same at every width). With two
