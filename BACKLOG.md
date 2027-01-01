@@ -97,25 +97,6 @@ Parallel-safe except where noted.
 
 ### Dependencies
 
-- [ ] **DEPS-25. Land the New Year minor and patch bumps, with Sentry's host name off** (impact: low, effort: S, own PR — touches `package.json`/lockfile; after DEPS-24) —
-      `npm outdated`: @sentry/nextjs 11.29.0 → 11.30.0, lucide-react
-      1.96.0 → 1.98.0, @vercel/functions 4.0.8 → 4.0.10, resend 6.51.2 →
-      6.51.3, knip 6.58.0 → 6.59.0 (pinned exactly, so `npm update` won't
-      move it). None clears an advisory DEPS-24 leaves. Sentry's 11.30.0
-      release notes add a `dataCollection.hostName` option, on by default,
-      which sends the server's host name with each event. 11.29 already
-      sends it, so this isn't new collection, but it is a category
-      `SENTRY_DATA_COLLECTION` (`src/lib/sentry-data-collection.ts`)
-      doesn't opt out of. Set `hostName: false` there and pin it in
-      `sentry-data-collection.test.ts`, which fits "Sentry sends error
-      details only", and note the re-check in that REQUIREMENTS.md entry.
-      If dependabot has opened a grouped PR by then, supersede it rather
-      than landing both.
-      Acceptance: `npm outdated` lists only what is held back on purpose
-      (ESLint, TypeScript, `@types/node`, `prisma` 8, next-auth's v4
-      `latest` tag); the test fails if `hostName` is not `false`;
-      `npm run ci:local` is green.
-
 ### Performance
 
 ### Maintainability
