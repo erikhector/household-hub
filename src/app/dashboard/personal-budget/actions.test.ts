@@ -1017,6 +1017,78 @@ describe("personal recurring templates", () => {
   });
 });
 
+// UX-243: the month being viewed decides the period, not today. On 20 January
+// a weekly item's row in January is judged on the week January starts in.
+describe("recurring items act on the viewed month's row (UX-243)", () => {
+  const now = new Date(2027, 0, 20, 12);
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
+    transactionFindManyMock.mockResolvedValue([]);
+    transactionCreateMock.mockResolvedValue({});
+    recurringTemplateAckUpsertMock.mockResolvedValue({});
+    recurringTemplateAckDeleteManyMock.mockResolvedValue({});
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const template = { id: "template-1", categoryId: "cat-1", amount: 900, type: "EXPENSE", name: "Rent", dayOfMonth: null };
+
+  it.each([
+    { frequency: "WEEKLY", startDay: 1, month: "2027-01", periodKey: "2026-W53", date: new Date(2027, 0, 1) },
+    { frequency: "YEARLY", startDay: 25, month: "2027-01", periodKey: "2026", date: new Date(2026, 11, 25) },
+    { frequency: "QUARTERLY", startDay: 25, month: "2027-01", periodKey: "2027-Q1", date: now },
+    { frequency: "MONTHLY", startDay: 1, month: "2026-12", periodKey: "2026-12", date: new Date(2026, 11, 1) },
+  ])(
+    "logs, marks and undoes a $frequency item in $month on $periodKey (start day $startDay)",
+    async ({ frequency, startDay, month, periodKey, date }) => {
+      userFindUniqueMock.mockResolvedValue({ personalBudgetMonthStartDay: startDay });
+      recurringTemplateFindFirstMock.mockResolvedValue({ ...template, frequency });
+
+      expect(await logPersonalRecurringTemplateAction("template-1", month)).toEqual({});
+      expect(transactionCreateMock).toHaveBeenCalledWith({ data: expect.objectContaining({ date }) });
+
+      expect(await acknowledgePersonalTemplatePeriodAction("template-1", month)).toEqual({});
+      expect(recurringTemplateAckUpsertMock).toHaveBeenCalledWith(
+        expect.objectContaining({ create: expect.objectContaining({ periodKey }) }),
+      );
+
+      expect(await unacknowledgePersonalTemplatePeriodAction("template-1", month)).toEqual({});
+      expect(recurringTemplateAckDeleteManyMock).toHaveBeenCalledWith({
+        where: { personalRecurringTemplateId: "template-1", periodKey },
+      });
+    },
+  );
+
+  it("guards against a second payment in the viewed month, not today's", async () => {
+    recurringTemplateFindFirstMock.mockResolvedValue({ ...template, frequency: "MONTHLY" });
+    transactionFindManyMock.mockResolvedValue([{ date: new Date(2026, 11, 28) }]);
+
+    const result = await logPersonalRecurringTemplateAction("template-1", "2026-12");
+
+    expect(transactionFindManyMock.mock.calls[0][0].where.date).toEqual({
+      gte: new Date(2026, 11, 1),
+      lt: new Date(2027, 0, 1),
+    });
+    expect(result.error).toBe("A transaction for this recurring item already exists for this period");
+    expect(transactionCreateMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["2027-13", "2027-1", "", null as unknown as string])("refuses the invalid month %j", async (month) => {
+    recurringTemplateFindFirstMock.mockResolvedValue({ ...template, frequency: "MONTHLY" });
+
+    for (const action of [logPersonalRecurringTemplateAction, acknowledgePersonalTemplatePeriodAction, unacknowledgePersonalTemplatePeriodAction]) {
+      expect((await action("template-1", month)).error).toBe("Invalid input");
+    }
+    expect(transactionCreateMock).not.toHaveBeenCalled();
+    expect(recurringTemplateAckUpsertMock).not.toHaveBeenCalled();
+    expect(recurringTemplateAckDeleteManyMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("setPersonalBudgetMonthStartDayAction", () => {
   it("saves the day on the session's own user", async () => {
     userUpdateMock.mockResolvedValue({});

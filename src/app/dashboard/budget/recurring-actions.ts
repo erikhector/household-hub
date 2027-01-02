@@ -4,8 +4,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireHousehold } from "@/lib/session";
-import { getPeriodKey, TEMPLATE_FREQUENCIES } from "@/lib/recurring-template-calc";
-import { normalizeStartDay } from "@/lib/budget-date-utils";
+import { recurringLogDate, TEMPLATE_FREQUENCIES, viewedPeriodKey } from "@/lib/recurring-template-calc";
+import { isMonthKey, normalizeStartDay } from "@/lib/budget-date-utils";
 import type { ActionState } from "@/lib/actions/auth";
 import { fail, toFriendlyError, v, zodFail } from "@/lib/actions/errors";
 import { parseShareSplitFormData } from "@/lib/share-split-form";
@@ -199,22 +199,31 @@ export async function deleteRecurringTemplateAction(templateId: string): Promise
 }
 
 /**
- * Checks a template off for the current period without logging a
+ * Checks a template off for the viewed month's period without logging a
  * transaction — e.g. a bill paid on autopay from an account this app
  * doesn't track. Idempotent: the unique (templateId, periodKey) constraint
  * means a repeat click just no-ops against the existing row (the upsert's
  * `update: {}` deliberately never overwrites `createdByUserId`, so the
  * original acknowledger stays attributed even if someone else re-clicks it).
+ *
+ * UX-243: `monthKey` is the month the page shows ("YYYY-MM"), here and in the
+ * two actions below, so the change lands on the row that was tapped. The
+ * assistant tools leave it out and act on today's period.
  */
-export async function acknowledgeTemplatePeriodAction(templateId: string): Promise<ActionState> {
+export async function acknowledgeTemplatePeriodAction(
+  templateId: string,
+  monthKey?: string,
+): Promise<ActionState> {
   const { household, userId } = await requireHousehold();
+  if (monthKey !== undefined && !isMonthKey(monthKey)) return fail("invalidInput");
 
   const template = await prisma.recurringTemplate.findFirst({
     where: { id: templateId, householdId: household.id },
   });
   if (!template) return fail("recurringItemNotFound");
 
-  const periodKey = getPeriodKey(new Date(), template.frequency, normalizeStartDay(household.budgetMonthStartDay));
+  const startDay = normalizeStartDay(household.budgetMonthStartDay);
+  const periodKey = viewedPeriodKey(monthKey, template.frequency, startDay, new Date());
   try {
     await prisma.recurringTemplateAck.upsert({
       where: { recurringTemplateId_periodKey: { recurringTemplateId: template.id, periodKey } },
@@ -251,10 +260,10 @@ function splitsPaidBy(
 
 /**
  * One-click "log it as-is" — creates a Transaction straight from the
- * template's own amount/category/frequency (today's date, no dialog, no
- * client-supplied amount/category trusted) for the common case where the
- * amount doesn't need adjusting this period. This produces the same shape
- * of row `createTransactionAction` would when called from
+ * template's own amount/category/frequency (dated by recurringLogDate, no
+ * dialog, no client-supplied amount/category trusted) for the common case
+ * where the amount doesn't need adjusting this period. This produces the
+ * same shape of row `createTransactionAction` would when called from
  * `TransactionDialog`'s `prefillFromTemplate` path — including the
  * `recurringTemplateId` link and, when the template has a saved split
  * (RecurringTemplateSplit — see its doc comment in schema.prisma), the same
@@ -265,8 +274,12 @@ function splitsPaidBy(
  * RecurringTemplateAck row) sees the period as fulfilled without any
  * separate acknowledgement step.
  */
-export async function logRecurringTemplateAction(templateId: string): Promise<ActionState> {
+export async function logRecurringTemplateAction(
+  templateId: string,
+  monthKey?: string,
+): Promise<ActionState> {
   const { household, userId } = await requireHousehold();
+  if (monthKey !== undefined && !isMonthKey(monthKey)) return fail("invalidInput");
 
   const template = await prisma.recurringTemplate.findFirst({
     where: { id: templateId, householdId: household.id },
@@ -274,12 +287,9 @@ export async function logRecurringTemplateAction(templateId: string): Promise<Ac
   });
   if (!template) return fail("recurringItemNotFound");
 
-  const dup = await assertNoDuplicateTemplatePeriod(
-    template.id,
-    template.frequency,
-    new Date(),
-    normalizeStartDay(household.budgetMonthStartDay),
-  );
+  const startDay = normalizeStartDay(household.budgetMonthStartDay);
+  const date = recurringLogDate(template, monthKey, startDay, new Date());
+  const dup = await assertNoDuplicateTemplatePeriod(template.id, template.frequency, date, startDay);
   if (dup) return dup;
 
   // A template has no "paid" concept of its own (see
@@ -303,7 +313,7 @@ export async function logRecurringTemplateAction(templateId: string): Promise<Ac
         amount: template.amount,
         type: template.type,
         description: template.name,
-        date: new Date(),
+        date,
         isRecurring: true,
         recurrenceFrequency: template.frequency,
         createdByUserId: userId,
@@ -323,16 +333,21 @@ export async function logRecurringTemplateAction(templateId: string): Promise<Ac
   return {};
 }
 
-/** Undoes acknowledgeTemplatePeriodAction for the current period. */
-export async function unacknowledgeTemplatePeriodAction(templateId: string): Promise<ActionState> {
+/** Undoes acknowledgeTemplatePeriodAction for the same viewed month. */
+export async function unacknowledgeTemplatePeriodAction(
+  templateId: string,
+  monthKey?: string,
+): Promise<ActionState> {
   const { household } = await requireHousehold();
+  if (monthKey !== undefined && !isMonthKey(monthKey)) return fail("invalidInput");
 
   const template = await prisma.recurringTemplate.findFirst({
     where: { id: templateId, householdId: household.id },
   });
   if (!template) return fail("recurringItemNotFound");
 
-  const periodKey = getPeriodKey(new Date(), template.frequency, normalizeStartDay(household.budgetMonthStartDay));
+  const startDay = normalizeStartDay(household.budgetMonthStartDay);
+  const periodKey = viewedPeriodKey(monthKey, template.frequency, startDay, new Date());
   try {
     await prisma.recurringTemplateAck.deleteMany({
       where: { recurringTemplateId: template.id, periodKey },

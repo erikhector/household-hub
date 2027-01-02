@@ -221,59 +221,6 @@ Parallel-safe except where noted.
 
 ### UX
 
-- [ ] **UX-243. "Log as-is" and "Mark as accounted for" act on the month you're looking at** (impact: high, effort: M) —
-      2027-01-01 audit, reproduced on the household budget at 412 px; the
-      personal budget has the same code. On Overview with December 2026 open
-      on 1 January, "Log as-is" on Hyra says "Hyra logged as-is for this
-      period", but the payment lands in January: December's
-      row is still due, and January's rent, not yet paid, is gone from its
-      list. "Mark as accounted for" does the same. Catching up on last
-      month's bills in the first days of a new one is exactly when this
-      happens, and both months' Safe to spend are then wrong. Weekly items,
-      and yearly ones under a payday start day, have it in the current month
-      too: a row is judged by the period its month *starts* in, so on 20
-      January a weekly item's row is on `2026-W53` while today is `2027-W03`,
-      and the row stays due after the success toast.
-      The actions use `new Date()`: log, mark and undo in
-      `src/app/dashboard/budget/recurring-actions.ts` (`:268`, `:209`,
-      `:327`) and the personal twins in
-      `src/app/dashboard/personal-budget/actions.ts` (`:781`, `:819`,
-      `:849`). The menu (`due-recurring-widget.tsx:296`, `:307`) never passes
-      its `monthKey`, and Setup's "Mark as accounted for" and "Undo"
-      (`recurring-templates-panel.tsx:147`, `:160`) have none to pass.
-      The rule: send the viewed month, check it on the server with
-      `isMonthKey`, and use the key the row was judged on,
-      `getPeriodKey(periodBounds(monthKey, startDay).start, frequency,
-      startDay)`, for the mark, its Undo and the duplicate guard. "Log
-      as-is" dates the payment as the Log dialog does (`newTransactionDate`
-      in `transaction-dialog.tsx`) when that date has the same key, and on
-      the viewed month's first day otherwise. Put that in one pure, tested
-      function and give the dialog the same fallback for recurring items: its
-      date is already right for monthly and quarterly items, but not for the
-      weekly and yearly cases above.
-      Out of scope: the assistant tools in `src/lib/mcp/tools/`, which call
-      these actions without a month and keep acting on today's period, and a
-      shared bill's "Log payment" on the personal budget, whose row is judged
-      on today in the current month. Known limit, not for this item to fix: a
-      weekly shared bill logged as-is on the household page mid-month is
-      dated the month's first day, so it can stay due on the personal page.
-      The two pages already disagree on such a bill today, the other way
-      round.
-      REQUIREMENTS.md, "Budget month start day (UX-134)", documents today's
-      behaviour: update it. Touches money, so it needs careful review. Breaks
-      User control and M5 (the feedback says something that didn't happen).
-      Acceptance: unit tests with today at 20 January 2027 and January open
-      check that the payment, the mark and the Undo land on the row's key: a
-      weekly item with start day 1 (`2026-W53`, dated 1 January), and with
-      start day 25 a yearly one (`2026`, dated 25 December) and a quarterly
-      one (`2027-Q1`, dated today). An invalid month is refused. An e2e test
-      on `desktop` and `mobile`, for both budgets, opens last month with a
-      monthly item due in it and this month. After "Log as-is" (and, in a
-      second test, "Mark as accounted for") the item is gone from last
-      month's Needs attention after a reload and still listed in this
-      month's; the logged payment shows in last month's Activity. Setup's
-      Undo for last month brings last month's row back.
-
 ---
 
 ## Phase 2 — schema changes, one at a time
