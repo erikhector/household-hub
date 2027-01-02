@@ -63,19 +63,37 @@ jobs:
 
       # Its own cache key: ci.yml's shards cache Chromium alone.
       - name: Restore Playwright browsers
-        id: playwright-cache
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-webkit-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
 
-      - name: Install Playwright browsers
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium webkit
-
-      - name: Install Playwright system dependencies
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium webkit
+      # Runs on a cache hit too: browsers already in the cache aren't
+      # downloaded again, but the OS packages still have to be installed.
+      # Same retry as ci.yml's shards, which explains it; keep them alike.
+      - name: Install Playwright browsers and system packages
+        run: |
+          for attempt in 1 2 3; do
+            if npx playwright install --with-deps chromium webkit; then exit 0; fi
+            echo "::warning::Playwright install failed (attempt $attempt of 3)."
+            if [ "$attempt" = 3 ]; then break; fi
+            # fonts-unifont stands for Ubuntu's `universe` packages.
+            if ! apt-cache show fonts-unifont > /dev/null 2>&1; then
+              echo "apt knows no Ubuntu universe packages; adding archive.ubuntu.com. Sources were:"
+              ls -l /etc/apt/sources.list.d || true
+              . /etc/os-release
+              printf '%s\n' \
+                "Types: deb" \
+                "URIs: http://archive.ubuntu.com/ubuntu" \
+                "Suites: $VERSION_CODENAME $VERSION_CODENAME-updates $VERSION_CODENAME-security" \
+                "Components: main universe" \
+                "Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg" \
+                | sudo tee /etc/apt/sources.list.d/ubuntu-fallback.sources
+            fi
+            sleep $((attempt * 10))
+          done
+          echo "::error::Playwright install failed 3 times."
+          exit 1
 
       - name: Apply migrations
         run: npx prisma migrate deploy
