@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { withDb } from "./db";
 import { E2E_HOUSEHOLD, E2E_USER, STORAGE_STATE_SV } from "./seed";
 import { E2E_WORKER } from "./seed-data";
-import { addBillOrIncome, dismissCookieNotice, expectHydrated, expectNoHorizontalOverflow, expectTargetsApart, expectTouchTargets, waitForSheetSettled, waitForUndoableDelete } from "./ui";
+import { addBillOrIncome, dismissCookieNotice, expectHydrated, expectNoHorizontalOverflow, expectTargetsApart, expectTouchTargets, pickComboboxOption, waitForSheetSettled, waitForUndoableDelete } from "./ui";
 
 // Planned bills (BUDGET-8): a one-off bill with a due date, added on the
 // Budget page's Setup tab, counted in Safe to spend until it's paid, and
@@ -90,7 +90,7 @@ test("adds a planned bill, logs its payment, and un-pays it when the transaction
   await dialog.getByLabel("Name").fill(name);
   await dialog.getByLabel("Amount").fill("3000");
   await dialog.getByRole("combobox", { name: "Category" }).fill(category.name);
-  await page.getByRole("option", { name: category.name, exact: true }).click();
+  await pickComboboxOption(page.getByRole("option", { name: category.name, exact: true }));
   // Due date defaults to today (DESIGN.md M4: default what we can).
   await expect(dialog.getByLabel("Due date")).toHaveValue(todayInputValue());
   await dialog.getByRole("checkbox", { name: "Split this bill" }).check();
@@ -352,7 +352,7 @@ test("keeps the typed name and category when the server rejects a save", async (
   await dialog.getByLabel("Amount").fill("450");
   const categoryInput = dialog.getByRole("combobox", { name: "Category" });
   await categoryInput.fill(category.name);
-  await page.getByRole("option", { name: category.name, exact: true }).click();
+  await pickComboboxOption(page.getByRole("option", { name: category.name, exact: true }));
 
   await withDb((client) =>
     client.query(`DELETE FROM "BudgetCategory" WHERE "householdId" = $1 AND id = $2`, [
