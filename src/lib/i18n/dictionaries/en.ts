@@ -3831,6 +3831,9 @@ export const en = {
       manageButton: "All bills & income",
       // Phone pass (Oct 2026): one "Log" per due row, the rest behind "More".
       log: "Log",
+      // UX-245: each row button's accessible name, here and below, starts with
+      // its visible words (so voice control finds it) and names its row.
+      logAriaLabel: "Log {name}",
       moreAriaLabel: "More actions for {name}",
     },
     costAnalyzer: {
@@ -3924,6 +3927,7 @@ export const en = {
         "What members owe each other across all split bills, minus repayments. Debts carry over between months until they're cleared.",
       allSettled: "Everyone's settled up — nobody owes anybody.",
       clearButton: "Clear debt",
+      clearAriaLabel: "Clear debt: {from} to {to}",
       clearDialogTitle: "Clear debt",
       clearDialogDescription: "Record that {from} paid {to} back. Lower the amount for a partial repayment.",
       amountLabel: "Amount",
@@ -3942,7 +3946,7 @@ export const en = {
       swishMessage: "Settle up (Squirrel)",
       swishHint:
         "Swish opens on your phone with the amount filled in. Paying there doesn't update this list — tap \"Clear debt\" once the money has gone through.",
-      deleteRepaymentAriaLabel: "Remove repayment",
+      deleteRepaymentAriaLabel: "Remove repayment: {from} to {to}, {amount}, {date}",
       confirmDeleteRepayment: {
         title: "Remove this repayment?",
         description: "The debt it cleared will show as owed again.",
@@ -3998,6 +4002,7 @@ export const en = {
       logAsIs: "Log as-is",
       markAccountedFor: "Mark as accounted for",
       undo: "Undo",
+      undoAriaLabel: "Undo {name}",
       loggedToast: "{name} logged for this period.",
       loggedAsIsToast: "{name} logged as-is for this period.",
       acknowledgedToast: "{name} marked as accounted for.",
@@ -4011,6 +4016,7 @@ export const en = {
       },
       pause: "Pause",
       resume: "Resume",
+      resumeAriaLabel: "Resume {name}",
       pausedBadge: "Paused",
       dueDayLabel: "Due on day {day}",
       acknowledgedByLabel: "Marked accounted for by {name}",
@@ -4029,6 +4035,7 @@ export const en = {
         confirming: "Deleting…",
       },
       logPayment: "Log payment",
+      logPaymentAriaLabel: "Log payment for {name}",
       loggedToast: "{name} marked as paid.",
       groupDue: "Due this month",
       groupUpcoming: "Upcoming",
@@ -4065,6 +4072,7 @@ export const en = {
         confirming: "Deleting…",
       },
       logPayment: "Log income",
+      logPaymentAriaLabel: "Log income for {name}",
       loggedToast: "{name} marked as received.",
       groupDue: "Expected this month",
       groupUpcoming: "Upcoming",
@@ -4437,6 +4445,7 @@ export const en = {
     },
     logShared: {
       logPayment: "Log payment",
+      logPaymentAriaLabel: "Log payment for {name}",
       paymentDialogTitle: "Log payment for {name}",
       // UX-178: the Add transaction sheet's "Split with household" switch.
       splitToggle: "Split with household",
@@ -4511,6 +4520,9 @@ export const en = {
       manageButton: "All bills & income",
       // Phone pass (Oct 2026): one "Log" per due row, the rest behind "More".
       log: "Log",
+      // UX-245: each row button's accessible name, here and below, starts with
+      // its visible words (so voice control finds it) and names its row.
+      logAriaLabel: "Log {name}",
       moreAriaLabel: "More actions for {name}",
     },
     // Budget redesign (Oct 2026): the Setup tab's one card for recurring
@@ -4550,6 +4562,7 @@ export const en = {
       logAsIs: "Log as-is",
       markAccountedFor: "Mark as accounted for",
       undo: "Undo",
+      undoAriaLabel: "Undo {name}",
       loggedToast: "{name} logged for this period.",
       loggedAsIsToast: "{name} logged as-is for this period.",
       acknowledgedToast: "{name} marked as accounted for.",
@@ -4563,6 +4576,7 @@ export const en = {
       },
       pause: "Pause",
       resume: "Resume",
+      resumeAriaLabel: "Resume {name}",
       pausedBadge: "Paused",
       dueDayLabel: "Due on day {day}",
     },
@@ -4579,6 +4593,7 @@ export const en = {
         confirming: "Deleting…",
       },
       logPayment: "Log payment",
+      logPaymentAriaLabel: "Log payment for {name}",
       loggedToast: "{name} marked as paid.",
       groupDue: "Due this month",
       groupUpcoming: "Upcoming",
@@ -4607,6 +4622,7 @@ export const en = {
         confirming: "Deleting…",
       },
       logPayment: "Log income",
+      logPaymentAriaLabel: "Log income for {name}",
       loggedToast: "{name} marked as received.",
       groupDue: "Expected this month",
       groupUpcoming: "Upcoming",

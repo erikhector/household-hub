@@ -2,6 +2,7 @@ import { expect, type Locator, test } from "@playwright/test";
 import bcrypt from "bcryptjs";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { sv } from "@/lib/i18n/dictionaries/sv";
+import { format } from "@/lib/i18n/format";
 import { uniqueId, withDb } from "./db";
 import { E2E_PASSWORD } from "./seed-data";
 import {
@@ -50,6 +51,8 @@ function brokenWords(row: Locator) {
 for (const locale of LOCALES) {
   const t = locale === "sv" ? sv : en;
   const dict = t.budget.balances;
+  // UX-245: the amount and the date follow.
+  const repaidName = format(dict.deleteRepaymentAriaLabel.split(", ")[0], { from: "Ada", to: "Bo" });
 
   test.describe(`who owes whom on a small phone (${locale})`, () => {
     let prefix = "";
@@ -139,7 +142,7 @@ for (const locale of LOCALES) {
             await expect(page.locator("html")).toHaveAttribute("data-large-text", "", { timeout: 20_000 });
           }
 
-          const clear = page.getByRole("button", { name: dict.clearButton, exact: true });
+          const clear = page.getByRole("button", { name: format(dict.clearAriaLabel, { from: "Ada", to: "Bo" }), exact: true });
           const row = page.getByRole("main").getByRole("listitem").filter({ has: clear });
           const swish = row.getByRole("link", { name: /Swish/ });
           await expect(row).toHaveCount(1);
@@ -157,7 +160,7 @@ for (const locale of LOCALES) {
           const bill = card.getByRole("listitem").filter({ hasText: BILL });
           const repayment = card
             .getByRole("listitem")
-            .filter({ has: page.getByRole("button", { name: dict.deleteRepaymentAriaLabel }) });
+            .filter({ has: page.getByRole("button", { name: repaidName }) });
           for (const listRow of [bill, repayment]) {
             await expect(listRow).toHaveCount(1);
             expect(await brokenWords(listRow)).toEqual([]);

@@ -67,6 +67,7 @@ export type BudgetDict = {
     allCaughtUpTitle: string;
     manageButton: string;
     log: string;
+    logAriaLabel: string;
     moreAriaLabel: string;
     noTemplatesBody: string;
     nothingDueBody: string;
@@ -230,6 +231,7 @@ export type BudgetDict = {
     pause: string;
     pausedBadge: string;
     resume: string;
+    resumeAriaLabel: string;
     save: string;
     saving: string;
     sectionAcknowledged: string;
@@ -249,6 +251,7 @@ export type BudgetDict = {
       toggleLabel: string;
     };
     undo: string;
+    undoAriaLabel: string;
     undoToast: string;
   };
 };
