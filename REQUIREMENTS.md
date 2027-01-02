@@ -13929,6 +13929,14 @@ approximating them, so the email never disagrees with the app.
   they don't fit side by side. On phones a step's number then sits above its
   text, which keeps the card's full width. Covered in
   `e2e/ux-238.mobile.spec.ts` at 200% text, 320 and 412 px wide, en and sv.
+  **Verify-email banner (UX-248)**: the strip an unverified member sees on
+  every dashboard page keeps its ✕ at the top right, on the message's first
+  line. The message and "Resend verification email" share a wrapping box, so
+  with too little room only the button drops below the text, and its label
+  wraps inside it. At 412 px and normal text the strip is still one row (61 px).
+  Covered by `e2e/ux-248.spec.ts` with an unverified user of its own, since
+  the seeded ones are verified: 320 px and 200% text at 412 px, plus the
+  one-row layout at 412 and 1280 px, en and sv.
 - Form fields never go below 16 px on touch screens (UX-10, UX-8): iOS zooms
   the page when a smaller field is focused, at any width (an iPad, a phone in
   landscape). `Input`, `Combobox`/`Autocomplete` input groups
