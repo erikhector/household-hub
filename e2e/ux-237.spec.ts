@@ -700,11 +700,19 @@ for (const [locale, dictionary] of [
       const search = page.getByRole("searchbox", { name: t.searchRecipesPlaceholder });
       await expectHydrated(search);
       expect((await context.cookies()).filter(({ name }) => name === "locale")).toEqual([]);
-      // Every recipe row formats dates as it renders, so its next render throws.
+      // Every recipe row formats dates as it renders, so the render that typing
+      // causes throws. Broken by the keystroke itself, before React hears of
+      // it: the week planner, mounted behind this tab, formats dates too. It can
+      // hydrate after the recipes, and with a mouse it renders again right after
+      // that (usePointerPlanning). Broken any sooner, either render could bring
+      // up the error page before the search box was typed in (MAINT-154).
       await page.evaluate(() => {
-        Intl.DateTimeFormat = function () {
-          throw new Error("UX-237 test");
-        } as unknown as typeof Intl.DateTimeFormat;
+        const breakDates = () => {
+          Intl.DateTimeFormat = function () {
+            throw new Error("UX-237 test");
+          } as unknown as typeof Intl.DateTimeFormat;
+        };
+        window.addEventListener("input", breakDates, { capture: true, once: true });
       });
       await search.fill("P");
       const title = locale === "sv" ? "Den här sidan stötte på ett problem" : "This page hit a problem";

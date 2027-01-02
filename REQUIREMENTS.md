@@ -13190,7 +13190,11 @@ than trust training data). `src/app/manifest.ts` is the app's manifest
 
 Covered by `e2e/ux-31.spec.ts`. The error boundary's language is covered by
 `e2e/ux-237.spec.ts`, which breaks `Intl.DateTimeFormat` in the page to make a
-render throw.
+render throw. It breaks it on the first keystroke in the recipe search box,
+not before: the week planner is mounted behind the Recipes tab and formats
+dates too. It can hydrate after the recipes, and with a mouse at `sm` and up
+it renders once more right after hydration (`usePointerPlanning`). Either
+render could bring up the error page before the test had typed (MAINT-154).
 
 ### Swipe row actions (UX-35)
 
