@@ -168,31 +168,6 @@ Parallel-safe except where noted.
 
 ### UX
 
-- [ ] **UX-246. Push notifications in the recipient's language** (impact: high, effort: M) —
-      2027-01-02 audit, by reading the code (no push service in the session).
-      A member whose app is in Swedish gets "Out of stock: Egg is out of
-      stock" on the lock screen, while the bell says "Egg har tagit slut".
-      Calendar reminders (`src/lib/event-reminders.ts:81`) and "Going
-      shopping" (`src/app/dashboard/shopping-list/list-actions.ts:289`)
-      follow `User.locale`; the other pushes are hardcoded English:
-      `src/lib/notifications.ts:382` and `:436` (out of stock), `:480` (list
-      cleared), `:616` (price jump), `:686` (meal not logged), `:759`
-      (expiring soon), `:839` (put away), `:901` (on the menu today), `:987`
-      (tasks due).
-      Every subscription in a household gets one shared payload
-      (`src/lib/push.ts:73`, `:96`, `:107`), so build the text per recipient
-      locale at send time: group recipients by locale and use
-      `getDictionaryForLocale`, as "Going shopping" does.
-      Reuse the `notifications` strings the bell shows, and add the titles
-      and plurals to `en.ts` and `sv.ts`. Quiet hours, the acting-user
-      exclusion and the household scope stay as they are. Update
-      REQUIREMENTS.md, which says "English, like every other push". Breaks
-      Consistency and Content fundamentals ("Every string ships in English
-      and Swedish").
-      Acceptance: for each kind above, a unit test with one English and one
-      Swedish subscriber in the same household asserts each gets title and
-      body in their own language, an unknown locale falls back to English,
-      and no push title or body is a literal in `notifications.ts`.
 - [ ] **UX-247. Notification rows show the right time and open the item** (impact: med, effort: S) —
       2027-01-02 audit, `/dashboard/notifications` and the bell, every width.
       Two faults, both in `src/components/notifications/`:
@@ -216,23 +191,6 @@ Parallel-safe except where noted.
       and one from last year, sees no console or page error, the Stockholm
       time on the first and the year on the second, and lands on the item's
       page from both the history row and the bell.
-- [ ] **UX-248. Verify-email banner fits a small phone** (impact: med, effort: S) —
-      2027-01-02 audit, every dashboard page for a user who hasn't verified
-      their email, so the first thing a new member sees. The seeded users
-      are verified, so the sweeps never show it.
-      `src/components/dashboard/email-verification-banner.tsx:56` lets the
-      text shrink beside a button that doesn't: at 320 px the message is a
-      77 px column ("Verifiera din / e- / postadress."), the ✕ drops alone
-      to a second line at the left edge, and the banner is 129 px tall. At
-      412 px with 200% text it stacks into three rows, 321 px of the screen.
-      Keep the ✕ at the top right beside the message at every width, and let
-      only "Resend verification email" drop below the text when it doesn't
-      fit. Targets stay 44 px with 8 px gaps. Breaks M9 and Hierarchy.
-      Acceptance: an e2e test on `mobile` with an unverified user, in `en`
-      and `sv`, at 320 px and at 412 px with 200% text, asserts the ✕ is on
-      the message's first line and to its right, the message is at least
-      half the banner's width, and nothing overflows. At 412 px and normal
-      text the banner is no taller than today (61 px).
 
 ---
 

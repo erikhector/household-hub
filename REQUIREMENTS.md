@@ -12702,8 +12702,8 @@ Exactly eight triggers exist — nothing else creates a notification:
     median on every read. It links to the cost analyzer
     (`/dashboard/budget?tab=insights`), where the item's price trend and
     per-store comparison give the context to judge it, and uses a
-    `TrendingUp` icon. The push (English, like every other push) says the
-    same and excludes the acting user, per the rule above; quiet hours
+    `TrendingUp` icon. The push (worded per recipient, see
+    "Push notifications" below) says the same and excludes the acting user, per the rule above; quiet hours
     apply as for every push (`sendPushToHousehold`). A share-link visitor
     has no account, so a jump they record pushes every member. There are
     no per-kind notification settings to respect — none exist for any
@@ -13014,7 +13014,7 @@ than trust training data). `src/app/manifest.ts` is the app's manifest
     `subscribeToPushAction` upserts the row). It doesn't silently recreate
     the row, since the reset deliberately revoked push. A subscription this
     card saved itself counts as confirmed until the refreshed rows arrive.
-  - **Delivery**: `sendPushToHousehold` (`src/lib/push.ts`) fans a payload
+  - **Delivery**: `sendPushToHousehold` (`src/lib/push.ts`) fans a push
     out to every push subscription belonging to every member of a
     household. It's called from the same triggers as the in-app
     notification bell above (`recordOutOfStockTransition`,
@@ -13035,7 +13035,7 @@ than trust training data). `src/app/manifest.ts` is the app's manifest
     responds as soon as they resolve, at which point a serverless platform
     may freeze the invocation and drop any send still in flight. They
     send through the batch form, `sendPushesToHousehold(householdId,
-    payloads)` (PERF-39), which reads the household's subscriptions and
+    builders)` (PERF-39), which reads the household's subscriptions and
     applies quiet hours once for the whole run instead of once per alert,
     and still sends one push per alert. Each sync inserts its rows in one
     `createManyAndReturn` and pushes only for the rows that came back: for
@@ -13048,6 +13048,23 @@ than trust training data). `src/app/manifest.ts` is the app's manifest
     `{ timeout: 10_000 }` (SEC-3) so one slow or unreachable push service
     can't hang its socket indefinitely and, since every subscription's send
     runs under the same `Promise.all`, hold up the rest of the fan-out.
+  - **Language** (UX-246): every push is in the recipient's own language
+    (`User.locale`; an unknown value falls back to English), so an English
+    and a Swedish member of one household each get the same alert in
+    theirs. The triggers in `src/lib/notifications.ts` don't pass text but
+    a `PushBuilder`, a function from a dictionary to
+    `{ title, body, url }`. `deliver()` reads each subscription's
+    `user.locale` with the subscription and builds the payloads once per
+    language. The sentences are the bell's (`notifications` in the
+    dictionaries); what only a push needs, mostly its title, is under
+    `push`, a separate object so it isn't sent to the browser with the
+    bell. Names (items, lists, meals, tasks) are the household's own text
+    and stay as written. `sendPushToHousehold` and `sendPushesToHousehold`
+    accept only builders; `sendPushToHouseholdMembers` also takes a ready
+    payload, for event reminders and "Going shopping", which already word
+    theirs per recipient. Covered by
+    `src/lib/notifications.push-locale.test.ts`, one English and one
+    Swedish subscriber per kind.
   - **Quiet hours** (GAP-14): each `PushSubscription` row carries optional
     `quietHoursStart`/`quietHoursEnd` (0-23, local hour) and `timeZone`
     (the browser's IANA zone from
@@ -13929,6 +13946,14 @@ approximating them, so the email never disagrees with the app.
   they don't fit side by side. On phones a step's number then sits above its
   text, which keeps the card's full width. Covered in
   `e2e/ux-238.mobile.spec.ts` at 200% text, 320 and 412 px wide, en and sv.
+  **Verify-email banner (UX-248)**: the strip an unverified member sees on
+  every dashboard page keeps its ✕ at the top right, on the message's first
+  line. The message and "Resend verification email" share a wrapping box, so
+  with too little room only the button drops below the text, and its label
+  wraps inside it. At 412 px and normal text the strip is still one row (61 px).
+  Covered by `e2e/ux-248.spec.ts` with an unverified user of its own, since
+  the seeded ones are verified: 320 px and 200% text at 412 px, plus the
+  one-row layout at 412 and 1280 px, en and sv.
 - Form fields never go below 16 px on touch screens (UX-10, UX-8): iOS zooms
   the page when a smaller field is focused, at any width (an iPad, a phone in
   landscape). `Input`, `Combobox`/`Autocomplete` input groups
