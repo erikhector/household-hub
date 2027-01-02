@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { withDb } from "./db";
 import { E2E_HOUSEHOLD } from "./seed";
 import { E2E_WORKER } from "./seed-data";
-import { clickRowAction, dismissCookieNotice, waitForUndoableDelete } from "./ui";
+import { clickRowAction, dismissCookieNotice, waitForSheetSettled, waitForUndoableDelete } from "./ui";
 
 // UX-49: an everyday delete (task, shopping item, inventory item) goes at
 // once and shows the same Undo toast, whichever way it was started: no
@@ -40,7 +40,9 @@ test("deleting a task removes it at once with an Undo, and Undo brings it back",
   const remove = async () => {
     if (isPhone(page)) {
       await page.getByRole("main").getByRole("button", { name: title, exact: true }).click();
-      await page.getByRole("dialog", { name: `Edit "${title}"` }).getByRole("button", { name: "Delete", exact: true }).click();
+      const sheet = page.getByRole("dialog", { name: `Edit "${title}"` });
+      await waitForSheetSettled(sheet);
+      await sheet.getByRole("button", { name: "Delete", exact: true }).click();
     } else {
       await page.getByRole("button", { name: `Delete ${title}`, exact: true }).click();
     }

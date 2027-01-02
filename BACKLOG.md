@@ -140,23 +140,6 @@ Parallel-safe except where noted.
       Acceptance: `npx playwright test e2e/budget-overview.spec.ts
       --project=mobile --repeat-each=30` passes 30/30, and the cause is
       named in the PR.
-- [ ] **MAINT-152. Wait for a dialog to stop moving before tapping in it** (low, S; after MAINT-146 is merged) —
-      MAINT-146 (#2673) showed that Playwright's `click()` can press a button
-      while its sheet is still sliding in. If the sheet moves on before the
-      release, the tap is lost, `click()` still reports success, and the
-      dialog stays open. That PR added `waitForSheetSettled` (`e2e/ui.ts`)
-      and used it in the two specs that tap "Discard this review?". Other
-      specs tap a dialog's button in one line the same way: 22 places in 18
-      files on 2027-01-01, e.g. `meal-prep`, `cook-mode`, `sample-data`,
-      `budget-manage`, `invite-links`. None has been seen failing from this.
-      List them with `grep -rnE
-      'getByRole\("(alert)?dialog".*\)\.getByRole\("button".*\)\.click\(\)' e2e`,
-      look for the same tap split over several lines too, and add the wait
-      where the tap comes straight after the dialog opens. Leave the others.
-      Tests only: no skip, retry or looser assertion.
-      Acceptance: every such tap waits with `waitForSheetSettled`, the PR
-      names the places left alone and why, and each changed spec passes on
-      `desktop` and `mobile` with `--repeat-each=10`.
 - [ ] **MAINT-12. ESLint 10** (low, S, own PR — touches `package.json`/lockfile) `[!]` —
       the rest of MAINT-12 is done (REQUIREMENTS.md, "Migration drift and
       tooling pins"). Waiting on `eslint-config-next`'s plugins:
@@ -182,60 +165,74 @@ Parallel-safe except where noted.
       Acceptance: `npx playwright test e2e/add-another-transaction.spec.ts
       --project=desktop --repeat-each=30` passes 30/30, and the cause is
       named in the PR.
-- [ ] **MAINT-154. Flaky: the recipe search box is gone before the error
-      page test types in it** (low, S) — `e2e/ux-237.spec.ts:697`, "the
-      dashboard error page follows the account's language without a cookie",
-      `en`, on `desktop`. Failed once on 2027-01-01 in a local `ci:local`
-      for UX-243 (#2681), on an unpushed commit based on `next` at 1d041a5a
-      that doesn't touch this spec or the recipes page. That run was cut off
-      later, at test 2031 of 2802. Passed in the next full run, at 3576000d.
-      Failing step: line 709, `search.fill("P")`, times out after 30 s
-      waiting for `getByRole('searchbox', { name: 'Search recipes…' })`. No
-      trace was kept. A guess, not proven: the test replaces
-      `Intl.DateTimeFormat` with one that throws, so that the render caused
-      by typing shows the error page. If the page renders again for another
-      reason first, the error page is already there and the search box is
-      gone. Check that first, for example by forcing a render between the
-      two steps. Fix the app or the test's waiting: no skip, retry or looser
-      assertion.
-      Acceptance: `npx playwright test e2e/ux-237.spec.ts
-      --project=desktop --repeat-each=30` passes 30/30, and the cause is
-      named in the PR.
 
 ### UX
 
-- [ ] **UX-245. Budget row buttons say which row they act on** (impact: med, effort: S) —
-      2027-01-01 audit, `/dashboard/budget` and `/dashboard/personal-budget`,
-      Overview and Setup (the markup is the same at every width). With two
-      bills due, a screen reader's button list reads "Log, Log, Log payment,
-      Log payment, Remove repayment, Remove repayment", with nothing to tell
-      the rent from the broadband, while the "⋯" beside each already says
-      "More actions for Hyra".
-      The buttons, in `src/components/budget/`:
-      - Needs attention: "Log" (`due-recurring-widget.tsx:275`) and, on the
-        personal budget only, a shared bill's "Log payment" (`:394`).
-      - Needs attention and Setup: a planned item's "Log payment" or "Log
-        income" (`planned-expenses-panel.tsx:424`).
-      - Setup: "Undo" and "Resume" (`recurring-templates-panel.tsx:166`,
-        `:241`).
-      - "Who owes whom", household only: "Clear debt" and "Remove repayment"
-        (`household-balances.tsx:109`, `:325`).
+- [ ] **UX-246. Push notifications in the recipient's language** (impact: high, effort: M) —
+      2027-01-02 audit, by reading the code (no push service in the session).
+      A member whose app is in Swedish gets "Out of stock: Egg is out of
+      stock" on the lock screen, while the bell says "Egg har tagit slut".
+      Calendar reminders (`src/lib/event-reminders.ts:81`) and "Going
+      shopping" (`src/app/dashboard/shopping-list/list-actions.ts:289`)
+      follow `User.locale`; the other pushes are hardcoded English:
+      `src/lib/notifications.ts:382` and `:436` (out of stock), `:480` (list
+      cleared), `:616` (price jump), `:686` (meal not logged), `:759`
+      (expiring soon), `:839` (put away), `:901` (on the menu today), `:987`
+      (tasks due).
+      Every subscription in a household gets one shared payload
+      (`src/lib/push.ts:73`, `:96`, `:107`), so build the text per recipient
+      locale at send time: group recipients by locale and use
+      `getDictionaryForLocale`, as "Going shopping" does.
+      Reuse the `notifications` strings the bell shows, and add the titles
+      and plurals to `en.ts` and `sv.ts`. Quiet hours, the acting-user
+      exclusion and the household scope stay as they are. Update
+      REQUIREMENTS.md, which says "English, like every other push". Breaks
+      Consistency and Content fundamentals ("Every string ships in English
+      and Swedish").
+      Acceptance: for each kind above, a unit test with one English and one
+      Swedish subscriber in the same household asserts each gets title and
+      body in their own language, an unknown locale falls back to English,
+      and no push title or body is a literal in `notifications.ts`.
+- [ ] **UX-247. Notification rows show the right time and open the item** (impact: med, effort: S) —
+      2027-01-02 audit, `/dashboard/notifications` and the bell, every width.
+      Two faults, both in `src/components/notifications/`:
+      - The time is formatted without a time zone in a Client Component
+        (`notifications-history.tsx:33`), so the server writes UTC and the
+        browser its own zone. With the browser in Europe/Stockholm every
+        load of a list with rows throws React hydration error #418 and the
+        time jumps from 4:37 to 5:37. The sweeps run in UTC, so they miss
+        it. A row from December 2025 also reads "Dec 18", with no year.
+        Format with `getTimeZone()` from the page, and add the year when it
+        isn't this year.
+      - "Egg is expiring soon" opens the whole, unfiltered inventory
+        (`notification-bell.tsx:45`), so you have to find the egg yourself.
+        Open the item's page (`/dashboard/inventory/items/<itemId>`; the row
+        already carries `itemId`), and give its push the same link
+        (`src/lib/notifications.ts:761`).
 
-      Give each an accessible name that starts with its visible words (or
-      today's label, for the icon-only "Remove repayment") and then names the
-      row: "Log Hyra", "Log payment for Dentist", "Undo Hyra", "Clear debt:
-      Anna to Erik", and a repayment's people, amount and date. Both pages
-      share these components, so the strings go in both the `budget` and
-      `personalBudget` dictionaries ("Who owes whom" in `budget` only), in
-      `en.ts` and `sv.ts`. With amounts hidden, the name must hide the amount
-      too. Visible text stays as it is. Breaks Accessibility and M10.
-      Acceptance: an e2e test on `desktop` and `mobile` finds each button by
-      its own full name with `getByRole`, and no two visible buttons in Needs
-      attention, "Who owes whom" or Setup's Bills & income share a name. It
-      seeds differently named rows, two of each: on the household budget due
-      recurring items, accounted-for items, paused items, planned bills and
-      repayments; on the personal budget due recurring items, planned bills
-      and shared recurring household bills.
+      Breaks User-centricity and M8 (no jump when content arrives).
+      Acceptance: an e2e test on `desktop` and `mobile` with `timezoneId`
+      Europe/Stockholm and its `time_zone` cookie seeds an expiring-soon row
+      and one from last year, sees no console or page error, the Stockholm
+      time on the first and the year on the second, and lands on the item's
+      page from both the history row and the bell.
+- [ ] **UX-248. Verify-email banner fits a small phone** (impact: med, effort: S) —
+      2027-01-02 audit, every dashboard page for a user who hasn't verified
+      their email, so the first thing a new member sees. The seeded users
+      are verified, so the sweeps never show it.
+      `src/components/dashboard/email-verification-banner.tsx:56` lets the
+      text shrink beside a button that doesn't: at 320 px the message is a
+      77 px column ("Verifiera din / e- / postadress."), the ✕ drops alone
+      to a second line at the left edge, and the banner is 129 px tall. At
+      412 px with 200% text it stacks into three rows, 321 px of the screen.
+      Keep the ✕ at the top right beside the message at every width, and let
+      only "Resend verification email" drop below the text when it doesn't
+      fit. Targets stay 44 px with 8 px gaps. Breaks M9 and Hierarchy.
+      Acceptance: an e2e test on `mobile` with an unverified user, in `en`
+      and `sv`, at 320 px and at 412 px with 200% text, asserts the ✕ is on
+      the message's first line and to its right, the message is at least
+      half the banner's width, and nothing overflows. At 412 px and normal
+      text the banner is no taller than today (61 px).
 
 ---
 
@@ -696,6 +693,63 @@ would read is personal). Two gaps are left:
       it with its date, taps it and lands on that month with the row listed;
       a second test does it from a month with no transactions at all, for an
       expense 13 months back, and checks that its year shows.
+
+### 2027-01-02 scan
+
+Checked Goodbudget, AnyList, Bring!, Paprika 4, Cozi, Todoist, Listonic,
+OurGroceries and the pantry apps NoWaste and KitchenPal, from search summaries
+only, since the sites themselves weren't reachable or weren't opened. Most of
+it is already here or showed nothing new and dated: AnyList's queue, templates
+and planner search (GAP-51, GAP-52, GAP-59), Paprika's recipes from the camera
+(GAP-54) and repeating chores. Not filed: Cozi Max's AI event import (not filed
+yesterday either, for Skylight) and Paprika 4's voice-guided cooking, known
+only from one second-hand post. One gap is left, from Goodbudget's "Match
+duplicate transactions":
+
+- [ ] **GAP-121. Say when the same expense is already logged** (impact: med, effort: S) —
+      one shop can land in the household budget twice: Anna finishes the
+      shopping list and it logs the groceries
+      (`src/app/dashboard/shopping-list/expense-log.ts:25`), then Erik types
+      the same total in Add transaction. Nothing notices, so the month, Safe
+      to spend and any split are wrong until someone spots it. The same
+      happens when a save's answer is lost after the row was written and the
+      user saves again. `createTransactionAction`
+      (`src/app/dashboard/budget/transaction-actions.ts:187`) only guards
+      recurring items and planned bills, and the assistant's check
+      (`recentTransaction`, `src/lib/mcp/tools/budget.ts:122`) only catches the
+      same user's retry within 5 minutes. Goodbudget lets you merge such pairs.
+      No schema change, and nothing is blocked, merged or deleted for the user.
+      After a plain new expense is saved in the household budget, look for
+      another one in the household with the same signed amount (so a refund
+      never matches a purchase), dated the same day or one day either side.
+      Compare amounts to the cent, as `sameMoney` does
+      (`src/lib/mcp/tools/budget-shared.ts:216`), for example with a half-cent
+      range in the query: a list's or receipt's total is a float sum, so 59.65
+      can be stored as 59.650000000000006. Compare dates as whole days, from
+      the start of the day before up to, but not including, the start of the
+      day two days after: those rows also carry a time of day.
+      Any category counts, since two people may file it differently, and so
+      does a row logged from a list, a receipt, a recurring item or a bill.
+      `createTransactionAction` returns the newest match beside `createdId`,
+      and the saved toast (`src/components/budget/transaction-dialog.tsx:377`)
+      adds a line under its text: "Anna logged the same amount on Fri 1 Jan:
+      From "Groceries"" ("You" for one's own row; the category when it has no
+      description; no name when the member has left). The toast's existing Undo
+      takes back the new row; give it longer on screen when it has this line.
+      The line never states the amount, so it adds nothing to hide (GAP-97).
+      A failed lookup must not turn a saved expense into an error. Not in this
+      version: income and savings, refunds, edits, payments for a recurring
+      item or planned bill, a repeating save (its toast has no Undo), "Split
+      with household" from the personal budget, the personal budget itself,
+      and the toast after finishing a list or a receipt.
+      Acceptance: action tests cover a match one day away, also when that row
+      is stored as 59.650000000000006 at 18:30 the next day and 59.65 is typed,
+      none two days away or one cent off, none for another household's row, for
+      a refund of the same size or for the new row itself, and a lookup that
+      throws still answering `createdId`. An e2e spec on `desktop` and `mobile` seeds an expense by the other member
+      today, adds one of the same amount in another category, sees the line
+      with their name, taps Undo and, after a reload, finds only the seeded
+      row; a different amount shows no such line.
 
 ## Needs a decision before building
 

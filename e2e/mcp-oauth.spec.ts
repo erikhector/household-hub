@@ -4,7 +4,7 @@ import { unique, withDb } from "./db";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { format } from "@/lib/i18n/format";
 import { E2E_HOUSEHOLD, E2E_USER } from "./seed";
-import { dismissCookieNotice, expectHydrated, expectRouterPatched } from "./ui";
+import { dismissCookieNotice, expectHydrated, expectRouterPatched, waitForSheetSettled } from "./ui";
 
 // MCP-2: a remote connector (claude.ai's, ChatGPT's) reaches /api/mcp by
 // OAuth: it finds the metadata from the 401, registers itself, sends the
@@ -165,7 +165,9 @@ test.describe("signed in", () => {
     await expectHydrated(revoke);
     await expectRouterPatched(page);
     await revoke.click();
-    await page.getByRole("dialog").getByRole("button", { name: tokens.revokeConfirm.confirm }).click();
+    const confirm = page.getByRole("dialog");
+    await waitForSheetSettled(confirm);
+    await confirm.getByRole("button", { name: tokens.revokeConfirm.confirm }).click();
     await expect(page.getByText(tokens.revokedToast)).toBeVisible({ timeout: 20_000 });
     await expect(list.getByText(clientName)).toHaveCount(0);
 

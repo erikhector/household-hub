@@ -14,6 +14,7 @@ import {
   expectTargetsApart,
   pickComboboxOption,
   waitForDialogHistory,
+  waitForSheetSettled,
 } from "./ui";
 
 // UX-222: a save that never reaches the server (a dropped connection) used to
@@ -425,10 +426,9 @@ test("a dropped category save keeps the form, and a dropped delete keeps the cat
   await expect(editing.getByLabel(c.limitLabel)).toHaveValue("800");
 
   await editing.getByRole("button", { name: format(c.deleteAriaLabel, { name }) }).click();
-  await page
-    .getByRole("dialog", { name: format(c.confirmDelete.title, { name }) })
-    .getByRole("button", { name: c.confirmDelete.confirm, exact: true })
-    .click();
+  const confirm = page.getByRole("dialog", { name: format(c.confirmDelete.title, { name }) });
+  await waitForSheetSettled(confirm);
+  await confirm.getByRole("button", { name: c.confirmDelete.confirm, exact: true }).click();
   await expectFailedToast(page);
   await connection.restore();
   await open(page, "/dashboard/budget?tab=manage", add);
@@ -519,7 +519,7 @@ test("a dropped Clear debt keeps the amount and date, and a retry records it", a
     await client.query(`UPDATE "User" SET "displayName" = $2 WHERE id = $1`, [partnerId, longName]);
   });
   const b = t.balances;
-  const clear = page.getByRole("main").getByRole("button", { name: b.clearButton, exact: true });
+  const clear = page.getByRole("main").getByRole("button", { name: format(b.clearAriaLabel, { from: longName, to: "Ada" }), exact: true });
   await open(page, "/dashboard/budget", clear);
   const names = page.getByRole("main").getByRole("listitem").getByText(longName, { exact: true }).filter({ visible: true });
   await expect(names).toHaveCount(3);
@@ -557,7 +557,7 @@ test("a dropped payment on a shared bill keeps the form, and a retry logs it onc
   const rent = unique("Rent");
   await seedRecurring(rent, { split: true });
   const s = en.personalBudget.logShared;
-  const log = page.getByRole("main").getByRole("button", { name: s.logPayment, exact: true });
+  const log = page.getByRole("main").getByRole("button", { name: format(s.logPaymentAriaLabel, { name: rent }), exact: true });
   await open(page, "/dashboard/personal-budget", log);
   await log.click();
   const dialog = page.getByRole("dialog", { name: format(s.paymentDialogTitle, { name: rent }) });
@@ -633,7 +633,7 @@ test("a dropped action on a recurring item toasts and leaves its row as it was",
   );
 
   await rowMenu(page, rent, r.markAccountedFor);
-  const undo = row.getByRole("button", { name: r.undo, exact: true });
+  const undo = row.getByRole("button", { name: format(r.undoAriaLabel, { name: rent }), exact: true });
   await expect(undo).toBeVisible();
   await dropsBack(
     setup,
@@ -642,7 +642,7 @@ test("a dropped action on a recurring item toasts and leaves its row as it was",
   );
 
   await withDb((client) => client.query(`UPDATE "RecurringTemplate" SET active = false WHERE id = $1`, [id]));
-  const resume = row.getByRole("button", { name: r.resume, exact: true });
+  const resume = row.getByRole("button", { name: format(r.resumeAriaLabel, { name: rent }), exact: true });
   await dropsBack(
     setup,
     () => resume.click(),

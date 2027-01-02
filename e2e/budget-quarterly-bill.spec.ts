@@ -100,7 +100,7 @@ for (const { budget, path } of BUDGETS) {
     await page.goto(path);
     const more = main.getByRole("button", { name: `More actions for ${name}` });
     await expect(more).toBeVisible();
-    const log = more.locator("xpath=..").getByRole("button", { name: "Log", exact: true });
+    const log = more.locator("xpath=..").getByRole("button", { name: `Log ${name}`, exact: true });
     await expectHydrated(log);
     await expectRouterPatched(page);
     await log.click();

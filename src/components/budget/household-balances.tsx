@@ -97,6 +97,8 @@ function ClearDebtDialog({
     return result;
   }, { open, close: () => setOpen(false) });
 
+  const people = { from: memberName(settlement.fromMemberId), to: memberName(settlement.toMemberId) };
+
   return (
     <Dialog
       open={open}
@@ -106,15 +108,18 @@ function ClearDebtDialog({
         clearError();
       }}
     >
-      <DialogTrigger render={<Button size="xs" variant="outline">{dict.clearButton}</Button>} />
+      <DialogTrigger
+        render={
+          <Button size="xs" variant="outline" aria-label={format(dict.clearAriaLabel, people)}>
+            {dict.clearButton}
+          </Button>
+        }
+      />
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{dict.clearDialogTitle}</DialogTitle>
           <DialogDescription>
-            {format(dict.clearDialogDescription, {
-              from: memberName(settlement.fromMemberId),
-              to: memberName(settlement.toMemberId),
-            })}
+            {format(dict.clearDialogDescription, people)}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -332,7 +337,14 @@ export function HouseholdBalances({
                           variant="ghost"
                           size="icon"
                           className="size-7 text-muted-foreground hover:text-destructive"
-                          aria-label={dict.deleteRepaymentAriaLabel}
+                          // Takes the row's own formatter, so "Hide amounts"
+                          // masks the figure in the name as well.
+                          aria-label={format(dict.deleteRepaymentAriaLabel, {
+                            from: memberName(r.fromMemberId),
+                            to: memberName(r.toMemberId),
+                            amount: numberFormat.format(r.amount),
+                            date: dateFormat.format(r.date),
+                          })}
                         >
                           <Trash2 className="size-3.5" />
                         </Button>

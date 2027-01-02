@@ -56,7 +56,7 @@ test("a personal month starting on the 25th counts an early payment in the month
   await expect(row).toBeVisible();
 
   // --- Logging it starts on its due day, 28 September -----------------------
-  await row.getByRole("button", { name: "Log", exact: true }).click();
+  await row.getByRole("button", { name: `Log ${name}`, exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByLabel("Date")).toHaveValue("2031-09-28");
   await dialog.getByRole("button", { name: "Add transaction", exact: true }).click();

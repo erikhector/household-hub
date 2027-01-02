@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import bcrypt from "bcryptjs";
 import { withDb } from "./db";
 import { en } from "@/lib/i18n/dictionaries/en";
-import { dismissCookieNotice, expectHydrated } from "./ui";
+import { dismissCookieNotice, expectHydrated, waitForSheetSettled } from "./ui";
 
 // No service worker: a fresh page's Server Action can slip past page.route()
 // while the app's worker is around (MAINT-138, budget-hide-amounts.spec.ts).
@@ -95,10 +95,9 @@ test.describe("a dropped member-action request", () => {
         // Remove: toast, member still listed.
         await menu.click();
         await page.getByRole("menuitem", { name: t.memberActions.remove }).click();
-        await page
-          .getByRole("dialog", { name: `Remove ${name}?` })
-          .getByRole("button", { name: t.confirmRemoveMember.confirm, exact: true })
-          .click();
+        const remove = page.getByRole("dialog", { name: `Remove ${name}?` });
+        await waitForSheetSettled(remove);
+        await remove.getByRole("button", { name: t.confirmRemoveMember.confirm, exact: true }).click();
         await expect(toast(t.memberActions.removeFailed)).toBeVisible();
         await expect(boundary).toHaveCount(0);
         await expect(page.getByRole("tabpanel", { name: t.tabs.members }).getByText(name, { exact: true })).toBeVisible();

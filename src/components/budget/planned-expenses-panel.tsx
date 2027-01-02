@@ -420,7 +420,7 @@ export function PlannedBillLogPayment({
       createAction={createTransactionAction}
       updateAction={updateTransactionAction}
       trigger={
-        <Button size="xs" variant="secondary">
+        <Button size="xs" variant="secondary" aria-label={format(t.logPaymentAriaLabel, { name: bill.name })}>
           {t.logPayment}
         </Button>
       }

@@ -5332,6 +5332,15 @@ due widget and savings goals:
 
 Covered by `e2e/budget-overview.spec.ts`.
 
+**Row buttons name their row (UX-245, M10).** On both budgets, a button that
+looks the same on every row has an accessible name that starts with its
+visible words and then says which row it acts on: "Log Hyra", "Log payment for
+Dentist" (planned and shared bills), "Log income for Bonus", "Undo Hyra" and
+"Resume Hyra" on Setup, "Clear debt: Anna to Erik", and for the bin icon on a
+repayment "Remove repayment: Anna to Erik, SEK 60.00, May 4, 2026". The
+visible text stays short. With amounts hidden the repayment's name shows the
+same placeholder as its row. Covered by `e2e/ux-245.spec.ts`.
+
 **Manage on a phone (phone pass, Oct 2026).** A recurring item is one
 line: name, then amount, frequency, due day and category in caption size,
 its one action ("Log" when due, "Undo" once accounted for, "Resume" when
@@ -13190,7 +13199,11 @@ than trust training data). `src/app/manifest.ts` is the app's manifest
 
 Covered by `e2e/ux-31.spec.ts`. The error boundary's language is covered by
 `e2e/ux-237.spec.ts`, which breaks `Intl.DateTimeFormat` in the page to make a
-render throw.
+render throw. It breaks it on the first keystroke in the recipe search box,
+not before: the week planner is mounted behind the Recipes tab and formats
+dates too. It can hydrate after the recipes, and with a mouse at `sm` and up
+it renders once more right after hydration (`usePointerPlanning`). Either
+render could bring up the error page before the test had typed (MAINT-154).
 
 ### Swipe row actions (UX-35)
 
@@ -14329,6 +14342,9 @@ click reaches it, and the sheet stays open. It left "Discard this review?"
 open once in `receipt-scan-dropped.spec.ts`. That spec and
 `share-receipt.spec.ts` wait for the slide to end (`waitForSheetSettled` in
 `e2e/ui.ts`) before tapping Discard.
+The specs that tapped a button through a one-statement
+`page.getByRole("dialog", …).getByRole("button", …).click()` straight after
+the dialog opened now wait the same way (MAINT-152).
 
 A combobox's list that has just opened has its own version (MAINT-145).
 `click()` on an option of a list still sliding in is retried, and each retry
