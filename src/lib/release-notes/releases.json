@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.194.2",
+    "date": "2027-01-02",
+    "pr": 2688,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Catching up on last month's bills? \"Log as-is\" and \"Mark as accounted for\" now settle the bill in the month you're looking at, and leave this month's bill on your list.",
+      "sv": "Ska du komma ikapp med förra månadens räkningar? \"Logga direkt\" och \"Markera som klar\" gäller nu den månad du tittar på, och den här månadens räkning ligger kvar i listan."
+    }
+  },
+  {
     "version": "0.194.1",
     "date": "2027-01-01",
     "pr": 2684,
