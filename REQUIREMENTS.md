@@ -2824,9 +2824,11 @@ every lookup the old one did.
     and Repeats switches and any split are cleared, with focus back on
     Amount. The toast above says what was saved, and its Undo works with the
     sheet still open. A failed save keeps everything typed. Enter in a field
-    is still the plain save, which closes. Not offered on an edit, on a
-    payment for a recurring item, planned bill or planned income, or while
-    "Split with household" is on. Covered by
+    is still the plain save, which closes. The fields empty only once the save
+    buttons work again (`useNextEntry`, shared with Add item), so a quickly
+    typed next expense isn't lost to an Enter that does nothing (MAINT-153).
+    Not offered on an edit, on a payment for a recurring item, planned bill
+    or planned income, or while "Split with household" is on. Covered by
     `e2e/add-another-transaction.spec.ts`.
 - **Recurring transactions**: `isRecurring` + `recurrenceFrequency`
   (`WEEKLY`/`MONTHLY`/`QUARTERLY`/`YEARLY`) on `Transaction` itself are metadata and

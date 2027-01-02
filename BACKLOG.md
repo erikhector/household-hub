@@ -165,23 +165,6 @@ Parallel-safe except where noted.
       declare `eslint` peers up to `^9`, so 10 only installs by overriding
       them. When all three accept 10, bump `eslint` + `eslint-config-next`
       and drop the `eslint` ignore in `.github/dependabot.yml`.
-- [ ] **MAINT-153. Flaky: "Add transaction" stays open after Enter saves
-      the second expense** (medium, S) —
-      `e2e/add-another-transaction.spec.ts:93`, "household budget: two
-      expenses on an earlier date without reopening the sheet", on
-      `desktop`. Failed once and passed on its retry in the GitHub run for
-      release PR #2676 (shard 1/3, job 164635563254) at aaa5e268 on
-      2027-01-01; passed in the full local `ci:local` on the same commit
-      and in that day's nightly run at e7ade005. Failing assertion: line
-      133, `await expect(dialog).toBeHidden()`, right after
-      `f.description.press("Enter")`: the dialog was still open on all 14
-      polls in 5 s. Not known: whether Enter was lost, the save was still
-      running, or the sheet didn't close after saving. Find that out
-      first, since a person could meet it too. Fix the app or the test's
-      waiting: no skip, retry or looser assertion.
-      Acceptance: `npx playwright test e2e/add-another-transaction.spec.ts
-      --project=desktop --repeat-each=30` passes 30/30, and the cause is
-      named in the PR.
 
 ### UX
 

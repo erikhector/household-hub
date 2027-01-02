@@ -27,6 +27,7 @@ import {
   type SplitSeedMember,
 } from "@/components/budget/split-amounts";
 import { BudgetFormError, keepFormOnReset, useBudgetFormAction } from "@/components/budget/budget-form";
+import { useNextEntry } from "@/components/shared/use-dialog-form-action";
 import { CategoryChip } from "@/components/budget/category-chip";
 import { SplitByCategoryForm, splitTargets } from "@/components/budget/split-by-category-form";
 import { SplitEditor } from "@/components/budget/split-editor";
@@ -363,6 +364,13 @@ export function TransactionDialog({
       { name: "date", id: "tx-date", message: dict.dateRequired },
     ]);
   }
+  // GAP-118: the sheet stays open for the next one. Several logged in a row
+  // are mostly one day's, or one category's, so those two stay.
+  const startNextEntry = useNextEntry(() => {
+    // Uncontrolled, and `keepFormOnReset` stops React emptying it.
+    if (descriptionRef.current) descriptionRef.current.value = "";
+    amountRef.current?.focus();
+  });
   const { state, formAction, pending, clearError } = useBudgetFormAction(async (prevState, formData) => {
     const action = sharedOn && sharedSplit ? sharedSplit.action : isEdit ? updateAction : createAction;
     const result = await action(prevState, formData);
@@ -415,7 +423,7 @@ export function TransactionDialog({
   }, {
     open,
     close: () => {
-      if (addAnotherRef.current) startNextEntry();
+      if (addAnotherRef.current) startNextEntry(resetEntry);
       else setOpen(false);
     },
   });
@@ -437,15 +445,6 @@ export function TransactionDialog({
     setCategoryId(initialCategoryId());
     setDate(toLocalDateKey(transaction?.date ?? newTransactionDate(monthKey, startDay, prefillFromTemplate)));
     resetEntry();
-  }
-
-  // GAP-118: the sheet stays open for the next one. Several logged in a row
-  // are mostly one day's, or one category's, so those two stay.
-  function startNextEntry() {
-    resetEntry();
-    // Uncontrolled, and `keepFormOnReset` stops React emptying it.
-    if (descriptionRef.current) descriptionRef.current.value = "";
-    amountRef.current?.focus();
   }
 
   /** Everything but the date and the category. */

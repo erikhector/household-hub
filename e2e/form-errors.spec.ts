@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { E2E_USER } from "./seed";
-import { dismissCookieNotice, expectHydrated } from "./ui";
+import { dismissCookieNotice, expectHydrated, watchEmptiedBeforeReady } from "./ui";
 
 // UX-13: React 19 resets an uncontrolled form once its action settles, even
 // when the action came back with an error. The forms remember what was
@@ -67,7 +67,9 @@ test("save & add another keeps quantity and threshold but clears expiry and use-
   await dialog.getByLabel(t.runningLowBelowLabel).fill("5");
   await dialog.getByLabel(t.expiresAtLabel).fill("2030-01-15");
   await dialog.getByLabel(t.useWithinDaysOpenedLabel).fill("5");
-  await dialog.getByRole("button", { name: t.saveAndAddAnother }).click();
+  const saveAnother = dialog.getByRole("button", { name: t.saveAndAddAnother });
+  const emptiedBeforeReady = await watchEmptiedBeforeReady(dialog.getByLabel(t.nameLabel, { exact: true }), saveAnother);
+  await saveAnother.click();
 
   await expect(dialog.getByText("1 item added this session")).toBeVisible();
   await expect(dialog.getByLabel(t.nameLabel, { exact: true })).toHaveValue("");
@@ -75,4 +77,7 @@ test("save & add another keeps quantity and threshold but clears expiry and use-
   await expect(dialog.getByLabel(t.runningLowBelowLabel)).toHaveValue("5");
   await expect(dialog.getByLabel(t.expiresAtLabel)).toHaveValue("");
   await expect(dialog.getByLabel(t.useWithinDaysOpenedLabel)).toHaveValue("");
+  await expect(dialog.getByLabel(t.nameLabel, { exact: true })).toBeFocused();
+  // Emptied only once Enter can save the next item (MAINT-153).
+  expect(await emptiedBeforeReady()).toBe(false);
 });
