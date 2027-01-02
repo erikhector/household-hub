@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.194.3",
+    "date": "2027-01-02",
+    "pr": 2696,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "With a screen reader or voice control, the buttons on the budget pages now say which bill, debt or repayment they belong to, for example \"Log Rent\" instead of just \"Log\".",
+      "sv": "Med skärmläsare eller röststyrning säger knapparna på budgetsidorna nu vilken räkning, skuld eller återbetalning de hör till, till exempel \"Logga Hyra\" i stället för bara \"Logga\"."
+    }
+  },
+  {
     "version": "0.194.2",
     "date": "2027-01-02",
     "pr": 2688,
