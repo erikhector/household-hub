@@ -3733,10 +3733,12 @@ change); everyone sees the current value.
   item's due date when it falls in the period), so logging October's rent
   early on 28 Sep counts it in October and removes it from October's Due
   list. A recurring item without a due day follows the rule in the next
-  bullet. A planned item due outside the period, a shared bill's "Log
-  payment" on the Personal Budget, and a transaction not logged from a Due
-  list start on today in the current period and on the period's first day in
-  any other.
+  bullet. A planned item due outside the period and a new transaction not
+  logged from a Due list start on today in the current period and on the
+  period's first day in any other. A shared bill's "Log payment" on the
+  Personal Budget goes by calendar month instead, whatever the start day:
+  today when the viewed month is today's calendar month, else the 1st of the
+  viewed month.
 - **Recurring items act on the viewed month (UX-243)**: "Log as-is" and
   "Mark as accounted for", and Setup's mark and Undo, send the month being
   viewed. The server refuses one that isn't a month key (`isMonthKey`) and
@@ -3746,8 +3748,9 @@ change); everyone sees the current value.
   date rule, `recurringLogDate`: a monthly item's due day in the viewed
   period, else today when the viewed period is the current one and today has
   the row's key, else the viewed period's first day. That last case also
-  comes up in the current month: on 20 January a weekly item's row is on
-  `2026-W53`, the week January starts in, so its payment is dated 1 January.
+  comes up in the current month: with start day 1, on 20 January a weekly
+  item's row is on `2026-W53`, the week January starts in, so its payment is
+  dated 1 January.
   Without a month (the assistant tools) the actions use today's period and
   date. A shared bill's "Log payment" on the Personal Budget is unchanged,
   since its row is judged on today in the current month. Known limit: in the
