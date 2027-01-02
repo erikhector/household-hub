@@ -711,6 +711,63 @@ would read is personal). Two gaps are left:
       a second test does it from a month with no transactions at all, for an
       expense 13 months back, and checks that its year shows.
 
+### 2027-01-02 scan
+
+Checked Goodbudget, AnyList, Bring!, Paprika 4, Cozi, Todoist, Listonic,
+OurGroceries and the pantry apps NoWaste and KitchenPal, from search summaries
+only, since the sites themselves weren't reachable or weren't opened. Most of
+it is already here or showed nothing new and dated: AnyList's queue, templates
+and planner search (GAP-51, GAP-52, GAP-59), Paprika's recipes from the camera
+(GAP-54) and repeating chores. Not filed: Cozi Max's AI event import (not filed
+yesterday either, for Skylight) and Paprika 4's voice-guided cooking, known
+only from one second-hand post. One gap is left, from Goodbudget's "Match
+duplicate transactions":
+
+- [ ] **GAP-121. Say when the same expense is already logged** (impact: med, effort: S) —
+      one shop can land in the household budget twice: Anna finishes the
+      shopping list and it logs the groceries
+      (`src/app/dashboard/shopping-list/expense-log.ts:25`), then Erik types
+      the same total in Add transaction. Nothing notices, so the month, Safe
+      to spend and any split are wrong until someone spots it. The same
+      happens when a save's answer is lost after the row was written and the
+      user saves again. `createTransactionAction`
+      (`src/app/dashboard/budget/transaction-actions.ts:187`) only guards
+      recurring items and planned bills, and the assistant's check
+      (`recentTransaction`, `src/lib/mcp/tools/budget.ts:122`) only catches the
+      same user's retry within 5 minutes. Goodbudget lets you merge such pairs.
+      No schema change, and nothing is blocked, merged or deleted for the user.
+      After a plain new expense is saved in the household budget, look for
+      another one in the household with the same signed amount (so a refund
+      never matches a purchase), dated the same day or one day either side.
+      Compare amounts to the cent, as `sameMoney` does
+      (`src/lib/mcp/tools/budget-shared.ts:216`), for example with a half-cent
+      range in the query: a list's or receipt's total is a float sum, so 59.65
+      can be stored as 59.650000000000006. Compare dates as whole days, from
+      the start of the day before up to, but not including, the start of the
+      day two days after: those rows also carry a time of day.
+      Any category counts, since two people may file it differently, and so
+      does a row logged from a list, a receipt, a recurring item or a bill.
+      `createTransactionAction` returns the newest match beside `createdId`,
+      and the saved toast (`src/components/budget/transaction-dialog.tsx:377`)
+      adds a line under its text: "Anna logged the same amount on Fri 1 Jan:
+      From "Groceries"" ("You" for one's own row; the category when it has no
+      description; no name when the member has left). The toast's existing Undo
+      takes back the new row; give it longer on screen when it has this line.
+      The line never states the amount, so it adds nothing to hide (GAP-97).
+      A failed lookup must not turn a saved expense into an error. Not in this
+      version: income and savings, refunds, edits, payments for a recurring
+      item or planned bill, a repeating save (its toast has no Undo), "Split
+      with household" from the personal budget, the personal budget itself,
+      and the toast after finishing a list or a receipt.
+      Acceptance: action tests cover a match one day away, also when that row
+      is stored as 59.650000000000006 at 18:30 the next day and 59.65 is typed,
+      none two days away or one cent off, none for another household's row, for
+      a refund of the same size or for the new row itself, and a lookup that
+      throws still answering `createdId`. An e2e spec on `desktop` and `mobile` seeds an expense by the other member
+      today, adds one of the same amount in another category, sees the line
+      with their name, taps Undo and, after a reload, finds only the seeded
+      row; a different amount shows no such line.
+
 ## Needs a decision before building
 
 - [ ] **AUTO-13. Receipts that arrive by themselves** `[!]` needs a product
