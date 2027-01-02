@@ -256,7 +256,7 @@ for (const locale of LOCALES) {
         await expectNoHorizontalOverflow(page);
 
         await gotoRevealed(page, `${path}?month=${month}&tab=manage`);
-        const setup = cardWith(page, page.getByRole("heading", { name: t.billsAndIncome, exact: true }));
+        const setup = page.getByRole("main").getByRole("region", { name: t.billsAndIncome, exact: true });
         await expectNamedButtons(setup, [
           rowNames(t.undo, rows.accounted),
           rowNames(t.resume, rows.paused),
