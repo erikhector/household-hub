@@ -5404,6 +5404,25 @@ export const en = {
     error: "Something went wrong. Please try again.",
     profileLink: "Go to your profile",
   },
+  // UX-246: what a push needs beyond the bell's own sentences in
+  // `notifications`, mostly its title. Kept apart from them because that
+  // object is sent to the browser with the bell, and these never leave the
+  // server. Used by src/lib/notifications.ts.
+  push: {
+    outOfStockTitle: "Out of stock",
+    // Only for two or more at once; a single item is named instead.
+    outOfStockSeveral: "{count} items are out of stock",
+    listClearedTitle: "Shopping list cleared",
+    priceSpikeTitle: "Price jump",
+    // The title is notifications.mealNotLogged, and the body the meal's
+    // name; this stands in for a planned meal that has none.
+    mealNotLoggedUnnamed: "A planned meal was never marked as cooked",
+    expiringSoonTitle: "Expiring soon",
+    putAwayTitle: "Put away your shopping?",
+    putAwayBody: { one: "{count} item from {list}", other: "{count} items from {list}" },
+    tonightsDinnerTitle: "On the menu today",
+    taskDueTitle: "Tasks due today",
+  },
   email: {
     copyLinkPrefix: "If the button doesn't work, use this link:",
     invite: {

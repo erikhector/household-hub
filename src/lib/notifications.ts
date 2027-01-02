@@ -80,6 +80,11 @@
 // to exclude — by product decision, the person who just performed the
 // action that caused the notification shouldn't be pushed a notification
 // about their own action; their other household members still get it.
+//
+// Every push is worded in each recipient's own language (UX-246): the
+// triggers pass push.ts a builder over the dictionary, never finished text.
+// The sentences are the bell's (`notifications`), and what only a push
+// needs, mostly its title, is under `push`.
 
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/generated/prisma/client";
@@ -89,12 +94,13 @@ import { isTaskOpen, startOfLocalDay } from "@/app/dashboard/tasks/recurrence";
 import { getTaskDueDay, todayDayNumber } from "@/app/dashboard/tasks/task-due";
 import { isTimeZone } from "@/lib/time-zone";
 import { after } from "next/server";
-import { sendPushesToHousehold, sendPushToHousehold, sendPushToHouseholdMembers } from "@/lib/push";
+import { sendPushesToHousehold, sendPushToHousehold, sendPushToHouseholdMembers, type PushBuilder } from "@/lib/push";
 import { INCOMING_MAX_AGE_DAYS } from "@/lib/incoming-stock";
 import { selectPutAwayReminders } from "@/lib/shopping/put-away-calc";
 import { EXPIRY_WARNING_DAYS } from "@/lib/inventory/expiry";
 import { loadIncomingByItem, loadIncomingQuantity } from "@/lib/incoming-stock";
 import { logger } from "@/lib/logger";
+import { format, plural } from "@/lib/i18n/format";
 import { eventReminderCandidateWhere } from "@/lib/event-reminders";
 import {
   PRICE_SPIKE_COOLDOWN_DAYS,
@@ -378,11 +384,11 @@ export async function recordOutOfStockTransition(
     after(() =>
       sendPushToHousehold(
         householdId,
-        {
-          title: "Out of stock",
-          body: `${item.name} is out of stock`,
+        (dict) => ({
+          title: dict.push.outOfStockTitle,
+          body: format(dict.notifications.outOfStock, { name: item.name }),
           url: "/dashboard/inventory?status=out",
-        },
+        }),
         actingUserId,
       ),
     );
@@ -432,11 +438,14 @@ export async function recordOutOfStockTransitions(
   after(() =>
     sendPushToHousehold(
       householdId,
-      {
-        title: "Out of stock",
-        body: fresh.length === 1 ? `${fresh[0].name} is out of stock` : `${fresh.length} items are out of stock`,
+      (dict) => ({
+        title: dict.push.outOfStockTitle,
+        body:
+          fresh.length === 1
+            ? format(dict.notifications.outOfStock, { name: fresh[0].name })
+            : format(dict.push.outOfStockSeveral, { count: fresh.length }),
         url: "/dashboard/inventory?status=out",
-      },
+      }),
       actingUserId,
     ),
   );
@@ -476,11 +485,11 @@ export async function recordListClearedTransition(
     after(() =>
       sendPushToHousehold(
         householdId,
-        {
-          title: "Shopping list cleared",
-          body: `${list.name} is all checked off`,
+        (dict) => ({
+          title: dict.push.listClearedTitle,
+          body: format(dict.notifications.listCleared, { name: list.name }),
           url: `/dashboard/shopping-list/${shoppingListId}`,
-        },
+        }),
         actingUserId,
       ),
     );
@@ -612,11 +621,11 @@ async function detectAndNotifyPriceSpikes(
 
           await sendPushToHousehold(
             householdId,
-            {
-              title: "Price jump",
-              body: `${item.name} cost ${spike.increasePercent}% more than usual`,
+            (dict) => ({
+              title: dict.push.priceSpikeTitle,
+              body: format(dict.notifications.priceSpike, { name: item.name, percent: spike.increasePercent }),
               url: "/dashboard/budget?tab=insights&prices=1",
-            },
+            }),
             actingUserId,
           );
         }),
@@ -682,11 +691,11 @@ export async function syncMealNotLoggedNotifications(householdId: string): Promi
       .filter((entry) => createdEntryIds.has(entry.id))
       .map((entry) => {
         const name = entry.recipe?.name ?? entry.freeformName ?? "";
-        return {
-          title: "Did you forget to log a meal?",
-          body: name || "A planned meal was never marked as cooked",
+        return (dict) => ({
+          title: dict.notifications.mealNotLogged,
+          body: name || dict.push.mealNotLoggedUnnamed,
           url: `/dashboard/meal-planning?week=${toDateKey(getWeekStart(entry.date))}`,
-        };
+        });
       }),
   );
 }
@@ -755,9 +764,12 @@ export async function syncExpiringSoonNotifications(householdId: string): Promis
     householdId,
     toAlert
       .filter((item) => createdItemIds.has(item.id))
-      .map((item) => ({
-        title: "Expiring soon",
-        body: item.expiresAtEstimated ? `${item.name} is probably expiring soon` : `${item.name} is expiring soon`,
+      .map((item) => (dict) => ({
+        title: dict.push.expiringSoonTitle,
+        body: format(
+          item.expiresAtEstimated ? dict.notifications.expiringSoonEstimated : dict.notifications.expiringSoon,
+          { name: item.name },
+        ),
         url: "/dashboard/inventory",
       })),
   );
@@ -835,15 +847,15 @@ export async function syncPutAwayReminders(householdId: string, now: Date = new 
         });
       }
 
-      const payload = {
-        title: "Put away your shopping?",
-        body: `${reminder.count} ${reminder.count === 1 ? "item" : "items"} from ${reminder.listName}`,
+      const build: PushBuilder = (dict) => ({
+        title: dict.push.putAwayTitle,
+        body: format(plural(reminder.count, dict.push.putAwayBody), { count: reminder.count, list: reminder.listName }),
         url: `/dashboard/shopping-list/${reminder.listId}?putAway=1`,
-      };
+      });
       if (reminder.recipientUserIds) {
-        await sendPushToHouseholdMembers(householdId, reminder.recipientUserIds, payload);
+        await sendPushToHouseholdMembers(householdId, reminder.recipientUserIds, build);
       } else {
-        await sendPushToHousehold(householdId, payload);
+        await sendPushToHousehold(householdId, build);
       }
     }),
   );
@@ -897,11 +909,11 @@ export async function syncTonightsDinnerNudge(householdId: string, now: Date = n
   await sendPushToHouseholdMembers(
     householdId,
     recipients.map((user) => user.id),
-    {
-      title: "On the menu today",
+    (dict) => ({
+      title: dict.push.tonightsDinnerTitle,
       body: names.join(", "),
       url: `/dashboard/meal-planning?week=${toDateKey(getWeekStart(today))}`,
-    },
+    }),
   );
 }
 
@@ -983,11 +995,11 @@ export async function syncTaskDueNudge(householdId: string, now: Date = new Date
   for (const user of recipients) {
     const own = due.filter((task) => task.assignedToMember?.userId === user.id).map((task) => task.title);
     if (own.length === 0) continue;
-    await sendPushToHouseholdMembers(householdId, [user.id], {
-      title: "Tasks due today",
+    await sendPushToHouseholdMembers(householdId, [user.id], (dict) => ({
+      title: dict.push.taskDueTitle,
       body: own.join(", "),
       url: "/dashboard/tasks",
-    });
+    }));
   }
 }
 

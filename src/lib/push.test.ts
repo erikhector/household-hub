@@ -46,7 +46,7 @@ describe("sendPushToHousehold", () => {
     delete process.env.VAPID_PRIVATE_KEY;
     const { sendPushToHousehold } = await loadPush();
 
-    await sendPushToHousehold("household-1", { title: "t", body: "b", url: "/dashboard" });
+    await sendPushToHousehold("household-1", () => ({ title: "t", body: "b", url: "/dashboard" }));
 
     expect(findManyMock).not.toHaveBeenCalled();
     expect(sendNotificationMock).not.toHaveBeenCalled();
@@ -58,7 +58,7 @@ describe("sendPushToHousehold", () => {
     findManyMock.mockResolvedValue([]);
     const { sendPushToHousehold } = await loadPush();
 
-    await sendPushToHousehold("household-1", { title: "t", body: "b", url: "/dashboard" });
+    await sendPushToHousehold("household-1", () => ({ title: "t", body: "b", url: "/dashboard" }));
 
     expect(sendNotificationMock).not.toHaveBeenCalled();
   });
@@ -66,14 +66,15 @@ describe("sendPushToHousehold", () => {
   it("sends to every subscription belonging to the household's members", async () => {
     process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = "pub";
     process.env.VAPID_PRIVATE_KEY = "priv";
-    findManyMock.mockResolvedValue([{ id: "sub-1", endpoint: "https://push.example/1", p256dh: "p1", auth: "a1" }]);
+    findManyMock.mockResolvedValue([{ id: "sub-1", endpoint: "https://push.example/1", p256dh: "p1", auth: "a1", user: { locale: "en" } }]);
     sendNotificationMock.mockResolvedValue(undefined);
     const { sendPushToHousehold } = await loadPush();
 
-    await sendPushToHousehold("household-1", { title: "Out of stock", body: "Eggs is out of stock", url: "/dashboard/inventory?status=out" });
+    await sendPushToHousehold("household-1", () => ({ title: "Out of stock", body: "Eggs is out of stock", url: "/dashboard/inventory?status=out" }));
 
     expect(findManyMock).toHaveBeenCalledWith({
       where: { user: { memberships: { some: { householdId: "household-1" } } } },
+      include: { user: { select: { locale: true } } },
     });
     expect(sendNotificationMock).toHaveBeenCalledWith(
       { endpoint: "https://push.example/1", keys: { p256dh: "p1", auth: "a1" } },
@@ -85,13 +86,13 @@ describe("sendPushToHousehold", () => {
   it("excludes the acting user's own subscriptions when excludeUserId is given", async () => {
     process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = "pub";
     process.env.VAPID_PRIVATE_KEY = "priv";
-    findManyMock.mockResolvedValue([{ id: "sub-1", endpoint: "https://push.example/1", p256dh: "p1", auth: "a1" }]);
+    findManyMock.mockResolvedValue([{ id: "sub-1", endpoint: "https://push.example/1", p256dh: "p1", auth: "a1", user: { locale: "en" } }]);
     sendNotificationMock.mockResolvedValue(undefined);
     const { sendPushToHousehold } = await loadPush();
 
     await sendPushToHousehold(
       "household-1",
-      { title: "Out of stock", body: "Eggs is out of stock", url: "/dashboard/inventory?status=out" },
+      () => ({ title: "Out of stock", body: "Eggs is out of stock", url: "/dashboard/inventory?status=out" }),
       "user-1",
     );
 
@@ -100,18 +101,19 @@ describe("sendPushToHousehold", () => {
         user: { memberships: { some: { householdId: "household-1" } } },
         userId: { not: "user-1" },
       },
+      include: { user: { select: { locale: true } } },
     });
   });
 
   it("deletes a subscription the push service reports as gone (410) and doesn't throw", async () => {
     process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = "pub";
     process.env.VAPID_PRIVATE_KEY = "priv";
-    findManyMock.mockResolvedValue([{ id: "sub-1", endpoint: "e", p256dh: "p", auth: "a" }]);
+    findManyMock.mockResolvedValue([{ id: "sub-1", endpoint: "e", p256dh: "p", auth: "a", user: { locale: "en" } }]);
     sendNotificationMock.mockRejectedValue(Object.assign(new Error("gone"), { statusCode: 410 }));
     deleteMock.mockResolvedValue({});
     const { sendPushToHousehold } = await loadPush();
 
-    await expect(sendPushToHousehold("household-1", { title: "t", body: "b", url: "/dashboard" })).resolves.toBeUndefined();
+    await expect(sendPushToHousehold("household-1", () => ({ title: "t", body: "b", url: "/dashboard" }))).resolves.toBeUndefined();
 
     expect(deleteMock).toHaveBeenCalledWith({ where: { id: "sub-1" } });
   });
@@ -119,11 +121,11 @@ describe("sendPushToHousehold", () => {
   it("swallows a non-expiry send error instead of throwing", async () => {
     process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = "pub";
     process.env.VAPID_PRIVATE_KEY = "priv";
-    findManyMock.mockResolvedValue([{ id: "sub-1", endpoint: "e", p256dh: "p", auth: "a" }]);
+    findManyMock.mockResolvedValue([{ id: "sub-1", endpoint: "e", p256dh: "p", auth: "a", user: { locale: "en" } }]);
     sendNotificationMock.mockRejectedValue(new Error("network blip"));
     const { sendPushToHousehold } = await loadPush();
 
-    await expect(sendPushToHousehold("household-1", { title: "t", body: "b", url: "/dashboard" })).resolves.toBeUndefined();
+    await expect(sendPushToHousehold("household-1", () => ({ title: "t", body: "b", url: "/dashboard" }))).resolves.toBeUndefined();
 
     expect(deleteMock).not.toHaveBeenCalled();
     expect(captureException).toHaveBeenCalledWith(expect.objectContaining({ message: "network blip" }), expect.anything());
@@ -143,16 +145,16 @@ describe("sendPushToHousehold", () => {
       vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
       findManyMock.mockResolvedValue([
         // Quiet 22 → 7 Stockholm time, and it's 23:00 there: skipped.
-        { id: "sub-1", endpoint: "e1", p256dh: "p1", auth: "a1", quietHoursStart: 22, quietHoursEnd: 7, timeZone: "Europe/Stockholm" },
+        { id: "sub-1", endpoint: "e1", p256dh: "p1", auth: "a1", quietHoursStart: 22, quietHoursEnd: 7, timeZone: "Europe/Stockholm", user: { locale: "en" } },
         // Same window, but it's 17:00 in New York: sent.
-        { id: "sub-2", endpoint: "e2", p256dh: "p2", auth: "a2", quietHoursStart: 22, quietHoursEnd: 7, timeZone: "America/New_York" },
+        { id: "sub-2", endpoint: "e2", p256dh: "p2", auth: "a2", quietHoursStart: 22, quietHoursEnd: 7, timeZone: "America/New_York", user: { locale: "en" } },
         // No quiet hours: sent.
-        { id: "sub-3", endpoint: "e3", p256dh: "p3", auth: "a3", quietHoursStart: null, quietHoursEnd: null, timeZone: null },
+        { id: "sub-3", endpoint: "e3", p256dh: "p3", auth: "a3", quietHoursStart: null, quietHoursEnd: null, timeZone: null, user: { locale: "en" } },
       ]);
       sendNotificationMock.mockResolvedValue(undefined);
       const { sendPushToHousehold } = await loadPush();
 
-      await sendPushToHousehold("household-1", { title: "t", body: "b", url: "/dashboard" });
+      await sendPushToHousehold("household-1", () => ({ title: "t", body: "b", url: "/dashboard" }));
 
       const endpoints = sendNotificationMock.mock.calls.map(([sub]) => sub.endpoint);
       expect(endpoints).toEqual(["e2", "e3"]);
@@ -163,12 +165,12 @@ describe("sendPushToHousehold", () => {
       process.env.VAPID_PRIVATE_KEY = "priv";
       vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
       findManyMock.mockResolvedValue([
-        { id: "sub-1", endpoint: "e1", p256dh: "p1", auth: "a1", quietHoursStart: 0, quietHoursEnd: 23, timeZone: null },
+        { id: "sub-1", endpoint: "e1", p256dh: "p1", auth: "a1", quietHoursStart: 0, quietHoursEnd: 23, timeZone: null, user: { locale: "en" } },
       ]);
       sendNotificationMock.mockResolvedValue(undefined);
       const { sendPushToHousehold } = await loadPush();
 
-      await sendPushToHousehold("household-1", { title: "t", body: "b", url: "/dashboard" });
+      await sendPushToHousehold("household-1", () => ({ title: "t", body: "b", url: "/dashboard" }));
 
       expect(sendNotificationMock).toHaveBeenCalledTimes(1);
     });
@@ -178,11 +180,11 @@ describe("sendPushToHousehold", () => {
       process.env.VAPID_PRIVATE_KEY = "priv";
       vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
       findManyMock.mockResolvedValue([
-        { id: "sub-1", endpoint: "e1", p256dh: "p1", auth: "a1", quietHoursStart: 22, quietHoursEnd: 7, timeZone: "Europe/Stockholm" },
+        { id: "sub-1", endpoint: "e1", p256dh: "p1", auth: "a1", quietHoursStart: 22, quietHoursEnd: 7, timeZone: "Europe/Stockholm", user: { locale: "en" } },
       ]);
       const { sendPushToHousehold } = await loadPush();
 
-      await sendPushToHousehold("household-1", { title: "t", body: "b", url: "/dashboard" });
+      await sendPushToHousehold("household-1", () => ({ title: "t", body: "b", url: "/dashboard" }));
 
       expect(sendNotificationMock).not.toHaveBeenCalled();
     });
@@ -193,7 +195,7 @@ describe("sendPushToHouseholdMembers", () => {
   it("sends only to the named users, and only while they're still members of the household", async () => {
     process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = "pub";
     process.env.VAPID_PRIVATE_KEY = "priv";
-    findManyMock.mockResolvedValue([{ id: "sub-1", endpoint: "https://push.example/1", p256dh: "p1", auth: "a1" }]);
+    findManyMock.mockResolvedValue([{ id: "sub-1", endpoint: "https://push.example/1", p256dh: "p1", auth: "a1", user: { locale: "en" } }]);
     sendNotificationMock.mockResolvedValue(undefined);
     const { sendPushToHouseholdMembers } = await loadPush();
 
@@ -201,6 +203,7 @@ describe("sendPushToHouseholdMembers", () => {
 
     expect(findManyMock).toHaveBeenCalledWith({
       where: { userId: { in: ["user-2"] }, user: { memberships: { some: { householdId: "household-1" } } } },
+      include: { user: { select: { locale: true } } },
     });
     expect(sendNotificationMock).toHaveBeenCalledTimes(1);
   });
@@ -223,21 +226,22 @@ describe("sendPushesToHousehold", () => {
     process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = "pub";
     process.env.VAPID_PRIVATE_KEY = "priv";
     findManyMock.mockResolvedValue([
-      { id: "sub-1", endpoint: "https://push.example/1", p256dh: "p1", auth: "a1" },
-      { id: "sub-2", endpoint: "https://push.example/2", p256dh: "p2", auth: "a2" },
+      { id: "sub-1", endpoint: "https://push.example/1", p256dh: "p1", auth: "a1", user: { locale: "en" } },
+      { id: "sub-2", endpoint: "https://push.example/2", p256dh: "p2", auth: "a2", user: { locale: "en" } },
     ]);
     sendNotificationMock.mockResolvedValue(undefined);
     const { sendPushesToHousehold } = await loadPush();
 
     await sendPushesToHousehold("household-1", [
-      { title: "Expiring soon", body: "Milk is expiring soon", url: "/dashboard/inventory" },
-      { title: "Expiring soon", body: "Yogurt is expiring soon", url: "/dashboard/inventory" },
-      { title: "Expiring soon", body: "Eggs is expiring soon", url: "/dashboard/inventory" },
+      () => ({ title: "Expiring soon", body: "Milk is expiring soon", url: "/dashboard/inventory" }),
+      () => ({ title: "Expiring soon", body: "Yogurt is expiring soon", url: "/dashboard/inventory" }),
+      () => ({ title: "Expiring soon", body: "Eggs is expiring soon", url: "/dashboard/inventory" }),
     ]);
 
     expect(findManyMock).toHaveBeenCalledTimes(1);
     expect(findManyMock).toHaveBeenCalledWith({
       where: { user: { memberships: { some: { householdId: "household-1" } } } },
+      include: { user: { select: { locale: true } } },
     });
     expect(sendNotificationMock).toHaveBeenCalledTimes(6);
   });
@@ -255,15 +259,15 @@ describe("sendPushesToHousehold", () => {
   it("deletes a gone (410) subscription once, however many payloads bounced off it", async () => {
     process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = "pub";
     process.env.VAPID_PRIVATE_KEY = "priv";
-    findManyMock.mockResolvedValue([{ id: "sub-1", endpoint: "e", p256dh: "p", auth: "a" }]);
+    findManyMock.mockResolvedValue([{ id: "sub-1", endpoint: "e", p256dh: "p", auth: "a", user: { locale: "en" } }]);
     sendNotificationMock.mockRejectedValue(Object.assign(new Error("gone"), { statusCode: 410 }));
     deleteMock.mockResolvedValue({});
     const { sendPushesToHousehold } = await loadPush();
 
     await expect(
       sendPushesToHousehold("household-1", [
-        { title: "t", body: "1", url: "/dashboard" },
-        { title: "t", body: "2", url: "/dashboard" },
+        () => ({ title: "t", body: "1", url: "/dashboard" }),
+        () => ({ title: "t", body: "2", url: "/dashboard" }),
       ]),
     ).resolves.toBeUndefined();
 
