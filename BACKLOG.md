@@ -740,8 +740,14 @@ duplicate transactions":
       same user's retry within 5 minutes. Goodbudget lets you merge such pairs.
       No schema change, and nothing is blocked, merged or deleted for the user.
       After a plain new expense is saved in the household budget, look for
-      another one in the household with the same stored amount (so a refund
+      another one in the household with the same signed amount (so a refund
       never matches a purchase), dated the same day or one day either side.
+      Compare amounts to the cent, as `sameMoney` does
+      (`src/lib/mcp/tools/budget-shared.ts:216`), for example with a half-cent
+      range in the query: a list's or receipt's total is a float sum, so 59.65
+      can be stored as 59.650000000000006. Compare dates as whole days, from
+      the start of the day before up to, but not including, the start of the
+      day two days after: those rows also carry a time of day.
       Any category counts, since two people may file it differently, and so
       does a row logged from a list, a receipt, a recurring item or a bill.
       `createTransactionAction` returns the newest match beside `createdId`,
@@ -756,10 +762,11 @@ duplicate transactions":
       item or planned bill, a repeating save (its toast has no Undo), "Split
       with household" from the personal budget, the personal budget itself,
       and the toast after finishing a list or a receipt.
-      Acceptance: action tests cover a match one day away, none two days away,
-      none for another household's row, for a refund of the same size or for the
-      new row itself, and a lookup that throws still answering `createdId`. An
-      e2e spec on `desktop` and `mobile` seeds an expense by the other member
+      Acceptance: action tests cover a match one day away, also when that row
+      is stored as 59.650000000000006 at 18:30 the next day and 59.65 is typed,
+      none two days away or one cent off, none for another household's row, for
+      a refund of the same size or for the new row itself, and a lookup that
+      throws still answering `createdId`. An e2e spec on `desktop` and `mobile` seeds an expense by the other member
       today, adds one of the same amount in another category, sees the line
       with their name, taps Undo and, after a reload, finds only the seeded
       row; a different amount shows no such line.
