@@ -13,6 +13,7 @@ import {
   expectRouterPatched,
   expectTargetsApart,
   waitForDialogHistory,
+  waitForSheetSettled,
 } from "./ui";
 
 // UX-222: a save that never reaches the server (a dropped connection) used to
@@ -424,10 +425,9 @@ test("a dropped category save keeps the form, and a dropped delete keeps the cat
   await expect(editing.getByLabel(c.limitLabel)).toHaveValue("800");
 
   await editing.getByRole("button", { name: format(c.deleteAriaLabel, { name }) }).click();
-  await page
-    .getByRole("dialog", { name: format(c.confirmDelete.title, { name }) })
-    .getByRole("button", { name: c.confirmDelete.confirm, exact: true })
-    .click();
+  const confirm = page.getByRole("dialog", { name: format(c.confirmDelete.title, { name }) });
+  await waitForSheetSettled(confirm);
+  await confirm.getByRole("button", { name: c.confirmDelete.confirm, exact: true }).click();
   await expectFailedToast(page);
   await connection.restore();
   await open(page, "/dashboard/budget?tab=manage", add);

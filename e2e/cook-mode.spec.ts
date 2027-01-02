@@ -3,7 +3,7 @@ import { uniqueTag, withDb } from "./db";
 import { farDay } from "./far-weeks";
 import { E2E_HOUSEHOLD } from "./seed";
 import { DIALOG_BACK_PENDING_ATTR } from "@/components/ui/dialog-history";
-import { dismissCookieNotice, expectNoHorizontalOverflow, openRowSheet } from "./ui";
+import { dismissCookieNotice, expectNoHorizontalOverflow, openRowSheet, waitForSheetSettled } from "./ui";
 
 // GAP-42: the full-screen "Cook" view on a recipe with instructions. The
 // seeded "Pancakes" recipe has two steps (e2e/seed.ts); a recipe without
@@ -119,8 +119,10 @@ test("closing cook mode with a ticked step asks before throwing progress away", 
 
   // So is the back gesture; this time stop.
   await page.goBack();
-  await expect(page.getByRole("dialog", { name: "Stop cooking?" })).toBeVisible();
-  await page.getByRole("dialog", { name: "Stop cooking?" }).getByRole("button", { name: "Stop cooking" }).click();
+  const stop = page.getByRole("dialog", { name: "Stop cooking?" });
+  await expect(stop).toBeVisible();
+  await waitForSheetSettled(stop);
+  await stop.getByRole("button", { name: "Stop cooking" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 

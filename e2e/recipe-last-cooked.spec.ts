@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { mondayOf, unique, uniqueTag, withDb } from "./db";
 import { farDay } from "./far-weeks";
 import { E2E_HOUSEHOLD } from "./seed";
-import { dismissCookieNotice, openRecipesTab, openRowSheet } from "./ui";
+import { dismissCookieNotice, openRecipesTab, openRowSheet, waitForSheetSettled } from "./ui";
 
 // GAP-46: each recipe on the Recipes tab says how often it was cooked and
 // when last ("Cooked 3 times, last 12 Sep"), counted from the entries marked
@@ -61,10 +61,9 @@ test("a recipe shows how often it was cooked and when last, and a never-cooked o
   // Cook the planned entry through the UI: the third time, last today.
   await page.goto(`/dashboard/meal-planning?week=${key(mondayOf(plannedDay))}`);
   await (await openRowSheet(page, cookedName)).getByRole("button", { name: "Mark as cooked" }).click();
-  await page
-    .getByRole("dialog", { name: "Mark as cooked" })
-    .getByRole("button", { name: "Mark as cooked" })
-    .click();
+  const cooked = page.getByRole("dialog", { name: "Mark as cooked" });
+  await waitForSheetSettled(cooked);
+  await cooked.getByRole("button", { name: "Mark as cooked" }).click();
   await expect(page.getByRole("dialog", { name: "Mark as cooked" })).toHaveCount(0);
 
   const todayLabel = new Intl.DateTimeFormat("en", { day: "numeric", month: "short", timeZone: "UTC" }).format(

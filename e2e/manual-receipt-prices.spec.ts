@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { withDb } from "./db";
 import { E2E_HOUSEHOLD } from "./seed";
 import { E2E_WORKER } from "./seed-data";
-import { dismissCookieNotice } from "./ui";
+import { dismissCookieNotice, waitForSheetSettled } from "./ui";
 
 // No service worker: a fresh page's Server Action can slip past page.route()
 // while the app's worker is around (MAINT-138, budget-hide-amounts.spec.ts).
@@ -110,7 +110,9 @@ test("a failed scan lets you type the price, and it's recorded like a scanned on
   // Put-away mode follows a receipt that only priced the rows: leave the
   // stock for later, the price is already recorded.
   await expect(page.getByRole("heading", { name: "Put away your shopping" })).toBeVisible();
-  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  const putAway = page.getByRole("dialog", { name: "Put away your shopping" });
+  await waitForSheetSettled(putAway);
+  await putAway.getByRole("button", { name: "Cancel" }).click();
 
   // 45 paid for 3: the row is booked at what was paid, but lastKnownPrice is
   // per unit (15) and PriceHistory keeps the price with the quantity it

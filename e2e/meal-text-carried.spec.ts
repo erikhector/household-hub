@@ -11,6 +11,7 @@ import {
   gotoRevealed,
   openRowSheet,
   waitForDialogHistory,
+  waitForSheetSettled,
 } from "./ui";
 
 // GAP-99: what someone typed on a custom meal (its ingredient lines and its
@@ -133,10 +134,9 @@ test("a custom meal keeps its ingredients and note through the tray and a templa
     await openPlanner(page, target);
     await page.getByRole("button", { name: "More planner actions" }).click();
     await page.getByRole("menuitem", { name: "Plan from template" }).click();
-    await page
-      .getByRole("dialog", { name: "Plan from template" })
-      .getByRole("button", { name: `Plan this week from template "${templateName}"` })
-      .click();
+    const plan = page.getByRole("dialog", { name: "Plan from template" });
+    await waitForSheetSettled(plan);
+    await plan.getByRole("button", { name: `Plan this week from template "${templateName}"` }).click();
     await expect(page.getByText("Planned 1 meal from the template")).toBeVisible();
     await waitForDialogHistory(page);
     await openPlanner(page, target);

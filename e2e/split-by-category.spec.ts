@@ -16,6 +16,7 @@ import {
   expectTargetsApart,
   expectTouchTargets,
   waitForDialogHistory,
+  waitForSheetSettled,
 } from "./ui";
 
 // GAP-101: "Split by category" on an expense's edit sheet moves part of it to
@@ -200,7 +201,9 @@ test("unsaved edits are saved first, and Back returns to the form", async ({ pag
 
   await sheet.getByLabel("Amount", { exact: true }).fill("80");
   await button.click();
-  await page.getByRole("dialog", { name: "Split by category" }).getByRole("button", { name: "Back" }).click();
+  const split = page.getByRole("dialog", { name: "Split by category" });
+  await waitForSheetSettled(split);
+  await split.getByRole("button", { name: "Back" }).click();
   await expect(sheet.getByLabel("Amount", { exact: true })).toHaveValue("80");
   await expect(button).toBeFocused();
 });
