@@ -163,6 +163,22 @@ beat many weak ones; zero is a valid result. Match the existing format:
       an e2e test would assert).
 ```
 
+The builder follows an item literally, so check each one against the code
+on current `next` before you ship it. 10 of 12 scans were sent back in the
+week to 2026-12-27 for skipping one of these:
+
+- **The gap is real.** Open the page, component or MCP tool you cite and
+  confirm that it exists at that route and lacks what you say it lacks
+  (#1892 named a route that doesn't exist, #2330 a badge cap already there).
+- **The fix holds.** Grep every caller and reader of what it changes and
+  name them all. Read the function you tell the builder to use, and the
+  DESIGN.md rule for what it draws (#2404 missed unguarded calls, #2434's
+  check didn't stop two splits at once).
+- **The acceptance can pass, and fails today.** Walk it through from the
+  exact URL and seeded state, in the Playwright project you name (#1805
+  needed a button a fresh household doesn't show, #2500 rows inside a
+  closed `<details>`).
+
 Next ID = highest existing number for that prefix + 1. Anything that needs
 a product call (new feature scope, pricing, third-party accounts) gets
 `[!]` and goes under "Needs a decision before building" instead.
