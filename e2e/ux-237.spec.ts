@@ -702,10 +702,10 @@ for (const [locale, dictionary] of [
       expect((await context.cookies()).filter(({ name }) => name === "locale")).toEqual([]);
       // Every recipe row formats dates as it renders, so the render that typing
       // causes throws. Broken by the keystroke itself, before React hears of
-      // it: the planner formats dates too, in the same page but a hidden tab,
-      // and on a mouse-driven screen it renders once more just after hydration
-      // (usePointerPlanning). Broken any sooner, that render could bring up the
-      // error page while the search box was still to be typed in (MAINT-154).
+      // it: the week planner, mounted behind this tab, formats dates too. It can
+      // hydrate after the recipes, and with a mouse it renders again right after
+      // that (usePointerPlanning). Broken any sooner, either render could bring
+      // up the error page before the search box was typed in (MAINT-154).
       await page.evaluate(() => {
         const breakDates = () => {
           Intl.DateTimeFormat = function () {
