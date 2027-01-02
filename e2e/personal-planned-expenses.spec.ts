@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { withDb } from "./db";
 import { E2E_USER } from "./seed";
 import { E2E_WORKER } from "./seed-data";
-import { addBillOrIncome, dismissCookieNotice, expectNoHorizontalOverflow, expectTargetsApart, expectTouchTargets } from "./ui";
+import { addBillOrIncome, dismissCookieNotice, expectNoHorizontalOverflow, expectTargetsApart, expectTouchTargets, pickComboboxOption } from "./ui";
 
 // Personal planned bills: the household's planned bills
 // (planned-expenses.spec.ts) on Personal Budget, for the signed-in user only
@@ -70,7 +70,7 @@ test("adds a personal planned bill, counts it until paid, and keeps it off the h
   await dialog.getByLabel("Name").fill(name);
   await dialog.getByLabel("Amount").fill("1200");
   await dialog.getByRole("combobox", { name: "Category" }).fill(category.name);
-  await page.getByRole("option", { name: category.name, exact: true }).click();
+  await pickComboboxOption(page.getByRole("option", { name: category.name, exact: true }));
   // Only the user pays a personal bill: nothing to split.
   await expect(dialog.getByRole("checkbox", { name: "Split this bill" })).toHaveCount(0);
   await expectNoHorizontalOverflow(page);

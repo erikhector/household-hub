@@ -12,6 +12,7 @@ import {
   expectNoHorizontalOverflow,
   expectRouterPatched,
   expectTargetsApart,
+  pickComboboxOption,
   waitForDialogHistory,
   waitForSheetSettled,
 } from "./ui";
@@ -470,7 +471,7 @@ test("a dropped bill save keeps what was typed, for a recurring item and a plann
   const service = unique("Car service");
   await planned.getByLabel(bill.nameLabel, { exact: true }).fill(service);
   await planned.getByRole("combobox", { name: bill.categoryLabel }).fill("Food");
-  await page.getByRole("option", { name: "Food", exact: true }).click();
+  await pickComboboxOption(page.getByRole("option", { name: "Food", exact: true }));
   await planned.getByLabel(bill.amountLabel, { exact: true }).fill("3000");
   await planned.getByRole("checkbox", { name: bill.splitLabel }).check();
   const saveBill = planned.getByRole("button", { name: bill.save, exact: true });
@@ -569,7 +570,7 @@ test("a dropped payment on a shared bill keeps the form, and a retry logs it onc
   await expect(dialog.locator('input[name="splitPaid"]').last()).toHaveAttribute("enterkeyhint", "done");
   await dialog.getByLabel(s.descriptionLabel).fill(note);
   await category.fill("Food");
-  await page.getByRole("option", { name: "Food", exact: true }).click();
+  await pickComboboxOption(page.getByRole("option", { name: "Food", exact: true }));
   const submit = dialog.getByRole("button", { name: s.add, exact: true });
   const connection = await submitDropped(page, dialog, submit);
   await expect(dialog.getByLabel(s.descriptionLabel)).toHaveValue(note);

@@ -2,7 +2,14 @@ import { expect, test, type Page } from "@playwright/test";
 import { withDb } from "./db";
 import { E2E_HOUSEHOLD, E2E_USER } from "./seed";
 import { E2E_WORKER } from "./seed-data";
-import { addBillOrIncome, dismissCookieNotice, expectNoHorizontalOverflow, expectTargetsApart, expectTouchTargets } from "./ui";
+import {
+  addBillOrIncome,
+  dismissCookieNotice,
+  expectNoHorizontalOverflow,
+  expectTargetsApart,
+  expectTouchTargets,
+  pickComboboxOption,
+} from "./ui";
 
 // Planned income: a one-off income expected on a date (a bonus, a tax
 // refund, a win), the planned-bill rows (planned-expenses.spec.ts) in an
@@ -97,7 +104,7 @@ test("adds household planned income, counts it this month and marks it received 
   await dialog.getByLabel("Name").fill(name);
   await dialog.getByLabel("Amount").fill("4500");
   await dialog.getByRole("combobox", { name: "Category" }).fill(category.name);
-  await page.getByRole("option", { name: category.name, exact: true }).click();
+  await pickComboboxOption(page.getByRole("option", { name: category.name, exact: true }));
   await expect(dialog.getByLabel("Expected on")).toBeVisible();
   // Income isn't split between members, whatever the household's size.
   await expect(dialog.getByRole("checkbox", { name: "Split this bill" })).toHaveCount(0);
@@ -165,7 +172,7 @@ test("shows personal planned income that didn't arrive as not received and keeps
   await dialog.getByLabel("Name").fill(name);
   await dialog.getByLabel("Amount").fill("9000");
   await dialog.getByRole("combobox", { name: "Category" }).fill(category.name);
-  await page.getByRole("option", { name: category.name, exact: true }).click();
+  await pickComboboxOption(page.getByRole("option", { name: category.name, exact: true }));
   await dialog.getByLabel("Expected on").fill(midLastMonthInputValue());
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog).toBeHidden();

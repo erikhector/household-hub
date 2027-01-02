@@ -14346,6 +14346,17 @@ The specs that tapped a button through a one-statement
 `page.getByRole("dialog", …).getByRole("button", …).click()` straight after
 the dialog opened now wait the same way (MAINT-152).
 
+A combobox's list that has just opened has its own version (MAINT-145).
+`click()` on an option of a list still sliding in is retried, and each retry
+first scrolls the option to another edge of the window. On a page taller than
+the window that scrolls the page behind the dialog and carries the list with
+it for a frame; an option pressed there can be gone by the release, and the
+list stays open over Save. It happened once in `planned-income.spec.ts`. That
+spec and others that type in a combobox and then click its option use
+`pickComboboxOption` (`e2e/ui.ts`), which waits for the list to stop first.
+The scroll is Playwright's own: with a dialog open, the mouse wheel doesn't
+scroll the page behind it.
+
 ## Testing
 
 - **Stack**: **Vitest** — confirmed as the appropriate pick by checking
