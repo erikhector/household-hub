@@ -154,7 +154,7 @@ export function planRelease(input: {
 // Feature PRs squash-merge into `next` without releasing; one release PR (a
 // `release/*` branch cut from `next`, into `master`) later ships them
 // together as a single version (see
-// REQUIREMENTS.md, "Releases & What's new"). These two helpers turn that
+// REQUIREMENTS.md, "Releases & What's new"). These helpers turn that
 // release PR into one ReleaseEntry.
 
 export type TrainCommit = { sha: string; pr: number | null; sync: boolean };
@@ -185,6 +185,33 @@ export function parseTrainLog(log: string): TrainCommit[] {
 }
 
 export type TrainPr = { number: number; title: string; body: string | null | undefined };
+
+// Reads every listed PR through `read` (one `gh` call each) or throws, so a
+// release never goes out with a PR missing: a single 504 once left #2137
+// out of the list, and its release was skipped with a green run (#2140).
+// `wait` runs between attempts. The number is checked too, so an answer
+// that parses but isn't the PR asked for counts as a failed read.
+export function readTrainPrs(
+  numbers: number[],
+  read: (pr: number) => TrainPr,
+  wait: (attempt: number) => void,
+  attempts = 5,
+): TrainPr[] {
+  return numbers.map((number) => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const pr = read(number);
+        if (pr?.number !== number) throw new Error(`asked for PR #${number}, got ${JSON.stringify(pr?.number)}`);
+        return pr;
+      } catch (error) {
+        if (attempt >= attempts) {
+          throw new Error(`Could not read PR #${number} after ${attempts} attempts.`, { cause: error });
+        }
+        wait(attempt);
+      }
+    }
+  });
+}
 
 type TrainItem = { pr: number; title: string; type: ReleaseType | null };
 

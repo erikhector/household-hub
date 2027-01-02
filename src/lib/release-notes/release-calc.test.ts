@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   bumpVersion,
   compareVersions,
@@ -8,6 +8,7 @@ import {
   planRelease,
   planTrainRelease,
   parseTrainLog,
+  readTrainPrs,
 } from "@/lib/release-notes/release-calc";
 
 const TEMPLATE_BODY = `## Summary
@@ -232,5 +233,45 @@ describe("planTrainRelease", () => {
       ],
     });
     expect(plan.status).toBe("no-release");
+  });
+});
+
+describe("readTrainPrs", () => {
+  const pr = (number: number) => ({ number, title: `fix: thing ${number}`, body: null });
+
+  it("returns every PR in order, without waiting when nothing fails", () => {
+    const wait = vi.fn();
+    expect(readTrainPrs([3, 1, 2], pr, wait)).toEqual([pr(3), pr(1), pr(2)]);
+    expect(wait).not.toHaveBeenCalled();
+  });
+
+  it("an empty train reads nothing", () => {
+    const read = vi.fn(pr);
+    expect(readTrainPrs([], read, vi.fn())).toEqual([]);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("retries a PR whose read fails once (#2140)", () => {
+    const wait = vi.fn();
+    const read = vi.fn(pr).mockImplementationOnce(() => {
+      throw new Error("HTTP 504");
+    });
+    expect(readTrainPrs([1, 2], read, wait)).toEqual([pr(1), pr(2)]);
+    expect(wait.mock.calls).toEqual([[1]]);
+  });
+
+  it("throws instead of leaving out a PR that can't be read, even when later ones can", () => {
+    const wait = vi.fn();
+    const read = vi.fn((n: number) => {
+      if (n === 1) throw new Error("HTTP 504");
+      return pr(n);
+    });
+    expect(() => readTrainPrs([1, 2], read, wait, 3)).toThrow("Could not read PR #1 after 3 attempts.");
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(wait).toHaveBeenCalledTimes(2);
+  });
+
+  it("doesn't accept an answer for another PR", () => {
+    expect(() => readTrainPrs([1], () => pr(2), vi.fn(), 2)).toThrow("Could not read PR #1");
   });
 });
