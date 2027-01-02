@@ -47,16 +47,15 @@ test("Overview shows each number once and keeps due items to one line", async ({
   await expect(main.getByRole("heading", { name: "This month" })).toBeHidden();
 
   // One due item: its name, "Log" and "More" on one line.
-  const log = main.getByRole("button", { name: "Log", exact: true });
   const more = main.getByRole("button", { name: `More actions for ${name}` });
   await expect(more).toBeVisible();
   const row = more.locator("xpath=..");
+  const log = row.getByRole("button", { name: `Log ${name}`, exact: true });
   const title = row.getByText(name, { exact: true });
-  await expect(row.getByRole("button", { name: "Log", exact: true })).toBeVisible();
+  await expect(log).toBeVisible();
   const [rowBox, titleBox, moreBox] = [await row.boundingBox(), await title.boundingBox(), await more.boundingBox()];
   expect(rowBox!.height).toBeLessThanOrEqual(64);
   expect(Math.abs(titleBox!.y + titleBox!.height / 2 - (moreBox!.y + moreBox!.height / 2))).toBeLessThan(16);
-  await expect(log.first()).toBeVisible();
   if (isMobile) {
     await expectTargetsApart(row);
     await expectTouchTargets(page);

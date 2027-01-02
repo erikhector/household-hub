@@ -127,7 +127,7 @@ for (const { budget, path } of BUDGETS) {
 
       // --- Undo on Setup, with last month open --------------------------------
       const row = page.getByRole("main").getByRole("listitem").filter({ hasText: name });
-      const undo = row.getByRole("button", { name: "Undo", exact: true });
+      const undo = row.getByRole("button", { name: `Undo ${name}`, exact: true });
       await open(page, lastMonth, "manage");
       await expectHydrated(undo);
       await undo.click();

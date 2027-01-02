@@ -199,60 +199,74 @@ Parallel-safe except where noted.
       Acceptance: `npx playwright test e2e/add-another-transaction.spec.ts
       --project=desktop --repeat-each=30` passes 30/30, and the cause is
       named in the PR.
-- [ ] **MAINT-154. Flaky: the recipe search box is gone before the error
-      page test types in it** (low, S) — `e2e/ux-237.spec.ts:697`, "the
-      dashboard error page follows the account's language without a cookie",
-      `en`, on `desktop`. Failed once on 2027-01-01 in a local `ci:local`
-      for UX-243 (#2681), on an unpushed commit based on `next` at 1d041a5a
-      that doesn't touch this spec or the recipes page. That run was cut off
-      later, at test 2031 of 2802. Passed in the next full run, at 3576000d.
-      Failing step: line 709, `search.fill("P")`, times out after 30 s
-      waiting for `getByRole('searchbox', { name: 'Search recipes…' })`. No
-      trace was kept. A guess, not proven: the test replaces
-      `Intl.DateTimeFormat` with one that throws, so that the render caused
-      by typing shows the error page. If the page renders again for another
-      reason first, the error page is already there and the search box is
-      gone. Check that first, for example by forcing a render between the
-      two steps. Fix the app or the test's waiting: no skip, retry or looser
-      assertion.
-      Acceptance: `npx playwright test e2e/ux-237.spec.ts
-      --project=desktop --repeat-each=30` passes 30/30, and the cause is
-      named in the PR.
 
 ### UX
 
-- [ ] **UX-245. Budget row buttons say which row they act on** (impact: med, effort: S) —
-      2027-01-01 audit, `/dashboard/budget` and `/dashboard/personal-budget`,
-      Overview and Setup (the markup is the same at every width). With two
-      bills due, a screen reader's button list reads "Log, Log, Log payment,
-      Log payment, Remove repayment, Remove repayment", with nothing to tell
-      the rent from the broadband, while the "⋯" beside each already says
-      "More actions for Hyra".
-      The buttons, in `src/components/budget/`:
-      - Needs attention: "Log" (`due-recurring-widget.tsx:275`) and, on the
-        personal budget only, a shared bill's "Log payment" (`:394`).
-      - Needs attention and Setup: a planned item's "Log payment" or "Log
-        income" (`planned-expenses-panel.tsx:424`).
-      - Setup: "Undo" and "Resume" (`recurring-templates-panel.tsx:166`,
-        `:241`).
-      - "Who owes whom", household only: "Clear debt" and "Remove repayment"
-        (`household-balances.tsx:109`, `:325`).
+- [ ] **UX-246. Push notifications in the recipient's language** (impact: high, effort: M) —
+      2027-01-02 audit, by reading the code (no push service in the session).
+      A member whose app is in Swedish gets "Out of stock: Egg is out of
+      stock" on the lock screen, while the bell says "Egg har tagit slut".
+      Calendar reminders (`src/lib/event-reminders.ts:81`) and "Going
+      shopping" (`src/app/dashboard/shopping-list/list-actions.ts:289`)
+      follow `User.locale`; the other pushes are hardcoded English:
+      `src/lib/notifications.ts:382` and `:436` (out of stock), `:480` (list
+      cleared), `:616` (price jump), `:686` (meal not logged), `:759`
+      (expiring soon), `:839` (put away), `:901` (on the menu today), `:987`
+      (tasks due).
+      Every subscription in a household gets one shared payload
+      (`src/lib/push.ts:73`, `:96`, `:107`), so build the text per recipient
+      locale at send time: group recipients by locale and use
+      `getDictionaryForLocale`, as "Going shopping" does.
+      Reuse the `notifications` strings the bell shows, and add the titles
+      and plurals to `en.ts` and `sv.ts`. Quiet hours, the acting-user
+      exclusion and the household scope stay as they are. Update
+      REQUIREMENTS.md, which says "English, like every other push". Breaks
+      Consistency and Content fundamentals ("Every string ships in English
+      and Swedish").
+      Acceptance: for each kind above, a unit test with one English and one
+      Swedish subscriber in the same household asserts each gets title and
+      body in their own language, an unknown locale falls back to English,
+      and no push title or body is a literal in `notifications.ts`.
+- [ ] **UX-247. Notification rows show the right time and open the item** (impact: med, effort: S) —
+      2027-01-02 audit, `/dashboard/notifications` and the bell, every width.
+      Two faults, both in `src/components/notifications/`:
+      - The time is formatted without a time zone in a Client Component
+        (`notifications-history.tsx:33`), so the server writes UTC and the
+        browser its own zone. With the browser in Europe/Stockholm every
+        load of a list with rows throws React hydration error #418 and the
+        time jumps from 4:37 to 5:37. The sweeps run in UTC, so they miss
+        it. A row from December 2025 also reads "Dec 18", with no year.
+        Format with `getTimeZone()` from the page, and add the year when it
+        isn't this year.
+      - "Egg is expiring soon" opens the whole, unfiltered inventory
+        (`notification-bell.tsx:45`), so you have to find the egg yourself.
+        Open the item's page (`/dashboard/inventory/items/<itemId>`; the row
+        already carries `itemId`), and give its push the same link
+        (`src/lib/notifications.ts:761`).
 
-      Give each an accessible name that starts with its visible words (or
-      today's label, for the icon-only "Remove repayment") and then names the
-      row: "Log Hyra", "Log payment for Dentist", "Undo Hyra", "Clear debt:
-      Anna to Erik", and a repayment's people, amount and date. Both pages
-      share these components, so the strings go in both the `budget` and
-      `personalBudget` dictionaries ("Who owes whom" in `budget` only), in
-      `en.ts` and `sv.ts`. With amounts hidden, the name must hide the amount
-      too. Visible text stays as it is. Breaks Accessibility and M10.
-      Acceptance: an e2e test on `desktop` and `mobile` finds each button by
-      its own full name with `getByRole`, and no two visible buttons in Needs
-      attention, "Who owes whom" or Setup's Bills & income share a name. It
-      seeds differently named rows, two of each: on the household budget due
-      recurring items, accounted-for items, paused items, planned bills and
-      repayments; on the personal budget due recurring items, planned bills
-      and shared recurring household bills.
+      Breaks User-centricity and M8 (no jump when content arrives).
+      Acceptance: an e2e test on `desktop` and `mobile` with `timezoneId`
+      Europe/Stockholm and its `time_zone` cookie seeds an expiring-soon row
+      and one from last year, sees no console or page error, the Stockholm
+      time on the first and the year on the second, and lands on the item's
+      page from both the history row and the bell.
+- [ ] **UX-248. Verify-email banner fits a small phone** (impact: med, effort: S) —
+      2027-01-02 audit, every dashboard page for a user who hasn't verified
+      their email, so the first thing a new member sees. The seeded users
+      are verified, so the sweeps never show it.
+      `src/components/dashboard/email-verification-banner.tsx:56` lets the
+      text shrink beside a button that doesn't: at 320 px the message is a
+      77 px column ("Verifiera din / e- / postadress."), the ✕ drops alone
+      to a second line at the left edge, and the banner is 129 px tall. At
+      412 px with 200% text it stacks into three rows, 321 px of the screen.
+      Keep the ✕ at the top right beside the message at every width, and let
+      only "Resend verification email" drop below the text when it doesn't
+      fit. Targets stay 44 px with 8 px gaps. Breaks M9 and Hierarchy.
+      Acceptance: an e2e test on `mobile` with an unverified user, in `en`
+      and `sv`, at 320 px and at 412 px with 200% text, asserts the ✕ is on
+      the message's first line and to its right, the message is at least
+      half the banner's width, and nothing overflows. At 412 px and normal
+      text the banner is no taller than today (61 px).
 
 ---
 

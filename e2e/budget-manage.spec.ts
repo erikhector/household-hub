@@ -35,7 +35,7 @@ test("a recurring item is one line: its status and a More menu", async ({ page, 
   // Budget redesign (Oct 2026): status is a chip, and a due item is logged
   // from the Overview's Needs attention card, not from here as well.
   await expect(row.getByText("Due", { exact: true })).toBeVisible();
-  await expect(row.getByRole("button", { name: "Log", exact: true })).toHaveCount(0);
+  await expect(row.getByRole("button", { name: `Log ${item}`, exact: true })).toHaveCount(0);
   if (isMobile) {
     await expectTargetsApart(row);
     await expectTouchTargets(page);
