@@ -9,6 +9,7 @@ import {
   expectNoHorizontalOverflow,
   expectRouterPatched,
   expectTouchTargets,
+  pickComboboxOption,
   waitForDialogHistory,
 } from "./ui";
 
@@ -73,7 +74,7 @@ for (const { budget, path } of BUDGETS) {
     await dialog.getByLabel("Name").fill(name);
     await dialog.getByLabel("Expected amount").fill("900");
     await dialog.getByRole("combobox", { name: "Category" }).fill(category);
-    await page.getByRole("option", { name: category, exact: true }).click();
+    await pickComboboxOption(page.getByRole("option", { name: category, exact: true }));
     const frequency = dialog.getByRole("combobox", { name: "Frequency" });
     await frequency.click();
     await page.getByRole("option", { name: "Every 3 months", exact: true }).click();

@@ -322,6 +322,24 @@ export async function waitForSheetSettled(sheet: Locator) {
   await expect.poll(() => sheet.evaluate((el) => el.getAnimations().length), { timeout: 20_000 }).toBe(0);
 }
 
+/** Clicks an option in a combobox's popup list, once the list has finished
+ * opening. Call it where the click comes straight after typing in the field.
+ *
+ * MAINT-145: a click() that finds the list still sliding in gives up ("element
+ * is not stable") and tries again, and each new try first scrolls the option
+ * to another edge of the window (bottom, middle, top), in view or not. On a
+ * page taller than the window that scrolls the page behind the dialog, and the
+ * list, which is placed on the page, goes with it until Base UI puts it back
+ * under its field a frame later. The press lands on the option where it was
+ * carried to; if that frame falls before the release, the option is gone from
+ * under the pointer, nothing is picked, and the list stays open over the
+ * dialog with click() reporting success. A list at rest is clicked on the
+ * first try, which scrolls nothing that is in view. */
+export async function pickComboboxOption(option: Locator) {
+  await waitForSheetSettled(option.page().locator('[data-slot="combobox-content"]').filter({ has: option }));
+  await option.click();
+}
+
 /** Waits until no row of a list that glides (use-flip-list.ts, every
  * animation it plays has an id starting "flip-") is still moving. A row
  * that arrives pushes the rows below it down, and they glide there over

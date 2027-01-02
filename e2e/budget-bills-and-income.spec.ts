@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { budgetTag, insertHouseholdCategory } from "./budget-seed";
 import { withDb } from "./db";
 import { E2E_HOUSEHOLD } from "./seed";
-import { addBillOrIncome, dismissCookieNotice, expectNoHorizontalOverflow, expectTouchTargets } from "./ui";
+import { addBillOrIncome, dismissCookieNotice, expectNoHorizontalOverflow, expectTouchTargets, pickComboboxOption } from "./ui";
 
 // Budget redesign (Oct 2026): the Setup tab's Bills & income card is the one
 // place a budget's expected amounts are added. One Add button asks which
@@ -53,7 +53,7 @@ test("adds a repeating bill from the one Add menu and shows it as due on the Ove
   await dialog.getByLabel("Name").fill(name);
   await dialog.getByLabel("Expected amount").fill("119");
   await dialog.getByRole("combobox", { name: "Category" }).fill(category);
-  await page.getByRole("option", { name: category, exact: true }).click();
+  await pickComboboxOption(page.getByRole("option", { name: category, exact: true }));
   await dialog.getByRole("button", { name: "Add item" }).click();
   await expect(dialog).toBeHidden();
 

@@ -126,23 +126,6 @@ Parallel-safe except where noted.
       Acceptance: the cause is shown by a trace or a forced reproduction,
       the fix passes that reproduction, and no assertion is loosened. A
       green `--repeat-each=30` alone proves nothing: it already passes.
-- [ ] **MAINT-145. Flaky: the category list stays open over Save in "Add
-      planned income"** (medium, S) — `e2e/planned-income.spec.ts:77`, "adds
-      household planned income, counts it this month and marks it received
-      when logged", on `desktop`. Failed in one of three full `ci:local` runs
-      for #2630 at 1e63fce9 on 2026-12-31 (a diff that touches only the task
-      sheet) and passed in the other two. Failing step: line 105,
-      `dialog.getByRole("button", { name: "Save" }).click()`, times out after
-      30 s. The page snapshot shows why: the Category combobox is still
-      `expanded` and focused, with its one option listed, though line 100
-      clicked that option. The open list hides the rest of the dialog from
-      `getByRole`, so Save is never found. Not known: whether the click on
-      the option was lost, or the list closed and opened again. Find that
-      out first, since a person could meet it too. Fix the app or the test's
-      waiting: no skip, retry or looser assertion.
-      Acceptance: `npx playwright test e2e/planned-income.spec.ts
-      --project=desktop --repeat-each=30` passes 30/30, and the cause is
-      named in the PR.
 - [ ] **MAINT-148. Flaky: a due item's row is 68 px tall on Budget
       Overview** (low, S) — `e2e/budget-overview.spec.ts:26`, "Overview shows
       each number once and keeps due items to one line", on `mobile`. Failed

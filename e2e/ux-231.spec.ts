@@ -11,6 +11,7 @@ import {
   expectRouterPatched,
   holdServerActions,
   openItemUnits,
+  pickComboboxOption,
   waitForDialogHistory,
 } from "./ui";
 
@@ -607,7 +608,7 @@ test("Scan's new-barcode question stays open when its answer didn't get through"
   await ask("4006381333931");
   const pick = dialog.getByRole("combobox", { name: s.thisIsLabel });
   await pick.fill(known);
-  await page.getByRole("option", { name: known }).click();
+  await pickComboboxOption(page.getByRole("option", { name: known }));
   const link = dialog.getByRole("button", { name: s.link, exact: true });
   await dropped(page, () => link.click(), unconfirmed);
   await expect(pick).toHaveValue(known);

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { unique, withDb } from "./db";
 import { E2E_HOUSEHOLD } from "./seed";
-import { dismissCookieNotice, expectHydrated, openRecipesTab, openRowSheet, waitForDialogHistory, clickListSetting } from "./ui";
+import { dismissCookieNotice, expectHydrated, openRecipesTab, openRowSheet, pickComboboxOption, waitForDialogHistory, clickListSetting } from "./ui";
 
 // MATCH-5: a name the household taught once (ItemAlias) links shopping
 // lists too, and "Review ingredient matches" in a recipe's sheet reopens a
@@ -42,7 +42,7 @@ async function createRecipe(page: Page, name: string, ingredient: { name: string
 
 async function pickItem(page: Page, combobox: ReturnType<Page["getByRole"]>, label: string) {
   await combobox.fill(label.split(" · ")[0]);
-  await page.getByRole("option", { name: label, exact: true }).click();
+  await pickComboboxOption(page.getByRole("option", { name: label, exact: true }));
   await expect(combobox).toHaveValue(label);
 }
 
