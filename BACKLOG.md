@@ -208,28 +208,6 @@ The owner wants the UI itself to be what sets Squirrel apart (benchmarks:
 Bring!, AnyList, Todoist, Things, Copilot Money). Motion, swipe actions,
 drag-to-dismiss sheets and offline ticks and adds have shipped.
 
-- [ ] **UX-43a. A workflow that makes the screenshot baselines on the CI runner** (impact: med, effort: S) —
-      the first half of UX-43 (visual regression screenshots, so the polish
-      doesn't rot). `toHaveScreenshot` compares pixels, so the PNGs must
-      come from the same Chromium and fonts as the release PR's e2e job; an
-      agent session has different ones.
-      Add `.github/workflows/update-screenshots.yml`: `workflow_dispatch`
-      only, the e2e job's runner, Postgres and build steps, then
-      `playwright test --project=<visual projects> --update-snapshots`, and
-      a commit of the PNGs to the branch it was started on. It refuses
-      `next`, `master` and `release/*`, and only this workflow's job gets
-      `contents: write`. Ship it with the `visual` project and one baseline
-      spec (Home, `mobile`, light, `en`), left out of the normal e2e runs
-      until UX-43b, so the workflow has something to run. A workflow must be
-      on `next` before it can be started by hand.
-      The builder opens the PR and labels it `needs-human`;
-      `.github/workflows/` is in `never_merge_paths`, so the owner merges.
-      Acceptance: the PR shows the workflow's steps match the e2e job's
-      browser and font setup, `npm run test:e2e:quick` doesn't run the
-      visual spec, and once merged a run on a test branch commits one PNG.
-      Decided 2026-12-28 by owner: option 1, baselines made on the runner,
-      about 30 screens ("1, fix this", read as the loop writing the workflow
-      and the owner merging it). See #1703.
 - [ ] **UX-43b. Compare about 30 screens on release PRs** (impact: med, effort: M) `[!]` —
       waits for UX-43a to be merged; then it's buildable as written. The ten
       most-used screens: dashboard, inventory, shopping list and detail,

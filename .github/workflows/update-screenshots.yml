@@ -1,0 +1,151 @@
+name: Update screenshots
+
+# Makes the baseline PNGs for the screenshot comparisons
+# (`e2e/*.visual.spec.ts`, UX-43a) and commits them to the branch it's
+# started on. `toHaveScreenshot` compares pixels, so a baseline has to come
+# from the same runner image, Chromium and fonts as the release PR's e2e
+# job (ci.yml); one made on a laptop or in an agent session never matches.
+#
+# Start it by hand: Actions tab → Update screenshots → Run workflow → pick
+# the feature branch, or `gh workflow run update-screenshots.yml --ref
+# <branch>`. It refuses `next`, `master` and `release/*`: a new baseline is
+# reviewed in a PR like any other change.
+#
+# The commit is pushed with the default GITHUB_TOKEN, which doesn't start
+# other workflows, so CI won't run on it. Make the baselines before the
+# branch's last real commit.
+on:
+  workflow_dispatch:
+
+# A second start on the same branch replaces the first, whose push would
+# otherwise race it.
+concurrency:
+  group: update-screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  update:
+    name: Update screenshot baselines
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # Only for the commit in the last step.
+    permissions:
+      contents: write
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: household
+          POSTGRES_PASSWORD: household
+          POSTGRES_DB: household_hub
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U household -d household_hub"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # Clearly-fake, CI-only values, as in ci.yml's e2e job.
+      DATABASE_URL: postgresql://household:household@localhost:5432/household_hub
+      AUTH_SECRET: ci-only-e2e-secret-not-used-anywhere-real
+    steps:
+      # A branch name is free text, so the shell only ever sees it as an
+      # environment variable, never pasted into the script.
+      - name: Refuse protected branches
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          if [ "$REF_TYPE" != "branch" ]; then
+            echo "::error::Start this on a branch, not a tag."
+            exit 1
+          fi
+          case "$BRANCH" in
+            next | master | release/*)
+              echo "::error::Start this on a feature branch. Baselines reach next, master and release branches through a PR."
+              exit 1
+              ;;
+          esac
+
+      # The token stays out of .git/config, so `npm ci`, the build and the
+      # tests never have it; only the last step does.
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # From here to the build, the same steps and cache keys as ci.yml's e2e
+      # shards: the baselines must come from the Chromium and fonts that will
+      # compare them. Change one, change the other.
+      - name: Restore Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Playwright browsers
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+
+      - name: Install Playwright system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+
+      - name: Apply migrations
+        run: npx prisma migrate deploy
+
+      - name: Restore Next.js build cache
+        uses: actions/cache@v6
+        with:
+          path: .next/cache
+          key: nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+
+      - name: Build
+        run: npm run build
+
+      # Rewrites the PNGs that no longer match and adds missing ones.
+      - name: Make the baselines
+        env:
+          E2E_VISUAL: "1"
+        run: npx playwright test --project=visual --update-snapshots
+
+      - name: Upload report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-visual
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+      # Only the PNGs are staged. If the branch has moved since the run was
+      # started the push is refused; start it again.
+      - name: Commit the baselines
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          git add -- 'e2e/*-snapshots/*.png'
+          if git diff --cached --quiet; then
+            echo "::notice::Every baseline is already up to date; nothing to commit."
+            exit 0
+          fi
+          git diff --cached --stat
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "test: update screenshot baselines"
+          gh auth setup-git
+          git push origin "HEAD:refs/heads/$BRANCH"

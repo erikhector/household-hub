@@ -329,7 +329,10 @@ loop".
   different layout on phones (bottom bar, only `main` scrolls), so a test
   that passes on one can fail on the other. Name a spec
   `*.desktop.spec.ts` or `*.mobile.spec.ts` only when the check is
-  meaningless at the other size (e.g. which navigation shows).
+  meaningless at the other size (e.g. which navigation shows). The
+  exception is `*.visual.spec.ts` (screenshot comparisons), which only
+  runs with `E2E_VISUAL=1`; never commit a PNG baseline made locally
+  (REQUIREMENTS.md, "Screenshot baselines").
 - **Every page is listed in `e2e/routes.ts`.** `smoke.spec.ts`
   (dashboard) and `public.spec.ts` (logged out) render each one in `en`
   and `sv` on both viewports and fail on an HTTP error, the error
