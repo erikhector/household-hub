@@ -33,7 +33,7 @@ import { SplitEditor } from "@/components/budget/split-editor";
 import { SharedSplitFields, useSharedSplit } from "@/components/budget/shared-split-section";
 import type { ShareableHousehold } from "@/components/personal-budget/log-shared-expense-dialog";
 import type { Dictionary } from "@/lib/i18n/get-dictionary";
-import { dateInPeriod, periodBounds, periodKeyOf } from "@/lib/budget-date-utils";
+import { periodBounds, periodKeyOf } from "@/lib/budget-date-utils";
 import { useBudgetStartDay } from "@/components/budget/budget-period-context";
 import { toLocalDateKey } from "@/lib/local-date";
 import { format } from "@/lib/i18n/format";
@@ -48,7 +48,7 @@ import { useRequiredFields } from "@/components/shared/use-required-fields";
 import { parseMoney } from "@/lib/decimal-input";
 import { asTyped } from "@/lib/refund-calc";
 import type { BudgetMoneyFormat } from "@/lib/currency";
-import type { TemplateFrequency } from "@/lib/recurring-template-calc";
+import { recurringLogDate, type TemplateFrequency } from "@/lib/recurring-template-calc";
 
 
 // Shared by both createTransactionAction/updateTransactionAction (household)
@@ -127,16 +127,21 @@ function defaultDateForMonth(monthKey: string | undefined, startDay: number): Da
 
 /** UX-134: a new transaction's starting date. Logging an item from a Due
  * list starts on that item's due day, so it counts in the period it is due
- * in even when you get to it a week early or late; everything else starts
- * from defaultDateForMonth. A planned bill's due date only counts when it
- * falls in the viewed period: an overdue bill from an earlier one would
- * otherwise be logged back there and stay in this period's Due list. */
+ * in even when you get to it a week early or late. An item without one starts
+ * on a date that counts for its row (recurringLogDate, shared with "Log
+ * as-is", UX-243). Everything else starts from defaultDateForMonth. A planned
+ * bill's due date only counts when it falls in the viewed period: an overdue
+ * bill from an earlier one would otherwise be logged back there and stay in
+ * this period's Due list. */
 function newTransactionDate(
   monthKey: string | undefined,
   startDay: number,
   prefill: TransactionTemplatePrefill | undefined,
 ): Date {
-  if (monthKey && prefill?.dayOfMonth) return dateInPeriod(monthKey, startDay, prefill.dayOfMonth);
+  if (prefill?.templateId && prefill.frequency) {
+    const { frequency, dayOfMonth } = prefill;
+    return recurringLogDate({ frequency, dayOfMonth }, monthKey, startDay, new Date());
+  }
   if (monthKey && prefill?.dueDate) {
     const due = new Date(
       prefill.dueDate.getUTCFullYear(),

@@ -4,7 +4,14 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireUserId } from "@/lib/session";
-import { getPeriodBounds, getPeriodKey, TEMPLATE_FREQUENCIES, type TemplateFrequency } from "@/lib/recurring-template-calc";
+import {
+  getPeriodBounds,
+  getPeriodKey,
+  recurringLogDate,
+  TEMPLATE_FREQUENCIES,
+  viewedPeriodKey,
+  type TemplateFrequency,
+} from "@/lib/recurring-template-calc";
 import type { ActionState } from "@/lib/actions/auth";
 import { fail, toFriendlyError, v, zodFail, type ErrorKey } from "@/lib/actions/errors";
 import { isPlannedExpenseTarget, isUniqueViolation } from "@/lib/prisma-errors";
@@ -19,7 +26,7 @@ import {
   rolloverForLimit,
 } from "@/lib/budget-category-limit";
 import { goalAmountField, goalDateField, goalForType } from "@/lib/savings-goal-calc";
-import { MAX_BUDGET_MONTH_START_DAY, MIN_BUDGET_MONTH_START_DAY } from "@/lib/budget-date-utils";
+import { isMonthKey, MAX_BUDGET_MONTH_START_DAY, MIN_BUDGET_MONTH_START_DAY } from "@/lib/budget-date-utils";
 import { getPersonalBudgetStartDay } from "@/lib/personal-budget-period";
 import { normalizeMoney } from "@/lib/decimal-input";
 
@@ -774,24 +781,28 @@ export async function deletePersonalRecurringTemplateAction(
  * One-click "log it as-is" — mirrors logRecurringTemplateAction in
  * src/app/dashboard/budget/recurring-actions.ts for PersonalTransaction/
  * PersonalRecurringTemplate. Creates a PersonalTransaction straight from the
- * template's own amount/category/frequency (today's date, no dialog), which
- * is already sufficient for computeTemplateStatuses to see this period as
- * "posted" — no separate acknowledgement row needed.
+ * template's own amount/category/frequency (dated by recurringLogDate, no
+ * dialog), which is already sufficient for computeTemplateStatuses to see the
+ * period as "posted" — no separate acknowledgement row needed.
+ *
+ * UX-243: `monthKey` is the month the page shows, here and in the two actions
+ * below — see acknowledgeTemplatePeriodAction in that file.
  */
-export async function logPersonalRecurringTemplateAction(templateId: string): Promise<ActionState> {
+export async function logPersonalRecurringTemplateAction(
+  templateId: string,
+  monthKey?: string,
+): Promise<ActionState> {
   const userId = await requireUserId();
+  if (monthKey !== undefined && !isMonthKey(monthKey)) return fail("invalidInput");
 
   const template = await prisma.personalRecurringTemplate.findFirst({
     where: { id: templateId, userId },
   });
   if (!template) return fail("recurringItemNotFound");
 
-  const dup = await assertNoDuplicatePersonalTemplatePeriod(
-    template.id,
-    template.frequency,
-    new Date(),
-    await getPersonalBudgetStartDay(userId),
-  );
+  const startDay = await getPersonalBudgetStartDay(userId);
+  const date = recurringLogDate(template, monthKey, startDay, new Date());
+  const dup = await assertNoDuplicatePersonalTemplatePeriod(template.id, template.frequency, date, startDay);
   if (dup) return dup;
 
   try {
@@ -802,7 +813,7 @@ export async function logPersonalRecurringTemplateAction(templateId: string): Pr
         amount: template.amount,
         type: template.type,
         description: template.name,
-        date: new Date(),
+        date,
         isRecurring: true,
         recurrenceFrequency: template.frequency,
         recurringTemplateId: template.id,
@@ -818,8 +829,10 @@ export async function logPersonalRecurringTemplateAction(templateId: string): Pr
 
 export async function acknowledgePersonalTemplatePeriodAction(
   templateId: string,
+  monthKey?: string,
 ): Promise<ActionState> {
   const userId = await requireUserId();
+  if (monthKey !== undefined && !isMonthKey(monthKey)) return fail("invalidInput");
 
   const template = await prisma.personalRecurringTemplate.findFirst({
     where: { id: templateId, userId },
@@ -827,7 +840,8 @@ export async function acknowledgePersonalTemplatePeriodAction(
   if (!template) return fail("recurringItemNotFound");
 
   try {
-    const periodKey = getPeriodKey(new Date(), template.frequency, await getPersonalBudgetStartDay(userId));
+    const startDay = await getPersonalBudgetStartDay(userId);
+    const periodKey = viewedPeriodKey(monthKey, template.frequency, startDay, new Date());
     await prisma.personalRecurringTemplateAck.upsert({
       where: {
         personalRecurringTemplateId_periodKey: {
@@ -848,8 +862,10 @@ export async function acknowledgePersonalTemplatePeriodAction(
 
 export async function unacknowledgePersonalTemplatePeriodAction(
   templateId: string,
+  monthKey?: string,
 ): Promise<ActionState> {
   const userId = await requireUserId();
+  if (monthKey !== undefined && !isMonthKey(monthKey)) return fail("invalidInput");
 
   const template = await prisma.personalRecurringTemplate.findFirst({
     where: { id: templateId, userId },
@@ -857,7 +873,8 @@ export async function unacknowledgePersonalTemplatePeriodAction(
   if (!template) return fail("recurringItemNotFound");
 
   try {
-    const periodKey = getPeriodKey(new Date(), template.frequency, await getPersonalBudgetStartDay(userId));
+    const startDay = await getPersonalBudgetStartDay(userId);
+    const periodKey = viewedPeriodKey(monthKey, template.frequency, startDay, new Date());
     await prisma.personalRecurringTemplateAck.deleteMany({
       where: { personalRecurringTemplateId: template.id, periodKey },
     });

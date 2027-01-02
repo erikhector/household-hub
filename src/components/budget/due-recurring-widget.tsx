@@ -140,8 +140,9 @@ export function DueRecurringWidget({
   members?: MemberOption[];
   currentMemberId?: string;
   /** "YYYY-MM" of the month currently being browsed — threaded to
-   * TransactionDialog's "Log transaction" trigger (F11) and, on the personal
-   * budget page, to a shared row's "View in {household} Budget" link. */
+   * TransactionDialog's "Log transaction" trigger (F11), to "Log as-is" and
+   * "Mark as accounted for" (UX-243) and, on the personal budget page, to a
+   * shared row's "View in {household} Budget" link. */
   monthKey: string;
   dict: BudgetDict;
   /** The full personal-budget dictionary, needed only to satisfy
@@ -156,10 +157,10 @@ export function DueRecurringWidget({
   onManageClick: () => void;
   /** acknowledgeTemplatePeriodAction (household) or
    * acknowledgePersonalTemplatePeriodAction (personal). */
-  onAcknowledge: (id: string) => Promise<ActionState>;
+  onAcknowledge: (id: string, monthKey: string) => Promise<ActionState>;
   /** logRecurringTemplateAction (household) or
    * logPersonalRecurringTemplateAction (personal). */
-  onLogAsIs: (id: string) => Promise<ActionState>;
+  onLogAsIs: (id: string, monthKey: string) => Promise<ActionState>;
   createTransactionAction: TransactionFormAction;
   updateTransactionAction: TransactionFormAction;
 }) {
@@ -266,7 +267,7 @@ export function DueRecurringWidget({
                     description: template.name,
                     frequency: template.frequency,
                     splits: template.splits,
-                    dayOfMonth: template.frequency === "MONTHLY" ? template.dayOfMonth : null,
+                    dayOfMonth: template.dayOfMonth,
                   }}
                   createAction={createTransactionAction}
                   updateAction={updateTransactionAction}
@@ -293,7 +294,10 @@ export function DueRecurringWidget({
                     <DropdownMenuItem
                       onClick={() =>
                         startTransition(async () => {
-                          const result = await settleOptimisticAction(() => onLogAsIs(template.id), requestFailed);
+                          const result = await settleOptimisticAction(
+                            () => onLogAsIs(template.id, monthKey),
+                            requestFailed,
+                          );
                           if (result) toast.success(format(dict.recurring.loggedAsIsToast, { name: template.name }));
                         })
                       }
@@ -304,7 +308,10 @@ export function DueRecurringWidget({
                     <DropdownMenuItem
                       onClick={() =>
                         startTransition(async () => {
-                          const result = await settleOptimisticAction(() => onAcknowledge(template.id), requestFailed);
+                          const result = await settleOptimisticAction(
+                            () => onAcknowledge(template.id, monthKey),
+                            requestFailed,
+                          );
                           if (result) toast.success(format(dict.recurring.acknowledgedToast, { name: template.name }));
                         })
                       }

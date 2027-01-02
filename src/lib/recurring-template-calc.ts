@@ -8,7 +8,7 @@
 // (PersonalRecurringTemplate) — callers just map their Prisma rows into the
 // shapes below first.
 
-import { addMonths, pad2, periodBounds, periodKeyOf, periodLabelDate, toMonthKey } from "@/lib/budget-date-utils";
+import { addMonths, dateInPeriod, pad2, periodBounds, periodKeyOf, periodLabelDate, toMonthKey } from "@/lib/budget-date-utils";
 
 /** Every cadence a recurring item can have, shortest first: what the budgets'
  * forms and assistant tools accept. */
@@ -61,6 +61,49 @@ export function getPeriodKey(date: Date, frequency: TemplateFrequency, startDay:
   }
   const { isoYear, week } = getIsoWeek(date);
   return `${isoYear}-W${pad2(week)}`;
+}
+
+/**
+ * UX-243: the key a row is judged on in `monthKey`'s view, the same one
+ * computeTemplateStatuses gets from the pages' `referenceDate` (the viewed
+ * period's first day). "Mark as accounted for" and its Undo write this key,
+ * so they change the row that was tapped: on 20 January a weekly item's row
+ * is still on the week January starts in, not on today's.
+ *
+ * Without a month (the assistant tools have none) it's today's period.
+ */
+export function viewedPeriodKey(
+  monthKey: string | undefined,
+  frequency: TemplateFrequency,
+  startDay: number,
+  now: Date,
+): string {
+  return getPeriodKey(monthKey ? periodBounds(monthKey, startDay).start : now, frequency, startDay);
+}
+
+/**
+ * UX-243: the date a payment logged from a row in `monthKey`'s view gets, for
+ * "Log as-is" and as the Log dialog's starting date. It always has the row's
+ * own key (viewedPeriodKey), or the row would stay due after the payment: a
+ * MONTHLY item's due day in the viewed period, else today if the viewed
+ * period is the current one and today still counts for the row, else the
+ * viewed period's first day.
+ *
+ * Without a month (the assistant tools have none) it's today.
+ */
+export function recurringLogDate(
+  template: { frequency: TemplateFrequency; dayOfMonth?: number | null },
+  monthKey: string | undefined,
+  startDay: number,
+  now: Date,
+): Date {
+  if (!monthKey) return now;
+  const { frequency, dayOfMonth } = template;
+  if (frequency === "MONTHLY" && dayOfMonth) return dateInPeriod(monthKey, startDay, dayOfMonth);
+  const todayCounts =
+    periodKeyOf(now, startDay) === monthKey &&
+    getPeriodKey(now, frequency, startDay) === viewedPeriodKey(monthKey, frequency, startDay, now);
+  return todayCounts ? now : periodBounds(monthKey, startDay).start;
 }
 
 /**

@@ -10,7 +10,9 @@ import {
   getPeriodBounds,
   getPeriodKey,
   monthlyEquivalentAmount,
+  recurringLogDate,
   TEMPLATE_FREQUENCIES,
+  viewedPeriodKey,
 } from "@/lib/recurring-template-calc";
 
 describe("ackPeriodKeyWindow (PERF-37)", () => {
@@ -25,6 +27,48 @@ describe("ackPeriodKeyWindow (PERF-37)", () => {
     for (const frequency of TEMPLATE_FREQUENCIES) {
       expect(getPeriodKey(viewed, frequency) >= bound).toBe(true);
     }
+  });
+});
+
+describe("viewedPeriodKey and recurringLogDate (UX-243)", () => {
+  const now = new Date(2027, 0, 20, 12);
+
+  it.each([
+    // In the current month a row is judged on the period the month starts in.
+    { frequency: "WEEKLY", dayOfMonth: null, month: "2027-01", startDay: 1, key: "2026-W53", date: new Date(2027, 0, 1) },
+    { frequency: "YEARLY", dayOfMonth: null, month: "2027-01", startDay: 25, key: "2026", date: new Date(2026, 11, 25) },
+    { frequency: "QUARTERLY", dayOfMonth: null, month: "2027-01", startDay: 25, key: "2027-Q1", date: now },
+    { frequency: "MONTHLY", dayOfMonth: null, month: "2027-01", startDay: 1, key: "2027-01", date: now },
+    { frequency: "YEARLY", dayOfMonth: null, month: "2027-01", startDay: 1, key: "2027", date: now },
+    // A monthly item's due day, wherever in the period it falls.
+    { frequency: "MONTHLY", dayOfMonth: 28, month: "2027-01", startDay: 25, key: "2027-01", date: new Date(2026, 11, 28) },
+    { frequency: "MONTHLY", dayOfMonth: 31, month: "2026-11", startDay: 1, key: "2026-11", date: new Date(2026, 10, 30) },
+    // Another month: its first day, though today may share the key.
+    { frequency: "MONTHLY", dayOfMonth: null, month: "2026-12", startDay: 1, key: "2026-12", date: new Date(2026, 11, 1) },
+    { frequency: "QUARTERLY", dayOfMonth: null, month: "2027-02", startDay: 1, key: "2027-Q1", date: new Date(2027, 1, 1) },
+    // A due day means nothing to the other frequencies.
+    { frequency: "WEEKLY", dayOfMonth: 15, month: "2026-12", startDay: 1, key: "2026-W49", date: new Date(2026, 11, 1) },
+  ] as const)("$frequency in $month from day $startDay (due day $dayOfMonth) is $key", ({ month, startDay, key, date, ...template }) => {
+    expect(viewedPeriodKey(month, template.frequency, startDay, now)).toBe(key);
+    expect(recurringLogDate(template, month, startDay, now)).toEqual(date);
+  });
+
+  it("always dates a payment on the row's own key", () => {
+    for (const frequency of TEMPLATE_FREQUENCIES) {
+      for (const startDay of [1, 2, 15, 25, 28]) {
+        for (const dayOfMonth of [null, 1, 15, 31]) {
+          for (const month of ["2026-11", "2026-12", "2027-01", "2027-02", "2027-03"]) {
+            const date = recurringLogDate({ frequency, dayOfMonth }, month, startDay, now);
+            expect(getPeriodKey(date, frequency, startDay)).toBe(viewedPeriodKey(month, frequency, startDay, now));
+          }
+        }
+      }
+    }
+  });
+
+  it("acts on today without a month", () => {
+    expect(viewedPeriodKey(undefined, "WEEKLY", 1, now)).toBe("2027-W03");
+    expect(recurringLogDate({ frequency: "MONTHLY", dayOfMonth: 28 }, undefined, 1, now)).toBe(now);
   });
 });
 

@@ -252,10 +252,10 @@ export function BudgetTabs({
   recentCategoryIds: string[];
   /** acknowledgeTemplatePeriodAction (household) or
    * acknowledgePersonalTemplatePeriodAction (personal). */
-  onAcknowledgeTemplate: (id: string) => Promise<ActionState>;
+  onAcknowledgeTemplate: (id: string, monthKey: string) => Promise<ActionState>;
   /** logRecurringTemplateAction (household) or
    * logPersonalRecurringTemplateAction (personal). */
-  onLogTemplateAsIs: (id: string) => Promise<ActionState>;
+  onLogTemplateAsIs: (id: string, monthKey: string) => Promise<ActionState>;
   /** GAP-22's SavingsGoals card, prebuilt by the page like `insights`
    * (it renders nothing when no SAVINGS category has a goal). */
   savingsGoals?: ReactNode;

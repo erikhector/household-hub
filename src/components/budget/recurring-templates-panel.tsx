@@ -66,6 +66,7 @@ export function RecurringTemplateList({
   currencyCode,
   onTogglePause,
   onDelete,
+  monthKey,
   onAcknowledge,
   onUnacknowledge,
   createTemplateAction,
@@ -88,12 +89,15 @@ export function RecurringTemplateList({
   /** deleteRecurringTemplateAction (household) or
    * deletePersonalRecurringTemplateAction (personal). */
   onDelete: (id: string) => Promise<ActionState>;
+  /** "YYYY-MM" being viewed: the mark and its Undo act on this month's row
+   * (UX-243). */
+  monthKey: string;
   /** acknowledgeTemplatePeriodAction (household) or
    * acknowledgePersonalTemplatePeriodAction (personal). */
-  onAcknowledge: (id: string) => Promise<ActionState>;
+  onAcknowledge: (id: string, monthKey: string) => Promise<ActionState>;
   /** unacknowledgeTemplatePeriodAction (household) or
    * unacknowledgePersonalTemplatePeriodAction (personal). */
-  onUnacknowledge: (id: string) => Promise<ActionState>;
+  onUnacknowledge: (id: string, monthKey: string) => Promise<ActionState>;
   createTemplateAction: RecurringTemplateFormAction;
   updateTemplateAction: RecurringTemplateFormAction;
 }) {
@@ -144,7 +148,10 @@ export function RecurringTemplateList({
               template.status === "due"
                 ? () =>
                     startTransition(async () => {
-                      const result = await settleOptimisticAction(() => onAcknowledge(template.id), requestFailed);
+                      const result = await settleOptimisticAction(
+                        () => onAcknowledge(template.id, monthKey),
+                        requestFailed,
+                      );
                       if (result) toast.success(format(dict.recurring.acknowledgedToast, { name: template.name }));
                     })
                 : undefined
@@ -157,7 +164,10 @@ export function RecurringTemplateList({
                   disabled={isPending}
                   onClick={() =>
                     startTransition(async () => {
-                      const result = await settleOptimisticAction(() => onUnacknowledge(template.id), requestFailed);
+                      const result = await settleOptimisticAction(
+                        () => onUnacknowledge(template.id, monthKey),
+                        requestFailed,
+                      );
                       if (result) toast.success(format(dict.recurring.undoToast, { name: template.name }));
                     })
                   }
