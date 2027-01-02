@@ -5074,6 +5074,18 @@ export const sv = {
     error: "Något gick fel. Försök igen.",
     profileLink: "Gå till din profil",
   },
+  push: {
+    outOfStockTitle: "Slut i lager",
+    outOfStockSeveral: "{count} varor har tagit slut",
+    listClearedTitle: "Inköpslistan är avbockad",
+    priceSpikeTitle: "Priset har stigit",
+    mealNotLoggedUnnamed: "En planerad måltid markerades aldrig som lagad",
+    expiringSoonTitle: "Går snart ut",
+    putAwayTitle: "Dags att ställa in varorna?",
+    putAwayBody: { one: "{count} vara från {list}", other: "{count} varor från {list}" },
+    tonightsDinnerTitle: "På menyn idag",
+    taskDueTitle: "Sysslor att göra idag",
+  },
   email: {
     copyLinkPrefix: "Om knappen inte fungerar, använd den här länken:",
     invite: {

@@ -12,6 +12,8 @@ import { prisma } from "@/lib/prisma";
 import { reportError } from "@/lib/report-error";
 import type { Prisma } from "@/generated/prisma/client";
 import { isWithinQuietHours } from "@/lib/quiet-hours";
+import { getDictionaryForLocale, type Dictionary } from "@/lib/i18n/dictionaries";
+import { defaultLocale, isLocale, type Locale } from "@/lib/i18n/locales";
 
 const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
 const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY;
@@ -32,6 +34,13 @@ type PushPayload = {
   // notificationHref() in src/components/notifications/notification-bell.tsx.
   url: string;
 };
+
+// UX-246: a push worded per recipient. One fan-out reaches members who use
+// the app in different languages, so the caller passes how to word the push
+// and deliver() calls it once per language among the subscriptions found.
+// The household-wide senders below take only this form: text fixed before
+// the send is in the wrong language for somebody.
+export type PushBuilder = (dict: Dictionary) => PushPayload;
 
 // Best-effort fan-out to every push subscription belonging to the
 // household's members. Never throws.
@@ -72,7 +81,7 @@ type PushPayload = {
 // isn't queued for later (a stale "eggs ran out" push at 07:00 is noise).
 export async function sendPushToHousehold(
   householdId: string,
-  payload: PushPayload,
+  build: PushBuilder,
   excludeUserId?: string,
 ): Promise<void> {
   await deliver(
@@ -80,7 +89,7 @@ export async function sendPushToHousehold(
       user: { memberships: { some: { householdId } } },
       ...(excludeUserId ? { userId: { not: excludeUserId } } : {}),
     },
-    [payload],
+    [build],
   );
 }
 
@@ -91,11 +100,11 @@ export async function sendPushToHousehold(
 // time, so a morning with 15 expiring items in each of the cron route's 10
 // concurrent households queued hundreds of identical queries for the pool's
 // 20 connections. This reads them, and applies quiet hours, once for the
-// whole batch. It's still one push per payload: grouping several alerts
+// whole batch. It's still one push per builder: grouping several alerts
 // into one buzz would be a product call. Never throws.
-export async function sendPushesToHousehold(householdId: string, payloads: readonly PushPayload[]): Promise<void> {
-  if (payloads.length === 0) return;
-  await deliver({ user: { memberships: { some: { householdId } } } }, payloads);
+export async function sendPushesToHousehold(householdId: string, builders: readonly PushBuilder[]): Promise<void> {
+  if (builders.length === 0) return;
+  await deliver({ user: { memberships: { some: { householdId } } } }, builders);
 }
 
 // The narrower sibling for a notification meant for particular people rather
@@ -104,10 +113,14 @@ export async function sendPushesToHousehold(householdId: string, payloads: reado
 // the household's memberships, so a member who has since left never gets a
 // push about a list that's no longer theirs, and still subject to every
 // subscription's quiet hours via deliver(). Never throws.
+//
+// Also takes a ready payload, for a caller that already worded it for these
+// recipients (event reminders and "Going shopping", which group by locale
+// themselves).
 export async function sendPushToHouseholdMembers(
   householdId: string,
   userIds: readonly string[],
-  payload: PushPayload,
+  push: PushPayload | PushBuilder,
 ): Promise<void> {
   if (userIds.length === 0) return;
   await deliver(
@@ -115,27 +128,37 @@ export async function sendPushToHouseholdMembers(
       userId: { in: [...userIds] },
       user: { memberships: { some: { householdId } } },
     },
-    [payload],
+    [typeof push === "function" ? push : () => push],
   );
 }
 
-async function deliver(where: Prisma.PushSubscriptionWhereInput, payloads: readonly PushPayload[]): Promise<void> {
+async function deliver(where: Prisma.PushSubscriptionWhereInput, builders: readonly PushBuilder[]): Promise<void> {
   if (!configured) return;
 
-  const found = await prisma.pushSubscription.findMany({ where });
+  const found = await prisma.pushSubscription.findMany({ where, include: { user: { select: { locale: true } } } });
   const now = new Date();
   const subscriptions = found.filter(
     (sub) => !isWithinQuietHours(sub.quietHoursStart, sub.quietHoursEnd, sub.timeZone, now),
   );
   if (subscriptions.length === 0) return;
 
-  const bodies = payloads.map((payload) => JSON.stringify(payload));
+  // User.locale is a plain string column, so an unknown value falls back to
+  // the default, as in email.ts.
+  const localeOf = (sub: (typeof subscriptions)[number]) => (isLocale(sub.user.locale) ? sub.user.locale : defaultLocale);
+  const bodiesByLocale = new Map<Locale, string[]>();
+  for (const locale of new Set(subscriptions.map(localeOf))) {
+    const dict = getDictionaryForLocale(locale);
+    bodiesByLocale.set(
+      locale,
+      builders.map((build) => JSON.stringify(build(dict))),
+    );
+  }
 
   await Promise.all(
     subscriptions.map(async (sub) => {
       let gone = false;
       await Promise.all(
-        bodies.map(async (body) => {
+        bodiesByLocale.get(localeOf(sub))!.map(async (body) => {
           try {
             // SEC-3: without a timeout, one unreachable/slow push service (or an
             // endpoint that slipped through as something other than a push

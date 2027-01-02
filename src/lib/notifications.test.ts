@@ -14,6 +14,8 @@
 // top of notifications.ts for why the background sync moved off the read
 // path.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { en } from "@/lib/i18n/dictionaries/en";
+import type { PushBuilder } from "@/lib/push";
 
 const {
   notificationFindFirstMock,
@@ -107,8 +109,13 @@ vi.mock("web-push", () => ({
 }));
 vi.mock("@/lib/push", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/push")>()),
-  sendPushToHousehold: sendPushToHouseholdMock,
-  sendPushToHouseholdMembers: sendPushToHouseholdMembersMock,
+  // notifications.ts hands over a builder (UX-246). It's built in English
+  // here, so these tests can assert the payload; the wording per recipient
+  // language is covered in notifications.push-locale.test.ts.
+  sendPushToHousehold: (householdId: string, build: PushBuilder, ...rest: string[]) =>
+    sendPushToHouseholdMock(householdId, build(en), ...rest),
+  sendPushToHouseholdMembers: (householdId: string, userIds: string[], build: PushBuilder) =>
+    sendPushToHouseholdMembersMock(householdId, userIds, build(en)),
 }));
 
 // One push subscription in the household, for the tests that count sends.
@@ -120,6 +127,7 @@ const SUBSCRIPTION = {
   quietHoursStart: null,
   quietHoursEnd: null,
   timeZone: null,
+  user: { locale: "en" },
 };
 
 // The push bodies web-push was asked to send, decoded.
@@ -666,6 +674,7 @@ describe("syncMealNotLoggedNotifications", () => {
     });
     expect(pushSubscriptionFindManyMock).toHaveBeenCalledWith({
       where: { user: { memberships: { some: { householdId: "household-1" } } } },
+      include: { user: { select: { locale: true } } },
     });
     expect(sentPushes()).toEqual([
       {
