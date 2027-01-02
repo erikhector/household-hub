@@ -29,7 +29,7 @@ import { useUnitLabel } from "@/components/units-provider";
 import { showAutoAddedToast } from "@/components/shopping/auto-added-toast";
 import { BarcodeScannerButton, ScannedBarcodeNote, type BarcodeScanResult } from "@/components/shared/barcode-scanner";
 import { guardRequest } from "@/components/shared/guard-request";
-import { DialogFormError, useDialogFormAction, useOpenSession } from "@/components/shared/use-dialog-form-action";
+import { DialogFormError, useDialogFormAction, useNextEntry, useOpenSession } from "@/components/shared/use-dialog-form-action";
 import { useKeptFormValues } from "@/components/shared/use-kept-form-values";
 import type { HouseholdMemberOption, InventoryItemRow } from "@/components/inventory/inventory-table-utils";
 import type { ActionState } from "@/lib/actions/auth";
@@ -151,6 +151,7 @@ export function ItemFormDialog({
     if (!result.error) showAutoAddedToast(result.autoAdded, dict.autoAdd);
     return result;
   };
+  const startNextEntry = useNextEntry(() => nameInputRef.current?.focus());
   const { state, formAction, pending, clearError } = useDialogFormAction(save, {
     open,
     // UX-231: a retried edit saves the same values again, a retried add could
@@ -169,11 +170,12 @@ export function ItemFormDialog({
       // Expiry and use-within belong to the item just saved, so they go
       // back to blank (which also lets AUTO-7 estimate the next item's
       // expiry); only quantity and threshold carry over.
-      kept.keep(["quantity", "lowStockThreshold"]);
-      setName("");
-      setScannedBarcode(null);
-      setSessionAddedCount((count) => count + 1);
-      nameInputRef.current?.focus();
+      startNextEntry(() => {
+        kept.keep(["quantity", "lowStockThreshold"]);
+        setName("");
+        setScannedBarcode(null);
+        setSessionAddedCount((count) => count + 1);
+      });
     },
   });
   const session = useOpenSession(open);

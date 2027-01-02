@@ -11,6 +11,7 @@ import {
   expectNoHorizontalOverflow,
   expectRouterPatched,
   waitForDialogHistory,
+  watchEmptiedBeforeReady,
 } from "./ui";
 
 // GAP-118: "Save & add another" on Add transaction, on both budgets. The
@@ -105,6 +106,7 @@ for (const budget of BUDGETS) {
       await f.description.fill(first);
       await f.repeats.check();
       if (budget === "household") await f.split.check();
+      const emptiedBeforeReady = await watchEmptiedBeforeReady(f.amount, f.save);
       await f.another.click();
 
       const toast = page.locator("[data-sonner-toast]").filter({ hasText: new RegExp(`Added .*41\\.00.* to ${picked}`) });
@@ -125,6 +127,10 @@ for (const budget of BUDGETS) {
       if (budget === "household") await expect(f.split).not.toBeChecked();
       await expect(f.date).toHaveValue(date);
       await expect(dialog.getByRole("radio", { name: picked })).toBeChecked();
+
+      // The fields empty only once the sheet can save again: Enter on a next
+      // expense typed before that did nothing (MAINT-153).
+      expect(await emptiedBeforeReady()).toBe(false);
 
       // Enter is still the plain save, which closes the sheet.
       await f.amount.fill("42");

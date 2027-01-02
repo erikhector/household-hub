@@ -556,6 +556,24 @@ export async function dropServerActions(page: Page, lose: "request" | "response"
   return { dropped: () => count, restore: () => page.unroute(pattern, handler) };
 }
 
+/** Watches a "Save & add another" form from before the save: `field` is one the
+ * save empties, `submit` the button Enter presses. The returned check is true
+ * if `field` was ever empty while `submit` was still disabled. The form then
+ * looks ready for the next entry while Enter does nothing (MAINT-153). The gap
+ * is short on a fast machine, so it's read on every DOM change, not polled. */
+export async function watchEmptiedBeforeReady(field: Locator, submit: Locator) {
+  const button = await submit.elementHandle();
+  const seen = await field.evaluateHandle((input, button) => {
+    const seen = { early: false };
+    new MutationObserver(() => {
+      const empty = (input as HTMLInputElement).value === "";
+      if (empty && (button as HTMLButtonElement).disabled) seen.early = true;
+    }).observe(document.body, { subtree: true, childList: true, attributes: true });
+    return seen;
+  }, button);
+  return () => seen.evaluate(({ early }) => early);
+}
+
 // Offline (or every chunk replaced by a deploy): each script the page fetches
 // from now on fails, until goOnline(). For the lazy-loading specs' "a failed
 // chunk load says so, and the next tap retries". Block the service worker in

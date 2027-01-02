@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { startTransition, useActionState, useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 import { guardFormAction } from "@/components/shared/guard-form-action";
 import type { ActionState } from "@/lib/actions/auth";
@@ -60,6 +60,32 @@ export function useDialogFormAction(
     pending,
     clearError: () => setStaleState(state),
   };
+}
+
+/**
+ * For "Save & add another" (MAINT-153): call the returned function from the
+ * form's "saved" callback with the state updates that empty the form.
+ *
+ * The save's answer arrives before the page behind the dialog has re-rendered
+ * with the new row, and the save buttons stay disabled until it has. Emptied
+ * at once, the form looked ready in that gap (about 700 ms on a 4x slower
+ * CPU), but Enter does nothing while the submit button is disabled, so a
+ * quickly typed next entry wasn't saved. React commits a transition started
+ * inside a form action together with the end of its `pending`, so the form
+ * now empties in the same commit that enables the buttons. `onReady` runs
+ * after that commit, for what isn't state: focus, an uncontrolled field.
+ */
+export function useNextEntry(onReady: () => void) {
+  const [entry, setEntry] = useState(0);
+  const ready = useEffectEvent(onReady);
+  useEffect(() => {
+    if (entry > 0) ready();
+  }, [entry]);
+  return (emptyForm: () => void) =>
+    startTransition(() => {
+      emptyForm();
+      setEntry((n) => n + 1);
+    });
 }
 
 /**
