@@ -157,23 +157,6 @@ Parallel-safe except where noted.
       Acceptance: `npx playwright test e2e/budget-overview.spec.ts
       --project=mobile --repeat-each=30` passes 30/30, and the cause is
       named in the PR.
-- [ ] **MAINT-152. Wait for a dialog to stop moving before tapping in it** (low, S; after MAINT-146 is merged) —
-      MAINT-146 (#2673) showed that Playwright's `click()` can press a button
-      while its sheet is still sliding in. If the sheet moves on before the
-      release, the tap is lost, `click()` still reports success, and the
-      dialog stays open. That PR added `waitForSheetSettled` (`e2e/ui.ts`)
-      and used it in the two specs that tap "Discard this review?". Other
-      specs tap a dialog's button in one line the same way: 22 places in 18
-      files on 2027-01-01, e.g. `meal-prep`, `cook-mode`, `sample-data`,
-      `budget-manage`, `invite-links`. None has been seen failing from this.
-      List them with `grep -rnE
-      'getByRole\("(alert)?dialog".*\)\.getByRole\("button".*\)\.click\(\)' e2e`,
-      look for the same tap split over several lines too, and add the wait
-      where the tap comes straight after the dialog opens. Leave the others.
-      Tests only: no skip, retry or looser assertion.
-      Acceptance: every such tap waits with `waitForSheetSettled`, the PR
-      names the places left alone and why, and each changed spec passes on
-      `desktop` and `mobile` with `--repeat-each=10`.
 - [ ] **MAINT-12. ESLint 10** (low, S, own PR — touches `package.json`/lockfile) `[!]` —
       the rest of MAINT-12 is done (REQUIREMENTS.md, "Migration drift and
       tooling pins"). Waiting on `eslint-config-next`'s plugins:

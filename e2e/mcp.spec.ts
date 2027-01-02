@@ -3,7 +3,7 @@ import { expect, test, type APIRequestContext } from "@playwright/test";
 import { unique, uniqueId, withDb } from "./db";
 import { en } from "@/lib/i18n/dictionaries/en";
 import { E2E_HOUSEHOLD, E2E_USER, STORAGE_STATE } from "./seed";
-import { dismissCookieNotice, expectHydrated, expectRouterPatched } from "./ui";
+import { dismissCookieNotice, expectHydrated, expectRouterPatched, waitForSheetSettled } from "./ui";
 import { format } from "@/lib/i18n/format";
 
 // MCP-1: an AI assistant reaches Squirrel through /api/mcp with a token made
@@ -110,7 +110,9 @@ test("an assistant token made on the profile works over MCP until it's revoked",
   await expectHydrated(revoke);
   await expectRouterPatched(page);
   await revoke.click();
-  await page.getByRole("dialog").getByRole("button", { name: t.revokeConfirm.confirm }).click();
+  const confirm = page.getByRole("dialog");
+  await waitForSheetSettled(confirm);
+  await confirm.getByRole("button", { name: t.revokeConfirm.confirm }).click();
   await expect(page.getByText(t.revokedToast)).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole("list", { name: t.listLabel }).getByText(tokenName)).toHaveCount(0);
   expect((await rpc(request, token, "tools/list")).status()).toBe(401);

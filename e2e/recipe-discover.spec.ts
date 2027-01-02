@@ -15,6 +15,7 @@ import {
   expectTouchTargets,
   openRecipesTab,
   waitForDialogHistory,
+  waitForSheetSettled,
 } from "./ui";
 
 // No service worker: a fresh page's Server Action can slip past page.route()
@@ -128,7 +129,9 @@ async function previewRecipe(page: Page, name: string) {
 // Saves the open recipe form, through the ingredient review: catalog
 // ingredients the pantry doesn't know start on "Create new", which is kept.
 async function saveThroughReview(page: Page) {
-  await page.getByRole("dialog", { name: t.newRecipeDialogTitle }).getByRole("button", { name: t.create }).click();
+  const form = page.getByRole("dialog", { name: t.newRecipeDialogTitle });
+  await waitForSheetSettled(form);
+  await form.getByRole("button", { name: t.create }).click();
   const review = page.getByRole("dialog", { name: t.ingredientReview.title });
   await expect(review).toBeVisible();
   await review.getByRole("button", { name: t.create }).click();

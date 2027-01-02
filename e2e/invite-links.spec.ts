@@ -17,6 +17,7 @@ import {
   holdServerActions,
   saveScreenshot,
   waitForSheetClosed,
+  waitForSheetSettled,
 } from "./ui";
 
 // No service worker: a fresh page's Server Action can slip past page.route()
@@ -111,7 +112,9 @@ test("reopening keeps an unused link, and replaces a closed or used one", async 
     .getByRole("button", { name: format(revoke.revokeAriaLabel, { name: rows[0].displayName }) })
     .first()
     .click();
-  await page.getByRole("alertdialog").getByRole("button", { name: revoke.revoke }).click();
+  const confirm = page.getByRole("alertdialog");
+  await waitForSheetSettled(confirm);
+  await confirm.getByRole("button", { name: revoke.revoke }).click();
   await expect(page.getByText(revoke.revoked)).toBeVisible();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await waitForSheetClosed(page);

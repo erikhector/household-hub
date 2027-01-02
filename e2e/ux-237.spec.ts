@@ -13,6 +13,7 @@ import {
   expectRouterPatched,
   openRowSheet,
   waitForDialogHistory,
+  waitForSheetSettled,
 } from "./ui";
 
 // UX-237 (DESIGN.md M5, M8): one dropped request in Meal planning used to
@@ -685,7 +686,9 @@ for (const [locale, dictionary] of [
       expect(await meals()).toHaveLength(1);
 
       await fromPlannerMenu(page, t.fillEmptyDays);
-      await button(page.getByRole("dialog", { name: t.fillEmptyDays }), t.fillEmptyDaysSubmit).click();
+      const fill = page.getByRole("dialog", { name: t.fillEmptyDays });
+      await waitForSheetSettled(fill);
+      await button(fill, t.fillEmptyDaysSubmit).click();
       const filled = format(plural(1, t.fillEmptyDaysToast), { count: 1 });
       await dropped(page, () => undo(filled, t.fillEmptyDaysUndo).click(), t.prepConnectionError);
       expect(await meals()).toHaveLength(2);

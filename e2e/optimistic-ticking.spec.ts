@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { withDb } from "./db";
 import { E2E_HOUSEHOLD } from "./seed";
 import { E2E_WORKER } from "./seed-data";
-import { dismissCookieNotice, expectHydrated, expectRouterPatched, holdServerActions, waitForGlidesDone } from "./ui";
+import { dismissCookieNotice, expectHydrated, expectRouterPatched, holdServerActions, waitForGlidesDone, waitForSheetSettled } from "./ui";
 
 // UX-14: ticking is instant. A shopping row, a share-page row, a task and an
 // inventory +/- all change on tap, before the server answers, and one
@@ -349,7 +349,9 @@ test("a task delete that can't reach the server brings the row back", async ({ p
     await expectHydrated(row);
     await expectRouterPatched(page);
     await row.click();
-    await page.getByRole("dialog", { name: `Edit "${title}"` }).getByRole("button", { name: "Delete", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: `Edit "${title}"` });
+    await waitForSheetSettled(sheet);
+    await sheet.getByRole("button", { name: "Delete", exact: true }).click();
   }
   // UX-49: no confirm; the delete goes out when the Undo toast closes.
   await expect(page.getByText("Couldn't save that. Check your connection and try again.")).toBeVisible({

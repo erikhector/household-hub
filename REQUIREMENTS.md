@@ -14342,6 +14342,9 @@ click reaches it, and the sheet stays open. It left "Discard this review?"
 open once in `receipt-scan-dropped.spec.ts`. That spec and
 `share-receipt.spec.ts` wait for the slide to end (`waitForSheetSettled` in
 `e2e/ui.ts`) before tapping Discard.
+The specs that tapped a button through a one-statement
+`page.getByRole("dialog", …).getByRole("button", …).click()` straight after
+the dialog opened now wait the same way (MAINT-152).
 
 ## Testing
 
