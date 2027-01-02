@@ -677,7 +677,9 @@ for (const locale of LOCALES) {
       const safe = main.locator('[data-slot="card"]').filter({ has: page.getByText(words.how, { exact: true }) });
       await how.click();
       await expect(safe.getByText(words.arithmetic[0], { exact: true })).toBeVisible();
-      const more = main.getByRole("button", { name: new RegExp(names.due) });
+      // By its full name: the row's Log button names the item too (UX-245).
+      const moreName = `${locale === "sv" ? "Fler åtgärder för" : "More actions for"} ${names.due}`;
+      const more = main.getByRole("button", { name: moreName, exact: true });
       await expect(more).toBeVisible();
       await atBothSizes(page, async (at) => {
         // The figure stays on one line, in the card.
@@ -698,7 +700,7 @@ for (const locale of LOCALES) {
         for (const label of words.arithmetic) await expectWhole(safe.getByText(label, { exact: true }), label, at);
 
         await expectTextInsideCards(page, at);
-        await expectTargetsApart(main.locator('[data-slot="card"]').filter({ has: page.getByRole("button", { name: new RegExp(names.due) }) }));
+        await expectTargetsApart(main.locator('[data-slot="card"]').filter({ has: page.getByRole("button", { name: moreName, exact: true }) }));
         await expectNoHorizontalOverflow(page);
       });
     });
