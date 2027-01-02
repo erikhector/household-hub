@@ -7,6 +7,7 @@ import {
   expectNoHorizontalOverflow,
   expectRouterPatched,
   openRowSheet,
+  pickComboboxOption,
 } from "./ui";
 
 // Count in place: a row the app can't count is fixed in the dialog the user
@@ -124,7 +125,7 @@ test("put away: an unlinked row linked with Same as… gets its stock in the sam
   await expect(choices.getByRole("radio", { name: "Don't count" })).toHaveAttribute("aria-checked", "true");
   await choices.getByRole("radio", { name: "Same as…" }).click();
   await sheet.getByRole("combobox", { name: `Which item ${rowName} is` }).fill(itemName);
-  await page.getByRole("option", { name: new RegExp(`^${itemName}`) }).click();
+  await pickComboboxOption(page.getByRole("option", { name: new RegExp(`^${itemName}`) }));
   await expectNoHorizontalOverflow(page);
 
   await sheet.getByRole("button", { name: "Put away & finish" }).click();
@@ -281,7 +282,7 @@ test("mark as cooked: a Not counted ingredient linked with Same as… comes off 
 
   await dialog.getByRole("radiogroup", { name: `How to count ${ingredient}` }).getByRole("radio", { name: "Same as…" }).click();
   await dialog.getByRole("combobox", { name: `Which item ${ingredient} is` }).fill(itemName);
-  await page.getByRole("option", { name: itemName, exact: true }).click();
+  await pickComboboxOption(page.getByRole("option", { name: itemName, exact: true }));
   await expect(dialog.getByRole("textbox", { name: `Quantity to use for ${itemName}` })).toHaveValue("2");
   await expectNoHorizontalOverflow(page);
 

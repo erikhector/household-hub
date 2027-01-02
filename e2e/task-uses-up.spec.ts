@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { unique, uniqueId, withDb } from "./db";
 import { E2E_HOUSEHOLD } from "./seed";
-import { dismissCookieNotice, expectHydrated, expectRouterPatched, waitForSheetClosed } from "./ui";
+import { dismissCookieNotice, expectHydrated, expectRouterPatched, pickComboboxOption, waitForSheetClosed } from "./ui";
 
 // GAP-87: a task can use up a pantry item. The task is linked to an item
 // with 3 pcs from the Add sheet's "Uses up" picker; ticking it toasts what it
@@ -71,7 +71,7 @@ test("a task linked to a pantry item uses it up on a tick and puts it back on an
   const sheet = page.getByRole("dialog");
   await sheet.getByRole("textbox", { name: "Task title" }).fill(taskTitle);
   await sheet.getByRole("combobox", { name: "Uses up" }).fill(itemName);
-  await page.getByRole("option", { name: itemName, exact: true }).click();
+  await pickComboboxOption(page.getByRole("option", { name: itemName, exact: true }));
   // Picking an item starts the amount at 1, in the item's unit.
   await expect(sheet.getByRole("textbox", { name: "Amount each time" })).toHaveValue("1");
   await expect(sheet.getByText("pcs", { exact: true })).toBeVisible();

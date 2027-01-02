@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { uniqueTag, withDb } from "./db";
 import { E2E_HOUSEHOLD } from "./seed";
-import { dismissCookieNotice, expectNoHorizontalOverflow, openItemUnits } from "./ui";
+import { dismissCookieNotice, expectNoHorizontalOverflow, openItemUnits, pickComboboxOption } from "./ui";
 
 // MATCH-7: the item catalog at /dashboard/inventory/items, its duplicate
 // groups, merge and "Not duplicates", and "Merge into another item…" on the
@@ -148,7 +148,7 @@ test("“Merge into another item…” on the item page asks for a factor when t
   await page.getByRole("button", { name: "Merge into another item…" }).click();
   const dialog = page.getByRole("dialog", { name: `Merge ${loose.name} into another item` });
   await dialog.getByRole("combobox", { name: "Item to keep" }).fill(pot.name);
-  await page.getByRole("option", { name: pot.name }).click();
+  await pickComboboxOption(page.getByRole("option", { name: pot.name }));
 
   // Counted in pcs, so the question reads "1 pcs = [2] dl".
   const merge = dialog.getByRole("button", { name: "Merge", exact: true });

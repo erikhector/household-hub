@@ -8,6 +8,7 @@ import {
   expectNoHorizontalOverflow,
   expectRouterPatched,
   expectTouchTargets,
+  pickComboboxOption,
   waitForDialogHistory,
 } from "./ui";
 
@@ -162,7 +163,7 @@ test("picking an item and saving links it", async ({ page }) => {
   await stockPantry();
   const dialog = await openEdit(page);
   await picker(dialog).click();
-  await page.getByRole("option", { name: `${PANTRY_NAME} · Dairy & eggs` }).click();
+  await pickComboboxOption(page.getByRole("option", { name: `${PANTRY_NAME} · Dairy & eggs` }));
 
   await saveAndReload(page, dialog);
   await expect(matchItem(page)).toHaveCount(0);
