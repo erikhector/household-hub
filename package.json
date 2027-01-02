@@ -1,6 +1,6 @@
 {
   "name": "squirrel",
-  "version": "0.194.3",
+  "version": "0.194.4",
   "private": true,
   "engines": {
     "node": "24.x"

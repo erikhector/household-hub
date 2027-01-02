@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.194.4",
+    "date": "2027-01-02",
+    "pr": 2709,
+    "kind": "fix",
+    "breaking": false,
+    "notes": {
+      "en": "Push notifications now arrive in the language you use Squirrel in, even when others in your household use another one.\n\nThe reminder to verify your email now fits small phones and large text: the message is easy to read and the close button stays in the top corner.",
+      "sv": "Pushaviseringar kommer nu på det språk du använder Squirrel på, även om andra i hushållet använder ett annat.\n\nPåminnelsen om att verifiera din e-postadress får nu plats på små telefoner och med stor text: meddelandet är lätt att läsa och stängknappen stannar i det övre hörnet."
+    }
+  },
+  {
     "version": "0.194.3",
     "date": "2027-01-02",
     "pr": 2696,
